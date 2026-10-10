@@ -4119,7 +4119,9 @@ select.finput{cursor:pointer}textarea.finput{resize:vertical;min-height:72px}
 // ════════════════════════════════════════════════════
 //  CONFIG
 // ════════════════════════════════════════════════════
-const API = window.location.origin.startsWith('file:') ? 'http://localhost:3000' : window.location.origin;
+const API = (window.location.origin.includes('vercel.app') || window.location.origin.startsWith('file:')) 
+  ? 'https://bpmportal.onrender.com' 
+  : window.location.origin;
 
 // ── Silent server health check ─────────────────────────────────
 async function pingServer() {
