@@ -1,29 +1,59 @@
+# ══════════════════════════════════════════════════════════════
+#  BHARAPAR SETU — Comprehensive Security .gitignore
+# ══════════════════════════════════════════════════════════════
+
 # Node.js dependencies
 node_modules/
-backend/node_modules/
-frontend/node_modules/
+**/node_modules/
 
-# Environment files & secrets
+# Environment files & secrets (ALL .env variations)
+*.env
+*.env.*
 .env
+.env.*
 .env.local
+.env.development
 .env.production
-backend/.env
-backend/.env.local
-backend/.env.production
+.env.test
+backend/.env*
+frontend/.env*
+render.env
 
-# Logs
+# API Keys, Certificates & Tokens
+*.pem
+*.key
+*.crt
+*.pfx
+*.p12
+id_rsa
+id_rsa.pub
+
+# Build output & caches
+dist/
+build/
+.next/
+.cache/
+.npm/
+
+# Database data & dumps
+*.sqlite
+*.sqlite3
+*.db
+*.sql.bak
+scratch/
+
+# Logs & Runtime Data
 *.log
+logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# OS metadata & IDEs
+# OS & Editor Files
 .DS_Store
 Thumbs.db
+desktop.ini
 .vscode/
 .idea/
-
-# Database / temporary files
-*.sqlite
-*.db
-scratch/
+*.suo
+*.user
