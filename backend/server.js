@@ -59,7 +59,11 @@ app.get('/api/health', (req, res) => res.json({
   timestamp:new Date().toISOString()
 }));
 
-app.get('*', (req, res) => res.sendFile(path.join(__dirname, '../frontend/index.html')));
+app.get('/', (req, res) => res.json({
+  message: 'Bharapar SETU Backend API is running.',
+  frontendURL: 'https://bpmportal-frontend.vercel.app',
+  healthCheck: '/api/health'
+}));
 app.use((err, req, res, next) => { console.error(err.message); res.status(500).json({success:false,message:'Server error'}); });
 
 const PORT = process.env.PORT || 3000;
