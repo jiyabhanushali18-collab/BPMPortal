@@ -1,21 +1,28 @@
-// routes/dashboard.js
+// routes/dashboard.js — MongoDB / Mongoose Version
 const express = require('express');
 const router  = express.Router();
-const { sql, poolPromise } = require('../db');
+const { Member, FamilyMember, Application } = require('../models');
 
-router.get('/:memberID', async (req, res) => {
+router.get('/:memberId', async (req, res) => {
   try {
-    const pool = await poolPromise;
-    const id   = req.params.memberID;
-    const [member, fam, apps, recent] = await Promise.all([
-      pool.request().input('id', sql.Int, id).query(`SELECT MemberID,Name,Mobile,Role,FamilyID,Gender,Occupation,AnnualIncome,CreatedAt FROM Members WHERE MemberID=@id`),
-      pool.request().input('id', sql.Int, id).query(`SELECT COUNT(*) AS total, SUM(CASE WHEN Status='Earning' THEN 1 ELSE 0 END) AS earning, SUM(CASE WHEN Status='Studying' THEN 1 ELSE 0 END) AS studying, SUM(CASE WHEN Status='Dependent' THEN 1 ELSE 0 END) AS dependents FROM FamilyMembers WHERE MemberID=@id`),
-      pool.request().input('id', sql.Int, id).query(`SELECT COUNT(*) AS total, SUM(CASE WHEN Status='Pending' THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN Status='Approved' THEN 1 ELSE 0 END) AS approved FROM Applications WHERE MemberID=@id`),
-      pool.request().input('id', sql.Int, id).query(`SELECT TOP 3 AppID,AppType,StudentName,EligibilityTier,MaxLoanAmount,Status,SubmittedOn FROM Applications WHERE MemberID=@id ORDER BY SubmittedOn DESC`)
-    ]);
-    if (!member.recordset.length) return res.status(404).json({ success: false, message: 'Member not found' });
-    res.json({ success: true, member: member.recordset[0], family: fam.recordset[0], applications: apps.recordset[0], recentApplications: recent.recordset });
-  } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+    const memberId = parseInt(req.params.memberId);
+    const member = await Member.findOne({ MemberID: memberId }).select('-PasswordHash');
+    if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
+
+    const familyCount = await FamilyMember.countDocuments({ FamilyID: member.FamilyID });
+    const applicationCount = await Application.countDocuments({ MemberID: memberId });
+    const pendingCount = await Application.countDocuments({ MemberID: memberId, Status: { $in: ['Submitted', 'In Review'] } });
+
+    res.json({
+      success: true,
+      stats: {
+        familyMembersCount: familyCount,
+        applicationsCount: applicationCount,
+        pendingCount: pendingCount
+      },
+      member
+    });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
 module.exports = router;
