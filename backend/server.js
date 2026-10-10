@@ -10,7 +10,8 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(express.static(path.join(__dirname, '../frontend')));
+// Frontend is deployed separately on Vercel (https://bpmportal-frontend.vercel.app)
+// Do not serve frontend static HTML from backend to avoid duplicate frontend instances
 
 const loginLimiter = rateLimit({ windowMs:15*60*1000, max:20, message:{success:false,message:'Too many attempts. Try again in 15 minutes.'} });
 const regLimiter   = rateLimit({ windowMs:60*60*1000, max:10, message:{success:false,message:'Too many registrations. Try again in 1 hour.'} });
