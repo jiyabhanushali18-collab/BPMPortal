@@ -1,0 +1,60 @@
+// src/services/authService.js — Authentication services
+
+import { apiRequest } from './api';
+import { setStoredToken, setStoredUser, clearSession } from '../utils/storage';
+
+/**
+ * Authenticate with Google ID token credential
+ * @param {string} credential - JWT token provided by Google Identity Services
+ * @param {boolean} rememberMe - Whether to extend JWT expiry
+ */
+export async function loginWithGoogle(credential, rememberMe = true) {
+  const data = await apiRequest('/api/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ credential, rememberMe }),
+  });
+
+  if (data.success && data.token && data.user) {
+    setStoredToken(data.token);
+    setStoredUser(data.user);
+  }
+
+  return data;
+}
+
+/**
+ * Validate existing session token and fetch freshest user profile
+ */
+export async function fetchCurrentUser() {
+  const data = await apiRequest('/api/auth/me', {
+    method: 'GET',
+  });
+
+  if (data.success && data.user) {
+    setStoredUser(data.user);
+  }
+
+  return data.user;
+}
+
+/**
+ * Ping backend health status
+ */
+export async function checkServerHealth() {
+  try {
+    const data = await apiRequest('/api/health', {
+      method: 'GET',
+      timeout: 4000,
+    });
+    return { online: true, data };
+  } catch (err) {
+    return { online: false, error: err.message };
+  }
+}
+
+/**
+ * Perform logout and clear storage
+ */
+export function logout() {
+  clearSession();
+}

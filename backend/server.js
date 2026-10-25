@@ -13,9 +13,11 @@ app.use(express.urlencoded({ extended: true }));
 // Frontend is deployed separately on Vercel (https://bpmportal-frontend.vercel.app)
 // Do not serve frontend static HTML from backend to avoid duplicate frontend instances
 
-const loginLimiter = rateLimit({ windowMs:15*60*1000, max:20, message:{success:false,message:'Too many attempts. Try again in 15 minutes.'} });
-const regLimiter   = rateLimit({ windowMs:60*60*1000, max:10, message:{success:false,message:'Too many registrations. Try again in 1 hour.'} });
+const loginLimiter  = rateLimit({ windowMs:15*60*1000, max:20, message:{success:false,message:'Too many attempts. Try again in 15 minutes.'} });
+const googleLimiter = rateLimit({ windowMs:15*60*1000, max:40, message:{success:false,message:'Too many Google login attempts. Try again in 15 minutes.'} });
+const regLimiter    = rateLimit({ windowMs:60*60*1000, max:10, message:{success:false,message:'Too many registrations. Try again in 1 hour.'} });
 app.use('/api/auth/login',    loginLimiter);
+app.use('/api/auth/google',   googleLimiter);
 app.use('/api/auth/register', regLimiter);
 
 if (process.env.NODE_ENV !== 'production') {

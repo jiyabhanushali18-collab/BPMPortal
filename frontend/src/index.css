@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --brand-primary: #0f4c81;
+    --brand-accent: #d97706;
+  }
+
+  body {
+    @apply font-sans bg-slate-950 text-slate-100 min-h-screen antialiased;
+    background-image: 
+      radial-gradient(at 0% 0%, rgba(15, 76, 129, 0.22) 0px, transparent 55%),
+      radial-gradient(at 100% 100%, rgba(217, 119, 6, 0.12) 0px, transparent 50%),
+      radial-gradient(at 50% 50%, rgba(10, 52, 96, 0.18) 0px, transparent 70%);
+    background-attachment: fixed;
+  }
+
+  /* Custom subtle scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: rgba(15, 23, 42, 0.6);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.4);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.7);
+  }
+}
+
+@layer utilities {
+  .glass-panel {
+    @apply bg-slate-900/75 backdrop-blur-xl border border-slate-800/80 shadow-glass;
+  }
+  .glass-card {
+    @apply bg-slate-900/60 backdrop-blur-md border border-slate-800/60 shadow-lg hover:border-slate-700/80 transition-all duration-300;
+  }
+  .text-gradient-brand {
+    @apply bg-gradient-to-r from-sky-400 via-brand-300 to-amber-300 bg-clip-text text-transparent;
+  }
+}

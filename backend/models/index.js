@@ -21,8 +21,11 @@ async function getNextSequence(name) {
 const MemberSchema = new mongoose.Schema({
   MemberID: { type: Number, unique: true },
   Name: { type: String, required: true, trim: true },
-  Mobile: { type: String, required: true, unique: true, trim: true },
-  PasswordHash: { type: String, required: true },
+  Email: { type: String, default: '', trim: true, lowercase: true, index: true },
+  GoogleId: { type: String, default: '', index: true },
+  Avatar: { type: String, default: '' },
+  Mobile: { type: String, default: undefined, trim: true, sparse: true, unique: true },
+  PasswordHash: { type: String, default: '' },
   Role: { type: String, default: 'Member', enum: ['Member', 'Approver', 'Admin'] },
   FamilyID: { type: String, required: true },
   Gender: { type: String, default: '' },

@@ -1,0 +1,71 @@
+// src/services/api.js — Modern production fetch client
+
+import { getStoredToken, clearSession } from '../utils/storage';
+
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+/**
+ * Universal API fetch wrapper with token injection and structured error handling.
+ * @param {string} endpoint - API path (e.g. '/api/auth/google')
+ * @param {RequestInit} [options={}] - Fetch configuration
+ * @returns {Promise<any>}
+ */
+export async function apiRequest(endpoint, options = {}) {
+  const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint}`;
+  const token = getStoredToken();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
+
+  const controller = new AbortController();
+  const timeoutMs = options.timeout || 15000;
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      ...options,
+      headers,
+      signal: options.signal || controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+
+    // Auto-logout on 401 Unauthorized / expired token
+    if (response.status === 401 && endpoint !== '/api/auth/google' && endpoint !== '/api/auth/login') {
+      clearSession();
+      // Optional: notify or redirect if session is dead
+    }
+
+    let data;
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      data = await response.json();
+    } else {
+      const text = await response.text();
+      data = { success: response.ok, message: text };
+    }
+
+    if (!response.ok) {
+      const errorMsg = data?.message || `Request failed with status ${response.status}`;
+      const err = new Error(errorMsg);
+      err.status = response.status;
+      err.data = data;
+      throw err;
+    }
+
+    return data;
+  } catch (error) {
+    clearTimeout(timeoutId);
+
+    if (error.name === 'AbortError') {
+      throw new Error('Request timed out. Please check your network connection.');
+    }
+    if (error.message && error.message.includes('Failed to fetch')) {
+      throw new Error('Cannot connect to backend server. Ensure the server is running on port 3000.');
+    }
+    throw error;
+  }
+}
