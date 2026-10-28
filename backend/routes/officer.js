@@ -10,13 +10,22 @@ router.get('/applications', async (req, res) => {
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
+// Staff only (checked where this router is mounted).
 router.post('/applications/:id/review', async (req, res) => {
   try {
     const appId = parseInt(req.params.id);
-    const { action, remarks, approvedAmount, extraGrantAmt, extraGrantReason, officerName } = req.body;
+    const { action, remarks, approvedAmount, extraGrantAmt, extraGrantReason } = req.body;
+    const officerName = req.user.name;
+    if (Number.isNaN(appId) || !['approve', 'reject'].includes(action)) {
+      return res.status(400).json({ success: false, message: 'Invalid request' });
+    }
 
     const app = await Application.findOne({ AppID: appId });
     if (!app) return res.status(404).json({ success: false, message: 'Application not found' });
+    // Staff never act on their own family's application
+    if (app.FamilyID === req.user.familyId) {
+      return res.status(403).json({ success: false, message: 'You cannot review your own family\'s application.' });
+    }
 
     if (action === 'approve') {
       const step = app.CurrentStep;

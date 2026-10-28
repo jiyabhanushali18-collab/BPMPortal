@@ -1,0 +1,43 @@
+// middleware/auth.js — session checks shared by every protected route
+const jwt = require('jsonwebtoken');
+const { Member } = require('../models');
+
+const STAFF_ROLES = ['Approver', 'Admin'];
+const isStaff = (role) => STAFF_ROLES.includes(role);
+
+// Identity comes from the signed token only. Family and role are re-read from the
+// database, so nothing the browser sends can change who the caller is.
+async function verifyToken(req, res, next) {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ success: false, message: 'Please sign in.' });
+
+  let payload;
+  try {
+    payload = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return res.status(401).json({ success: false, message: 'Session expired. Please sign in again.' });
+  }
+
+  try {
+    const member = await Member.findOne({ MemberID: payload.memberID }).select('MemberID Name FamilyID Role');
+    if (!member) return res.status(401).json({ success: false, message: 'Please sign in again.' });
+    req.user = {
+      memberID: member.MemberID,
+      name: member.Name,
+      familyId: member.FamilyID,
+      role: member.Role || 'Member',
+    };
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+function requireStaff(req, res, next) {
+  if (!isStaff(req.user?.role)) {
+    return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+  }
+  next();
+}
+
+module.exports = { verifyToken, requireStaff, isStaff };
