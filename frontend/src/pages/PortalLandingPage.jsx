@@ -1,222 +1,187 @@
-// src/pages/PortalLandingPage.jsx — Authenticated Portal Hub
+// src/pages/PortalLandingPage.jsx — Member Dashboard
 
+import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { fetchFamilyMembers } from '../services/familyService';
+import { fetchMemberApplications } from '../services/applicationService';
 import { Card, CardHeader, CardBody } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
-import { 
-  ArrowRight, 
-  CheckCircle, 
-  FileText, 
-  Users, 
-  Building2, 
-  ShieldCheck, 
-  LogOut,
-  Sparkles
-} from 'lucide-react';
+import { getInitials } from '../utils/family';
+import { ApplicationProgress } from '../components/applications/ApplicationProgress';
+import { statusVariant, statusLabel, formatAmount } from '../utils/applications';
+import { GraduationCap, ArrowRight } from 'lucide-react';
 
-export function PortalLandingPage() {
-  const { user, logout } = useAuth();
+export function PortalLandingPage({ onNavigateTab }) {
+  const { user } = useAuth();
+  const [members, setMembers] = useState(null);
+  const [apps, setApps] = useState(null);
 
-  const handleLaunchPortal = () => {
-    // Navigate directly to the legacy portal application
-    window.location.href = '/portal.html';
-  };
+  useEffect(() => {
+    let isMounted = true;
+    async function loadStats() {
+      if (user?.FamilyID) {
+        try {
+          const data = await fetchFamilyMembers(user.FamilyID);
+          if (isMounted) setMembers(data);
+        } catch (err) {
+          console.warn('Could not load family members:', err.message);
+        }
+      }
+      if (user?.MemberID) {
+        try {
+          const data = await fetchMemberApplications(user.MemberID);
+          if (isMounted) setApps(data);
+        } catch (err) {
+          console.warn('Could not load applications:', err.message);
+        }
+      }
+    }
+    loadStats();
+    return () => { isMounted = false; };
+  }, [user]);
 
   if (!user) return null;
 
-  const role = (user.Role || 'Member').toLowerCase();
-  const roleVariant = role === 'admin' ? 'admin' : role === 'approver' ? 'approver' : 'member';
+  const go = (tab) => onNavigateTab && onNavigateTab(tab);
+  const firstName = (user.Name || 'Member').split(' ')[0];
+
+  const latestApp = apps?.length
+    ? [...apps].sort((a, b) => new Date(b.SubmittedDate || 0) - new Date(a.SubmittedDate || 0))[0]
+    : null;
+
+  // Only one suggestion at a time, and only while something is left to do
+  const nextStep =
+    members && members.length === 0
+      ? { text: 'Add your family members to get started.', action: 'Add family', tab: 'family' }
+      : null;
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-4 py-8 sm:py-12 animate-fade-in flex flex-col gap-6">
-      {/* Welcome Banner Card */}
-      <Card glass glow className="border-slate-700/60 p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            {user.Avatar ? (
-              <img
-                src={user.Avatar}
-                alt={user.Name}
-                className="w-16 h-16 rounded-2xl border-2 border-brand-400/50 object-cover shadow-glow"
-              />
-            ) : (
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 border-2 border-brand-400/50 flex items-center justify-center text-2xl font-bold font-display text-white shadow-glow">
-                {user.Name ? user.Name.charAt(0).toUpperCase() : 'M'}
-              </div>
-            )}
-
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <h1 className="text-2xl font-bold font-display text-white">
-                  Welcome, {user.Name}!
-                </h1>
-                <Badge variant={roleVariant}>{user.Role || 'Member'}</Badge>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-300">
-                Logged in via Google OAuth • {user.Email || 'No email associated'}
+    <div className="w-full animate-fade-in">
+      {/* Greeting */}
+      <section className="bg-brand-950 border-b border-brand-900">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div>
+            {/* <h1> on the login page lives in Header; h2 is correct here */}
+            <h2 className="text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">
+              Namaste, {firstName}
+            </h2>
+            {user.FamilyID && (
+              <p className="mt-2 text-sm text-slate-400">
+                Family ID <span className="font-medium text-slate-200 tabular-nums">{user.FamilyID}</span>
               </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 w-full sm:w-auto">
-            <Button
-              variant="primary"
-              size="lg"
-              onClick={handleLaunchPortal}
-              icon={ArrowRight}
-              className="flex-1 sm:flex-initial shadow-glow"
-            >
-              Enter Full Portal
-            </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              onClick={logout}
-              icon={LogOut}
-              className="hover:border-rose-500 hover:text-rose-300"
-            >
-              Sign Out
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      {/* Member Details & Organization Info */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Profile Card */}
-        <Card glass className="md:col-span-1">
-          <CardHeader className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-brand-400" />
-            <h3 className="font-semibold text-sm text-white">Member Credentials</h3>
-          </CardHeader>
-          <CardBody className="flex flex-col gap-3 text-xs">
-            <div>
-              <span className="text-slate-400 block text-[11px] uppercase tracking-wider font-medium">Member ID</span>
-              <span className="text-white font-mono text-sm font-semibold">{user.MemberID || '1001'}</span>
-            </div>
-            <div>
-              <span className="text-slate-400 block text-[11px] uppercase tracking-wider font-medium">Family ID</span>
-              <span className="text-brand-300 font-mono text-sm font-semibold">{user.FamilyID || 'FAM-DEFAULT'}</span>
-            </div>
-            <div>
-              <span className="text-slate-400 block text-[11px] uppercase tracking-wider font-medium">Preferred Language</span>
-              <span className="text-slate-200 capitalize">{user.PreferredLanguage || 'English (en)'}</span>
-            </div>
-            {user.Mobile && (
-              <div>
-                <span className="text-slate-400 block text-[11px] uppercase tracking-wider font-medium">Mobile Number</span>
-                <span className="text-slate-200 font-mono">{user.Mobile}</span>
-              </div>
             )}
-          </CardBody>
-        </Card>
+          </div>
+          <Button variant="primary" icon={GraduationCap} onClick={() => go('applications')} className="self-start sm:self-auto">
+            Apply for support
+          </Button>
+        </div>
+      </section>
 
-        {/* BPM Trust Affiliation */}
-        <Card glass className="md:col-span-2">
-          <CardHeader className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-amber-400" />
-            <h3 className="font-semibold text-sm text-white">Community & Organization Status</h3>
-          </CardHeader>
-          <CardBody className="flex flex-col justify-between h-[calc(100%-57px)] gap-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-3.5 rounded-xl bg-slate-950/40 border border-slate-800">
-                <span className="text-[11px] text-slate-400 uppercase tracking-wider font-medium block mb-1">
-                  BPM Mandal Membership
-                </span>
-                <div className="flex items-center gap-2">
-                  <CheckCircle className={`w-4 h-4 ${user.IsBPMMember ? 'text-emerald-400' : 'text-slate-500'}`} />
-                  <span className="text-sm font-semibold text-white">
-                    {user.IsBPMMember ? 'Active BPM Member' : 'General Community Member'}
-                  </span>
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+        {nextStep && (
+          <div className="rounded-xl glass-panel px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-sm text-slate-200">{nextStep.text}</p>
+            <Button variant="primary" size="sm" onClick={() => go(nextStep.tab)} className="self-start sm:self-auto">
+              {nextStep.action}
+            </Button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Latest application */}
+          <Card glass className="rounded-xl lg:col-span-2 flex flex-col">
+            <CardHeader className="px-6 py-4 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">Latest application</h3>
+              <button
+                type="button"
+                onClick={() => go('applications')}
+                className="text-sm font-medium text-brand-400 hover:text-brand-300 inline-flex items-center gap-1 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              >
+                View all <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </CardHeader>
+            <CardBody className="px-6 py-6 flex-1">
+              {latestApp ? (
+                <div className="flex flex-col gap-6">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-lg font-semibold text-white">
+                        {latestApp.Category}{latestApp.CourseName ? ` — ${latestApp.CourseName}` : ''}
+                      </p>
+                      <p className="text-sm text-slate-400 truncate">
+                        For {latestApp.ApplicantName}
+                        {latestApp.AppUID && <> · <span className="tabular-nums">{latestApp.AppUID}</span></>}
+                      </p>
+                    </div>
+                    <div className="text-right flex-shrink-0 flex flex-col items-end gap-1.5">
+                      {formatAmount(latestApp.AmountRequested) && (
+                        <span className="text-lg font-semibold text-white tabular-nums">
+                          {formatAmount(latestApp.AmountRequested)}
+                        </span>
+                      )}
+                      <Badge variant={statusVariant(latestApp.Status)} size="sm">{statusLabel(latestApp.Status)}</Badge>
+                    </div>
+                  </div>
+
+                  <ApplicationProgress app={latestApp} />
                 </div>
-              </div>
+              ) : (
+                <div className="h-full flex flex-col items-start justify-center gap-3">
+                  <p className="text-base font-medium text-white">
+                    {apps ? 'No applications yet' : 'Applications will appear here'}
+                  </p>
+                  <p className="text-sm text-slate-400 max-w-sm">
+                    Interest-free education loans and merit scholarships are available under Policy 2023–24.
+                  </p>
+                  <Button variant="secondary" size="sm" onClick={() => go('applications')} className="mt-1">
+                    Start an application
+                  </Button>
+                </div>
+              )}
+            </CardBody>
+          </Card>
 
-              <div className="p-3.5 rounded-xl bg-slate-950/40 border border-slate-800">
-                <span className="text-[11px] text-slate-400 uppercase tracking-wider font-medium block mb-1">
-                  Department & Role
-                </span>
-                <span className="text-sm font-semibold text-white">
-                  {user.BPMDept || user.BPMPosition ? `${user.BPMDept || ''} ${user.BPMPosition ? `(${user.BPMPosition})` : ''}` : 'General Welfare Beneficiary'}
-                </span>
-              </div>
-            </div>
-
-            {/* Migration Phase Notice */}
-            <div className="p-3.5 rounded-xl bg-brand-950/40 border border-brand-800/60 text-xs text-brand-200 flex items-start gap-3">
-              <Sparkles className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+          {/* Family */}
+          <Card glass className="rounded-xl flex flex-col">
+            <CardHeader className="px-6 py-4 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">Your family</h3>
+              <button
+                type="button"
+                onClick={() => go('family')}
+                className="text-sm font-medium text-brand-400 hover:text-brand-300 inline-flex items-center gap-1 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              >
+                Manage <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </CardHeader>
+            <CardBody className="px-6 py-6 flex-1 flex flex-col justify-between gap-6">
               <div>
-                <span className="font-semibold text-brand-100 block mb-0.5">Phase 1: React + Google OAuth Migration Active</span>
-                <p className="text-slate-300 leading-relaxed">
-                  Your session is authenticated via Google Identity Services and linked with the backend. Click &quot;Enter Full Portal&quot; to manage your family tree, file scholarship forms, or approve pending loan applications.
-                </p>
+                <span className="text-4xl font-bold font-display text-white tabular-nums">{members ? members.length : '—'}</span>
+                <span className="ml-2 text-sm text-slate-400">
+                  {members?.length === 1 ? 'member registered' : 'members registered'}
+                </span>
               </div>
-            </div>
-          </CardBody>
-        </Card>
-      </div>
-
-      {/* Feature Navigation Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <button
-          onClick={handleLaunchPortal}
-          className="p-5 rounded-2xl glass-card text-left flex flex-col justify-between group cursor-pointer"
-        >
-          <div>
-            <div className="w-10 h-10 rounded-xl bg-sky-950/60 border border-sky-800/60 flex items-center justify-center text-sky-400 mb-3 group-hover:scale-110 transition-transform">
-              <Users className="w-5 h-5" />
-            </div>
-            <h4 className="font-semibold text-sm text-white group-hover:text-sky-300 transition-colors">
-              Family Tree Registry
-            </h4>
-            <p className="text-xs text-slate-400 mt-1">
-              Add family members, verify blood groups, and manage dependents.
-            </p>
-          </div>
-          <span className="text-xs text-sky-400 font-medium inline-flex items-center gap-1 mt-4">
-            Open Family Tree →
-          </span>
-        </button>
-
-        <button
-          onClick={handleLaunchPortal}
-          className="p-5 rounded-2xl glass-card text-left flex flex-col justify-between group cursor-pointer"
-        >
-          <div>
-            <div className="w-10 h-10 rounded-xl bg-amber-950/60 border border-amber-800/60 flex items-center justify-center text-amber-400 mb-3 group-hover:scale-110 transition-transform">
-              <FileText className="w-5 h-5" />
-            </div>
-            <h4 className="font-semibold text-sm text-white group-hover:text-amber-300 transition-colors">
-              Education & Loans
-            </h4>
-            <p className="text-xs text-slate-400 mt-1">
-              Submit scholarship applications and track 4-step workflow approvals.
-            </p>
-          </div>
-          <span className="text-xs text-amber-400 font-medium inline-flex items-center gap-1 mt-4">
-            View Applications →
-          </span>
-        </button>
-
-        <button
-          onClick={handleLaunchPortal}
-          className="p-5 rounded-2xl glass-card text-left flex flex-col justify-between group cursor-pointer"
-        >
-          <div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-950/60 border border-emerald-800/60 flex items-center justify-center text-emerald-400 mb-3 group-hover:scale-110 transition-transform">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <h4 className="font-semibold text-sm text-white group-hover:text-emerald-300 transition-colors">
-              Policy & Eligibility
-            </h4>
-            <p className="text-xs text-slate-400 mt-1">
-              Rule 2023-24 eligibility engine and approval workflow metrics.
-            </p>
-          </div>
-          <span className="text-xs text-emerald-400 font-medium inline-flex items-center gap-1 mt-4">
-            Check Eligibility →
-          </span>
-        </button>
+              {members?.length > 0 && (
+                <div className="flex -space-x-2" aria-label={members.map((m) => m.Name).join(', ')}>
+                  {members.slice(0, 5).map((m) => (
+                    <span
+                      key={m.FamilyMemberID || m._id || m.Name}
+                      title={m.Name}
+                      className="w-10 h-10 rounded-full bg-brand-900 text-brand-200 ring-2 ring-slate-900 flex items-center justify-center text-xs font-semibold"
+                    >
+                      {getInitials(m.Name)}
+                    </span>
+                  ))}
+                  {members.length > 5 && (
+                    <span className="w-10 h-10 rounded-full bg-slate-800 text-slate-300 ring-2 ring-slate-900 flex items-center justify-center text-xs font-semibold">
+                      +{members.length - 5}
+                    </span>
+                  )}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        </div>
       </div>
     </div>
   );
