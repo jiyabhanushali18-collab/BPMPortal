@@ -1,84 +1,114 @@
-// src/components/layout/Navbar.jsx
+// src/components/layout/Navbar.jsx — Main Navigation Header
 
 import { useAuth } from '../../hooks/useAuth';
-import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
-import { LogOut, User as UserIcon } from 'lucide-react';
+import { ThemeToggle } from '../common/ThemeToggle';
+import {
+  LogOut,
+  User as UserIcon,
+} from 'lucide-react';
 
-export function Navbar({ className = '' }) {
+export function Navbar({ activeTab = 'home', onTabChange, className = '' }) {
   const { user, logout } = useAuth();
 
-  const getRoleVariant = (role) => {
-    const r = (role || '').toLowerCase();
-    if (r === 'admin') return 'admin';
-    if (r === 'approver') return 'approver';
-    return 'member';
-  };
+  const navItems = [
+    { id: 'home',         label: 'Dashboard' },
+    { id: 'family',       label: 'Family Hub' },
+    { id: 'applications', label: 'Applications' },
+  ];
 
   return (
-    <nav className={`w-full bg-slate-900/80 backdrop-blur-md border-b border-slate-800 px-4 sm:px-8 py-3.5 flex items-center justify-between ${className}`}>
-      {/* Brand left */}
-      <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-full bg-brand-700 border border-brand-500/50 flex items-center justify-center p-0.5 overflow-hidden shadow-sm">
-          <img
-            src="/LOGO.png"
-            alt="Logo"
-            className="w-full h-full object-contain"
-            onError={(e) => { e.currentTarget.style.display = 'none'; }}
-          />
-        </div>
-        <div>
-          <span className="font-extrabold font-display text-white text-base tracking-tight">
-            Bharapar <span className="text-gradient-brand">SETU</span>
+    <nav
+      className={`w-full bg-ink-700 dark:bg-ink-900 border-b border-ink-accent-500/60 ${className}`}
+      aria-label="Primary navigation"
+    >
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-auto sm:h-16 py-3 sm:py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        {/* Brand */}
+        <button
+          onClick={() => onTabChange && onTabChange('home')}
+          aria-label="Go to dashboard — Bharapar SETU home"
+          className="flex items-center gap-2.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300 rounded-lg"
+        >
+          <div className="w-9 h-9 rounded-full bg-on-brand flex items-center justify-center p-0.5 overflow-hidden">
+            <img
+              src="/LOGO.png"
+              alt="Bharapar SETU — Shree Bharapar Pragati Mandal"
+              width={32}
+              height={32}
+              className="w-full h-full object-contain"
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            />
+          </div>
+          <span className="font-bold font-display text-on-brand text-lg tracking-tight">
+            Bharapar <span className="text-ink-accent-400">SETU</span>
           </span>
-          <span className="text-[10px] text-slate-400 block font-medium">
-            Family Welfare Portal
-          </span>
+        </button>
+
+        {/* Navigation links */}
+        <div
+          className="flex items-center gap-1 order-3 sm:order-2 w-full sm:w-auto sm:flex-1 sm:ml-4"
+          role="list"
+        >
+          {navItems.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                role="listitem"
+                onClick={() => onTabChange && onTabChange(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-150 cursor-pointer
+                  focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300
+                  ${isActive
+                    ? 'bg-on-brand/15 text-on-brand'
+                    : 'text-ink-100 hover:text-on-brand hover:bg-on-brand/10'
+                  }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </div>
-      </div>
 
-      {/* User profile right */}
-      {user && (
-        <div className="flex items-center gap-3 sm:gap-4">
-          <div className="flex items-center gap-2.5 text-right">
-            <div className="hidden sm:block">
-              <div className="text-xs font-bold text-slate-100 flex items-center justify-end gap-1.5">
-                <span>{user.Name || 'Member'}</span>
-                <Badge variant={getRoleVariant(user.Role)} size="sm">
-                  {user.Role || 'Member'}
-                </Badge>
-              </div>
-              <div className="text-[11px] text-slate-400 font-mono">
-                {user.Email || `ID: ${user.MemberID}`}
-              </div>
-            </div>
+        {/* User */}
+        {user && (
+          <div className="flex items-center gap-2 sm:gap-3 order-2 sm:order-3">
+            <span className="hidden md:block text-sm font-medium text-ink-50 truncate max-w-[160px]">
+              {user.Name || 'Member'}
+            </span>
 
-            {/* Avatar */}
             {user.Avatar ? (
               <img
                 src={user.Avatar}
-                alt={user.Name}
-                className="w-9 h-9 rounded-full border border-slate-700 object-cover shadow-sm"
+                alt={`${user.Name || 'User'} profile picture`}
+                width={32}
+                height={32}
+                className="w-8 h-8 rounded-full object-cover ring-2 ring-on-brand/25"
+                loading="lazy"
               />
             ) : (
-              <div className="w-9 h-9 rounded-full bg-brand-800 border border-brand-600 flex items-center justify-center text-xs font-bold text-white shadow-sm">
-                {user.Name ? user.Name.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4" />}
+              <div
+                className="w-8 h-8 rounded-full bg-ink-accent-400 flex items-center justify-center text-xs font-bold text-ink-950"
+                aria-hidden="true"
+              >
+                {user.Name ? user.Name.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4" aria-hidden="true" />}
               </div>
             )}
-          </div>
 
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={logout}
-            icon={LogOut}
-            title="Sign Out"
-            className="text-slate-300 hover:text-rose-300 hover:bg-rose-950/30"
-          >
-            <span className="hidden sm:inline">Sign Out</span>
-          </Button>
-        </div>
-      )}
+            <ThemeToggle onInk />
+
+            <Button
+              variant="onInk"
+              size="sm"
+              onClick={logout}
+              icon={LogOut}
+              aria-label="Sign out of Bharapar SETU"
+            >
+              <span className="hidden sm:inline">Sign out</span>
+            </Button>
+          </div>
+        )}
+      </div>
     </nav>
   );
 }

@@ -3,19 +3,45 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/png" href="/LOGO.png" />
-    <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#0f4c81" />
+    <meta name="theme-color" content="__THEME_COLOR_LIGHT__" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="__THEME_COLOR_DARK__" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="KutumbSeva — Family welfare portal for Shree Bharapar Pragati Mandal. Apply for education loans, scholarships, and manage your family census."
+    />
     <title>Bharapar SETU — Shree Bharapar Pragati Mandal</title>
-    <!-- Modern Google Typography: Outfit & Plus Jakarta Sans -->
+    <link rel="icon" type="image/png" href="/LOGO.png" />
+    <!-- Colors are injected from src/index.css by the theme-tokens plugin (vite.config.js) -->
+    <link rel="manifest" href="/manifest.json" vite-ignore />
+
+    <!-- Google Fonts — preconnect first to avoid render-blocking -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <!-- Apply saved / system theme before first paint (no flash) -->
+    <script>
+      (function () {
+        var t;
+        try { t = localStorage.getItem('bpm-theme'); } catch (e) {}
+        if (t !== 'light' && t !== 'dark') {
+          t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
+  <body class="bg-slate-950 text-slate-100 antialiased min-h-screen ">
+    <!-- Skip-to-content: accessibility requirement (heading hierarchy + keyboard nav) -->
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[9999] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-brand-600 focus:text-on-brand focus:font-semibold focus:shadow-lg"
+    >
+      Skip to main content
+    </a>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

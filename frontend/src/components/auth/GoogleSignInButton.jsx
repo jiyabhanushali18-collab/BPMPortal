@@ -49,13 +49,13 @@ export function GoogleSignInButton({ onSuccess, className = '' }) {
         </div>
       ) : isPlaceholderClientId ? (
         <div className="w-full flex flex-col gap-3">
-          <div className="w-full p-4 rounded-xl bg-amber-950/40 border border-amber-800/60 text-amber-200 text-xs leading-relaxed">
-            <div className="flex items-center gap-2 font-semibold text-amber-300 mb-1.5">
-              <Info className="w-4 h-4 text-amber-400 flex-shrink-0" />
+          <div className="w-full p-4 rounded-xl bg-warning-950/40 border border-warning-800/60 text-warning-200 text-xs leading-relaxed">
+            <div className="flex items-center gap-2 font-semibold text-warning-300 mb-1.5">
+              <Info className="w-4 h-4 text-warning-400 flex-shrink-0" />
               <span>Google Client ID Configuration Required</span>
             </div>
             <p className="opacity-90">
-              Add your Google OAuth Client ID in <code className="bg-amber-900/60 px-1.5 py-0.5 rounded text-amber-200 font-mono text-[11px]">frontend/.env</code> (<code className="font-mono text-[11px]">VITE_GOOGLE_CLIENT_ID</code>) and <code className="bg-amber-900/60 px-1.5 py-0.5 rounded text-amber-200 font-mono text-[11px]">backend/.env</code> to activate live Google authentication.
+              Add your Google OAuth Client ID in <code className="bg-warning-900/60 px-1.5 py-0.5 rounded text-warning-200 font-mono text-[11px]">frontend/.env</code> (<code className="font-mono text-[11px]">VITE_GOOGLE_CLIENT_ID</code>) and <code className="bg-warning-900/60 px-1.5 py-0.5 rounded text-warning-200 font-mono text-[11px]">backend/.env</code> to activate live Google authentication.
             </p>
           </div>
         </div>
@@ -65,7 +65,7 @@ export function GoogleSignInButton({ onSuccess, className = '' }) {
             onSuccess={handleGoogleSuccess}
             onError={handleGoogleError}
             useOneTap={false}
-            theme="filled_blue"
+            theme="outline"
             size="large"
             text="signin_with"
             shape="rectangular"
@@ -76,7 +76,7 @@ export function GoogleSignInButton({ onSuccess, className = '' }) {
       )}
 
       <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 select-none">
-        <ShieldCheck className="w-4 h-4 text-emerald-400" />
+        <ShieldCheck className="w-4 h-4 text-success-400" />
         <span>Authenticated directly via Google Identity Services</span>
       </div>
     </div>

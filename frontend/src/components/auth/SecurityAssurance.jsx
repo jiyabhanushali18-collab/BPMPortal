@@ -28,9 +28,9 @@ export function SecurityAssurance({ className = '' }) {
         return (
           <div
             key={idx}
-            className="flex items-center gap-3 p-3 rounded-xl bg-slate-900/40 border border-slate-800/60 backdrop-blur-sm"
+            className="flex items-center gap-3 p-3 rounded-xl bg-slate-900/40 border border-slate-800/60"
           >
-            <div className="w-8 h-8 rounded-lg bg-brand-900/50 border border-brand-700/50 flex items-center justify-center flex-shrink-0 text-brand-300">
+            <div className="w-8 h-8 rounded-lg bg-brand-950 border border-brand-800 text-brand-300 flex items-center justify-center flex-shrink-0">
               <Icon className="w-4 h-4" />
             </div>
             <div className="min-w-0">

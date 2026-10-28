@@ -4,7 +4,7 @@ export function Spinner({ size = 'md', className = '' }) {
   const sizeMap = {
     sm: 'w-4 h-4 border-2',
     md: 'w-5 h-5 border-2',
-    lg: 'w-8 h-8 border-3',
+    lg: 'w-8 h-8 border-[3px]',
     xl: 'w-12 h-12 border-4',
   };
 
@@ -14,7 +14,8 @@ export function Spinner({ size = 'md', className = '' }) {
       role="status"
       aria-label="Loading"
     >
-      <span className="sr-only">Loading...</span>
+      {/* Typography: use … not ... */}
+      <span className="sr-only">Loading…</span>
     </div>
   );
 }

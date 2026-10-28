@@ -2,23 +2,20 @@
 
 import { Header } from './Header';
 import { Footer } from './Footer';
+import { ThemeToggle } from '../common/ThemeToggle';
 
 export function AuthLayout({ children }) {
   return (
     <div className="relative min-h-screen flex flex-col justify-between overflow-x-hidden p-4 sm:p-6 lg:p-8">
-      {/* Background visual effects */}
-      <div 
-        className="pointer-events-none absolute inset-0 opacity-[0.03]"
-        style={{
-          backgroundImage: `
-            linear-gradient(to right, #ffffff 1px, transparent 1px),
-            linear-gradient(to bottom, #ffffff 1px, transparent 1px)
-          `,
-          backgroundSize: '40px 40px',
-        }}
+      {/* Solid brand band behind the logo + title */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-[400px] sm:h-[440px] bg-ink-900 dark:bg-ink-950 border-b border-on-brand/10"
+        aria-hidden="true"
       />
-      <div className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] h-[450px] bg-brand-600/15 rounded-full blur-[120px]" />
-      <div className="pointer-events-none absolute bottom-10 right-10 w-[400px] h-[300px] bg-amber-600/10 rounded-full blur-[100px]" />
+
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20">
+        <ThemeToggle onInk />
+      </div>
 
       {/* Top Header */}
       <div className="relative z-10 w-full pt-4 sm:pt-8 pb-4">
