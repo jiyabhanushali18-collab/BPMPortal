@@ -1,2 +1,73 @@
-# BPMPortal
-BPMPortal
+# Bharapar SETU
+
+Online office for Shree Bharapar Pragati Mandal. Families register their household and apply for education scholarships and loans; the trust reviews, decides and pays.
+
+- What to build: [MASTER_SPEC.md](MASTER_SPEC.md)
+- What to do next: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
+- Rules for Claude Code: [CLAUDE.md](CLAUDE.md)
+
+## What it is made of
+| Part | Technology | Hosted on |
+|---|---|---|
+| Frontend (`frontend/`) | React, Vite, Tailwind CSS | Vercel |
+| Backend (`backend/`) | Node.js, Express, MongoDB (Mongoose) | Render |
+| Sign-in | Google account, then a session token | — |
+
+## Run it on your computer
+You need Node.js 18 or newer, a MongoDB database (a free MongoDB Atlas database or a local one), and a Google OAuth client ID.
+
+### 1. Backend
+```
+cd backend
+npm install
+copy .env.example .env      (macOS/Linux: cp .env.example .env)
+```
+Fill in `backend/.env`:
+
+| Setting | What to put |
+|---|---|
+| `MONGODB_URI` | Your MongoDB connection string |
+| `JWT_SECRET` | A long random text, **at least 32 characters**. The server will not start without it |
+| `GOOGLE_CLIENT_ID` | From Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web). Add `http://localhost:5173` as an authorised origin |
+| `CORS_ORIGINS` | Websites allowed to call the API, comma separated. Include `http://localhost:5173` for local work and your Vercel address for production |
+| `PORT`, `NODE_ENV` | Optional. Defaults to 3000 |
+| `SMTP_*`, `FROM_EMAIL` | Only needed once email is used |
+
+Then start it:
+```
+npm run dev
+```
+Check `http://localhost:3000/api/health` shows "running".
+
+### 2. Frontend
+```
+cd frontend
+npm install
+copy .env.example .env
+```
+Fill in `frontend/.env`:
+
+| Setting | What to put |
+|---|---|
+| `VITE_GOOGLE_CLIENT_ID` | The same Google client ID |
+| `VITE_API_BASE_URL` | Leave empty locally (Vite forwards `/api` to port 3000). Set to the Render address in production |
+
+Then start it:
+```
+npm run dev
+```
+Open `http://localhost:5173` and sign in with Google.
+
+## Checks
+- Backend tests: `cd backend && npm test` (no database needed)
+- Frontend: `cd frontend && npm run lint` and `npm run build`
+
+## Giving someone a staff role
+Staff roles are not self-service yet. In the database, set the person's `Role` to `Approver` or `Admin`. An Administrator screen comes later (see the plan).
+
+## Changing colours
+Edit **only** `frontend/src/index.css`. The whole portal, the browser theme colour and the app manifest follow it.
+
+## Deploying
+- Backend on Render: start command `npm start`, with the same settings as `.env` added as environment variables. Set `CORS_ORIGINS` to the real frontend address.
+- Frontend on Vercel: root folder `frontend`, with `VITE_GOOGLE_CLIENT_ID` and `VITE_API_BASE_URL` set.

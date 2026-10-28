@@ -1,0 +1,760 @@
+# Bharapar SETU — Master Specification
+
+> **Services for Education, Tracking & Upliftment**
+> Shree Bharapar Pragati Mandal (Regd.)
+>
+> Version 0.3 (draft) · Last updated 2026-10-28
+
+This document is the single source of truth for **what** Bharapar SETU must do. Every feature, screen and rule built for the portal must trace back to a section here. Development rules (how to code it) live in `CLAUDE.md`; deeper detail lives in `docs/`.
+
+---
+
+## 0. How to read this document
+
+Every requirement carries one of three tags:
+
+| Tag | Meaning | What a developer (or Claude Code) may do |
+|---|---|---|
+| **[CONFIRMED]** | Agreed by the project owner / Mandal | Build it exactly as written |
+| **[PROPOSED]** | Recommended, not yet signed off | Build it so it is easy to change; flag it in the plan |
+| **[UNDECIDED]** | Waiting on a Mandal decision | **Do not build business logic for it.** Make it configurable or leave a clear placeholder, and list it in the plan's open questions |
+
+Rules:
+- Never invent a business rule that is not in this document. If something is missing, ask.
+- When a decision is made, change its tag here first, then build.
+- Rule IDs (R1, R2…) are permanent. Retire a rule by marking it **[RETIRED]**, never by reusing its number.
+
+### 0.1 On hold (do not build until the owner reopens them)
+
+| Item | Where | What it means for developers |
+|---|---|---|
+| **Mandal membership** | R15, Rule 1, Q18, §14.2 | Do not build the membership check, the "Household & membership checks" screen, or Rule 1 enforcement. Keep a place for "member since" on the household so it can be added later without rework. Rule 1 shows as "to be checked by the office". |
+| **Loan offer / accept or decline** | R26, "Offer made", "Offer declined", Q19 | Do not build the offer step. Build statuses so new ones can be added later. Until reopened, a loan decision goes straight to Approved. |
+| **Approval authority** | §8, Q1 | Build the configurable threshold only. |
+
+**Reminder:** the owner asked to be reminded about *membership* and *loan offers* later.
+
+---
+
+## 1. Product overview
+
+### 1.1 Purpose [CONFIRMED]
+Bharapar SETU is an online office for the Mandal's family welfare work. Families register their household and apply for education support. The trust reviews, decides and pays, all in one place. It replaces paper forms, registers and phone calls with a clear, trackable and fair process.
+
+### 1.2 Problems it solves
+- Families don't know what they are eligible for or which documents to bring.
+- Paper applications get delayed, lost or forgotten.
+- Families can't see where their application stands without phoning someone.
+- The committee has no single view of what is pending, approved or paid.
+- Community records are scattered and out of date.
+
+### 1.3 Goals
+1. **Clarity:** families know what they qualify for before applying.
+2. **Speed:** applications move through defined stages with deadlines.
+3. **Fairness:** every application is judged by the same rulebook, and every decision has a recorded reason.
+4. **Transparency:** families can track their application at every step.
+5. **Accountability:** every action records who did it and when.
+6. **Insight:** trustees see the full picture for budgets and policy.
+7. **Privacy:** each family's information is seen only by those who need it.
+
+### 1.4 Success measures [PROPOSED]
+- All applications are filed and tracked online.
+- Every decision has a recorded reason and actor.
+- Median time from submission to decision is within the total of the stage deadlines (see R30).
+- No family can see another family's data (verified by tests).
+
+### 1.5 Scope
+
+**First release** [PROPOSED]
+- Google sign-in, household registry, education applications (scholarship and loan), eligibility check, document upload, staff review workflow, decisions, loan offer acceptance, payment recording, the **notification service** (§12), official letters, basic trustee dashboard.
+
+**Next phase** [CONFIRMED]
+- **DigiLocker** integration.
+- **WhatsApp notifications.** The first release builds the notification service so WhatsApp can be plugged in without rework.
+- **Mobile-number sign-in with OTP.**
+
+**Later** [PROPOSED]
+- Direct bank payment, loan repayment tracking, year-on-year analytics.
+
+**Out of scope** [PROPOSED]
+- Online payment collection from families (the portal records payments; it does not move money in the first release).
+- Medical and general welfare applications. The data model allows these categories, but they are not built until the Mandal defines their rules. [UNDECIDED]
+- Social features, messaging between families, public profiles.
+
+---
+
+## 2. Users and roles
+
+### 2.1 Roles [PROPOSED]
+
+| Role | Who | Comes to… |
+|---|---|---|
+| **Family member** | Any person in a registered household who signs in | Manage the household, apply, track, respond to loan offers. Every family member has the same powers. |
+| **Verifier (office staff)** | Mandal office volunteer | Check households, membership and documents; return applications for corrections |
+| **Committee member** | Education committee | Evaluate applications, decide or recommend amounts |
+| **Trustee / Treasurer** | Senior trustee who also handles the accounts (one role, §2.2) | Give final approval where required (§8), record and release payments, oversight reports |
+| **Administrator** | Portal manager | Assign roles, set the yearly policy and budget |
+
+- A person can hold more than one staff role. A staff member can also be a family member in their own household.
+- The **family head** is not a separate role. It is a label given to the oldest member (§4.4) and carries no extra powers.
+
+### 2.2 Trustee / Treasurer [CONFIRMED]
+The Trustee and the Treasurer are **the same person**, so they are **one role: Trustee / Treasurer**.
+- In this document, "trustee" means this role at the **approval** stage, and "treasurer" means this role at the **payment** stage.
+- If more than one person holds the role, any of them may act. The audit log records who did.
+- Because one role both approves large amounts and releases payment, there is no built-in second person between those two steps. The checks that remain are the committee's earlier decision, the audit log (§13.3), and the conflict-of-interest rule (R25). If the Mandal wants more, it could require a second trustee for very large amounts (§8).
+
+### 2.3 How roles are granted [PROPOSED]
+- Everyone starts as a family member.
+- **Only an Administrator can grant or remove a staff role.** Roles can never be self-declared, and they cannot be derived from fields a user can edit themselves.
+- Every role change is recorded (who, when, old role, new role).
+
+> Current code has only three roles (`Member`, `Approver`, `Admin`), and it derives them from editable profile fields. That must be replaced. See §17.
+
+---
+
+## 3. Accounts and sign-in
+
+- **A1 [CONFIRMED]** Sign-in is with a Google account.
+- **A2 [CONFIRMED]** "Remember me" keeps the user signed in on that device. Otherwise the session ends when the browser closes.
+- **A3 [PROPOSED]** On first sign-in, a new user either creates a new household or joins an existing one (§4.1).
+- **A4 [PROPOSED]** Sessions expire after a fixed period of inactivity (suggested: 7 days with "remember me", otherwise at browser close).
+- **A5 [PROPOSED]** Account recovery is handled by Google. The portal stores no passwords.
+- **A6 [CONFIRMED]** Sign-in by mobile number with OTP is a **next-phase** feature. Not built now.
+- **A7 [PROPOSED]** A user can sign out from every page.
+
+---
+
+## 4. Family registry
+
+### 4.1 How a person gets into a household [PROPOSED, to confirm]
+Because **anyone in the household can add, edit and remove members (R11)**, we need a simple, safe way for a person to get access.
+
+| Option | How it works | Verdict |
+|---|---|---|
+| A | The first person to sign in creates the household and adds everyone else as records. Others never sign in. *(Current code.)* | Doesn't fit R11 |
+| B | A **family code** that others enter to join | A leaked code lets a stranger in |
+| C | A new person **asks to join**; an existing member approves | Needs the stranger to find the household, which breaks privacy (P1) |
+| **D** | **Invite by email** *(recommended)* | Simplest and safest |
+
+**Recommended: D, invite by email.**
+1. The first person to sign in creates the household (as today).
+2. Members are added as records (as today). A child or a grandparent needs no login.
+3. For anyone who should also sign in, a member taps **"Invite to sign in"** on that person's card and types their Google email.
+4. When that person signs in with that Google account, they land in the household as themselves, linked to their own record.
+
+Why it is better than a code:
+- Nothing to share or leak, and no second approval step.
+- Only the exact invited email can join.
+- Invites expire after 7 days (value [UNDECIDED]) and can be cancelled.
+- Every invite and join is recorded (R16).
+
+Other cases:
+- **Someone who signs in without an invite** sees "Create a new household" or "Ask a family member to invite you". They cannot search for households.
+- **Members who can't use Google** (for example older relatives) need no login. The office (Verifier or Administrator) can also link an account manually after checking. Mobile OTP sign-in comes in the next phase.
+
+Until the Mandal confirms, keep the current behaviour (option A) and do not build joining.
+
+### 4.2 Household member details
+
+| Field | Required | Notes |
+|---|---|---|
+| Full name (first, middle, surname) | First name required | |
+| Relation | Yes | From a fixed list, recorded **once, relative to the person who created the household**, and never recomputed [CONFIRMED]. The family head label is shown separately (§4.4) |
+| Gender | Yes | Male / Female / Other |
+| Date of birth | **Required for adults** (needed to decide the family head, §4.4) and required to apply [PROPOSED] | |
+| Blood group | Optional | Default "Not known". **Never pre-filled** [CONFIRMED] |
+| Education | Optional | e.g. "Class 11 Science", "B.Tech 2nd year" |
+| School / college | Optional | Filled only if currently studying |
+| Occupation | Optional | |
+| Annual income | Optional | Sensitive (see §13) |
+| Married | Optional | |
+| Medical insurance | Optional | |
+
+### 4.3 Rules
+- **R10 [CONFIRMED]** A person is treated as a **student** if a school or college is recorded, or if their occupation says "student". Holding a degree does not make someone a student.
+- **R11 [CONFIRMED]** **Anyone in the household can add, edit or remove household members.** "Anyone" means any signed-in person who belongs to that household. People outside it have no access.
+- **R12 [PROPOSED]** A member who has an application in progress cannot be removed. Removal is a soft delete that keeps the history.
+- **R13 [PROPOSED]** Every detail is marked **self-declared** or **verified** (checked by the office). Verification is done only by staff.
+- **R14 [PROPOSED] Yearly check-up** ("Please check your family's details once a year").
+  - *In one line:* once a year, before the first application of that year, the family confirms that its details are still correct.
+  - *How it works:* the portal shows each person with their class, school or college, job and income, and asks "Is this still correct?" The family taps **Yes, correct**, or fixes what changed first. Any household member can do it. It takes about a minute.
+  - *Why:* the Mandal decides money based on the student's **current** class, school and the family's **current** income. A family that registered two years ago would otherwise be judged on old facts.
+  - *Example:* last year Riya was in Class 10 and her father earned ₹30,000 a month. This year she is in Class 11 at a new school and he earns ₹45,000. Without the check-up, her application would be judged on last year's facts.
+  - It does not block browsing the portal; it only has to be done before submitting. The month it opens is [UNDECIDED].
+- **R15 [ON HOLD] Mandal membership** (belonging to the Mandal, **not** being staff). *Do not build yet (§0.1).*
+  - *In one line:* the portal records whether a family is a member of the Mandal and since when, and only the office can confirm it.
+  - *What it means:* a **member** is a family that belongs to the Mandal community, like a registered member of a society. It has nothing to do with being a committee member or an approver; those are staff roles (§2). Policy Rule 1 says support goes only to families that have been Mandal members for **at least 2 years**.
+  - *How it works:* the family says "we are members" (a claim). A **Verifier** checks the Mandal's own membership register or the family's membership certificate, then marks it **Verified** with the start date. Nobody can tick it themselves.
+  - *Why:* the portal cannot know who belongs to the Mandal; only the office register can. Without this, anyone could tick the box and pass Rule 1.
+  - *Example:* Ramesh says he has been a member since 2015. The Verifier finds him in the register and records "Member since 2015, verified". Rule 1 then passes automatically on every later application. Nobody re-checks each time.
+  - Whose membership counts (the oldest member, either parent, or any member) is [UNDECIDED] (Q18).
+- **R16 [PROPOSED]** Because anyone can edit, **every household change is recorded** (who, what, when) and shown to the household under "Recent changes" (§13.3).
+- **R19 [PROPOSED]** Once §4.1 is confirmed: a person joins a household only by **invitation** from an existing member (or a manual link by the office). Invites expire and can be cancelled.
+
+### 4.4 Family head [CONFIRMED]
+- **H1 [CONFIRMED]** The family head is decided by **age**: the oldest member of the household.
+- **H2 [PROPOSED]** "Oldest" means the earliest date of birth among adults (18 and over). It is recalculated automatically whenever members are added, edited or removed.
+- **H3 [PROPOSED]** Until dates of birth are entered, the person who created the household is shown as the head.
+- **H4 [PROPOSED]** The head is a label only. It has no extra powers, because anyone can edit and apply. It is used to show "Family head: …", for letters addressed to the household, and for the household's membership (subject to Q18).
+- **H5 [PROPOSED]** The head does not need a login. A grandfather with no Google account can still be the head.
+
+### 4.5 Family verification [PROPOSED]
+
+**Principle:** don't verify everyone up front, as that is too heavy for volunteers. Verify **what money depends on, at the moment it matters.**
+
+| What is checked | By whom | When | How |
+|---|---|---|---|
+| Who is in the household | The family (self-declared) | Registration | Entered by members |
+| Someone joining | An existing member invites them | When they join | Invite by email (R19) |
+| Mandal membership and since when | Verifier | First application, then each year | Against the Mandal's register or certificate (R15) |
+| The student really belongs to the household | Verifier | Document check | Student's or parents' Aadhaar and school records show matching names |
+| The same student claimed twice | System flags, Verifier decides | At submission | Same name and date of birth found in another household or application (R17) |
+
+Once a household is verified, it stays verified. Only a **new** student or a **changed head** is re-checked, for that person only.
+
+**Why this is enough:** the risk of "anyone can edit" is someone adding a stranger as a "son" to claim money. The safeguards are invite-only joining, the change record (R16), verification at document check, and the lock on removing people with open applications (R12).
+
+---
+
+## 5. Applications
+
+### 5.1 Who can apply
+- **R1 [CONFIRMED]** Any registered student or family member can apply, subject to the Mandal's eligibility rules (§9).
+- **R2 [RETIRED]** Application window. Replaced by R18.
+- **R3 [CONFIRMED]** **Any member of the household can create and submit an application.** Being the family head is not required.
+- **R4 [RETIRED]** One active application per student per category per year. Replaced by R18 and R17.
+- **R17 [PROPOSED]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission.
+- **R18 [CONFIRMED]** **Applications can be submitted at any time of year, with no limit on how many.**
+
+### 5.2 Categories
+
+| Category | Status |
+|---|---|
+| Education scholarship (grant) | [CONFIRMED] in scope |
+| Education loan | [CONFIRMED] in scope |
+| Medical support | [UNDECIDED], not built |
+| General welfare | [UNDECIDED], not built |
+
+### 5.3 Applying (guided form) [PROPOSED]
+1. Choose the student from the household.
+2. Course details: education level, stream, standard or year, institution, course name, last result %, ATKT (yes/no).
+3. Expenses: total expenses, parent's own contribution, other scholarships received, hostel (months, and whether the student studies away from home).
+4. Family income: father, mother and other monthly income; metro city (yes/no); owns property (yes/no).
+5. **Instant eligibility result:** eligible or not, maximum amount, the rules applied, warnings, and the document checklist (§9).
+6. Upload the documents.
+7. Review and submit. An acknowledgement with a reference number is issued.
+
+The applicant can save a **draft** at any step. The **applicant** is the person who submits; the **student** is the person the support is for. They can be the same person.
+
+### 5.4 Editing and locking
+- **R5 [CONFIRMED]** Once submitted, an application is **locked**. The applicant cannot edit it.
+- **R6 [CONFIRMED]** Authorised staff can **return it for corrections** with a written note. The applicant can then edit and resubmit.
+- **R7 [PROPOSED]** Only the fields or documents named in the return note need changing, but the applicant may edit any field while it is returned.
+- **R8 [PROPOSED]** Every submission is stored as a version, so staff can see what changed between submissions.
+- **R9 [PROPOSED]** The applicant can **withdraw** an application at any point before a decision. A withdrawn application cannot be reopened; a new one must be created. For a loan offer, the applicant declines it instead (R26).
+
+---
+
+## 6. Application lifecycle
+
+### 6.1 Statuses [PROPOSED]
+
+| Status | Meaning | Applicant can edit? | Who acts next |
+|---|---|---|---|
+| **Draft** | Being filled in | Yes | Applicant |
+| **Submitted** | Waiting for document check | No | Verifier |
+| **Document check** | Verifier is checking | No | Verifier |
+| **Returned for corrections** | Sent back with a note | Yes | Applicant |
+| **Committee review** | Committee evaluating | No | Committee |
+| **Awaiting final approval** | Needs trustee approval *(only if §8 requires it)* | No | Trustee / Treasurer |
+| **Offer made** *(loans only)* | Decided; the applicant must accept or decline the offered amount and terms | No | Applicant |
+| **Approved** | Amount sanctioned. For a scholarship: on decision. For a loan: after the applicant accepts | No | Trustee / Treasurer |
+| **Not approved** | Rejected, with reason | No | (final) |
+| **Offer declined** | Applicant declined the loan offer | No | (final) |
+| **Paid** | Payment recorded | No | (none, or loan repayment) |
+| **Closed** | Fully complete (grant paid, or loan repaid) | No | (final) |
+| **Withdrawn** | Withdrawn by the applicant | No | (final) |
+
+### 6.2 Flow
+
+```
+Draft ──submit──▶ Submitted ──▶ Document check ──▶ Committee review ──▶ [Awaiting final approval]
+                     ▲               │                    │                        │
+                     │               ▼                    ▼                        ▼
+                     └──resubmit── Returned for corrections ◀──────────────────────┘
+
+Committee review / Final approval ──▶ Not approved
+
+Scholarship:  decision ──▶ Approved ──▶ Paid ──▶ Closed
+Loan:         decision ──▶ Offer made ──accept──▶ Approved ──▶ Paid ──▶ Closed
+                                       └─decline─▶ Offer declined
+
+(Any status before a decision) ──withdraw──▶ Withdrawn
+```
+
+### 6.3 Stages shown to families [CONFIRMED layout]
+Families see four simple stages. **The layout is confirmed. The remaining stage details will be confirmed later [UNDECIDED].**
+
+| Stage shown | Statuses inside it | Owner |
+|---|---|---|
+| 1. Document check | Submitted, Document check, Returned | Verifier |
+| 2. Committee review | Committee review | Committee |
+| 3. Financial approval | Awaiting final approval, Offer made, Approved | Committee / Trustee *(see §8)* |
+| 4. Disbursement | Paid, Closed | Trustee / Treasurer |
+
+> The current frontend shows "Submitted / Scrutiny / Trustee sign-off / Disbursement", and the backend uses different step names. Both must be aligned to this table.
+
+### 6.4 Transition rules
+- **R20 [CONFIRMED]** Only staff can move an application between statuses. The exceptions are submit, resubmit, withdraw, and accept/decline a loan offer, which only the applicant does.
+- **R21 [PROPOSED]** Every transition records who, when, the old status, the new status and a comment.
+- **R22 [PROPOSED]** "Returned for corrections" and "Not approved" **require** a written reason that the applicant can see. Staff may also add **internal notes** that the applicant cannot see.
+- **R23 [PROPOSED]** A returned application goes back to **Document check** when resubmitted, not to the stage it was returned from. *(Alternative: return to the same stage. Mandal to confirm.)*
+- **R24 [PROPOSED]** Any staff stage (document check, committee, trustee) can return an application for corrections.
+- **R26 [ON HOLD]** *Do not build yet (§0.1).* **Loan offers.** The amount decided may be lower than the amount requested. The applicant then sees the requested amount, the offered amount, the reason and the repayment terms (Rule 16), and can **accept or decline**.
+  - Nothing is paid until the offer is accepted.
+  - Declining ends the application as "Offer declined".
+  - **How long an offer stays open** before it lapses is [UNDECIDED] (Q19). Suggestion: 30 days, with a reminder after 15. A lapsed offer ends as "Offer declined", and the family can ask the committee to offer again.
+  - While an offer is open, its amount counts as committed in the budget (R33).
+  - **Reduced scholarships** [UNDECIDED] (Q19). Suggestion: no acceptance step. A scholarship is a gift with nothing to repay, so the family is simply told the amount and the reason.
+
+---
+
+## 7. Review work (staff side)
+
+### 7.1 Work queue [CONFIRMED layout]
+- Each staff member sees a queue of applications waiting at **their** stage, oldest first, with overdue ones highlighted.
+- Filters: academic year, category, education level, status, overdue.
+- Opening an application shows what that role needs (§7.1.1), plus the history.
+
+### 7.1.1 What each role sees [UNDECIDED, to confirm]
+- **R27 [CONFIRMED]** Nobody should be overwhelmed. Each role gets a **short summary card** by default. More detail opens only on request, and opening sensitive documents is logged (P4).
+
+The table below is a **starting suggestion** for the Mandal to adjust:
+
+| Role | Sees on the card | Opens on request (logged) | Does not see |
+|---|---|---|---|
+| Verifier | Student, category, level, amount requested, date submitted, days waiting, document checklist, membership status | Uploaded documents (including Aadhaar and income certificate) | Committee discussion, bank details |
+| Committee | Student, course, institution, last result %, amount requested, eligibility result (limit, special case yes/no), verifier's note | Marksheets, fee documents, income certificate | Aadhaar numbers, bank details, blood group, medical insurance |
+| Trustee / Treasurer | **At approval:** student, category, amount requested and recommended, committee note, exception flag, budget remaining. **At payment:** payee name, approved amount, payment method, bank details, reference | The full application, read-only | At the payment stage: income, marks, notes, household details |
+
+### 7.2 Actions per stage [PROPOSED]
+
+| Stage | Actions |
+|---|---|
+| Document check | Mark each document verified or rejected, verify household and membership, **pass to committee**, **return for corrections** |
+| Committee review | Set the amount, add notes, **approve** / **recommend to trustee** / **reject** / **return**. For a loan, approving **makes the offer** (R26) |
+| Final approval | **Approve** (may change the amount, with a reason) / **reject** / **return** |
+| Disbursement | Record the payment (date, amount, method, reference, paid to) |
+
+### 7.3 Conflict of interest
+- **R25 [PROPOSED]** No staff member can act on an application from their own household. Such applications are hidden from their queue, and the action is blocked on the server.
+
+### 7.4 Seeing who approved [CONFIRMED principle, content UNDECIDED]
+- **R28 [CONFIRMED]** The applicant can view the **profile and details of the person who approved their application.**
+- **What the profile shows is [UNDECIDED] and needs discussion first.** Starting suggestion [PROPOSED]:
+  - **Show:** name, role (for example "Education Committee member"), date of decision, and the reason or note they gave.
+  - **Don't show:** personal phone, email, home address or photo. These are volunteers, and personal details invite pressure. Show the Mandal office contact instead.
+- Also to decide (Q20): when several people acted (committee and then trustee), do we show each of them or only the final approver? Staff must be told in advance that their name is shown to applicants.
+
+---
+
+## 8. Approval authority (who has the final say on amounts) [UNDECIDED]
+
+Waiting on the Mandal's policy; to be discussed later. Options:
+
+| Option | Rule |
+|---|---|
+| A | Committee recommends, trustee approves every amount |
+| B | Committee approves; treasurer only records and releases payment |
+| C | Committee approves amounts up to a set limit; larger amounts also need trustee approval |
+
+**Build guidance:** build approval as a **configurable threshold**:
+- Option A = limit of ₹0.
+- Option B = no limit.
+- Option C = a set amount.
+
+Until the Mandal decides, the threshold is a setting that only an Administrator can change, and it has **no default business value**. Every amount above the threshold goes to "Awaiting final approval".
+
+Related, also [UNDECIDED]:
+- The threshold amount, and whether it differs for grants and loans.
+- Whether special cases (loan converted to scholarship, extra grants, policy exceptions) always need trustee approval.
+- Whether one trustee or two must approve very large amounts.
+- Who covers when an approver is unavailable or has a conflict.
+
+**Fixed regardless of the option chosen** [PROPOSED]:
+- When the committee approves on its own (Option B, or below the limit in Option C), the Trustee / Treasurer only records and releases payment.
+- An approved amount can never exceed the eligibility maximum (§9) unless it is recorded as an exception with a reason, and an exception always needs trustee approval.
+
+---
+
+## 9. Eligibility rulebook
+
+### 9.1 Source
+The rules below come from the **Bharapar Policy 2023-24** as currently encoded in `backend/routes/eligibility.js`. They are tagged **[PROPOSED]** until the Mandal confirms the policy for the current academic year.
+
+- **R40 [PROPOSED]** The rulebook is versioned per academic year. Values (limits, percentages, document lists) are settings changed by an Administrator, not hard-coded.
+- **R41 [PROPOSED]** The eligibility result is **guidance**. Staff make the decision. The result shown at submission is stored with the application.
+
+### 9.2 Membership and income rules
+
+| Rule | Policy | Effect |
+|---|---|---|
+| Rule 1 | Parent must be a Mandal member for ≥ 2 years | Not eligible if not met. Uses the verified membership (R15) |
+| Rule 14 | Special case: monthly income ≤ ₹75,000 (metro) or ≤ ₹50,000 (other), and no property | Enhanced limits; parent contribution rule relaxed |
+| Rule 15 | Annual income > ₹20 lakh and expenses ≤ ₹5 lakh | Not eligible for scholarship (loan only) |
+
+### 9.3 Grant limits per academic year
+
+| Level | Maximum | Enhanced |
+|---|---|---|
+| Std 1–8 | ₹20,000 (fees, bus, uniform) | — |
+| Std 9–12 | ₹30,000 | ₹75,000 if Std 10+, result ≥ 80% **and** special case (Rule 7A(iv)) |
+| Diploma / Graduation: Commerce / Arts | ₹50,000 | +50% if result ≥ 80% (Rule 7B(iii)) |
+| Diploma / Graduation: Science / Engineering / Medical | ₹1,00,000 | +50% if result ≥ 80% |
+| PG / Professional | **Loan only**, max ₹2,00,000 (Rule 7C) | Loan may convert to a scholarship if result ≥ 80% — committee decision (Rule D) |
+
+### 9.4 Calculation rules
+- **Rule 11:** other scholarships are deducted. Net expenses = total expenses − parent's contribution − other scholarships.
+- **Rule 7B(i):** for Diploma / Graduation, the parent must contribute ≥ 25% of (total expenses − other scholarships), unless it is a special case.
+- **Rule 8:** the parent's contribution must come from their own funds, not from other scholarships or community funds (shown as a warning).
+- **Rule 7A(iii):** hostel allowance of ₹1,500 per month for students in Std 7 and above who study away from home. It is added on top of the grant.
+- **Rule 7B(iv):** ATKT promotion at Diploma / Graduation: the committee *may* reject. Shown as a warning, not an automatic rejection. *(The current code treats it as a blocking error; confirm with the Mandal.)*
+- **Eligible amount** = the lowest of: net expenses, the policy limit, and the amount requested. The hostel allowance is then added, and the total is capped at the amount requested.
+
+### 9.5 Loans
+- **Rule 16:** repayment of ₹3,000 per month per ₹1 lakh, over 3 years (36 instalments). Repayment starts after the course is completed or the student starts earning.
+- **Rule 16(iii):** post-dated cheques for every instalment must be submitted before disbursement.
+- The applicant accepts or declines the offer before any payment (R26).
+- Interest: [UNDECIDED] (the current policy implies interest-free; confirm).
+
+### 9.6 Required documents per level
+
+| Level | Documents |
+|---|---|
+| Std 1–8 | Student Aadhaar, school fee receipt, bus/uniform proof, income certificate, Mandal membership certificate |
+| Std 9–12 | Student Aadhaar, parents' Aadhaar, last 3 years' marksheets, school fee receipt, tuition receipt, income certificate, membership certificate, 4 passport photos |
+| Diploma / Graduation | Student Aadhaar, parents' Aadhaar, last 3 years' marksheets, admission letter, fee structure letter, income certificate, 6-month bank statement, community certificate, membership certificate, 4 passport photos, parent contribution declaration |
+| PG / Professional | Student Aadhaar, parents' Aadhaar, last marksheet, admission letter, fee structure letter, income certificate, post-dated cheques (all instalments), membership certificate, 4 passport photos |
+| Any loan | Applicant's and parents' Aadhaar, income certificate, IT returns / Form 16, 3 months' salary slips, admission letter, fee structure, post-dated cheques, 6-month bank statement, membership certificate |
+
+- **R42 [PROPOSED]** An application cannot be submitted until every required document is uploaded, or marked "will submit in person" with a reason.
+- **R43 [PROPOSED]** Accepted file types are PDF, JPG and PNG, up to 5 MB each.
+- DigiLocker sharing is a **next-phase** feature (§1.5). First release is upload only.
+
+---
+
+## 10. Yearly policy, deadlines and budget [PROPOSED]
+- **R30** Each stage has a deadline. Suggested: document check 7 days, committee 14 days, final approval 7 days, payment 7 days. Overdue items are flagged. *(Values [UNDECIDED].)*
+- **R31 [RETIRED]** Application window. Replaced by R18 (apply at any time).
+- **R32** An Administrator sets the yearly budget for scholarships and for loans. *(Amounts [UNDECIDED].)*
+- **R33** The dashboard shows budget committed (approved or offered, but not paid), paid, and remaining.
+- **R34** An approval that would exceed the remaining budget shows a warning. It is not blocked.
+- **R35** At year end, open applications are not deleted; they stay in their academic year.
+
+> **Note:** with no window and no cap (R18), requests arrive in any order throughout the year. The budget warning (R34) becomes the main safeguard. Should the Mandal later want a window or a cap, that is a policy decision and a separate change.
+
+---
+
+## 11. Payments and loans
+- **R50 [PROPOSED]** The treasurer records each payment: amount, date, method (bank transfer / cheque), reference number, and who was paid.
+- **R51 [UNDECIDED]** Who is paid: the student's account, the parent's account, or the institution directly.
+- **R52 [PROPOSED]** A payment cannot exceed the approved amount. Split payments (instalments) are allowed up to that total.
+- **R53 [PROPOSED]** For loans, payment is allowed only after the offer is accepted (R26) and the loan agreement and post-dated cheques are recorded. A repayment schedule is created on payment. Repayments received are recorded by the treasurer. Families see their schedule and balance.
+- **R54 [PROPOSED]** Direct bank payment from the portal is a later release.
+
+---
+
+## 12. Notifications and official documents
+
+### 12.1 Notification service
+- **R29 [CONFIRMED]** Notifications go to **the person who submitted the application (the applicant)**, **not to the family head by default.** Whether other household members get a copy is [UNDECIDED] (Q23). The default is no copies.
+- **R44 [CONFIRMED]** The first release builds the **notification service** itself: one place that sends a message when something happens, which can use more than one channel. **WhatsApp is the next phase** and plugs into the same service.
+- **Channels switched on now** [PROPOSED]: an in-portal notice, and email to the applicant's Google address. Neither needs a new decision. The final channel mix is [UNDECIDED] (Q12).
+- **Privacy** [PROPOSED]: messages say that there is an update and which application it is. Amounts, income and reasons stay in the portal.
+
+**Events that notify the applicant** [PROPOSED]
+- Submitted
+- Returned for corrections
+- Offer made (response needed)
+- Approved
+- Not approved
+- Paid
+- Reminder before each loan instalment
+
+**Staff** are notified when an application reaches their stage, and get a daily summary of their queue and of overdue items.
+
+### 12.2 Official documents [PROPOSED]
+Generated automatically. Each carries the Mandal's name, a reference number and the date. Each is downloadable from the family's account and kept on record.
+
+| Document | Created when |
+|---|---|
+| Application acknowledgement | Submitted |
+| Loan offer letter | Offer made |
+| Sanction letter | Approved |
+| Letter giving the reason | Not approved |
+| Payment receipt | Paid |
+| Loan agreement | Before a loan is paid out |
+| Repayment statement | On request, throughout the loan |
+| Membership certificate | Membership verified |
+
+---
+
+## 13. Permissions
+
+### 13.1 Permission matrix [PROPOSED]
+
+"Own" means the user's own household. Every rule is enforced **on the server**; hiding a button is not enough.
+
+| Action | Family member | Verifier | Committee | Trustee / Treasurer | Admin |
+|---|---|---|---|---|---|
+| View household | Own | Yes¹ | Yes¹ | Yes¹ | Yes |
+| Add / edit / remove household members | Own (R11) | Correct only, recorded | No | No | Yes |
+| Invite someone to sign in (R19) | Own | Fallback link only | No | No | Fallback link only |
+| Create and submit an application | Own (R3) | No | No | No | No |
+| View an application | Own | Yes | Yes | Yes | Yes |
+| Withdraw an application | Own | No | No | No | No |
+| Accept / decline a loan offer | Own | No | No | No | No |
+| See the approver's profile | Own application | — | — | — | — |
+| Verify household, membership, documents | No | Yes | No | No | No |
+| Return for corrections | No | Yes | Yes | Yes | No |
+| Decide or recommend an amount | No | No | Yes | §8 | No |
+| Record a payment | No | No | No | Yes | No |
+| View reports and dashboards | No | Queue | Queue | Yes | Yes |
+| View the activity log | Own household only | No | No | [UNDECIDED] | Yes |
+| Assign roles, set policy, budget, threshold | No | No | No | No | Yes |
+
+¹ Only for households that have an application at their stage, and only the fields needed (§7.1.1).
+
+Staff never act on their own household (R25).
+
+### 13.2 Data privacy [PROPOSED]
+- **P1** Each family sees only its own data. There is no way to search or list other families or members.
+- **P2** Sensitive fields (income, date of birth, blood group, Aadhaar documents, bank details) are shown to staff only at the stage that needs them.
+- **P3** Uploaded documents are private: they open only for the owning family and authorised staff, via short-lived links.
+- **P4** Every view of a sensitive document by staff is logged.
+- **P5** A user's identity always comes from their signed-in session, never from an ID sent by the browser.
+- **P6** Data retention: [UNDECIDED] (how long applications, documents and closed loans are kept).
+- **P7** Regular automatic backups. [PROPOSED: daily]
+- **P8** Dangerous admin operations (bulk delete, purge) do not exist in the live portal.
+
+### 13.3 Audit log [PROPOSED]
+**What it is:** an append-only record that nobody can edit or delete. It is kept behind the scenes and shown in several places, each showing only what that audience needs.
+
+**What it records:** every status change, role change, amount change, payment, verification, household change, loan offer response, and every staff view of a sensitive document. Each entry shows who, when, what changed (before and after), and why.
+
+**Where it appears**
+
+| Where | Who sees it | What they see |
+|---|---|---|
+| **Application timeline** (on each application) | The applicant and family | Each status change with date, who (as allowed by R28), and the reason shared with them. No internal notes |
+| **Application history** (staff view) | Staff with access to that application | The full timeline, including internal notes, amount changes and document checks, limited to the stages they can access |
+| **"Recent changes"** (Family Hub) | Members of that household | Who added, edited or removed which member, and when (R16) |
+| **Activity log** (admin screen) | Administrator; trustee read-only is [UNDECIDED] (Q22) | Every event across the portal. Search by person, application, date or action, and export |
+| **Document access log** | Administrator | Who opened which sensitive document, and when |
+| **Payment ledger** | Trustee / Treasurer | Payment events only |
+
+---
+
+## 14. Dashboards and screens
+
+### 14.1 Family member [PROPOSED; partly built]
+
+| Screen | Content |
+|---|---|
+| Home | Greeting, latest application with progress, household summary, "Apply for support" |
+| Family Hub | Household members, add/edit/remove, "Recent changes", apply for a student |
+| Applications | All applications, newest first, with progress, amount, status and the reason when returned or rejected |
+| Application detail | Full application, documents, timeline, who approved (R28), letters, **loan offer with Accept / Decline**, loan schedule |
+| Apply | Guided form (§5.3) |
+| Notifications | In-portal notices |
+| Profile | Name, contact, notification preferences |
+
+### 14.2 Staff [PROPOSED; not built]
+- **Work queue** (§7.1).
+- **Application review screen** (§7.2).
+- **Household & membership checks.** This is the list of households waiting for the office to confirm two things:
+  1. That they really are Mandal members, and since when (R15).
+  2. That the household's details are genuine (§4.5).
+
+  The Verifier opens a household, compares it with the Mandal's membership register or the membership certificate, and marks it **Verified** (with the membership start date) or **Not verified** (with a reason). The result is saved on the household and used by Rule 1 for every application, so no one re-checks each time. How long a verification stays valid is [UNDECIDED]; suggestion: renewed with the yearly check-up (R14).
+- **Payments list** (treasurer).
+
+### 14.3 Trustee and admin [PROPOSED; not built]
+- Applications by stage, overdue count, average time to decision
+- Money approved and paid this year by level and category; budget remaining
+- Loans outstanding vs repaid
+- Community figures: households, students by level, special-case households
+- Admin: users and roles, policy settings, budget, approval threshold, activity log
+
+---
+
+## 15. UI and design rules
+
+- **U1 [CONFIRMED]** Interface language is **English**, in plain everyday words. Gujarati is not the primary language. *(An optional Gujarati translation later: [UNDECIDED].)*
+- **U2 [CONFIRMED]** Light and dark mode with a toggle. The choice is remembered on the device.
+- **U3 [CONFIRMED]** All colours are defined **only** in `frontend/src/index.css` ("Peacock & Saffron" palette: teal brand, saffron accent). Changing a colour there must update the whole portal, including the browser theme colour and app manifest. No component may hard-code a colour.
+- **U4 [CONFIRMED]** Uncluttered layout. Show only what the user needs for their next action.
+- **U5 [PROPOSED]** Works on phones first (from 360 px wide), with no horizontal scrolling.
+- **U6 [PROPOSED]** Accessible: keyboard usable, visible focus, labelled fields, text contrast meeting WCAG AA, status never shown by colour alone.
+- **U7 [PROPOSED]** Every error message says what went wrong and what to do next.
+- **U8 [PROPOSED]** Amounts are shown in Indian format (₹1,25,000) and dates as "14 Aug 2024".
+- **U9 [PROPOSED]** Rejections are labelled "Not approved" and always show the reason.
+
+---
+
+## 16. Integrations
+
+| Integration | Purpose | Status |
+|---|---|---|
+| Google sign-in | Login | [CONFIRMED] built |
+| Notification service | One place that sends messages on any channel | [CONFIRMED] first release |
+| Email | A notification channel and letters | [PROPOSED] first release |
+| File storage | Uploaded documents | [PROPOSED] first release (provider [UNDECIDED]) |
+| DigiLocker | Share documents | [CONFIRMED] next phase |
+| WhatsApp | Notification channel | [CONFIRMED] next phase |
+| Mobile number + OTP | Sign-in | [CONFIRMED] next phase |
+| Bank / payment gateway | Direct payment | [PROPOSED] later |
+
+The portal must work fully without the next-phase and later integrations.
+
+---
+
+## 17. Current state of the project (as of 2026-10-28)
+
+### 17.1 Technology in use
+- **Frontend:** React 18, Vite 6, Tailwind CSS 3, hosted on Vercel.
+- **Backend:** Node.js with Express, MongoDB (Mongoose), hosted on Render.
+- **Sign-in:** Google OAuth with a JWT session.
+- Legacy MS SQL scripts remain in `backend/` and are no longer used.
+
+### 17.2 Built
+- Google sign-in, remember me
+- Household registry (add and remove members)
+- Submitting an application and viewing its status
+- Redesigned home, Family Hub and Applications pages; light and dark mode; single-file colour palette
+
+### 17.3 Not built
+- The whole staff side (§7), the guided application with eligibility (§5.3; the backend rulebook exists but is unused), document upload, the corrections loop, loan offers, notifications, letters, payments, loans, dashboards, audit log, household joining and verification, admin settings.
+
+### 17.4 Critical problems to fix first (Phase 0)
+These block any use with real families' data:
+1. Most backend routes have **no sign-in check**. Anyone can read, add or delete any family's members or applications.
+2. An open "purge" endpoint can wipe the database, protected only by a code written in the source.
+3. Any user can make themselves an **Approver** through an open endpoint. Roles are derived from editable profile fields.
+4. Member search is open, which allows harvesting community data.
+5. The server trusts the member ID sent by the browser when creating applications.
+6. The session secret falls back to a default value, and the Google audience check can be skipped.
+7. CORS is open to every origin.
+
+### 17.5 Existing code that must change to match this spec
+- Roles: three roles today; this spec needs five staff and member roles (§2). The existing fields `BPMDept` and `BPMPosition` (office-bearer posts) are used to derive staff roles. They must not be: membership (R15) and staff roles are separate things.
+- The "Self (Head of Family)" relation in the Add-member form conflicts with "head decided by age" (§4.4).
+- Date of birth is optional everywhere today; it is required for adults (§4.2).
+- Application statuses and step names (frontend and backend disagree) must match §6.
+- Status list has no "Offer made", "Offer declined", "Returned for corrections" or "Withdrawn".
+- Only the person who created the household can edit it today; R11 says any member can.
+
+---
+
+## 18. Quality and acceptance
+
+### 18.1 Definition of done (every feature) [PROPOSED]
+- It matches the rules in this document; any deviation is listed and approved.
+- Permissions are enforced on the server and tested, including "another family cannot see or change this".
+- It works in light and dark mode and at phone width.
+- Every action is recorded in the audit log where §13.3 requires it.
+- No new hard-coded colours, secrets or business values.
+
+### 18.2 Key acceptance scenarios [PROPOSED]
+1. **Happy path:** Riya (Class 11, 85%) is added by her father. He applies, the eligibility check shows the maximum and the document list, he uploads the documents and submits. The verifier passes it, the committee approves ₹25,000, the treasurer records the payment. The family sees each step, and the sanction letter and receipt are available.
+2. **Corrections loop:** the verifier returns the application with the note "Marksheet unreadable". The applicant sees the note, can edit only now, replaces the file and resubmits. It returns to Document check, and both versions are kept.
+3. **Locked after submit:** after submission, the edit controls are gone, and an edit request sent directly to the server is refused.
+4. **Privacy:** a user from family A requests family B's members or an application by ID and is refused.
+5. **Conflict of interest:** a committee member's own child's application does not appear in their queue and cannot be acted on.
+6. **Not approved:** the committee rejects with a reason. The family sees "Not approved" with the reason, and a letter is generated.
+7. **Above the threshold (§8):** an amount above the configured threshold goes to "Awaiting final approval" and cannot be paid until a trustee approves.
+8. **Any time, no cap (R18):** a student files a second application in the same year. The portal shows a duplicate warning (R17) and accepts it. There is no "window closed" state.
+9. **Loan offer:** a student requests ₹1,00,000 and the committee offers ₹60,000. The applicant sees both amounts, the reason and the repayment terms. If they accept, it moves to Approved. If they decline, it ends as Offer declined. In neither case is anything paid before acceptance.
+10. **Anyone in the household can edit (R11):** a mother adds a new member. The change shows under "Recent changes" with her name. A person from another household cannot see or change it.
+11. **Who is notified (R29):** an adult son applies. The notification goes to him, not to the family head.
+12. **Family head by age (H1):** the oldest adult is labelled head. When a member older than the current head is added, the label moves automatically.
+
+---
+
+## 19. Open questions for the Mandal
+
+| # | Question | Section | Status |
+|---|---|---|---|
+| Q1 | Who has the final say on amounts (Option A / B / C), and what is the limit? | §8 | Open, to discuss later |
+| Q2 | How do people get access to a household (recommended: invite by email)? | §4.1 | Open, recommendation given |
+| Q3 | Can an adult member apply for themselves, or only the family head? | R3 | **Resolved**: anyone |
+| Q4 | Who will hold each staff role? | §2 | Open |
+| Q5 | What deadline should each stage have? | R30 | Open |
+| Q6 | When does the application window open and close? | R31 | **Resolved**: no window (R18) |
+| Q7 | What is this year's budget for scholarships and loans? | R32 | Open |
+| Q8 | Is Policy 2023-24 still current? Are there any changed values? | §9 | Open |
+| Q9 | Is ATKT an automatic rejection or a committee decision? | §9.4 | Open |
+| Q10 | Are loans interest-free? | §9.5 | Open |
+| Q11 | Who is paid: the student, the parent, or the institution? | R51 | Open |
+| Q12 | Which notification channels are switched on first? | §12.1 | Partly resolved: service now, WhatsApp next phase, recipient is the applicant |
+| Q13 | How long are records kept? | P6 | Open |
+| Q14 | Are medical and welfare support in scope, and when? | §5.2 | Open |
+| Q15 | Does a resubmitted application restart at Document check or return to the stage that sent it back? | R23 | Open |
+| Q16 | Is sign-in by mobile number needed? | A6 | **Resolved**: next phase |
+| Q17 | Are Trustee and Treasurer separate people? | §2.2 | **Resolved**: same person, one role |
+| Q18 | Whose Mandal membership counts for Rule 1: the head, either parent, or any member? | R15 | Open |
+| Q19 | How long does a loan offer stay open? Does a reduced scholarship also need acceptance? | R26 | Open |
+| Q20 | What does the approver's profile show? When several people acted, show each or only the final approver? | §7.4 | Open |
+| Q21 | What does each staff role see in the queue? | §7.1.1 | Open (starting suggestion given) |
+| Q22 | Who besides the Administrator can see the activity log? | §13.3 | Open |
+| Q23 | Should other household members get a copy of notifications? | R29 | Open (default: no) |
+| Q24 | How are relations recorded when the family head can change? | §4.2 | **Resolved**: recorded once, relative to the person who created the household, and never recomputed. The head label is shown separately |
+| Q25 | What are the details of the remaining stages (§6.3)? | §6.3 | To confirm later |
+| Q26 | Is the household verification approach (§4.5) acceptable to the office? | §4.5 | Open |
+
+---
+
+## 20. Glossary
+
+| Term | Meaning |
+|---|---|
+| Mandal | Shree Bharapar Pragati Mandal, the trust running the portal |
+| Household / family | A family registered under one family ID |
+| Family head | The oldest member of the household (a label, not a role; §4.4) |
+| Student | A household member currently at school or college (R10) |
+| Applicant | The signed-in person who submits an application |
+| Application | A request for a scholarship or loan for one student |
+| Offer | For loans: the amount and terms the Mandal proposes, which the applicant accepts or declines (R26) |
+| Academic year (AY) | e.g. 2026-27; the policy and budget belong to one AY |
+| Special case | Low-income household without property (Rule 14) |
+| ATKT | "Allowed To Keep Terms": promoted with pending subjects |
+| Sanction letter | Official letter confirming the approved amount |
+| Threshold | The amount above which trustee approval is required (§8) |
+| Verified | Checked by the office against records or documents |
+| Audit log | The permanent record of who did what and when (§13.3) |
+
+---
+
+## 21. Change log
+
+**v0.3** (2026-10-28):
+- Trustee and Treasurer merged into one role (§2.2).
+- Household access changed to invite-by-email (§4.1, R19).
+- R14 and R15 rewritten in plain words; membership is clearly separated from staff roles.
+- Loan offer expiry and reduced-scholarship suggestions added (R26).
+- Family head confirmed as a label only (H4).
+
+**v0.2** (2026-10-28), after the owner's clarifications:
+- DigiLocker, WhatsApp and mobile OTP set as next-phase; the notification service is built now.
+- Family head decided by age (§4.4). The head is a label, not a role.
+- Anyone in the household can add, edit and remove members (R11).
+- Any member can apply; no cap; apply at any time (R3, R18). The application window was retired (R2, R4, R31).
+- Added loan offer acceptance, with the "Offer made" and "Offer declined" statuses (R26).
+- Stage layout confirmed (§6.3). Queue layout confirmed, role visibility still open (§7.1.1).
+- Applicants can see the approver's profile; the content is open (§7.4).
+- Notifications go to the applicant, not the family head (R29).
+- Added the family verification approach (§4.5), the yearly check-up and membership explanations (R14, R15), where the audit log shows (§13.3), and the household and membership checks screen (§14.2).
+- Added the Trustee vs Treasurer note (§2.2) and open questions Q17–Q26.
+
+**v0.1** (2026-10-28): first draft.
