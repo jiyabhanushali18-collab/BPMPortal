@@ -12,7 +12,7 @@ import { ApplicationProgress } from '../components/applications/ApplicationProgr
 import { statusVariant, statusLabel, formatAmount } from '../utils/applications';
 import { GraduationCap, ArrowRight } from 'lucide-react';
 
-export function PortalLandingPage({ onNavigateTab }) {
+export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplication }) {
   const { user } = useAuth();
   const [members, setMembers] = useState(null);
   const [apps, setApps] = useState(null);
@@ -72,7 +72,7 @@ export function PortalLandingPage({ onNavigateTab }) {
               </p>
             )}
           </div>
-          <Button variant="primary" icon={GraduationCap} onClick={() => go('applications')} className="self-start sm:self-auto">
+          <Button variant="primary" icon={GraduationCap} onClick={() => onStartApply?.(null)} className="self-start sm:self-auto">
             Apply for support
           </Button>
         </div>
@@ -106,8 +106,14 @@ export function PortalLandingPage({ onNavigateTab }) {
                 <div className="flex flex-col gap-6">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
-                      <p className="text-lg font-semibold text-white">
-                        {latestApp.Category}{latestApp.CourseName ? ` — ${latestApp.CourseName}` : ''}
+                      <p className="text-lg font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => onOpenApplication?.(latestApp)}
+                          className="text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                        >
+                          {latestApp.Category}{latestApp.CourseName ? ` — ${latestApp.CourseName}` : ''}
+                        </button>
                       </p>
                       <p className="text-sm text-slate-400 truncate">
                         For {latestApp.ApplicantName}
@@ -125,6 +131,17 @@ export function PortalLandingPage({ onNavigateTab }) {
                   </div>
 
                   <ApplicationProgress app={latestApp} />
+
+                  {latestApp.DocsUploaded < latestApp.DocsRequired && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-950/40 border border-warning-900 px-4 py-3">
+                      <p className="text-sm text-slate-200">
+                        {latestApp.DocsRequired - latestApp.DocsUploaded} of {latestApp.DocsRequired} documents still to add.
+                      </p>
+                      <Button variant="secondary" size="sm" onClick={() => onOpenApplication?.(latestApp)}>
+                        Add documents
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="h-full flex flex-col items-start justify-center gap-3">
@@ -134,7 +151,7 @@ export function PortalLandingPage({ onNavigateTab }) {
                   <p className="text-sm text-slate-400 max-w-sm">
                     Interest-free education loans and merit scholarships are available under Policy 2023–24.
                   </p>
-                  <Button variant="secondary" size="sm" onClick={() => go('applications')} className="mt-1">
+                  <Button variant="secondary" size="sm" onClick={() => onStartApply?.(null)} className="mt-1">
                     Start an application
                   </Button>
                 </div>

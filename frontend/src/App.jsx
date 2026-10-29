@@ -8,11 +8,28 @@ import { LoginPage } from './pages/LoginPage';
 import { PortalLandingPage } from './pages/PortalLandingPage';
 import { FamilyHubPage } from './pages/FamilyHubPage';
 import { ApplicationsHubPage } from './pages/ApplicationsHubPage';
+import { ApplyPage } from './pages/ApplyPage';
+import { ApplicationPage } from './pages/ApplicationPage';
+import { MemberFormPage } from './pages/MemberFormPage';
 import { Spinner } from './components/common/Spinner';
 
 export default function App() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
   const [activeTab, setActiveTab] = useState('home');
+  // A full page shown instead of the tabs: { type: 'apply', studentId }, { type: 'member', member } or { type: 'application', appId }
+  const [page, setPage] = useState(null);
+  // A message for the tab we return to (for example "Riya was added to your family.")
+  const [notice, setNotice] = useState(null);
+  const [noticeType, setNoticeType] = useState('success');
+
+  const changeTab = (tab) => {
+    setPage(null);
+    setActiveTab(tab);
+  };
+  const startApply = (student) => setPage({ type: 'apply', studentId: student?.FamilyMemberID ?? null });
+  const openMemberForm = (member) => setPage({ type: 'member', member });
+  const openApplication = (app) => setPage({ type: 'application', appId: app.AppID });
+  const backTo = (tab) => () => changeTab(tab);
 
   // Initial loading state while verifying stored session
   if (isLoading) {
@@ -43,24 +60,79 @@ export default function App() {
   if (isAuthenticated) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-        <Navbar activeTab={activeTab} onTabChange={setActiveTab} />
+        <Navbar activeTab={page ? (page.type === 'member' ? 'family' : 'applications') : activeTab} onTabChange={changeTab} />
 
         {/* id="main-content" is the skip-link target from index.html */}
         <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
-          {activeTab === 'home' && (
-            <PortalLandingPage onNavigateTab={setActiveTab} />
-          )}
-
-          {activeTab === 'family' && (
-            <FamilyHubPage
-              onSelectStudentForAid={() => {
-                setActiveTab('applications');
+          {page?.type === 'apply' && (
+            <ApplyPage
+              familyId={user?.FamilyID}
+              memberId={user?.MemberID}
+              initialStudentId={page.studentId}
+              onBack={backTo('applications')}
+              onSubmitted={(application, { total, failed }) => {
+                const ref = `Application ${application?.AppUID || ''} submitted`;
+                if (failed > 0) {
+                  setNoticeType('warning');
+                  setNotice(`${ref}, but ${failed === 1 ? '1 file' : `${failed} files`} did not upload. Please add ${failed === 1 ? 'it' : 'them'} again below.`);
+                } else {
+                  setNoticeType('success');
+                  setNotice(
+                    total > 0
+                      ? `${ref} with ${total === 1 ? '1 document' : `${total} documents`}. You can add more below.`
+                      : `${ref}. Add your documents below so the office can check it.`
+                  );
+                }
+                setPage({ type: 'application', appId: application.AppID });
               }}
             />
           )}
 
-          {activeTab === 'applications' && (
-            <ApplicationsHubPage />
+          {page?.type === 'application' && (
+            <ApplicationPage
+              key={page.appId}
+              appId={page.appId}
+              notice={notice}
+              noticeType={noticeType}
+              onBack={() => {
+                setNotice(null);
+                changeTab('applications');
+              }}
+            />
+          )}
+
+          {page?.type === 'member' && (
+            <MemberFormPage
+              familyId={user?.FamilyID}
+              member={page.member}
+              onCancel={backTo('family')}
+              onSaved={(message) => {
+                setNotice(message);
+                changeTab('family');
+              }}
+            />
+          )}
+
+          {!page && activeTab === 'home' && (
+            <PortalLandingPage onNavigateTab={changeTab} onStartApply={startApply} onOpenApplication={openApplication} />
+          )}
+
+          {!page && activeTab === 'family' && (
+            <FamilyHubPage
+              onSelectStudentForAid={startApply}
+              onOpenMemberForm={openMemberForm}
+              notice={notice}
+              onNoticeShown={() => setNotice(null)}
+            />
+          )}
+
+          {!page && activeTab === 'applications' && (
+            <ApplicationsHubPage
+              onStartApply={startApply}
+              onOpenApplication={openApplication}
+              notice={notice}
+              onNoticeShown={() => setNotice(null)}
+            />
           )}
         </main>
       </div>

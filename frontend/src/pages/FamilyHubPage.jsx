@@ -2,24 +2,20 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers, addFamilyMember, updateFamilyMember, deleteFamilyMember } from '../services/familyService';
+import { fetchFamilyMembers, deleteFamilyMember } from '../services/familyService';
 import { FamilyMemberCard } from '../components/family/FamilyMemberCard';
 import { isStudentMember, getFamilyHead } from '../utils/family';
-import { AddFamilyMemberModal } from '../components/family/AddFamilyMemberModal';
 import { Card, CardBody } from '../components/common/Card';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
 import { Users, UserPlus } from 'lucide-react';
 
-export function FamilyHubPage({ onSelectStudentForAid }) {
+export function FamilyHubPage({ onSelectStudentForAid, onOpenMemberForm, notice, onNoticeShown }) {
   const { user } = useAuth();
   const [members, setMembers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  // The member being edited (null when adding a new one)
-  const [editingMember, setEditingMember] = useState(null);
   const [actionSuccess, setActionSuccess] = useState(null);
   // Accessible delete confirmation: store the member pending deletion
   const [pendingDelete, setPendingDelete] = useState(null);
@@ -43,29 +39,14 @@ export function FamilyHubPage({ onSelectStudentForAid }) {
     loadMembers();
   }, [loadMembers]);
 
-  const closeMemberModal = () => {
-    setIsAddModalOpen(false);
-    setEditingMember(null);
-  };
-
-  const handleSaveMember = async (payload) => {
-    try {
-      const res = editingMember
-        ? await updateFamilyMember(editingMember.FamilyMemberID, payload)
-        : await addFamilyMember(payload);
-      if (res.success) {
-        setActionSuccess(
-          editingMember ? `${payload.name} was updated.` : `${payload.name} was added to your family.`
-        );
-        setTimeout(() => setActionSuccess(null), 4000);
-        await loadMembers();
-        return { success: true };
-      }
-      return { success: false, message: res.message };
-    } catch (err) {
-      return { success: false, message: err.message };
-    }
-  };
+  // A message from the add/edit page, shown once
+  useEffect(() => {
+    if (!notice) return;
+    setActionSuccess(notice);
+    onNoticeShown?.();
+    const timer = setTimeout(() => setActionSuccess(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notice, onNoticeShown]);
 
   // Two-step accessible confirmation instead of window.confirm
   const handleDeleteRequest = (memberId) => {
@@ -121,7 +102,7 @@ export function FamilyHubPage({ onSelectStudentForAid }) {
           <Button
             variant="primary"
             icon={UserPlus}
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={() => onOpenMemberForm?.(null)}
             className="flex-shrink-0 self-start md:self-auto"
           >
             Add family member
@@ -161,7 +142,7 @@ export function FamilyHubPage({ onSelectStudentForAid }) {
                   Start with yourself, then add your spouse, children and other dependents.
                 </p>
               </div>
-              <Button variant="primary" icon={UserPlus} onClick={() => setIsAddModalOpen(true)} className="mt-2">
+              <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} className="mt-2">
                 Add first member
               </Button>
             </CardBody>
@@ -173,7 +154,7 @@ export function FamilyHubPage({ onSelectStudentForAid }) {
                 key={m.FamilyMemberID || m._id}
                 member={m}
                 isHead={familyHead?.FamilyMemberID === m.FamilyMemberID}
-                onEdit={setEditingMember}
+                onEdit={(m) => onOpenMemberForm?.(m)}
                 onDelete={handleDeleteRequest}
                 onApplyAid={onSelectStudentForAid}
               />
@@ -210,14 +191,6 @@ export function FamilyHubPage({ onSelectStudentForAid }) {
           </div>
         </div>
       )}
-
-      <AddFamilyMemberModal
-        isOpen={isAddModalOpen || Boolean(editingMember)}
-        onClose={closeMemberModal}
-        onMemberAdded={handleSaveMember}
-        familyId={familyId}
-        member={editingMember}
-      />
     </div>
   );
 }

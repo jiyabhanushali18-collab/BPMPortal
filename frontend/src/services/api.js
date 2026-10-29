@@ -14,8 +14,9 @@ export async function apiRequest(endpoint, options = {}) {
   const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint}`;
   const token = getStoredToken();
 
+  // A file upload sets its own content type
   const headers = {
-    'Content-Type': 'application/json',
+    ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
   };
@@ -68,4 +69,17 @@ export async function apiRequest(endpoint, options = {}) {
     }
     throw error;
   }
+}
+
+/** Fetch a file (for example a document) with the session token, and return it as a Blob. */
+export async function apiBlob(endpoint) {
+  const url = `${BASE_URL}${endpoint}`;
+  const token = getStoredToken();
+  const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!response.ok) {
+    let message = `Request failed with status ${response.status}`;
+    try { message = (await response.json()).message || message; } catch { /* not json */ }
+    throw new Error(message);
+  }
+  return response.blob();
 }

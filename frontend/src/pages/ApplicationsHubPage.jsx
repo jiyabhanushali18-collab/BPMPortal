@@ -3,13 +3,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchMemberApplications } from '../services/applicationService';
-import { fetchFamilyMembers } from '../services/familyService';
 import { Card, CardBody } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
-import { ApplyModal } from '../components/applications/ApplyModal';
 import { ApplicationProgress } from '../components/applications/ApplicationProgress';
 import {
   normalizeStatus,
@@ -21,13 +19,11 @@ import {
 } from '../utils/applications';
 import { FileText, Plus } from 'lucide-react';
 
-export function ApplicationsHubPage() {
+export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, onNoticeShown }) {
   const { user } = useAuth();
   const [applications, setApplications] = useState([]);
-  const [familyMembers, setFamilyMembers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   const [successMsg, setSuccessMsg] = useState(null);
 
   const memberId = user?.MemberID;
@@ -48,18 +44,16 @@ export function ApplicationsHubPage() {
 
   useEffect(() => {
     loadApplications();
-    if (user?.FamilyID) {
-      fetchFamilyMembers(user.FamilyID)
-        .then(setFamilyMembers)
-        .catch(() => {});
-    }
-  }, [loadApplications, user]);
+  }, [loadApplications]);
 
-  const handleApplicationSubmitted = (newApp) => {
-    setSuccessMsg(`Application ${newApp?.AppUID || ''} submitted.`);
-    loadApplications();
-    setTimeout(() => setSuccessMsg(null), 5000);
-  };
+  // A message from the apply page, shown once
+  useEffect(() => {
+    if (!notice) return;
+    setSuccessMsg(notice);
+    onNoticeShown?.();
+    const timer = setTimeout(() => setSuccessMsg(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice, onNoticeShown]);
 
   const sorted = [...applications].sort(
     (a, b) => new Date(b.SubmittedDate || 0) - new Date(a.SubmittedDate || 0)
@@ -96,7 +90,7 @@ export function ApplicationsHubPage() {
           <Button
             variant="primary"
             icon={Plus}
-            onClick={() => setIsApplyModalOpen(true)}
+            onClick={() => onStartApply?.(null)}
             className="flex-shrink-0 self-start md:self-auto"
           >
             New application
@@ -125,7 +119,7 @@ export function ApplicationsHubPage() {
                   Apply for an education loan or a merit scholarship for any student in your family.
                 </p>
               </div>
-              <Button variant="primary" icon={Plus} onClick={() => setIsApplyModalOpen(true)} className="mt-2">
+              <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)} className="mt-2">
                 Start an application
               </Button>
             </CardBody>
@@ -140,8 +134,14 @@ export function ApplicationsHubPage() {
                 <div className="px-6 pt-5 pb-6 flex flex-col gap-6">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
-                      <h3 className="text-lg font-semibold text-white">
-                        {app.Category}{app.CourseName ? ` — ${app.CourseName}` : ''}
+                      <h3 className="text-lg font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => onOpenApplication?.(app)}
+                          className="text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                        >
+                          {app.Category}{app.CourseName ? ` — ${app.CourseName}` : ''}
+                        </button>
                       </h3>
                       <p className="text-sm text-slate-400">
                         For {app.ApplicantName}
@@ -163,8 +163,22 @@ export function ApplicationsHubPage() {
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
-                  <span className={`font-medium ${rejected ? 'text-danger-400' : 'text-slate-300'}`}>
-                    {progressMessage(app)}
+                  <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {app.DocsRequired > 0 && (
+                      <span className={app.DocsUploaded < app.DocsRequired ? 'text-warning-400' : 'text-slate-400'}>
+                        {app.DocsUploaded} of {app.DocsRequired} documents added
+                      </span>
+                    )}
+                    <span className={`font-medium ${rejected ? 'text-danger-400' : 'text-slate-300'}`}>
+                      {progressMessage(app)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenApplication?.(app)}
+                      className="font-medium text-brand-400 hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                    >
+                      {app.DocsUploaded < app.DocsRequired ? 'Add documents' : 'View details'} →
+                    </button>
                   </span>
                 </div>
               </article>
@@ -172,14 +186,6 @@ export function ApplicationsHubPage() {
           })
         )}
       </div>
-
-      <ApplyModal
-        isOpen={isApplyModalOpen}
-        onClose={() => setIsApplyModalOpen(false)}
-        onSubmitted={handleApplicationSubmitted}
-        user={user}
-        familyMembers={familyMembers}
-      />
     </div>
   );
 }
