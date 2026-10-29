@@ -1,65 +1,215 @@
-// routes/officer.js — MongoDB / Mongoose Version
+// routes/officer.js — The staff side: work queue, one application, and decisions
+// Staff only (checked where this router is mounted). Each role acts only at its own stage (see workflow.js),
+// and never on an application from its own household.
 const express = require('express');
 const router  = express.Router();
-const { Application, WorkflowStep, Member } = require('../models');
+const { Application, ApplicationDocument, WorkflowStep } = require('../models');
+const { isInPerson } = require('./eligibility');
+const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow');
+const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
 
-router.get('/applications', async (req, res) => {
+const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
+
+// What is waiting for each role. An Administrator can see everything that is open, but does not decide.
+const QUEUE_FILTER = {
+  Verifier: { CurrentStep: 1, Status: 'Submitted' },
+  Committee: { CurrentStep: 2, Status: 'In Review' },
+  Trustee: { $or: [{ CurrentStep: 3, Status: 'In Review' }, { CurrentStep: 4, Status: 'Approved' }] },
+  Admin: { Status: { $in: ['Submitted', 'In Review', 'Approved'] } },
+};
+
+// How many of the required documents are in, and how many the office has accepted
+async function documentProgress(apps) {
+  const docs = await ApplicationDocument.find({ AppID: { $in: apps.map((a) => a.AppID) } }).select('AppID DocType Status');
+  return apps.map((app) => {
+    const handIn = app.Details?.handIn || [];
+    const required = (app.Details?.result?.documents || []).filter((name) => !isInPerson(name) && !handIn.includes(name));
+    const mine = docs.filter((d) => d.AppID === app.AppID);
+    const filesFor = (name) => mine.filter((d) => d.DocType === name);
+    return {
+      DocsRequired: required.length,
+      DocsUploaded: required.filter((name) => filesFor(name).length > 0).length,
+      DocsAccepted: required.filter((name) => filesFor(name).length > 0 && filesFor(name).every((d) => d.Status === 'Accepted')).length,
+    };
+  });
+}
+
+const daysSince = (date) => Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 86400000));
+
+// How many applications are waiting for the signed-in role, and for how long the oldest has waited.
+// An Administrator does not decide, so for them this is simply how many are open.
+router.get('/summary', async (req, res) => {
   try {
-    const apps = await Application.find().sort({ AppID: -1 });
-    res.json({ success: true, applications: apps });
+    const filter = QUEUE_FILTER[req.user.role];
+    if (!filter) return res.json({ success: true, waiting: 0, oldestWaitingDays: 0, canDecide: false });
+    const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
+    res.json({
+      success: true,
+      waiting: apps.length,
+      oldestWaitingDays: apps.length > 0 ? daysSince(apps[0].SubmittedDate) : 0,
+      canDecide: req.user.role !== 'Admin',
+      // The Trustee / Treasurer has two kinds of work: approving, and payments for what is approved
+      forPayment: req.user.role === 'Trustee' ? apps.filter((a) => a.Status === 'Approved').length : undefined,
+    });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
-// Staff only (checked where this router is mounted).
+router.get('/queue', async (req, res) => {
+  try {
+    const filter = QUEUE_FILTER[req.user.role];
+    if (!filter) return res.json({ success: true, applications: [] });
+    // Applications from the staff member's own household never appear
+    const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
+    const progress = await documentProgress(apps);
+    const applications = apps.map((app, i) => ({
+      ...viewFor(req.user.role, app),
+      WaitingDays: daysSince(app.SubmittedDate),
+      WaitingFor: roleWaitedFor(app),
+      ...progress[i],
+    }));
+    res.json({ success: true, applications });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+router.get('/applications/:id', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id);
+    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID === req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+    const [progress] = await documentProgress([app]);
+    const waitingFor = roleWaitedFor(app);
+    res.json({
+      success: true,
+      application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), ...progress },
+      history: app.History || [],
+      waitingFor,
+      canAct: waitingFor !== null && waitingFor === req.user.role,
+    });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
 router.post('/applications/:id/review', async (req, res) => {
   try {
     const appId = parseInt(req.params.id);
-    const { action, remarks, approvedAmount, extraGrantAmt, extraGrantReason } = req.body;
-    const officerName = req.user.name;
-    if (Number.isNaN(appId) || !['approve', 'reject'].includes(action)) {
+    const { action, approvedAmount } = req.body;
+    const remarks = typeof req.body.remarks === 'string' ? req.body.remarks.trim() : '';
+    if (Number.isNaN(appId) || !['approve', 'reject', 'return'].includes(action)) {
       return res.status(400).json({ success: false, message: 'Invalid request' });
+    }
+    // Not approving, or sending back, always needs a reason the family can read
+    if (action !== 'approve' && !remarks) {
+      return res.status(400).json({ success: false, message: 'Please give a reason.' });
     }
 
     const app = await Application.findOne({ AppID: appId });
-    if (!app) return res.status(404).json({ success: false, message: 'Application not found' });
     // Staff never act on their own family's application
-    if (app.FamilyID === req.user.familyId) {
-      return res.status(403).json({ success: false, message: 'You cannot review your own family\'s application.' });
+    if (!app || app.FamilyID === req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
     }
+    if (app.Status === RETURNED) {
+      return res.status(409).json({ success: false, message: 'This application is with the family for corrections.' });
+    }
+    const needed = roleWaitedFor(app);
+    if (!needed) {
+      return res.status(409).json({ success: false, message: 'This application is not waiting for a decision.' });
+    }
+    if (req.user.role !== needed) {
+      return res.status(403).json({ success: false, message: `This application is waiting for the ${needed}.` });
+    }
+
+    const step = app.CurrentStep;
+    const stepName = STEP_NAMES[step - 1];
+    const from = app.Status;
+    let outcome;
 
     if (action === 'approve') {
-      const step = app.CurrentStep;
+      if (step === 4) {
+        return res.status(409).json({ success: false, message: 'This application is approved and waiting for payment.' });
+      }
+      if (step === 1) {
+        // Every document the family uploaded has to be checked and accepted before it goes on
+        const [progress] = await documentProgress([app]);
+        if (progress.DocsAccepted < progress.DocsRequired) {
+          return res.status(400).json({
+            success: false,
+            message: `Please accept every document first. ${progress.DocsRequired - progress.DocsAccepted} still to check.`,
+          });
+        }
+      }
+      let amount = app.ApprovedAmount || app.AmountRequested;
+      if (step === 2 || step === 3) {
+        amount = approvedAmount === undefined || approvedAmount === '' ? amount : Number(approvedAmount);
+        if (!(amount > 0) || amount > app.AmountRequested) {
+          return res.status(400).json({ success: false, message: 'The amount must be more than 0 and no more than what was asked.' });
+        }
+        if (amount < app.AmountRequested && !remarks) {
+          return res.status(400).json({ success: false, message: 'Please give a reason for approving less than was asked.' });
+        }
+        app.ApprovedAmount = amount;
+      }
+      const threshold = await getSetting(APPROVAL_THRESHOLD, null);
+      const next = afterApproval(app, amount, threshold);
+      app.CurrentStep = next.CurrentStep;
+      app.Status = next.Status;
+      outcome = 'approved';
+
       await WorkflowStep.updateOne(
         { AppID: appId, StepNumber: step },
-        { Status: 'Approved', ActionBy: officerName || 'Officer', ActionDate: new Date(), Comments: remarks || '' }
+        { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }
       );
-
-      if (step < 4) {
-        app.CurrentStep += 1;
-        app.Status = 'In Review';
-        await WorkflowStep.updateOne(
-          { AppID: appId, StepNumber: app.CurrentStep },
-          { Status: 'In Progress' }
-        );
-      } else {
-        app.Status = 'Approved';
-        app.ApprovedAmount = parseFloat(approvedAmount) || app.AmountRequested;
-        app.ExtraGrantAmt = parseFloat(extraGrantAmt) || 0;
-        app.ExtraGrantReason = extraGrantReason || '';
+      if (next.CurrentStep > step + 1) {
+        // The committee decided on its own, so the Financial approval stage is skipped
+        await WorkflowStep.updateOne({ AppID: appId, StepNumber: step + 1 }, { Status: 'Skipped' });
       }
-    } else if (action === 'reject') {
-      app.Status = 'Rejected';
+      await WorkflowStep.updateOne({ AppID: appId, StepNumber: next.CurrentStep }, { Status: 'In Progress' });
+    } else if (action === 'return') {
+      app.Status = RETURNED;
+      outcome = 'sent back';
       await WorkflowStep.updateOne(
-        { AppID: appId, StepNumber: app.CurrentStep },
-        { Status: 'Rejected', ActionBy: officerName || 'Officer', ActionDate: new Date(), Comments: remarks || '' }
+        { AppID: appId, StepNumber: step },
+        { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }
+      );
+    } else {
+      app.Status = 'Rejected';
+      outcome = 'not approved';
+      await WorkflowStep.updateOne(
+        { AppID: appId, StepNumber: step },
+        { Status: 'Rejected', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }
       );
     }
 
-    app.Remarks = remarks || app.Remarks;
+    // Always the reason the family sees, whether the application was sent back or not approved
+    if (remarks) app.Remarks = remarks;
+    app.History = [
+      ...(app.History || []),
+      {
+        At: new Date(),
+        By: req.user.name,
+        ByMemberID: req.user.memberID,
+        ByRole: req.user.role,
+        Stage: stepName,
+        Action: outcome,
+        From: from,
+        To: app.Status,
+        Amount: app.ApprovedAmount || undefined,
+        Comment: remarks,
+      },
+    ];
     app.UpdatedAt = new Date();
     await app.save();
 
-    res.json({ success: true, application: app, message: `Application ${action}d successfully` });
+    // Say where it went next
+    let message;
+    if (action === 'return') message = 'Sent back to the family.';
+    else if (action === 'reject') message = 'Not approved.';
+    else if (step === 1) message = 'Passed to the committee.';
+    else if (app.Status === 'Approved') message = 'Approved. It is now waiting for payment.';
+    else message = 'Approved. It now goes to the Trustee / Treasurer for final approval.';
+
+    res.json({ success: true, application: app, message });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
@@ -69,12 +219,7 @@ router.get('/stats', async (req, res) => {
     const approved = await Application.countDocuments({ Status: 'Approved' });
     const pending = await Application.countDocuments({ Status: { $in: ['Submitted', 'In Review'] } });
     const rejected = await Application.countDocuments({ Status: 'Rejected' });
-    const totalMembers = await Member.countDocuments();
-
-    res.json({
-      success: true,
-      stats: { totalApps, approved, pending, rejected, totalMembers }
-    });
+    res.json({ success: true, stats: { totalApps, approved, pending, rejected } });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 

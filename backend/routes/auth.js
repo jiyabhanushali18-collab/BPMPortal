@@ -26,7 +26,8 @@ function userPayload(member, avatar = '') {
     IsBPMMember: member.IsBPMMember,
     BPMDept: member.BPMDept,
     BPMPosition: member.BPMPosition,
-    Avatar: member.Avatar || avatar
+    Avatar: member.Avatar || avatar,
+    IsDemo: Boolean(member.IsDemo)
   };
 }
 
@@ -99,6 +100,33 @@ router.post('/google', async (req, res) => {
     console.error('Google auth error:', e);
     res.status(500).json({ success: false, message: 'Sign-in error. Please try again.' });
   }
+});
+
+// ── Test sign-in (development only) ───────────────────────────
+// Lets someone try the portal as each family or staff role without a Google account.
+// It exists only when DEV_LOGIN=true, never when NODE_ENV=production, and only for the test accounts
+// made by `npm run seed:demo`. It gives the same session as Google sign-in, so every permission rule still applies.
+const devLoginEnabled = () => process.env.DEV_LOGIN === 'true' && process.env.NODE_ENV !== 'production';
+
+router.get('/dev-accounts', async (req, res) => {
+  if (!devLoginEnabled()) return res.status(404).json({ success: false, message: 'Not found' });
+  try {
+    const members = await Member.find({ IsDemo: true }).sort({ MemberID: 1 }).limit(100);
+    res.json({
+      success: true,
+      accounts: members.map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role || 'Member', FamilyID: m.FamilyID, Note: m.DemoNote || '' })),
+    });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+router.post('/dev-login', async (req, res) => {
+  if (!devLoginEnabled()) return res.status(404).json({ success: false, message: 'Not found' });
+  try {
+    const member = await Member.findOne({ MemberID: parseInt(req.body.memberId), IsDemo: true });
+    if (!member) return res.status(404).json({ success: false, message: 'That is not a test account.' });
+    const token = jwt.sign({ memberID: member.MemberID }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRY || '7d' });
+    res.json({ success: true, token, user: userPayload(member), message: `Signed in as ${member.Name} (test account)` });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
 // ── Current Authenticated User ────────────────────────────────

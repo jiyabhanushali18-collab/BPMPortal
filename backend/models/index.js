@@ -12,7 +12,7 @@ async function getNextSequence(name) {
   const ret = await Counter.findByIdAndUpdate(
     name,
     { $inc: { seq: 1 } },
-    { new: true, upsert: true }
+    { returnDocument: 'after', upsert: true }
   );
   return ret.seq;
 }
@@ -26,7 +26,8 @@ const MemberSchema = new mongoose.Schema({
   Avatar: { type: String, default: '' },
   Mobile: { type: String, default: undefined, trim: true, sparse: true, unique: true },
   PasswordHash: { type: String, default: '' },
-  Role: { type: String, default: 'Member', enum: ['Member', 'Approver', 'Admin'] },
+  // Family members are 'Member'. Staff roles are given only by an Administrator.
+  Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'] },
   FamilyID: { type: String, required: true },
   Gender: { type: String, default: '' },
   Occupation: { type: String, default: '' },
@@ -36,6 +37,9 @@ const MemberSchema = new mongoose.Schema({
   BPMDept: { type: String, default: '' },
   BPMPosition: { type: String, default: '' },
   BPMMemberSince: { type: String, default: '' },
+  // Test accounts made by `npm run seed:demo`. Only these can be used with the test sign-in (see routes/auth.js).
+  IsDemo: { type: Boolean, default: false },
+  DemoNote: { type: String, default: '' },
   CreatedAt: { type: Date, default: Date.now }
 });
 
@@ -77,10 +81,12 @@ const ApplicationSchema = new mongoose.Schema({
   ApprovedAmount: { type: Number, default: 0 },
   ExtraGrantAmt: { type: Number, default: 0 },
   ExtraGrantReason: { type: String, default: '' },
-  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Approved', 'Rejected'] },
+  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Rejected'] },
   CurrentStep: { type: Number, default: 1 },
   Remarks: { type: String, default: '' },
-  Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers given and the eligibility result at submission
+  Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers, the eligibility result and the documents to hand in, as submitted
+  // Who did what to the application, and when: submitted, sent back, approved and so on
+  History: { type: [mongoose.Schema.Types.Mixed], default: [] },
   SubmittedDate: { type: Date, default: Date.now },
   UpdatedAt: { type: Date, default: Date.now }
 });
@@ -113,11 +119,29 @@ const ApplicationDocumentSchema = new mongoose.Schema({
   UploadedAt: { type: Date, default: Date.now }
 });
 
+// ── Settings and audit log ─────────────────────────────────────
+// Settings the Administrator can change, for example the approval threshold
+const SettingSchema = new mongoose.Schema({
+  Key: { type: String, required: true, unique: true },
+  Value: { type: mongoose.Schema.Types.Mixed, default: null },
+});
+// Who changed what: role changes and settings changes. Entries are only ever added.
+const AuditLogSchema = new mongoose.Schema({
+  At: { type: Date, default: Date.now },
+  ByMemberID: { type: Number, required: true },
+  ByName: { type: String, default: '' },
+  Action: { type: String, required: true },
+  Target: { type: String, default: '' },
+  Detail: { type: mongoose.Schema.Types.Mixed, default: {} },
+});
+
 const Member = mongoose.model('Member', MemberSchema);
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const WorkflowStep = mongoose.model('WorkflowStep', WorkflowStepSchema);
 const ApplicationDocument = mongoose.model('ApplicationDocument', ApplicationDocumentSchema);
+const Setting = mongoose.model('Setting', SettingSchema);
+const AuditLog = mongoose.model('AuditLog', AuditLogSchema);
 
 module.exports = {
   Member,
@@ -125,5 +149,7 @@ module.exports = {
   Application,
   WorkflowStep,
   ApplicationDocument,
+  Setting,
+  AuditLog,
   getNextSequence
 };

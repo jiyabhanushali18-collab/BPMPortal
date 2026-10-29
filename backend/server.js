@@ -4,7 +4,7 @@ const cors      = require('cors');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 const connectDB = require('./db');
-const { verifyToken, requireStaff } = require('./middleware/auth');
+const { verifyToken, requireStaff, requireAdmin } = require('./middleware/auth');
 
 const app = express();
 // Behind Render's proxy, so rate limits count each visitor rather than the proxy
@@ -41,6 +41,7 @@ app.use('/api/applications', verifyToken, require('./routes/documents'));
 app.use('/api/eligibility',  verifyToken, require('./routes/eligibility'));
 app.use('/api/dashboard',    verifyToken, require('./routes/dashboard'));
 app.use('/api/officer',      verifyToken, requireStaff, require('./routes/officer'));
+app.use('/api/admin',        verifyToken, requireAdmin, require('./routes/admin'));
 
 app.get('/api/health', (req, res) => res.json({
   status:'running', app:'Bharapar SETU v4 (MongoDB)',
@@ -66,6 +67,11 @@ if (require.main === module) {
     console.error('❌ GOOGLE_CLIENT_ID is missing. Refusing to start.');
     process.exit(1);
   }
+  // The test sign-in must never be on in production
+  if (process.env.DEV_LOGIN === 'true' && process.env.NODE_ENV === 'production') {
+    console.error('❌ DEV_LOGIN=true is not allowed when NODE_ENV=production. Refusing to start.');
+    process.exit(1);
+  }
 
   const PORT = process.env.PORT || 3000;
   app.listen(PORT, () => {
@@ -74,6 +80,7 @@ if (require.main === module) {
     console.log('─────────────────────────────────────────────');
     console.log(`🚀  Server   → http://localhost:${PORT}`);
     console.log(`🔧  Health   → http://localhost:${PORT}/api/health`);
+    if (process.env.DEV_LOGIN === 'true') console.log('🧪  Test sign-in is ON (development only)');
     console.log('─────────────────────────────────────────────');
     console.log('');
   });

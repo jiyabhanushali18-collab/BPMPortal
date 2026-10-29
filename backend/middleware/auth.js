@@ -2,7 +2,7 @@
 const jwt = require('jsonwebtoken');
 const { Member } = require('../models');
 
-const STAFF_ROLES = ['Approver', 'Admin'];
+const STAFF_ROLES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
 const isStaff = (role) => STAFF_ROLES.includes(role);
 
 // Identity comes from the signed token only. Family and role are re-read from the
@@ -40,4 +40,11 @@ function requireStaff(req, res, next) {
   next();
 }
 
-module.exports = { verifyToken, requireStaff, isStaff };
+function requireAdmin(req, res, next) {
+  if (req.user?.role !== 'Admin') {
+    return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+  }
+  next();
+}
+
+module.exports = { verifyToken, requireStaff, requireAdmin, isStaff, STAFF_ROLES };

@@ -8,24 +8,13 @@ const { Application, ApplicationDocument, getNextSequence } = require('../models
 const { isStaff } = require('../middleware/auth');
 const storage = require('../storage');
 const { isInPerson } = require('./eligibility');
+const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 
-const MAX_BYTES = 5 * 1024 * 1024;
-const MAX_PER_TYPE = 5;
-const MAX_PER_APPLICATION = 40;
-// Documents can be added or removed only while the application is still open
-const OPEN_STATUSES = ['Submitted', 'In Review'];
+// A submitted application is locked. Its documents can change only while the office has sent it back for corrections.
+const EDITABLE_STATUS = 'Returned for corrections';
+const LOCKED_MESSAGE = 'This application has been sent to the office, so it cannot be changed. If the office needs something, it will send the application back to you.';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_BYTES, files: 1, fields: 4 } });
-
-// Decide the file type from its first bytes, not from the name or type the browser claims
-function sniffType(buf) {
-  if (buf.length >= 4 && buf.subarray(0, 4).toString('latin1') === '%PDF') return { mime: 'application/pdf', ext: '.pdf' };
-  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { mime: 'image/jpeg', ext: '.jpg' };
-  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
-    return { mime: 'image/png', ext: '.png' };
-  }
-  return null;
-}
 
 const describe = (d) => ({
   DocID: d.DocID,
@@ -62,9 +51,13 @@ router.get('/:id/documents', async (req, res) => {
     const documents = await ApplicationDocument.find({ AppID: found.app.AppID }).sort({ DocID: 1 });
     res.json({
       success: true,
-      checklist: (found.app.Details?.result?.documents || []).map((name) => ({ name, inPerson: isInPerson(name) })),
+      checklist: (found.app.Details?.result?.documents || []).map((name) => ({
+        name,
+        inPerson: isInPerson(name),
+        handIn: (found.app.Details?.handIn || []).includes(name),
+      })),
       documents: documents.map(describe),
-      canChange: found.own && OPEN_STATUSES.includes(found.app.Status),
+      canChange: found.own && found.app.Status === EDITABLE_STATUS,
     });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
@@ -85,8 +78,8 @@ router.post('/:id/documents', readFile, async (req, res) => {
     const found = await loadApplication(req, res);
     if (!found) return;
     if (!found.own) return res.status(403).json({ success: false, message: 'Only the family can add documents.' });
-    if (!OPEN_STATUSES.includes(found.app.Status)) {
-      return res.status(409).json({ success: false, message: 'This application is closed, so documents can no longer be added.' });
+    if (found.app.Status !== EDITABLE_STATUS) {
+      return res.status(409).json({ success: false, message: LOCKED_MESSAGE });
     }
 
     const docType = typeof req.body.docType === 'string' ? req.body.docType : '';
@@ -156,8 +149,8 @@ router.delete('/:id/documents/:docId', async (req, res) => {
     const found = await loadApplication(req, res);
     if (!found) return;
     if (!found.own) return res.status(403).json({ success: false, message: 'Only the family can remove documents.' });
-    if (!OPEN_STATUSES.includes(found.app.Status)) {
-      return res.status(409).json({ success: false, message: 'This application is closed, so documents can no longer be changed.' });
+    if (found.app.Status !== EDITABLE_STATUS) {
+      return res.status(409).json({ success: false, message: LOCKED_MESSAGE });
     }
     const doc = await ApplicationDocument.findOne({ DocID: parseInt(req.params.docId), AppID: found.app.AppID });
     if (!doc) return res.status(404).json({ success: false, message: 'Document not found' });
@@ -167,6 +160,35 @@ router.delete('/:id/documents/:docId', async (req, res) => {
     await storage.remove(doc.StorageKey);
     await ApplicationDocument.deleteOne({ DocID: doc.DocID });
     res.json({ success: true });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// The office checks each document: accepted, or "Needs another look" with a note the family can read.
+// Only the Verifier, Committee and Trustee do this, and never for their own household.
+router.patch('/:id/documents/:docId', async (req, res) => {
+  try {
+    const found = await loadApplication(req, res);
+    if (!found) return;
+    if (found.own || !['Verifier', 'Committee', 'Trustee'].includes(req.user.role)) {
+      return res.status(403).json({ success: false, message: 'Only the office can check documents.' });
+    }
+    if (!['Submitted', 'In Review'].includes(found.app.Status)) {
+      return res.status(409).json({ success: false, message: 'This application is not with the office right now.' });
+    }
+    const { status } = req.body;
+    const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
+    if (!['Accepted', 'Needs another look'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Please choose Accepted or Needs another look.' });
+    }
+    if (status === 'Needs another look' && !note) {
+      return res.status(400).json({ success: false, message: 'Please say what is wrong, so the family can fix it.' });
+    }
+    const doc = await ApplicationDocument.findOne({ DocID: parseInt(req.params.docId), AppID: found.app.AppID });
+    if (!doc) return res.status(404).json({ success: false, message: 'Document not found' });
+
+    const saved = { Status: status, Note: status === 'Accepted' ? '' : note };
+    await ApplicationDocument.updateOne({ DocID: doc.DocID }, saved);
+    res.json({ success: true, document: { ...describe(doc), ...saved } });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
