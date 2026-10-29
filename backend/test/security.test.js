@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
+const { Member, FamilyMember, Household, Payment, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
 const app = require('../server');
 
 const MEMBERS = [
@@ -27,7 +27,7 @@ const MEMBERS = [
   { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 
-let households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
+let paymentStore, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
 const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
 
@@ -70,6 +70,12 @@ beforeEach(() => {
     }
     households[q.FamilyID] = row;
     return {};
+  });
+  paymentStore = [];
+  mock.method(Payment, 'create', async (doc) => { paymentStore.push(doc); return doc; });
+  mock.method(Payment, 'find', (q) => {
+    const rows = () => paymentStore.filter((p) => (q.AppID === undefined || p.AppID === q.AppID) && (q.FamilyID === undefined || p.FamilyID === q.FamilyID));
+    return { sort: async () => rows(), then: (ok, fail) => Promise.resolve(rows()).then(ok, fail) };
   });
   // A family's application, waiting at some stage. The answers include income, which staff must never see.
   const mkApp = (over) => ({
@@ -1473,3 +1479,102 @@ test('the Verifier sees the own address of someone who lives elsewhere', async (
   assert.equal(people.find((p) => p.Name === 'Elsewhere W').OwnAddress.House, 'Room 9');
   assert.equal(people.find((p) => p.Name === 'Wita W').OwnAddress, null);
 });
+
+// ── Recording payments, and the overview ────────────────────────
+
+const iso = (daysAgo = 0) => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10);
+const goodPayment = { amount: 10000, paidOn: iso(0), method: 'Bank transfer', reference: 'UTR123456', paidTo: 'Shree Bharapar Vidyalaya' };
+const pay = (user, appId, body) => call('POST', `/api/officer/applications/${appId}/payments`, { headers: asUser(user), body });
+
+test('only the Trustee / Treasurer can record a payment', async () => {
+  for (const user of [1, 2, 3, 4, 6]) assert.equal((await pay(user, 14, goodPayment)).status, 403, `user ${user}`);
+  assert.equal((await call('POST', '/api/officer/applications/14/payments', { body: goodPayment })).status, 401);
+  assert.equal(paymentStore.length, 0);
+});
+
+test('a payment needs a real amount, method, date, reference and payee, and never more than is unpaid', async () => {
+  const bad = async (change, why) => {
+    assert.equal((await pay(5, 14, { ...goodPayment, ...change })).status, 400, why);
+    assert.equal(paymentStore.length, 0, why);
+  };
+  await bad({ amount: 0 }, 'zero');
+  await bad({ amount: -5 }, 'negative');
+  await bad({ amount: 1.5 }, 'not whole rupees');
+  await bad({ amount: 'lots' }, 'not a number');
+  await bad({ amount: 40001 }, 'more than approved');
+  await bad({ method: 'Cash in a bag' }, 'unknown method');
+  await bad({ paidOn: '2999-01-01' }, 'in the future');
+  await bad({ paidOn: iso(30) }, 'before the application was sent');
+  await bad({ paidOn: '31-02-2026' }, 'not a date');
+  await bad({ reference: '  ' }, 'no reference');
+  await bad({ paidTo: '' }, 'nobody paid');
+});
+
+test('a payment can be made in parts; the application is Paid only when the whole amount is paid', async () => {
+  const app = allApps.find((a) => a.AppID === 14); // approved for 40,000, waiting for payment
+  const first = await pay(5, 14, goodPayment);
+  assert.equal(first.status, 200);
+  assert.equal(app.Status, 'Approved'); // still waiting for the rest
+  assert.equal(app.PaidAmount, 10000);
+  assert.equal(app.History.at(-1).Action, 'part paid');
+  assert.equal((await pay(5, 14, { ...goodPayment, amount: 30001 })).status, 400); // only 30,000 is left
+
+  const last = await pay(5, 14, { ...goodPayment, amount: 30000, reference: 'UTR999' });
+  assert.equal(last.status, 200);
+  assert.equal(app.Status, 'Paid');
+  assert.equal(app.PaidAmount, 40000);
+  assert.equal(app.History.at(-1).Action, 'paid');
+  assert.equal(paymentStore.length, 2);
+  assert.equal((await pay(5, 14, goodPayment)).status, 409); // nothing left to pay
+
+  // who, when and how much is on the audit log
+  const entry = auditStore.at(-1);
+  assert.equal(entry.Action, 'payment recorded');
+  assert.equal(entry.ByMemberID, 5);
+  assert.equal(entry.Detail.paidInFull, true);
+});
+
+test("only an approved application waiting for payment can be paid, never a loan yet, and never the treasurer's own family", async () => {
+  assert.equal((await pay(5, 12, goodPayment)).status, 409); // still with the committee
+  assert.equal((await pay(5, 13, goodPayment)).status, 409); // waiting for financial approval
+  assert.equal((await pay(5, 999, goodPayment)).status, 404);
+  assert.equal((await pay(5, 'abc', goodPayment)).status, 400);
+
+  allApps.find((a) => a.AppID === 14).Category = 'Education Loan';
+  const loan = await pay(5, 14, goodPayment);
+  assert.equal(loan.status, 409); // loan offers are not built yet (R26 is on hold)
+  assert.match(loan.json.message, /loan offer/i);
+
+  allApps.push({ AppID: 90, AppUID: 'APP-90', FamilyID: 'FAM-T', MemberID: 5, Category: 'Scholarship', CurrentStep: 4, Status: 'Approved', ApprovedAmount: 5000, SubmittedDate: new Date(Date.now() - 86400000), History: [], save: async () => {} });
+  assert.equal((await pay(5, 90, goodPayment)).status, 404); // their own household's application
+  assert.equal(paymentStore.length, 0);
+});
+
+test('the family sees the payments on its own application, and nobody else does', async () => {
+  await pay(5, 14, goodPayment);
+  const own = await call('GET', '/api/applications/14', { headers: asUser(2) });
+  assert.equal(own.status, 200);
+  assert.equal(own.json.payments.length, 1);
+  assert.equal(own.json.payments[0].Amount, 10000);
+  assert.equal(own.json.payments[0].Reference, 'UTR123456');
+  assert.equal((await call('GET', '/api/applications/14', { headers: asUser(1) })).status, 404); // another family
+
+  // staff: the treasurer and administrator see the payments; the committee does not need them
+  const treasurer = await call('GET', '/api/officer/applications/14', { headers: asUser(5) });
+  assert.equal(treasurer.json.payments.length, 1);
+  assert.equal((await call('GET', '/api/officer/applications/14', { headers: asUser(6) })).json.payments.length, 1);
+  assert.equal((await call('GET', '/api/officer/applications/14', { headers: asUser(4) })).json.payments.length, 0);
+});
+
+test('the payment list is for the Trustee / Treasurer and the Administrator', async () => {
+  await pay(5, 14, goodPayment);
+  for (const user of [5, 6]) {
+    const r = await call('GET', '/api/officer/payments', { headers: asUser(user) });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.payments[0].Amount, 10000);
+    assert.equal(r.json.payments[0].PaidTo, 'Shree Bharapar Vidyalaya');
+  }
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/officer/payments')).status, 401);
+});
+

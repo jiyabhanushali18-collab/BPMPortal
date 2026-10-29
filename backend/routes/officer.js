@@ -3,12 +3,13 @@
 // and never on an application from its own household.
 const express = require('express');
 const router  = express.Router();
-const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member } = require('../models');
+const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, AuditLog, getNextSequence } = require('../models');
 const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
+const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
 
 // What is waiting for each role. An Administrator can see everything that is open, but does not decide.
 const QUEUE_FILTER = {
@@ -158,10 +159,14 @@ router.get('/applications/:id', async (req, res) => {
     }
     const [progress] = await documentProgress([app]);
     const waitingFor = roleWaitedFor(app);
+    // Payments are for the Trustee / Treasurer to record and for the Administrator to see
+    const canSeePayments = req.user.role === 'Trustee' || req.user.role === 'Admin';
+    const payments = canSeePayments ? await Payment.find({ AppID: appId }).sort({ PaymentID: 1 }) : [];
     res.json({
       success: true,
-      application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), ...progress },
+      application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), PaidAmount: app.PaidAmount || 0, ...progress },
       history: app.History || [],
+      payments,
       waitingFor,
       canAct: waitingFor !== null && waitingFor === req.user.role,
     });
@@ -287,6 +292,113 @@ router.post('/applications/:id/review', async (req, res) => {
     else message = 'Approved. It now goes to the Trustee / Treasurer for final approval.';
 
     res.json({ success: true, application: app, message });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// Record a payment (spec R50 to R52). Only the Trustee / Treasurer, only for an approved application waiting for payment,
+// never more than what is still unpaid, and never on their own household's application.
+router.post('/applications/:id/payments', async (req, res) => {
+  try {
+    if (req.user.role !== 'Trustee') {
+      return res.status(403).json({ success: false, message: 'Only the Trustee / Treasurer can record a payment.' });
+    }
+    const appId = parseInt(req.params.id);
+    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID === req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+    if (app.CurrentStep !== 4 || app.Status !== 'Approved') {
+      return res.status(409).json({ success: false, message: 'This application is not waiting for payment.' });
+    }
+    if (app.Category === 'Education Loan') {
+      return res.status(409).json({ success: false, message: 'Loan payments wait for the loan offer step, which is not built yet.' });
+    }
+
+    const approved = app.ApprovedAmount || 0;
+    const remaining = approved - (app.PaidAmount || 0);
+    const amount = Number(req.body.amount);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      return res.status(400).json({ success: false, message: 'Please enter the amount paid, in whole rupees.' });
+    }
+    if (amount > remaining) {
+      return res.status(400).json({ success: false, message: `The amount cannot be more than what is still unpaid (₹${remaining.toLocaleString('en-IN')}).` });
+    }
+    if (!PAYMENT_METHODS.includes(req.body.method)) {
+      return res.status(400).json({ success: false, message: 'Please choose how it was paid.' });
+    }
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(req.body.paidOn || ''));
+    const paidOn = dateMatch ? new Date(Date.UTC(+dateMatch[1], +dateMatch[2] - 1, +dateMatch[3])) : null;
+    if (!paidOn || paidOn.getUTCFullYear() !== +dateMatch[1] || paidOn.getUTCMonth() !== +dateMatch[2] - 1 || paidOn.getUTCDate() !== +dateMatch[3]) {
+      return res.status(400).json({ success: false, message: 'Please enter the date it was paid.' });
+    }
+    if (paidOn.getTime() > Date.now()) {
+      return res.status(400).json({ success: false, message: 'The date paid cannot be in the future.' });
+    }
+    if (paidOn.getTime() < new Date(app.SubmittedDate).setUTCHours(0, 0, 0, 0)) {
+      return res.status(400).json({ success: false, message: 'The date paid cannot be before the application was sent.' });
+    }
+    const reference = typeof req.body.reference === 'string' ? req.body.reference.trim().slice(0, 60) : '';
+    const paidTo = typeof req.body.paidTo === 'string' ? req.body.paidTo.trim().slice(0, 100) : '';
+    if (!reference) return res.status(400).json({ success: false, message: 'Please enter the transfer or cheque number.' });
+    if (!paidTo) return res.status(400).json({ success: false, message: 'Please enter who was paid.' });
+
+    const payment = await Payment.create({
+      PaymentID: await getNextSequence('paymentId'),
+      AppID: appId, FamilyID: app.FamilyID, Amount: amount, PaidOn: paidOn, Method: req.body.method,
+      Reference: reference, PaidTo: paidTo, RecordedBy: req.user.memberID, RecordedByName: req.user.name,
+    });
+
+    const from = app.Status;
+    app.PaidAmount = (app.PaidAmount || 0) + amount;
+    const settled = app.PaidAmount >= approved;
+    if (settled) {
+      app.Status = 'Paid';
+      await WorkflowStep.updateOne(
+        { AppID: appId, StepNumber: 4 },
+        { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: 'Paid in full' }
+      );
+    }
+    app.History = [
+      ...(app.History || []),
+      {
+        At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: req.user.role,
+        Stage: STEP_NAMES[3], Action: settled ? 'paid' : 'part paid', From: from, To: app.Status, Amount: amount, Comment: '',
+      },
+    ];
+    app.UpdatedAt = new Date();
+    await app.save();
+    await AuditLog.create({
+      ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'payment recorded', Target: app.AppUID,
+      Detail: { paymentId: payment.PaymentID, amount, method: req.body.method, reference, paidTo, paidInFull: settled },
+    });
+
+    res.json({
+      success: true,
+      payment,
+      application: app,
+      message: settled ? 'Payment recorded. The application is now paid in full.' : `Payment recorded. ₹${(approved - app.PaidAmount).toLocaleString('en-IN')} is still to be paid.`,
+    });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// Every payment made, newest first. For the Trustee / Treasurer; an Administrator can look.
+router.get('/payments', async (req, res) => {
+  try {
+    if (req.user.role !== 'Trustee' && req.user.role !== 'Admin') {
+      return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+    }
+    const payments = await Payment.find({}).sort({ PaymentID: -1 });
+    const apps = await Application.find({ AppID: { $in: payments.map((p) => p.AppID) } });
+    const byId = new Map(apps.map((a) => [a.AppID, a]));
+    res.json({
+      success: true,
+      payments: payments.map((p) => ({
+        PaymentID: p.PaymentID, AppID: p.AppID, AppUID: byId.get(p.AppID)?.AppUID, ApplicantName: byId.get(p.AppID)?.ApplicantName,
+        Category: byId.get(p.AppID)?.Category, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo,
+        RecordedByName: p.RecordedByName,
+      })),
+    });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 

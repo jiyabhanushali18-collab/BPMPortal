@@ -33,7 +33,7 @@ Using the existing application and workflow data.
 - ☑ Approval limit as an Administrator setting, with no default: with none set, every amount goes to the Trustee / Treasurer.
 - ☑ Staff can't act on their own family's application; it does not appear for them.
 - ☑ History of who did what, shown on the review page.
-- Trustee / Treasurer records the payment (status "Paid"). **Next.**
+- ☑ Trustee / Treasurer records each payment (amount, date, method, reference, paid to; in parts if needed). The application is "Paid" when the whole approved amount is paid. Loans wait for the loan offer step (on hold). "Paid to" is free text until the Mandal decides who may be paid (spec R51).
 
 Done when: an application goes from submitted to paid.
 

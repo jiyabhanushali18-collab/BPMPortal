@@ -6,13 +6,14 @@ import { WORKFLOW_STEPS, currentStepOf, normalizeStatus } from '../../utils/appl
 export function ApplicationProgress({ app }) {
   const current = currentStepOf(app);
   const rejected = normalizeStatus(app.Status) === 'rejected';
+  const paid = normalizeStatus(app.Status) === 'paid'; // payment is the last step, so a paid application is complete
 
   return (
     <ol className="grid grid-cols-4" aria-label="Application progress">
       {WORKFLOW_STEPS.map((label, i) => {
         const step = i + 1;
-        const done = step < current;
-        const active = step === current;
+        const done = step < current || (paid && step === current);
+        const active = step === current && !paid;
         const failed = active && rejected;
 
         const dot = done
@@ -65,7 +66,7 @@ export function ApplicationStepBar({ app }) {
     <div>
       <div className="grid grid-cols-4 gap-1.5" role="img" aria-label={`Step ${current} of ${WORKFLOW_STEPS.length}: ${label}`}>
         {WORKFLOW_STEPS.map((name, i) => {
-          const done = i + 1 < current || (status === 'approved' && i + 1 <= current && i + 1 < WORKFLOW_STEPS.length);
+          const done = i + 1 < current || (status === 'approved' && i + 1 <= current && i + 1 < WORKFLOW_STEPS.length) || status === 'paid';
           const here = i + 1 === current;
           return (
             <div

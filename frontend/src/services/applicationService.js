@@ -52,7 +52,7 @@ export async function resubmitApplication(appId) {
 
 export async function fetchApplication(appId) {
   const data = await apiRequest(`/api/applications/${appId}`);
-  return data.application;
+  return { ...data.application, Payments: data.payments || [] };
 }
 
 // The checklist for an application and the files uploaded so far

@@ -3,7 +3,7 @@
 const express = require('express');
 const router  = express.Router();
 const multer = require('multer');
-const { Application, ApplicationDocument, FamilyMember, Member, WorkflowStep, getNextSequence } = require('../models');
+const { Application, ApplicationDocument, FamilyMember, Member, WorkflowStep, Payment, getNextSequence } = require('../models');
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
@@ -358,7 +358,13 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
     const uploaded = await ApplicationDocument.find({ AppID: appId }).select('AppID DocType');
-    res.json({ success: true, application: forFamily(withDocumentCounts(app, uploaded)) });
+    // The family sees each payment made on its own application
+    const paid = await Payment.find({ AppID: appId, FamilyID: req.user.familyId }).sort({ PaymentID: 1 });
+    res.json({
+      success: true,
+      application: forFamily(withDocumentCounts(app, uploaded)),
+      payments: paid.map((p) => ({ PaymentID: p.PaymentID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, PaidTo: p.PaidTo, Reference: p.Reference })),
+    });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 

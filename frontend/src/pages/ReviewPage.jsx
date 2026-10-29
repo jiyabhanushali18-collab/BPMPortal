@@ -14,6 +14,7 @@ import { fetchStaffApplication, reviewApplication, checkDocument } from '../serv
 import { statusVariant, statusLabel, formatAmount, formatDate } from '../utils/applications';
 import { formatSize } from '../utils/files';
 import { ROLE_LABELS } from '../utils/roles';
+import { PaymentPanel } from '../components/review/PaymentPanel';
 import { FileText } from 'lucide-react';
 
 const fieldCls =
@@ -145,6 +146,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
+  const [paidMessage, setPaidMessage] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -177,6 +179,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
   }
 
   const { application: app, history, waitingFor, canAct } = detail;
+  const payments = detail.payments || [];
   const role = user?.Role;
   const withOffice = app.Status === 'Submitted' || app.Status === 'In Review';
   const canCheck = ['Verifier', 'Committee', 'Trustee'].includes(role) && withOffice;
@@ -294,10 +297,15 @@ export function ReviewPage({ appId, onBack, onDone }) {
         </section>
       )}
 
-      {canAct && app.CurrentStep === 4 && (
-        <Alert type="success">
-          Approved for {formatAmount(app.ApprovedAmount)}. It is now waiting for payment. Recording the payment is the next piece to be built.
-        </Alert>
+      {paidMessage && <Alert type="success" onDismiss={() => setPaidMessage(null)}>{paidMessage}</Alert>}
+      {(canAct && app.CurrentStep === 4 || payments.length > 0 || app.Status === 'Paid') && (
+        <PaymentPanel
+          key={`${app.PaidAmount}-${payments.length}`}
+          app={app}
+          payments={payments}
+          canPay={canAct && app.CurrentStep === 4 && role === 'Trustee'}
+          onRecorded={(message) => { setPaidMessage(message); load(); }}
+        />
       )}
       {!canAct && waitingFor && (
         <Alert type="info">

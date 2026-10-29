@@ -95,9 +95,10 @@ const ApplicationSchema = new mongoose.Schema({
   MarksPercent: { type: Number, default: 0 },
   AmountRequested: { type: Number, required: true },
   ApprovedAmount: { type: Number, default: 0 },
+  PaidAmount: { type: Number, default: 0 }, // total of the payments recorded so far
   ExtraGrantAmt: { type: Number, default: 0 },
   ExtraGrantReason: { type: String, default: '' },
-  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Rejected', 'Withdrawn'] },
+  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'] },
   CurrentStep: { type: Number, default: 1 },
   Remarks: { type: String, default: '' },
   Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers, the eligibility result and the documents to hand in, as submitted
@@ -133,6 +134,22 @@ const ApplicationDocumentSchema = new mongoose.Schema({
   Status: { type: String, default: 'Uploaded', enum: ['Uploaded', 'Accepted', 'Needs another look'] },
   Note: { type: String, default: '' },
   UploadedAt: { type: Date, default: Date.now }
+});
+
+// ── Payment Schema ─────────────────────────────────────────────
+// One row for each payment the Trustee / Treasurer records. An application can be paid in more than one part (spec R52).
+const PaymentSchema = new mongoose.Schema({
+  PaymentID: { type: Number, unique: true },
+  AppID: { type: Number, required: true, index: true },
+  FamilyID: { type: String, required: true },
+  Amount: { type: Number, required: true },
+  PaidOn: { type: Date, required: true },
+  Method: { type: String, required: true, enum: ['Bank transfer', 'Cheque'] },
+  Reference: { type: String, required: true }, // transfer or cheque number
+  PaidTo: { type: String, required: true }, // free text until the Mandal decides who may be paid (spec R51)
+  RecordedBy: { type: Number, required: true }, // MemberID
+  RecordedByName: { type: String, default: '' },
+  RecordedAt: { type: Date, default: Date.now },
 });
 
 // ── Settings and audit log ─────────────────────────────────────
@@ -179,6 +196,7 @@ const Member = mongoose.model('Member', MemberSchema);
 const Household = mongoose.model('Household', HouseholdSchema);
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
+const Payment = mongoose.model('Payment', PaymentSchema);
 const WorkflowStep = mongoose.model('WorkflowStep', WorkflowStepSchema);
 const ApplicationDocument = mongoose.model('ApplicationDocument', ApplicationDocumentSchema);
 const Setting = mongoose.model('Setting', SettingSchema);
@@ -187,6 +205,7 @@ const AuditLog = mongoose.model('AuditLog', AuditLogSchema);
 module.exports = {
   Member,
   Household,
+  Payment,
   FamilyMember,
   Application,
   WorkflowStep,

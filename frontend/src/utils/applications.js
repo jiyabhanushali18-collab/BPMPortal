@@ -11,6 +11,7 @@ const STEP_MESSAGES = [
 
 export function normalizeStatus(status) {
   const s = (status || '').toLowerCase();
+  if (s === 'paid') return 'paid';
   if (s === 'approved' || s === 'disbursed') return 'approved';
   if (s === 'rejected') return 'rejected';
   if (s === 'withdrawn') return 'withdrawn';
@@ -20,11 +21,11 @@ export function normalizeStatus(status) {
 }
 
 export function statusVariant(status) {
-  return { approved: 'success', rejected: 'danger', withdrawn: 'default', returned: 'warning', review: 'warning', submitted: 'brand' }[normalizeStatus(status)];
+  return { paid: 'success', approved: 'success', rejected: 'danger', withdrawn: 'default', returned: 'warning', review: 'warning', submitted: 'brand' }[normalizeStatus(status)];
 }
 
 export function statusLabel(status) {
-  return { approved: 'Approved', rejected: 'Not approved', withdrawn: 'Withdrawn', returned: 'Returned for corrections', review: 'In review', submitted: 'Submitted' }[normalizeStatus(status)];
+  return { paid: 'Paid', approved: 'Approved', rejected: 'Not approved', withdrawn: 'Withdrawn', returned: 'Returned for corrections', review: 'In review', submitted: 'Submitted' }[normalizeStatus(status)];
 }
 
 /** 1-based current step, clamped to the workflow. An approved application waits at the last step, for payment. */
@@ -34,7 +35,12 @@ export function currentStepOf(app) {
 
 export function progressMessage(app) {
   const status = normalizeStatus(app.Status);
-  if (status === 'approved') return 'Approved. Payment is being arranged.';
+  if (status === 'paid') return 'Paid in full.';
+  if (status === 'approved') {
+    return Number(app.PaidAmount) > 0
+      ? `Approved. ${formatAmount(app.PaidAmount)} of ${formatAmount(app.ApprovedAmount)} has been paid so far.`
+      : 'Approved. Payment is being arranged.';
+  }
   if (status === 'rejected') return 'Not approved';
   if (status === 'withdrawn') return 'You withdrew this application.';
   if (status === 'returned') return 'Sent back by the office. Please fix what it asks.';
@@ -66,7 +72,7 @@ export function filterOf(app) {
   const status = normalizeStatus(app.Status);
   if (status === 'returned') return 'attention';
   if (status === 'approved') return 'approved';
-  if (status === 'rejected' || status === 'withdrawn') return 'closed';
+  if (status === 'paid' || status === 'rejected' || status === 'withdrawn') return 'closed';
   return 'progress';
 }
 
@@ -81,11 +87,13 @@ export function sortApplications(applications) {
 /** The amount to show: what was approved once it is approved (and what was asked, if that differs), otherwise what was asked. */
 export function amountOf(app) {
   const asked = formatAmount(app.AmountRequested);
-  if (normalizeStatus(app.Status) === 'approved' && Number(app.ApprovedAmount) > 0) {
+  const status = normalizeStatus(app.Status);
+  if ((status === 'approved' || status === 'paid') && Number(app.ApprovedAmount) > 0) {
     const approved = formatAmount(app.ApprovedAmount);
+    const word = status === 'paid' ? 'paid' : 'approved';
     return {
       main: approved,
-      note: Number(app.ApprovedAmount) === Number(app.AmountRequested) ? 'approved' : `approved of ${asked} asked`,
+      note: Number(app.ApprovedAmount) === Number(app.AmountRequested) ? word : `${word} of ${asked} asked`,
     };
   }
   return { main: asked, note: 'asked' };
@@ -108,6 +116,8 @@ export function eventPhrase(h) {
       if (h.Stage === 'Committee review') return `approved it${amount}`;
       if (h.Stage === 'Financial approval') return `gave final approval${amount}`;
       return `approved it${amount}`;
+    case 'paid': return `paid${amount} and finished paying it`;
+    case 'part paid': return `paid${amount}, part of the amount`;
     default: return h.Action;
   }
 }

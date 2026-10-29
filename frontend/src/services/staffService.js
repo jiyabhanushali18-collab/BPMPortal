@@ -20,6 +20,16 @@ export async function decideHousehold(familyId, decision, reason = '') {
   });
 }
 
+// Record a payment on an approved application (Trustee / Treasurer only)
+export async function recordPayment(appId, body) {
+  return apiRequest(`/api/officer/applications/${appId}/payments`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function fetchPayments() {
+  const data = await apiRequest('/api/officer/payments');
+  return data.payments || [];
+}
+
 export async function fetchQueue() {
   const data = await apiRequest('/api/officer/queue');
   return data.applications || [];

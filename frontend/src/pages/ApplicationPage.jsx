@@ -210,7 +210,7 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
     if (h.ByMemberID && !deciders.some((d) => d.ByMemberID === h.ByMemberID)) deciders.push(h);
   });
   // Who made the decision, once there is one
-  const finalDecision = [...(app.History || [])].reverse().find((h) => h.ByMemberID && ['approved', 'not approved'].includes(h.Action) && (status === 'approved' || status === 'rejected'));
+  const finalDecision = [...(app.History || [])].reverse().find((h) => h.ByMemberID && ['approved', 'not approved'].includes(h.Action) && (status === 'approved' || status === 'paid' || status === 'rejected'));
 
   const details = [
     ['Student', app.ApplicantName],
@@ -219,7 +219,8 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
     ['Academic year', app.AcademicYear],
     ['Filed on', formatDate(app.SubmittedDate)],
     ['Amount requested', formatAmount(app.AmountRequested)],
-    status === 'approved' && app.ApprovedAmount ? ['Amount approved', formatAmount(app.ApprovedAmount)] : null,
+    (status === 'approved' || status === 'paid') && app.ApprovedAmount ? ['Amount approved', formatAmount(app.ApprovedAmount)] : null,
+    Number(app.PaidAmount) > 0 ? ['Paid so far', formatAmount(app.PaidAmount)] : null,
   ].filter(Boolean).filter(([, value]) => value);
 
   return (
@@ -305,6 +306,23 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
         <ApplicationProgress app={app} />
         <p className="mt-5 text-sm text-slate-300">{progressMessage(app)}</p>
       </section>
+
+      {(app.Payments || []).length > 0 && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Payments</h3>
+          <ul className="mt-4 divide-y divide-slate-800">
+            {app.Payments.map((p) => (
+              <li key={p.PaymentID} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+                <span className="text-lg font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
+                <span className="text-slate-300">
+                  {formatDate(p.PaidOn)} · {p.Method} · paid to {p.PaidTo}
+                </span>
+                <span className="basis-full text-xs text-slate-500">Reference {p.Reference}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {deciders.length > 0 && (
         <section className="rounded-xl glass-panel p-5 sm:p-6">

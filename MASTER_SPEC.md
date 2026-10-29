@@ -477,10 +477,10 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 ---
 
 ## 11. Payments and loans
-- **R50 [PROPOSED]** The treasurer records each payment: amount, date, method (bank transfer / cheque), reference number, and who was paid.
-- **R51 [UNDECIDED]** Who is paid: the student's account, the parent's account, or the institution directly.
-- **R52 [PROPOSED]** A payment cannot exceed the approved amount. Split payments (instalments) are allowed up to that total.
-- **R53 [PROPOSED]** For loans, payment is allowed only after the offer is accepted (R26) and the loan agreement and post-dated cheques are recorded. A repayment schedule is created on payment. Repayments received are recorded by the treasurer. Families see their schedule and balance.
+- **R50 [PROPOSED, built]** The treasurer records each payment: amount, date, method (bank transfer / cheque), reference number, and who was paid. Only the Trustee / Treasurer can; the Administrator can see the payments. The date cannot be in the future or before the application was sent. Each payment is written to the history and the audit log (who, when, how much).
+- **R51 [UNDECIDED]** Who is paid: the student's account, the parent's account, or the institution directly. *Until decided, "Paid to" is a free-text name typed by the treasurer, and the portal makes no rule about who it may be.*
+- **R52 [PROPOSED, built]** A payment cannot exceed what is still unpaid of the approved amount. Split payments (instalments) are allowed up to that total. The application becomes **Paid** when the whole approved amount has been paid; until then it stays Approved and in the treasurer's list. The family sees each payment (amount, date, method, paid to, reference) on its application.
+- **R53 [PROPOSED; waits on R26, which is on hold]** *Until loan offers are built, the portal does not record payments for loans.* For loans, payment is allowed only after the offer is accepted (R26) and the loan agreement and post-dated cheques are recorded. A repayment schedule is created on payment. Repayments received are recorded by the treasurer. Families see their schedule and balance.
 - **R54 [PROPOSED]** Direct bank payment from the portal is a later release.
 
 ---
