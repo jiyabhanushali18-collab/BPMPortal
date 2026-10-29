@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers } from '../services/familyService';
+import { fetchFamilyMembers, registerHousehold } from '../services/familyService';
 import { FamilyMemberCard } from '../components/family/FamilyMemberCard';
+import { HomeAddressCard } from '../components/family/HomeAddressCard';
 import { isStudentMember, getFamilyHead, sortMembers, missingDetails } from '../utils/family';
 import { Card, CardBody } from '../components/common/Card';
 import { Button } from '../components/common/Button';
@@ -11,12 +12,15 @@ import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
 import { Users, UserPlus } from 'lucide-react';
 
-export function FamilyHubPage({ onSelectStudentForAid, onOpenMemberForm, onOpenPerson, notice, onNoticeShown }) {
+export function FamilyHubPage({ registration, onRegistrationChange, onSelectStudentForAid, onOpenMemberForm, onOpenPerson, notice, onNoticeShown }) {
   const { user } = useAuth();
   const [members, setMembers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
+  const [allListed, setAllListed] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  const [registerError, setRegisterError] = useState(null);
 
   // The family comes from the signed-in account. There is no stand-in family to fall back on.
   const familyId = user?.FamilyID;
@@ -49,6 +53,27 @@ export function FamilyHubPage({ onSelectStudentForAid, onOpenMemberForm, onOpenP
     const timer = setTimeout(() => setMessage(null), 5000);
     return () => clearTimeout(timer);
   }, [notice, onNoticeShown]);
+
+  const finishRegistration = async () => {
+    setRegistering(true);
+    setRegisterError(null);
+    try {
+      const res = await registerHousehold();
+      if (res?.success) {
+        setMessage(res.message);
+        setAllListed(false);
+        onRegistrationChange?.();
+      } else {
+        setRegisterError(res?.message || 'We could not register your household. Please try again.');
+      }
+    } catch (err) {
+      setRegisterError(err.message || 'We could not register your household. Please try again.');
+    } finally {
+      setRegistering(false);
+    }
+  };
+
+  const status = registration?.status || 'None';
 
   const head = getFamilyHead(members);
   const ordered = sortMembers(members);
@@ -109,6 +134,62 @@ export function FamilyHubPage({ onSelectStudentForAid, onOpenMemberForm, onOpenP
           </Alert>
         )}
 
+        {familyId && !isLoading && status === 'Pending' && (
+          <Card glass className="p-5 sm:p-6">
+            <h3 className="text-base font-semibold text-white">Waiting for the Mandal to accept your household</h3>
+            <p className="mt-1 text-sm text-slate-300 max-w-2xl">
+              The office is checking the people you listed. You will be able to use the rest of the portal as soon as it is accepted.
+              You can still add or correct people here while you wait.
+            </p>
+            <div className="mt-4">
+              <Button variant="secondary" onClick={onRegistrationChange}>Check again</Button>
+            </div>
+          </Card>
+        )}
+
+        {familyId && !isLoading && (status === 'None' || status === 'Not accepted') && (
+          <Card glass className="p-5 sm:p-6">
+            <h3 className="text-base font-semibold text-white">
+              {status === 'Not accepted' ? 'Your household was not accepted yet' : 'Register your household'}
+            </h3>
+            {status === 'Not accepted' ? (
+              <>
+                <p className="mt-1 text-sm text-slate-300 max-w-2xl">
+                  The office gave this reason: <span className="font-medium text-white">“{registration.reason}”</span>
+                </p>
+                <p className="mt-1 text-sm text-slate-300 max-w-2xl">Please fix your family list below, then send it again.</p>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-slate-300 max-w-2xl">
+                Add yourself first (relation “Self”), then everyone else who lives in your home. The Mandal then checks your household,
+                and you can use the rest of the portal once it is accepted.
+              </p>
+            )}
+            <label className="mt-4 flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+              <input
+                id="registerAllListed"
+                type="checkbox"
+                checked={allListed}
+                disabled={members.length === 0}
+                onChange={(e) => setAllListed(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer disabled:cursor-not-allowed"
+              />
+              <span>Everyone who lives in my home is listed below.</span>
+            </label>
+            {members.length === 0 && <p className="mt-2 text-xs text-slate-400">Add at least yourself to continue.</p>}
+            {registerError && <p role="alert" className="mt-2 text-sm text-danger-400">{registerError}</p>}
+            <div className="mt-4">
+              <Button variant="primary" onClick={finishRegistration} isLoading={registering} disabled={!allListed || members.length === 0}>
+                {status === 'Not accepted' ? 'Send again' : 'Finish registration'}
+              </Button>
+            </div>
+          </Card>
+        )}
+
+        {familyId && !isLoading && members.length > 0 && (
+          <HomeAddressCard onSaved={(text) => { setMessage(text); setTimeout(() => setMessage(null), 5000); }} />
+        )}
+
         {!familyId ? (
           <Alert type="warning">
             Your account is not linked to a family yet. Please sign out and sign in again, and if this stays, tell the Mandal office.
@@ -145,9 +226,17 @@ export function FamilyHubPage({ onSelectStudentForAid, onOpenMemberForm, onOpenP
                 member={m}
                 isHead={head?.FamilyMemberID === m.FamilyMemberID}
                 onOpen={(person) => onOpenPerson?.(person)}
-                onApplyAid={onSelectStudentForAid}
+                onApplyAid={status === 'Accepted' ? onSelectStudentForAid : undefined}
               />
             ))}
+            <button
+              type="button"
+              onClick={() => onOpenMemberForm?.(null)}
+              className="min-h-[9rem] rounded-xl border border-dashed border-slate-700 hover:border-brand-500 hover:bg-brand-950/30 flex flex-col items-center justify-center gap-2 text-sm font-medium text-slate-300 hover:text-white cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+            >
+              <UserPlus className="w-6 h-6 text-brand-400" aria-hidden="true" />
+              Add family member
+            </button>
           </section>
         )}
       </div>

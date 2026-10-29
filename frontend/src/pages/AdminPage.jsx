@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings } from '../services/staffService';
 import { Button } from '../components/common/Button';
+import { SelectBox } from '../components/common/FormControls';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { formatAmount } from '../utils/applications';
@@ -61,7 +62,7 @@ function RoleRow({ person, isYou, onChanged }) {
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor={`role-${person.MemberID}`} className="sr-only">Role for {person.Name}</label>
-          <select
+          <SelectBox
             id={`role-${person.MemberID}`}
             value={role}
             disabled={isYou}
@@ -69,7 +70,7 @@ function RoleRow({ person, isYou, onChanged }) {
             className={`${fieldCls} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
           >
             {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-          </select>
+          </SelectBox>
           {changed && <Button size="sm" variant="primary" onClick={save} isLoading={busy}>Save</Button>}
         </div>
       </div>

@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { FormPage, FormSection } from '../components/layout/FormPage';
 import { Button } from '../components/common/Button';
+import { SelectBox } from '../components/common/FormControls';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { useDocumentViewer } from '../hooks/useDocumentViewer';
@@ -608,7 +609,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                 {students.map((m) => (
                   <option key={m.FamilyMemberID} value={m.FamilyMemberID}>{m.Name} ({m.Relation})</option>
                 ))}
-              </select>
+              </SelectBox>
             </Field>
 
             <fieldset className="sm:col-span-2">
@@ -640,7 +641,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
 
           <FormSection title="Course">
             <Field id="level" label="What is the student studying?" error={errors.level} wide={!(a.level === 'graduation' || school)}>
-              <select
+              <SelectBox
                 id="level"
                 name="level"
                 value={a.level}
@@ -650,12 +651,12 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
               >
                 <option value="">Choose one</option>
                 {LEVELS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-              </select>
+              </SelectBox>
             </Field>
 
             {a.level === 'graduation' && (
               <Field id="stream" label="Type of course" error={errors.stream} hint="The science group also includes IT, architecture and design.">
-                <select
+                <SelectBox
                   id="stream"
                   name="stream"
                   value={a.stream}
@@ -666,13 +667,13 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                   <option value="">Choose one</option>
                   <option value="commerce">Commerce, Arts, Law, Management</option>
                   <option value="science">Science, Engineering, Medical</option>
-                </select>
+                </SelectBox>
               </Field>
             )}
 
             {school && (
               <Field id="currentStd" label="Which class?" error={errors.currentStd}>
-                <select
+                <SelectBox
                   id="currentStd"
                   name="currentStd"
                   value={a.currentStd}
@@ -682,7 +683,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                 >
                   <option value="">Choose one</option>
                   {classOptions(a.level).map((n) => <option key={n} value={n}>Std {n}</option>)}
-                </select>
+                </SelectBox>
               </Field>
             )}
 
@@ -972,6 +973,26 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                 </ul>
                 <p className="mt-2 text-xs text-slate-500">Based on the Mandal’s Education Scholarship & Loan Policy 2023-24.</p>
               </details>
+
+              {!editing && (
+                <div className="sm:col-span-2">
+                  <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+                    <input
+                      id="allListed"
+                      type="checkbox"
+                      checked={allListed}
+                      aria-invalid={Boolean(errors.allListed)}
+                      onChange={(e) => { setAllListed(e.target.checked); setErrors((p) => ({ ...p, allListed: undefined })); }}
+                      className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer"
+                    />
+                    <span>
+                      Everyone who lives in my home is listed.
+                      <span className="block text-xs text-slate-400">Check the Family Hub if you are not sure. You can add anyone who is missing before you send this.</span>
+                    </span>
+                  </label>
+                  {errors.allListed && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.allListed}</p>}
+                </div>
+              )}
 
               {hasConcerns && (
                 <div className="sm:col-span-2">

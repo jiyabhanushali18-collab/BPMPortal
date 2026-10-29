@@ -1,6 +1,6 @@
 // src/App.jsx — Main Application Router & View Switcher
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from './hooks/useAuth';
 import { AuthLayout } from './components/layout/AuthLayout';
 import { Navbar } from './components/layout/Navbar';
@@ -27,12 +27,34 @@ export default function App() {
   const [page, setPage] = useState(null);
   // A message for the tab we return to (for example "Riya was added to your family.")
   const [notice, setNotice] = useState(null);
+  // Where the household stands (None, Pending, Accepted, Not accepted). null = still finding out.
+  // A family sees only the Family Hub until the Mandal has accepted its household. Staff are not held back.
+  const [registration, setRegistration] = useState(null);
+  const staff = isStaffRole(user?.Role);
+
+  const loadRegistration = useCallback(
+    () => fetchRegistration().then(setRegistration).catch(() => setRegistration({ status: 'None', reason: '' })),
+    []
+  );
+  useEffect(() => {
+    if (!isAuthenticated) { setRegistration(null); return; }
+    loadRegistration();
+  }, [isAuthenticated, user?.MemberID, loadRegistration]);
+
+  const accepted = staff || registration?.status === 'Accepted';
+  const waitingToKnow = !staff && registration === null;
 
   const changeTab = (tab) => {
     setPage(null);
     setActiveTab(tab);
   };
-  const startApply = (student) => setPage({ type: 'apply', studentId: student?.FamilyMemberID ?? null });
+  // Until accepted, a family can only be in the Family Hub
+  const shownTab = accepted ? activeTab : 'family';
+  // Nobody can apply before their household is registered; the Family Hub explains what to do
+  const startApply = (student) => {
+    if (!accepted) { changeTab('family'); return; }
+    setPage({ type: 'apply', studentId: student?.FamilyMemberID ?? null });
+  };
   // `from` says where to go back to: the Family Hub, or the person's own page
   const openMemberForm = (member, from = 'family') => setPage({ type: 'member', member, from });
   const openPerson = (member) => setPage({ type: 'person', memberId: member.FamilyMemberID });
@@ -70,7 +92,7 @@ export default function App() {
   if (isAuthenticated) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-        <Navbar activeTab={page ? (page.type === 'member' || page.type === 'person' ? 'family' : page.type === 'review' ? 'review' : 'applications') : activeTab} onTabChange={changeTab} />
+        <Navbar activeTab={page ? (page.type === 'member' || page.type === 'person' ? 'family' : page.type === 'review' ? 'review' : 'applications') : shownTab} onTabChange={changeTab} limited={!accepted} />
 
         {/* id="main-content" is the skip-link target from index.html */}
         <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
@@ -159,7 +181,7 @@ export default function App() {
               notice={notice}
               onBack={backTo('family')}
               onEdit={(member) => openMemberForm(member, 'person')}
-              onApply={startApply}
+              onApply={accepted ? startApply : undefined}
               onOpenApplication={openApplication}
               onRemoved={(message) => {
                 setNotice(message);
@@ -168,7 +190,7 @@ export default function App() {
             />
           )}
 
-          {!page && activeTab === 'home' && (
+          {!waitingToKnow && !page && shownTab === 'home' && (
             <PortalLandingPage onNavigateTab={changeTab} onStartApply={startApply} onOpenApplication={openApplication} />
           )}
 

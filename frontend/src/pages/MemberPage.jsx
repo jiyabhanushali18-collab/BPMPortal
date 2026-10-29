@@ -8,7 +8,7 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { fetchMemberProfile, fetchFamilyMembers, deleteFamilyMember } from '../services/familyService';
 import { statusVariant, statusLabel, formatAmount, formatDate } from '../utils/applications';
-import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials } from '../utils/family';
+import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson } from '../utils/family';
 import { Pencil, GraduationCap, Trash2 } from 'lucide-react';
 
 const yesNo = (v) => (v ? 'Yes' : 'No');
@@ -137,7 +137,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onApply
           {isStudentMember(member) && <Badge variant="info" size="sm">Student</Badge>}
           <div className="flex flex-wrap gap-2 sm:ml-auto">
             <Button variant="secondary" icon={Pencil} onClick={() => onEdit(member)}>Edit details</Button>
-            <Button variant="primary" icon={GraduationCap} onClick={() => onApply(member)}>Apply for support</Button>
+            {onApply && <Button variant="primary" icon={GraduationCap} onClick={() => onApply(member)}>Apply for support</Button>}
           </div>
         </div>
       }
@@ -158,6 +158,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onApply
         rows={[
           ['Date of birth', member.DOB ? `${formatDate(member.DOB)}${age ? ` (${age})` : ''}` : ''],
           ['Gender', member.Gender],
+          ...(isAdultPerson(member.DOB, member.Relation) ? [['Mobile', member.Mobile ? `${member.Mobile}${member.MobileShared ? ' (another family member’s number)' : ''}` : '']] : []),
           ['Blood group', member.BloodGroup],
           ['Married', yesNo(member.IsMarried)],
           ['Medical insurance', yesNo(member.MedInsurance)],

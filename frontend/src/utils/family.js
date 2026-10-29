@@ -4,6 +4,15 @@
 export const CHILD_RELATIONS = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
 export const isChildRelation = (relation) => CHILD_RELATIONS.includes(relation);
 
+// Whether a mobile number is asked for: 18 or over by date of birth; with no date of birth, by relation (as on the server)
+export function isAdultPerson(dob, relation, today = new Date()) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob || '');
+  if (!match) return !isChildRelation(relation);
+  let age = today.getFullYear() - +match[1];
+  if (today.getMonth() + 1 < +match[2] || (today.getMonth() + 1 === +match[2] && today.getDate() < +match[3])) age -= 1;
+  return age >= 18;
+}
+
 // Someone currently studying: has a school/college listed or "student" as occupation
 export function isStudentMember(member) {
   return Boolean(member.SchoolCollege || /student/i.test(member.Occupation || ''));
@@ -45,18 +54,29 @@ export function getFamilyHead(members) {
   return members.find((m) => /^self/i.test(m.Relation || '')) || null;
 }
 
-// The head first, then oldest to youngest; people with no date of birth come last, in the order they were added
+// How a family is usually listed: you, your spouse, your children, then parents, grandparents, brothers and sisters, others
+const RELATION_ORDER = [
+  /^self/i, /^spouse/i, /^(son|daughter)$/i, /^(father|mother)$/i, /^(grandfather|grandmother)$/i,
+  /^(grandson|granddaughter|daughter-in-law)$/i, /^(brother|sister)$/i,
+];
+const relationRank = (relation) => {
+  const i = RELATION_ORDER.findIndex((re) => re.test(relation || ''));
+  return i === -1 ? RELATION_ORDER.length : i;
+};
+
+export const isSelfRelation = (relation) => /^self/i.test(relation || '');
+
+// You first, then the family in the usual order; oldest first within each group, and people with no date of birth last
 export function sortMembers(members) {
-  const head = getFamilyHead(members);
   return [...members].sort((a, b) => {
-    if (head && a.FamilyMemberID === head.FamilyMemberID) return -1;
-    if (head && b.FamilyMemberID === head.FamilyMemberID) return 1;
+    const byRelation = relationRank(a.Relation) - relationRank(b.Relation);
+    if (byRelation !== 0) return byRelation;
     const ad = dateParts(a.DOB) ? a.DOB : null;
     const bd = dateParts(b.DOB) ? b.DOB : null;
     if (ad && bd) return ad < bd ? -1 : ad > bd ? 1 : 0;
     if (ad) return -1;
     if (bd) return 1;
-    return 0;
+    return (a.FamilyMemberID || 0) - (b.FamilyMemberID || 0);
   });
 }
 
@@ -65,6 +85,7 @@ export function missingDetails(member) {
   const missing = [];
   const adult = !isChildRelation(member.Relation) && !(getAge(member.DOB) !== null && getAge(member.DOB) < 18);
   if (!member.DOB && adult) missing.push('date of birth');
+  if (isAdultPerson(member.DOB, member.Relation) && !member.Mobile) missing.push('mobile number');
   if (isStudentMember(member) && !member.SchoolCollege) missing.push('school or college');
   return missing;
 }

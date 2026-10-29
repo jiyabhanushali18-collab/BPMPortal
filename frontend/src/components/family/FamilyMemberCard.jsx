@@ -1,20 +1,19 @@
 // src/components/family/FamilyMemberCard.jsx — A short summary of one person. Everything else is on their own page.
+// The whole card opens the person; the Apply button is the only other thing you can press.
 
 import { ArrowRight } from 'lucide-react';
-import { isStudentMember, ageLabel, getInitials, missingDetails } from '../../utils/family';
+import { isStudentMember, ageLabel, getInitials, missingDetails, isSelfRelation } from '../../utils/family';
 
 export function FamilyMemberCard({ member, isHead, onOpen, onApplyAid }) {
   const isStudent = isStudentMember(member);
-  const meta = [member.Relation, ageLabel(member.DOB)].filter(Boolean).join(' · ');
+  const isYou = isSelfRelation(member.Relation);
+  const meta = [isYou ? 'You' : member.Relation, ageLabel(member.DOB)].filter(Boolean).join(' · ');
   const missing = missingDetails(member);
   // One useful line: where they study, otherwise what they do
   const detail = isStudent ? member.SchoolCollege || member.Education : member.Occupation || member.Education;
 
-  const linkBtn =
-    'px-2 py-1 rounded-md text-sm font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2';
-
   return (
-    <article className="rounded-xl glass-card flex flex-col">
+    <article className="relative rounded-xl glass-card flex flex-col transition-colors hover:border-brand-700 focus-within:ring-2 focus-within:ring-brand-400">
       <div className="p-5 flex items-start gap-3 flex-1">
         <div
           className="w-11 h-11 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-sm font-semibold"
@@ -25,10 +24,11 @@ export function FamilyMemberCard({ member, isHead, onOpen, onApplyAid }) {
 
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold">
+            {/* The stretched link makes the whole card clickable */}
             <button
               type="button"
               onClick={() => onOpen(member)}
-              className="max-w-full truncate text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              className="max-w-full truncate text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl"
             >
               {member.Name}
             </button>
@@ -44,27 +44,24 @@ export function FamilyMemberCard({ member, isHead, onOpen, onApplyAid }) {
 
           {detail && <p className="mt-2 text-sm text-slate-300 line-clamp-2">{detail}</p>}
           {missing.length > 0 && (
-            <p className="mt-2 text-xs text-warning-400">Please add {missing.join(' and ')}</p>
+            <p className="mt-2 inline-block text-xs font-medium px-1.5 py-0.5 rounded bg-warning-950 text-warning-300">
+              Add {missing.join(' and ')}
+            </p>
           )}
         </div>
       </div>
 
-      <div className="border-t border-slate-800 px-3 py-2 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => onOpen(member)}
-          aria-label={`View ${member.Name}`}
-          className={`${linkBtn} text-slate-300 hover:text-white hover:bg-slate-800 focus-visible:ring-slate-400 inline-flex items-center gap-1.5`}
-        >
+      <div className="border-t border-slate-800 px-3 py-2 flex items-center justify-between gap-2 min-h-[3rem]">
+        <span className="px-2 py-1 text-sm font-medium text-slate-300 inline-flex items-center gap-1.5" aria-hidden="true">
           View details
-          <ArrowRight className="w-4 h-4" aria-hidden="true" />
-        </button>
+          <ArrowRight className="w-4 h-4" />
+        </span>
         {isStudent && onApplyAid && (
           <button
             type="button"
             onClick={() => onApplyAid(member)}
             aria-label={`Apply for a loan or scholarship for ${member.Name}`}
-            className={`${linkBtn} text-brand-400 hover:text-brand-300 hover:bg-brand-950/50 focus-visible:ring-brand-400`}
+            className="relative z-10 px-2 py-1 rounded-md text-sm font-medium cursor-pointer transition-colors text-brand-400 hover:text-brand-300 hover:bg-brand-950/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
           >
             Apply for support
           </button>

@@ -10,18 +10,22 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 
-export function Navbar({ activeTab = 'home', onTabChange, className = '' }) {
+// `limited`: the household is not accepted yet, so the family can only use the Family Hub
+export function Navbar({ activeTab = 'home', onTabChange, limited = false, className = '' }) {
   const { user, logout } = useAuth();
   // How many applications are waiting for this reviewer; refreshed whenever they move between tabs
   const summary = useReviewSummary(user, activeTab);
 
-  const navItems = [
+  const waitingTotal = (summary?.waiting || 0) + (summary?.householdsWaiting || 0);
+
+  const allItems = [
     { id: 'home',         label: 'Dashboard' },
     { id: 'family',       label: 'Family Hub' },
     { id: 'applications', label: 'Applications' },
     ...(isStaffRole(user?.Role) ? [{ id: 'review', label: 'Review' }] : []),
     ...(user?.Role === 'Admin' ? [{ id: 'admin', label: 'Admin' }] : []),
   ];
+  const navItems = limited ? allItems.filter((item) => item.id === 'family') : allItems;
 
   return (
     <nav
@@ -71,15 +75,15 @@ export function Navbar({ activeTab = 'home', onTabChange, className = '' }) {
                   }`}
               >
                 {item.label}
-                {item.id === 'review' && summary?.canDecide && summary.waiting > 0 && (
+                {item.id === 'review' && summary?.canDecide && waitingTotal > 0 && (
                   <>
                     <span
                       className="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-ink-accent-400 px-1.5 py-0.5 text-xs font-semibold text-ink-950 tabular-nums"
                       aria-hidden="true"
                     >
-                      {summary.waiting}
+                      {waitingTotal}
                     </span>
-                    <span className="sr-only"> ({summary.waiting} waiting for you)</span>
+                    <span className="sr-only"> ({waitingTotal} waiting for you)</span>
                   </>
                 )}
               </button>

@@ -21,6 +21,7 @@ import {
   formatDate,
 } from '../utils/applications';
 import { FileText, Plus } from 'lucide-react';
+import { SelectBox } from '../components/common/FormControls';
 
 export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, onNoticeShown }) {
   const { user } = useAuth();
@@ -147,7 +148,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
             {students.length > 1 && (
               <div>
                 <label htmlFor="student-filter" className="sr-only">Show applications for</label>
-                <select
+                <SelectBox
                   id="student-filter"
                   value={student}
                   onChange={(e) => setStudent(e.target.value)}
@@ -155,7 +156,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
                 >
                   <option value="all">Everyone</option>
                   {students.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-                </select>
+                </SelectBox>
               </div>
             )}
           </div>

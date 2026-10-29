@@ -8,6 +8,27 @@ export async function fetchFamilyMembers(familyId) {
   return data.success ? data.members || [] : [];
 }
 
+// Where the household stands: None, Pending, Accepted or Not accepted (with the reason). Nothing else opens until Accepted.
+export async function fetchRegistration() {
+  const data = await apiRequest('/api/family/registration/status');
+  return { status: data.status || 'None', reason: data.reason || '' };
+}
+
+// The family says everyone who lives in the home is listed
+export async function registerHousehold() {
+  return apiRequest('/api/family/register', { method: 'POST', body: JSON.stringify({ allListed: true }) });
+}
+
+// The household's one home address (house, street, area, landmark, pincode)
+export async function fetchAddress() {
+  const data = await apiRequest('/api/family/address');
+  return data.address || null;
+}
+
+export async function saveAddress(address) {
+  return apiRequest('/api/family/address', { method: 'PUT', body: JSON.stringify(address) });
+}
+
 // One person with the applications made for them, and whether they can be removed
 export async function fetchMemberProfile(familyMemberId) {
   return apiRequest(`/api/family/member/${familyMemberId}`);

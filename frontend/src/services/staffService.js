@@ -7,6 +7,19 @@ export async function fetchSummary() {
   return apiRequest('/api/officer/summary');
 }
 
+// New households waiting to be accepted
+export async function fetchHouseholds() {
+  const data = await apiRequest('/api/officer/households');
+  return { households: data.households || [], canDecide: !!data.canDecide };
+}
+
+export async function decideHousehold(familyId, decision, reason = '') {
+  return apiRequest(`/api/officer/households/${encodeURIComponent(familyId)}/decision`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, reason }),
+  });
+}
+
 export async function fetchQueue() {
   const data = await apiRequest('/api/officer/queue');
   return data.applications || [];

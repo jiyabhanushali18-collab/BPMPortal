@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchQueue } from '../services/staffService';
+import { fetchQueue, fetchHouseholds } from '../services/staffService';
+import { HouseholdRequests } from '../components/review/HouseholdRequests';
 import { Card, CardBody } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Spinner } from '../components/common/Spinner';
@@ -16,6 +17,10 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const [applications, setApplications] = useState(null);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
+  // New households waiting to be accepted: only the Verifier decides, and an Administrator can look
+  const [households, setHouseholds] = useState([]);
+  const [canDecideHouseholds, setCanDecideHouseholds] = useState(false);
+  const seesHouseholds = user?.Role === 'Verifier' || user?.Role === 'Admin';
 
   useEffect(() => {
     let ignore = false;
@@ -24,6 +29,15 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
       .catch((err) => { if (!ignore) setError(err.message || 'We could not load the queue.'); });
     return () => { ignore = true; };
   }, []);
+
+  useEffect(() => {
+    if (!seesHouseholds) return undefined;
+    let ignore = false;
+    fetchHouseholds()
+      .then((res) => { if (!ignore) { setHouseholds(res.households); setCanDecideHouseholds(res.canDecide); } })
+      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the new households.'); });
+    return () => { ignore = true; };
+  }, [seesHouseholds]);
 
   // A message from the review page, shown once
   useEffect(() => {
@@ -51,6 +65,12 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                     : (applications.length === 1 ? 'application waiting for you' : 'applications waiting for you')}
                 </dt>
               </div>
+              {households.length > 0 && (
+                <div className="flex items-baseline gap-1.5">
+                  <dd className="font-semibold text-slate-100 tabular-nums">{households.length}</dd>
+                  <dt className="text-slate-400">{households.length === 1 ? 'new household' : 'new households'}</dt>
+                </div>
+              )}
               {user?.Role === 'Trustee' && applications.length > 0 && (
                 <div className="flex items-baseline gap-1.5">
                   <dd className="font-semibold text-slate-100 tabular-nums">{applications.filter((a) => a.Status === 'Approved').length}</dd>
@@ -61,7 +81,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                 <div className="flex items-baseline gap-1.5">
                   <dt className="text-slate-400">The oldest has waited</dt>
                   <dd className="font-semibold text-slate-100 tabular-nums">
-                    {Math.max(...applications.map((a) => a.WaitingDays))} days
+                    {Math.max(...applications.map((a) => a.WaitingDays))} {Math.max(...applications.map((a) => a.WaitingDays)) === 1 ? 'day' : 'days'}
                   </dd>
                 </div>
               )}
@@ -81,7 +101,20 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
           </div>
         )}
 
-        {applications?.length === 0 && (
+        <HouseholdRequests
+          households={households}
+          canDecide={canDecideHouseholds}
+          onDecided={(familyId, text) => {
+            setHouseholds((prev) => prev.filter((h) => h.FamilyID !== familyId));
+            setMessage(text);
+          }}
+        />
+
+        {applications?.length > 0 && households.length > 0 && (
+          <h3 className="text-base font-semibold text-white mt-2">Applications ({applications.length})</h3>
+        )}
+
+        {applications?.length === 0 && households.length === 0 && (
           <Card glass className="rounded-xl py-14 px-6 text-center">
             <CardBody className="max-w-md mx-auto flex flex-col items-center gap-3">
               <div className="w-14 h-14 rounded-full bg-brand-950 text-brand-300 flex items-center justify-center" aria-hidden="true">
