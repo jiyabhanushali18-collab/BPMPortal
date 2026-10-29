@@ -29,15 +29,43 @@ const POLICY = {
   }
 };
 
-router.post('/check-policy', (req, res) => {
-  try {
+// Some documents are handed to the office in person rather than uploaded
+const isInPerson = (name) => /post-dated cheque|passport photo/i.test(name);
+
+// Keep only the answers the rules use, with safe types and sizes
+const LEVELS = ['std1to8', 'std9to12', 'diploma', 'graduation', 'pg'];
+const num = (v, max = 1e9) => Math.min(Math.max(Number(v) || 0, 0), max);
+function cleanInput(raw = {}) {
+  return {
+    eduLevel: LEVELS.includes(raw.eduLevel) ? raw.eduLevel : '',
+    stream: raw.stream === 'science' ? 'science' : 'commerce',
+    currentStd: Math.round(num(raw.currentStd, 12)),
+    lastResultPct: num(raw.lastResultPct, 100),
+    promoted_atkt: !!raw.promoted_atkt,
+    totalExpenses: num(raw.totalExpenses),
+    parentContrib: num(raw.parentContrib),
+    otherScholarship: num(raw.otherScholarship),
+    requestedAmount: num(raw.requestedAmount),
+    hostelMonths: Math.round(num(raw.hostelMonths, 12)),
+    studyingRemote: !!raw.studyingRemote,
+    fatherMonthlyIncome: num(raw.fatherMonthlyIncome),
+    motherMonthlyIncome: num(raw.motherMonthlyIncome),
+    otherMonthlyIncome: num(raw.otherMonthlyIncome),
+    isMetroCity: !!raw.isMetroCity,
+    ownsProperty: !!raw.ownsProperty,
+    appType: raw.appType === 'Loan' ? 'Loan' : 'Scholarship',
+  };
+}
+
+// Works out what the Mandal's policy allows. Used by the form and again when an application is submitted.
+function checkPolicy(raw) {
     const {
       eduLevel, stream, currentStd, lastResultPct, promoted_atkt,
       totalExpenses, parentContrib, otherScholarship, requestedAmount,
       hostelMonths, studyingRemote,
       fatherMonthlyIncome, motherMonthlyIncome, otherMonthlyIncome,
-      isMetroCity, ownsProperty, bpmMemberYears, appType,
-    } = req.body;
+      isMetroCity, ownsProperty, appType,
+    } = cleanInput(raw);
 
     const errors = [], warnings = [], info = [], rules = [];
 
@@ -49,7 +77,6 @@ router.post('/check-policy', (req, res) => {
     const lastPct    = +lastResultPct    || 0;
     const hostelMo   = +hostelMonths     || 0;
     const isAtkt     = !!promoted_atkt;
-    const bpmYears   = +bpmMemberYears   || 0;
     const reqAmt     = +requestedAmount  || 0;
     const stdNum     = parseInt(currentStd) || 0;
 
@@ -57,18 +84,12 @@ router.post('/check-policy', (req, res) => {
     // STEP 1: Validations (Rules that can block the application)
     // ══════════════════════════════════════════════════════════
 
-    // Rule 1: BPM Membership
-    rules.push({ rule:'Rule 1', desc:'BPM membership ≥ 2 years' });
-    if (bpmYears < POLICY.bpmMembershipMinYears) {
-      errors.push(`Rule 1: Parent must be BPM member ≥ ${POLICY.bpmMembershipMinYears} years. Current: ${bpmYears} year(s).`);
-    } else {
-      info.push(`✅ Rule 1: BPM membership verified (${bpmYears} years)`);
-    }
+    // Rule 1: BPM membership is on hold. The office checks it, so it is not worked out here.
+    info.push('Mandal membership (Rule 1) will be checked by the office.');
 
     // Rule 7B(iv): ATKT
     if (isAtkt && (eduLevel === 'graduation' || eduLevel === 'diploma')) {
-      errors.push('Rule 7B(iv): ATKT promotion — Education Committee may reject this application.');
-      warnings.push('⚠ ATKT promotion found. Committee has authority to reject.');
+      warnings.push('Promoted with pending subjects (ATKT): the Education Committee may reject this application (Rule 7B(iv)).');
     }
 
     // Rule 14: Special case (low income, no property)
@@ -227,7 +248,7 @@ router.post('/check-policy', (req, res) => {
     }
 
     const effectiveGrantFinal = specialGrant > 0 ? specialGrant : baseGrant;
-    res.json({
+    return {
       success: true,
       eligible: errors.length === 0,
       loanOnly, isSpecialCase, isAtkt,
@@ -249,6 +270,7 @@ router.post('/check-policy', (req, res) => {
       eduLevel, stream,
       errors, warnings, info,
       documents: POLICY.docs[docCategory] || POLICY.docs.loan,
+      documentItems: (POLICY.docs[docCategory] || POLICY.docs.loan).map((name) => ({ name, inPerson: isInPerson(name) })),
       policyRules: [
         'Rule 1: Parent BPM member ≥ 2 years',
         'Rule 7A(iii): Hostel ₹1,500/month for Std 7+ remote students',
@@ -261,7 +283,12 @@ router.post('/check-policy', (req, res) => {
         'Rule 14: Special cases — low income, no property',
         'Rule 16: Loan EMI ₹3,000/lakh/month × 3 years',
       ],
-    });
+    };
+}
+
+router.post('/check-policy', (req, res) => {
+  try {
+    res.json(checkPolicy(req.body || {}));
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
@@ -296,3 +323,7 @@ router.get('/tiers',(req,res)=>res.json({success:true,
 }));
 
 module.exports = router;
+module.exports.checkPolicy = checkPolicy;
+module.exports.cleanInput = cleanInput;
+
+module.exports.isInPerson = isInPerson;

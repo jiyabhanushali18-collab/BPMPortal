@@ -65,6 +65,7 @@ const ApplicationSchema = new mongoose.Schema({
   AppUID: { type: String, required: true, unique: true },
   MemberID: { type: Number, required: true, index: true },
   FamilyID: { type: String, required: true },
+  StudentID: { type: Number, index: true }, // FamilyMemberID of the student the application is for
   ApplicantName: { type: String, required: true },
   Category: { type: String, required: true }, // Education Loan, Scholarship, Medical, Welfare
   SubCategory: { type: String, default: '' },
@@ -79,6 +80,7 @@ const ApplicationSchema = new mongoose.Schema({
   Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Approved', 'Rejected'] },
   CurrentStep: { type: Number, default: 1 },
   Remarks: { type: String, default: '' },
+  Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers given and the eligibility result at submission
   SubmittedDate: { type: Date, default: Date.now },
   UpdatedAt: { type: Date, default: Date.now }
 });
@@ -94,15 +96,34 @@ const WorkflowStepSchema = new mongoose.Schema({
   Comments: { type: String, default: '' }
 });
 
+// ── Application Document Schema ────────────────────────────────
+// One row per uploaded file. The file itself lives in storage (see storage.js).
+const ApplicationDocumentSchema = new mongoose.Schema({
+  DocID: { type: Number, unique: true },
+  AppID: { type: Number, required: true, index: true },
+  FamilyID: { type: String, required: true },
+  DocType: { type: String, required: true }, // an item from the application's document checklist
+  FileName: { type: String, required: true },
+  StorageKey: { type: String, required: true },
+  MimeType: { type: String, required: true },
+  Size: { type: Number, required: true },
+  UploadedBy: { type: Number, required: true }, // MemberID
+  Status: { type: String, default: 'Uploaded', enum: ['Uploaded', 'Accepted', 'Needs another look'] },
+  Note: { type: String, default: '' },
+  UploadedAt: { type: Date, default: Date.now }
+});
+
 const Member = mongoose.model('Member', MemberSchema);
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const WorkflowStep = mongoose.model('WorkflowStep', WorkflowStepSchema);
+const ApplicationDocument = mongoose.model('ApplicationDocument', ApplicationDocumentSchema);
 
 module.exports = {
   Member,
   FamilyMember,
   Application,
   WorkflowStep,
+  ApplicationDocument,
   getNextSequence
 };

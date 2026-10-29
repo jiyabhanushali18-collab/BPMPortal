@@ -37,6 +37,7 @@ app.use('/api/auth',         require('./routes/auth'));   // /me checks the sess
 app.use('/api/members',      verifyToken, require('./routes/members'));
 app.use('/api/family',       verifyToken, require('./routes/family'));
 app.use('/api/applications', verifyToken, require('./routes/applications'));
+app.use('/api/applications', verifyToken, require('./routes/documents'));
 app.use('/api/eligibility',  verifyToken, require('./routes/eligibility'));
 app.use('/api/dashboard',    verifyToken, require('./routes/dashboard'));
 app.use('/api/officer',      verifyToken, requireStaff, require('./routes/officer'));
