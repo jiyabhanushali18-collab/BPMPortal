@@ -79,11 +79,15 @@ beforeEach(() => {
   mock.method(Setting, 'findOne', async (q) => (q.Key in settingsStore ? { Key: q.Key, Value: settingsStore[q.Key] } : null));
   mock.method(Setting, 'updateOne', async (q, doc) => { settingsStore[q.Key] = doc.Value; return {}; });
   mock.method(AuditLog, 'create', async (doc) => { auditStore.push(doc); return doc; });
-  mock.method(FamilyMember, 'find', (q) => ({ sort: async () => familyStore.filter((m) => m.FamilyID === q.FamilyID) }));
+  const householdOf = (q) => familyStore.filter((m) => m.FamilyID === q.FamilyID);
+  mock.method(FamilyMember, 'find', (q) => ({ sort: async () => householdOf(q), then: (ok, fail) => Promise.resolve(householdOf(q)).then(ok, fail) }));
   // Looking up a student by id finds them in the store; a name lookup (duplicate check) finds nothing
   mock.method(FamilyMember, 'findOne', async (q) => {
     if (q.Name) return null;
-    return familyStore.find((m) => m.FamilyMemberID === q.FamilyMemberID && m.FamilyID === q.FamilyID) || null;
+    const id = q.FamilyMemberID;
+    return familyStore.find((m) => m.FamilyID === q.FamilyID
+      && (id === undefined || (typeof id === 'object' ? m.FamilyMemberID !== id.$ne : m.FamilyMemberID === id))
+      && (!(q.Relation instanceof RegExp) || q.Relation.test(m.Relation || ''))) || null;
   });
   mock.method(FamilyMember, 'create', async (doc) => { familyStore.push(doc); return doc; });
   mock.method(FamilyMember, 'findOneAndUpdate', async (q, update) => {
@@ -121,9 +125,8 @@ beforeEach(() => {
     if (want && typeof want === 'object' && '$in' in want) return want.$in.includes(a[key]);
     return a[key] === want;
   });
-  mock.method(Application, 'find', (q) => ({
-    sort: async () => [...allApps, ...createdApps].filter((a) => matches(a, q)).sort((x, y) => new Date(x.SubmittedDate || 0) - new Date(y.SubmittedDate || 0)),
-  }));
+  const applicationsFor = (q) => [...allApps, ...createdApps].filter((a) => matches(a, q)).sort((x, y) => new Date(x.SubmittedDate || 0) - new Date(y.SubmittedDate || 0));
+  mock.method(Application, 'find', (q) => ({ sort: async () => applicationsFor(q), then: (ok, fail) => Promise.resolve(applicationsFor(q)).then(ok, fail) }));
   mock.method(Application, 'create', async (doc) => { createdApps.push(doc); return doc; });
   mock.method(WorkflowStep, 'find', () => ({ sort: async () => [] }));
   mock.method(WorkflowStep, 'insertMany', async () => []);
@@ -135,6 +138,7 @@ beforeEach(() => {
 test('signed-out requests are refused everywhere', async () => {
   for (const [method, path] of [
     ['GET', '/api/family/FAM-A'],
+    ['GET', '/api/family/member/10'],
     ['POST', '/api/family/add'],
     ['DELETE', '/api/family/10'],
     ['GET', '/api/applications/member/1'],
@@ -180,7 +184,8 @@ test('family A cannot delete a member of family B', async () => {
   const r = await call('DELETE', '/api/family/20', { headers: asUser(1) });
   assert.equal(r.status, 404);
   assert.ok(familyStore.some((m) => m.FamilyMemberID === 20));
-  const own = await call('DELETE', '/api/family/10', { headers: asUser(1) });
+  familyStore.push({ FamilyMemberID: 14, FamilyID: 'FAM-A', Name: 'Cousin A', Relation: 'Other Dependent' }); // has no applications
+  const own = await call('DELETE', '/api/family/14', { headers: asUser(1) });
   assert.equal(own.status, 200);
 });
 
@@ -860,4 +865,95 @@ test('the reviewer is told how many applications are waiting, and for how long',
   assert.ok(admin.waiting >= 5);
   assert.equal((await call('GET', '/api/officer/summary', { headers: asUser(1) })).status, 403); // not staff
   assert.equal((await call('GET', '/api/officer/summary')).status, 401);
+});
+
+// ── Family members: viewing one, removing one safely, and checking what is entered ──
+
+const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body });
+
+test('a person can be viewed with the applications made for them, and only by their own family', async () => {
+  const r = await call('GET', '/api/family/member/10', { headers: asUser(1) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.member.Name, 'Child A');
+  assert.deepEqual(r.json.applications.map((a) => a.AppID), [4]); // the application made for this person
+  assert.equal(r.json.applications[0].Status, 'Returned for corrections');
+  assert.equal(r.json.removal.allowed, false); // it is still going, so they cannot be removed yet
+  assert.match(r.json.removal.reason, /application in progress/);
+
+  assert.equal((await call('GET', '/api/family/member/10', { headers: asUser(2) })).status, 404); // another family
+  assert.equal((await call('GET', '/api/family/member/20', { headers: asUser(1) })).status, 404); // someone else's person
+  assert.equal((await call('GET', '/api/family/member/abc', { headers: asUser(1) })).status, 400);
+});
+
+test('someone with an application in progress cannot be removed, and nothing is deleted', async () => {
+  const r = await call('DELETE', '/api/family/10', { headers: asUser(1) });
+  assert.equal(r.status, 409);
+  assert.match(r.json.message, /application in progress/);
+  assert.ok(familyStore.some((m) => m.FamilyMemberID === 10));
+});
+
+test('someone with no open applications can be removed', async () => {
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Aunt A', Relation: 'Other Dependent' });
+  const view = await call('GET', '/api/family/member/11', { headers: asUser(1) });
+  assert.equal(view.json.removal.allowed, true);
+  assert.equal((await call('DELETE', '/api/family/11', { headers: asUser(1) })).status, 200);
+  assert.equal(familyStore.some((m) => m.FamilyMemberID === 11), false);
+});
+
+test('the person who registered the family cannot be removed while others are in it', async () => {
+  familyStore.push({ FamilyMemberID: 12, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self' });
+  const blocked = await call('DELETE', '/api/family/12', { headers: asUser(1) });
+  assert.equal(blocked.status, 409);
+  assert.ok(familyStore.some((m) => m.FamilyMemberID === 12));
+  // once they are the only one left, it is fine
+  familyStore = familyStore.filter((m) => m.FamilyMemberID === 12);
+  assert.equal((await call('DELETE', '/api/family/12', { headers: asUser(1) })).status, 200);
+});
+
+test('what is entered for a person is checked on the server', async () => {
+  const good = { name: 'Neha A', relation: 'Daughter', dob: '2012-03-04', gender: 'Female', bloodGroup: 'O+', annualIncome: 0 };
+  assert.equal((await addMember(1, good)).status, 200);
+  for (const [why, change] of [
+    ['an invented relation', { relation: 'Cousin once removed' }],
+    ['a date of birth in the future', { dob: '2999-01-01' }],
+    ['a date that is not a date', { dob: '31-02-nonsense' }],
+    ['a date long before anyone was born', { dob: '1500-01-01' }],
+    ['an unknown blood group', { bloodGroup: 'Z+' }],
+    ['an unknown gender', { gender: 'Robot' }],
+    ['a negative income', { annualIncome: -5 }],
+    ['an income that is not a number', { annualIncome: 'lots' }],
+    ['no name', { name: '   ' }],
+  ]) {
+    const r = await addMember(1, { ...good, name: `Test ${why}`.slice(0, 40), ...change });
+    assert.equal(r.status, 400, why);
+  }
+  assert.equal(familyStore.filter((m) => m.FamilyID === 'FAM-A').length, 2); // only Child A and Neha were saved
+});
+
+test('very long text is cut to a sensible length, and only the fields that exist are saved', async () => {
+  const r = await addMember(1, { name: 'N'.repeat(500), relation: 'Son', education: 'E'.repeat(500), role: 'Admin', FamilyID: 'FAM-B', Role: 'Admin' });
+  assert.equal(r.status, 200);
+  const saved = familyStore.find((m) => m.Name.startsWith('NNN'));
+  assert.equal(saved.Name.length, 100);
+  assert.equal(saved.Education.length, 100);
+  assert.equal(saved.FamilyID, 'FAM-A'); // never taken from the request
+  assert.equal(saved.Role, undefined);
+});
+
+test('a family has only one person marked Self', async () => {
+  assert.equal((await addMember(1, { name: 'Asha A', relation: 'Self' })).status, 200);
+  const second = await addMember(1, { name: 'Another A', relation: 'Self' });
+  assert.equal(second.status, 400);
+  assert.match(second.json.message, /already marked as Self/);
+  // and an existing person cannot be changed into a second Self
+  const change = await call('PUT', '/api/family/10', { headers: asUser(1), body: { name: 'Child A', relation: 'Self' } });
+  assert.equal(change.status, 400);
+});
+
+test('an older saved relation can stay when a person is edited, but cannot be chosen for someone else', async () => {
+  familyStore.push({ FamilyMemberID: 13, FamilyID: 'FAM-A', Name: 'Old Record', Relation: 'Wife' });
+  const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { name: 'Old Record', relation: 'Wife', education: 'HSC' } });
+  assert.equal(keep.status, 200);
+  const other = await addMember(1, { name: 'New One', relation: 'Wife' });
+  assert.equal(other.status, 400);
 });

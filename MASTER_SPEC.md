@@ -174,7 +174,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 ### 4.3 Rules
 - **R10 [CONFIRMED]** A person is treated as a **student** if a school or college is recorded, or if their occupation says "student". Holding a degree does not make someone a student.
 - **R11 [CONFIRMED]** **Anyone in the household can add, edit or remove household members.** "Anyone" means any signed-in person who belongs to that household. People outside it have no access.
-- **R12 [PROPOSED]** A member who has an application in progress cannot be removed. Removal is a soft delete that keeps the history.
+- **R12 [PROPOSED]** A member who has an application in progress cannot be removed. Removal is a soft delete that keeps the history. *(Built: the server refuses to remove someone with an application in progress, and the person who registered the family cannot be removed while others are in it. Finished applications keep the person's name. A true soft delete is not built yet.)*
 - **R13 [PROPOSED]** Every detail is marked **self-declared** or **verified** (checked by the office). Verification is done only by staff.
 - **R14 [PROPOSED] Yearly check-up** ("Please check your family's details once a year").
   - *In one line:* once a year, before the first application of that year, the family confirms that its details are still correct.

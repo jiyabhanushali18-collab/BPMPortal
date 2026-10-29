@@ -8,6 +8,11 @@ export async function fetchFamilyMembers(familyId) {
   return data.success ? data.members || [] : [];
 }
 
+// One person with the applications made for them, and whether they can be removed
+export async function fetchMemberProfile(familyMemberId) {
+  return apiRequest(`/api/family/member/${familyMemberId}`);
+}
+
 export async function addFamilyMember(memberData) {
   const data = await apiRequest('/api/family/add', {
     method: 'POST',

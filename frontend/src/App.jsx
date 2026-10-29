@@ -11,6 +11,7 @@ import { ApplicationsHubPage } from './pages/ApplicationsHubPage';
 import { ApplyPage } from './pages/ApplyPage';
 import { ApplicationPage } from './pages/ApplicationPage';
 import { MemberFormPage } from './pages/MemberFormPage';
+import { MemberPage } from './pages/MemberPage';
 import { ReviewQueuePage } from './pages/ReviewQueuePage';
 import { ReviewPage } from './pages/ReviewPage';
 import { AdminPage } from './pages/AdminPage';
@@ -30,7 +31,9 @@ export default function App() {
     setActiveTab(tab);
   };
   const startApply = (student) => setPage({ type: 'apply', studentId: student?.FamilyMemberID ?? null });
-  const openMemberForm = (member) => setPage({ type: 'member', member });
+  // `from` says where to go back to: the Family Hub, or the person's own page
+  const openMemberForm = (member, from = 'family') => setPage({ type: 'member', member, from });
+  const openPerson = (member) => setPage({ type: 'person', memberId: member.FamilyMemberID });
   const openApplication = (app) => setPage({ type: 'application', appId: app.AppID });
   const openReview = (app) => setPage({ type: 'review', appId: app.AppID });
   const backTo = (tab) => () => changeTab(tab);
@@ -64,7 +67,7 @@ export default function App() {
   if (isAuthenticated) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-        <Navbar activeTab={page ? (page.type === 'member' ? 'family' : page.type === 'review' ? 'review' : 'applications') : activeTab} onTabChange={changeTab} />
+        <Navbar activeTab={page ? (page.type === 'member' || page.type === 'person' ? 'family' : page.type === 'review' ? 'review' : 'applications') : activeTab} onTabChange={changeTab} />
 
         {/* id="main-content" is the skip-link target from index.html */}
         <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
@@ -123,8 +126,26 @@ export default function App() {
             <MemberFormPage
               familyId={user?.FamilyID}
               member={page.member}
-              onCancel={backTo('family')}
+              onCancel={() => (page.from === 'person' ? openPerson(page.member) : changeTab('family'))}
               onSaved={(message) => {
+                setNotice(message);
+                if (page.from === 'person') openPerson(page.member);
+                else changeTab('family');
+              }}
+            />
+          )}
+
+          {page?.type === 'person' && (
+            <MemberPage
+              key={page.memberId}
+              familyId={user?.FamilyID}
+              memberId={page.memberId}
+              notice={notice}
+              onBack={backTo('family')}
+              onEdit={(member) => openMemberForm(member, 'person')}
+              onApply={startApply}
+              onOpenApplication={openApplication}
+              onRemoved={(message) => {
                 setNotice(message);
                 changeTab('family');
               }}
@@ -139,6 +160,7 @@ export default function App() {
             <FamilyHubPage
               onSelectStudentForAid={startApply}
               onOpenMemberForm={openMemberForm}
+              onOpenPerson={openPerson}
               notice={notice}
               onNoticeShown={() => setNotice(null)}
             />

@@ -4,7 +4,8 @@ import { useState, useRef, useEffect } from 'react';
 import { FormPage, FormSection } from '../components/layout/FormPage';
 import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Alert';
-import { addFamilyMember, updateFamilyMember } from '../services/familyService';
+import { addFamilyMember, updateFamilyMember, fetchFamilyMembers } from '../services/familyService';
+import { isChildRelation } from '../utils/family';
 
 const RELATIONS = [
   'Self',
@@ -25,8 +26,6 @@ const RELATIONS = [
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 const GENDERS = ['Male', 'Female', 'Other'];
-// Date of birth can be left blank for children; adults need it (the oldest adult is the family head)
-const CHILD_RELATIONS = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
 
 const emptyForm = {
   firstName: '',
@@ -90,15 +89,23 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
   const [formData, setFormData] = useState(() => (member ? formFromMember(member) : emptyForm));
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
+  // Only one person in a family is "Self", so once someone else is, it is not offered again
+  const [selfTaken, setSelfTaken] = useState(false);
   const firstInputRef = useRef(null);
+  const today = new Date().toISOString().slice(0, 10);
 
   useEffect(() => {
     firstInputRef.current?.focus();
-  }, []);
+    fetchFamilyMembers(familyId)
+      .then((list) => setSelfTaken(list.some((m) => /^self/i.test(m.Relation || '') && m.FamilyMemberID !== member?.FamilyMemberID)))
+      .catch(() => { /* the server checks this too */ });
+  }, [familyId, member]);
 
-  const dobOptional = CHILD_RELATIONS.includes(formData.relation);
+  // Date of birth can be left blank for children; adults need it (the oldest adult is the family head)
+  const dobOptional = isChildRelation(formData.relation);
   // Keep an older saved relation selectable even if it's no longer in the list
-  const relationOptions = RELATIONS.includes(formData.relation) ? RELATIONS : [formData.relation, ...RELATIONS];
+  const available = selfTaken ? RELATIONS.filter((r) => r !== 'Self') : RELATIONS;
+  const relationOptions = available.includes(formData.relation) ? available : [formData.relation, ...available];
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -121,6 +128,11 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     }
     if (!formData.dob && !dobOptional) {
       setError('Please enter the date of birth. It is needed to find the family head.');
+      document.getElementById('dob')?.focus();
+      return;
+    }
+    if (formData.dob && formData.dob > today) {
+      setError('The date of birth cannot be in the future.');
       document.getElementById('dob')?.focus();
       return;
     }
@@ -215,7 +227,7 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
             </div>
           </fieldset>
           <Field id="dob" label="Date of birth" optional={dobOptional}>
-            <input id="dob" type="date" name="dob" value={formData.dob} onChange={handleChange} autoComplete="bday" className={fieldCls} />
+            <input id="dob" type="date" name="dob" min="1900-01-01" max={today} value={formData.dob} onChange={handleChange} autoComplete="bday" className={fieldCls} />
           </Field>
 
           <Field id="bloodGroup" label="Blood group" optional>
