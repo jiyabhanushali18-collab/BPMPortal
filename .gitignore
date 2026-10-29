@@ -57,3 +57,6 @@ desktop.ini
 .idea/
 *.suo
 *.user
+
+# Uploaded documents (local development storage)
+backend/uploads/

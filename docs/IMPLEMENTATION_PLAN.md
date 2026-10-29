@@ -18,7 +18,7 @@ Using the existing family and application data.
 - ☑ Anyone in a household can add, edit and remove members.
 - ☑ Date of birth for adults; the "head" label shown by age.
 - ☑ Stage names match everywhere (Document check, Committee review, Financial approval, Disbursement).
-- The guided application form, using the eligibility rules that already exist in the backend.
+- ☑ The guided application form (3 steps, pre-filled, live estimate), using the eligibility rules in the backend. ☑ Document upload, as step 3 of the apply flow and on each application's page (same checklist; local folder storage for now, R2 later). Server-side drafts still to do.
 - Submitted applications are locked; staff can return one for corrections.
 - Applications show the right stages and status names (frontend and backend currently disagree).
 - Invite by email, when you're ready for it.

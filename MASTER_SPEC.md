@@ -438,8 +438,8 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 | PG / Professional | Student Aadhaar, parents' Aadhaar, last marksheet, admission letter, fee structure letter, income certificate, post-dated cheques (all instalments), membership certificate, 4 passport photos |
 | Any loan | Applicant's and parents' Aadhaar, income certificate, IT returns / Form 16, 3 months' salary slips, admission letter, fee structure, post-dated cheques, 6-month bank statement, membership certificate |
 
-- **R42 [PROPOSED]** An application cannot be submitted until every required document is uploaded, or marked "will submit in person" with a reason.
-- **R43 [PROPOSED]** Accepted file types are PDF, JPG and PNG, up to 5 MB each.
+- **R42 [PROPOSED]** Documents are part of the application: one guided flow (details, money, documents, review, submit). Families add what they have; the rest can be added afterwards from the application's own page, using the same checklist. An application cannot pass Document check until every required document is in. Items that are handed over physically (post-dated cheques, passport photos) are listed as "Hand this in at the office" and are not uploaded.
+- **R43 [PROPOSED]** Accepted file types are PDF, JPG and PNG, up to 5 MB each, and up to 5 files for each document. The type is checked from the file itself, not its name. Phone photos are made smaller automatically before upload. Documents are private: only the family and staff in other households can open them.
 - DigiLocker sharing is a **next-phase** feature (§1.5). First release is upload only.
 
 ---

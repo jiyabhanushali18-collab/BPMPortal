@@ -31,6 +31,7 @@ Fill in `backend/.env`:
 | `GOOGLE_CLIENT_ID` | From Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web). Add `http://localhost:5173` as an authorised origin |
 | `CORS_ORIGINS` | Websites allowed to call the API, comma separated. Include `http://localhost:5173` for local work and your Vercel address for production |
 | `PORT`, `NODE_ENV` | Optional. Defaults to 3000 |
+| `STORAGE_DRIVER` | `local` keeps uploaded documents in a folder on this machine (fine for development). **In production leave it unset: uploads are refused until a real file store is set up**, because Render wipes its disk on every restart |
 | `SMTP_*`, `FROM_EMAIL` | Only needed once email is used |
 
 Then start it:
