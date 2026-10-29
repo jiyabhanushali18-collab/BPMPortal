@@ -13,17 +13,18 @@ export function normalizeStatus(status) {
   const s = (status || '').toLowerCase();
   if (s === 'approved' || s === 'disbursed') return 'approved';
   if (s === 'rejected') return 'rejected';
+  if (s === 'withdrawn') return 'withdrawn';
   if (s.includes('returned')) return 'returned';
   if (s.includes('review') || s.includes('progress')) return 'review';
   return 'submitted';
 }
 
 export function statusVariant(status) {
-  return { approved: 'success', rejected: 'danger', returned: 'warning', review: 'warning', submitted: 'brand' }[normalizeStatus(status)];
+  return { approved: 'success', rejected: 'danger', withdrawn: 'default', returned: 'warning', review: 'warning', submitted: 'brand' }[normalizeStatus(status)];
 }
 
 export function statusLabel(status) {
-  return { approved: 'Approved', rejected: 'Not approved', returned: 'Returned for corrections', review: 'In review', submitted: 'Submitted' }[normalizeStatus(status)];
+  return { approved: 'Approved', rejected: 'Not approved', withdrawn: 'Withdrawn', returned: 'Returned for corrections', review: 'In review', submitted: 'Submitted' }[normalizeStatus(status)];
 }
 
 /** 1-based current step, clamped to the workflow. An approved application waits at the last step, for payment. */
@@ -35,6 +36,7 @@ export function progressMessage(app) {
   const status = normalizeStatus(app.Status);
   if (status === 'approved') return 'Approved. Payment is being arranged.';
   if (status === 'rejected') return 'Not approved';
+  if (status === 'withdrawn') return 'You withdrew this application.';
   if (status === 'returned') return 'Sent back by the office. Please fix what it asks.';
   return STEP_MESSAGES[currentStepOf(app) - 1];
 }
@@ -49,4 +51,63 @@ export function formatDate(date) {
   return isNaN(d.getTime())
     ? null
     : new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+}
+
+/** Groups for the filter on the Applications page. */
+export const FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'attention', label: 'Needs attention' },
+  { id: 'progress', label: 'In progress' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'closed', label: 'Closed' },
+];
+
+export function filterOf(app) {
+  const status = normalizeStatus(app.Status);
+  if (status === 'returned') return 'attention';
+  if (status === 'approved') return 'approved';
+  if (status === 'rejected' || status === 'withdrawn') return 'closed';
+  return 'progress';
+}
+
+/** Needs attention first, then the newest. */
+export function sortApplications(applications) {
+  const rank = (a) => (filterOf(a) === 'attention' ? 0 : 1);
+  return [...applications].sort(
+    (a, b) => rank(a) - rank(b) || new Date(b.SubmittedDate || 0) - new Date(a.SubmittedDate || 0)
+  );
+}
+
+/** The amount to show: what was approved once it is approved (and what was asked, if that differs), otherwise what was asked. */
+export function amountOf(app) {
+  const asked = formatAmount(app.AmountRequested);
+  if (normalizeStatus(app.Status) === 'approved' && Number(app.ApprovedAmount) > 0) {
+    const approved = formatAmount(app.ApprovedAmount);
+    return {
+      main: approved,
+      note: Number(app.ApprovedAmount) === Number(app.AmountRequested) ? 'approved' : `approved of ${asked} asked`,
+    };
+  }
+  return { main: asked, note: 'asked' };
+}
+
+/** Can the family still withdraw it? Only before a decision. */
+export const canWithdraw = (app) => ['submitted', 'review', 'returned'].includes(normalizeStatus(app.Status));
+
+/** What was done, in plain words, without saying who did it (the page puts the name in front). */
+export function eventPhrase(h) {
+  const amount = h.Amount ? ` for ${formatAmount(h.Amount)}` : '';
+  switch (h.Action) {
+    case 'submitted': return 'sent in the application';
+    case 'sent in again': return 'sent the application in again';
+    case 'withdrawn': return 'withdrew the application';
+    case 'sent back': return 'sent it back to you';
+    case 'not approved': return 'did not approve it';
+    case 'approved':
+      if (h.Stage === 'Document check') return 'checked the documents and passed it to the committee';
+      if (h.Stage === 'Committee review') return `approved it${amount}`;
+      if (h.Stage === 'Financial approval') return `gave final approval${amount}`;
+      return `approved it${amount}`;
+    default: return h.Action;
+  }
 }

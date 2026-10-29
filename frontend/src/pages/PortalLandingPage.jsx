@@ -3,13 +3,13 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchFamilyMembers } from '../services/familyService';
-import { fetchMemberApplications } from '../services/applicationService';
+import { fetchApplications } from '../services/applicationService';
 import { Card, CardHeader, CardBody } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { getInitials } from '../utils/family';
 import { ApplicationProgress } from '../components/applications/ApplicationProgress';
-import { normalizeStatus, statusVariant, statusLabel, formatAmount } from '../utils/applications';
+import { normalizeStatus, statusVariant, statusLabel, amountOf } from '../utils/applications';
 import { useReviewSummary } from '../hooks/useReviewSummary';
 import { ROLE_LABELS } from '../utils/roles';
 import { GraduationCap, ArrowRight } from 'lucide-react';
@@ -34,7 +34,7 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
       }
       if (user?.MemberID) {
         try {
-          const data = await fetchMemberApplications(user.MemberID);
+          const data = await fetchApplications();
           if (isMounted) setApps(data);
         } catch (err) {
           console.warn('Could not load applications:', err.message);
@@ -155,11 +155,8 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
                       </p>
                     </div>
                     <div className="text-right flex-shrink-0 flex flex-col items-end gap-1.5">
-                      {formatAmount(latestApp.AmountRequested) && (
-                        <span className="text-lg font-semibold text-white tabular-nums">
-                          {formatAmount(latestApp.AmountRequested)}
-                        </span>
-                      )}
+                      <span className="text-lg font-semibold text-white tabular-nums">{amountOf(latestApp).main}</span>
+                      <span className="-mt-1 text-xs text-slate-500">{amountOf(latestApp).note}</span>
                       <Badge variant={statusVariant(latestApp.Status)} size="sm">{statusLabel(latestApp.Status)}</Badge>
                     </div>
                   </div>

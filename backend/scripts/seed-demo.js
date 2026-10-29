@@ -72,7 +72,7 @@ async function removeDemo() {
 }
 
 // ── Building blocks ───────────────────────────────────────────
-async function makeLogin({ name, role = 'Member', familyId, note }) {
+async function makeLogin({ name, role = 'Member', familyId, note, designation = '' }) {
   const slug = name.toLowerCase().replace(/[^a-z]+/g, '.');
   return Member.create({
     MemberID: await getNextSequence('memberId'),
@@ -82,6 +82,7 @@ async function makeLogin({ name, role = 'Member', familyId, note }) {
     Role: role,
     IsDemo: true,
     DemoNote: note,
+    Designation: designation,
   });
 }
 
@@ -200,10 +201,10 @@ async function createDemo() {
 
   // Staff, each in a household of their own
   const staff = {};
-  staff.verifier = await makeLogin({ name: 'Vera Verifier', role: 'Verifier', familyId: 'DEMO-S1', note: 'Checks documents. Has applications waiting at Document check.' });
-  staff.committee = await makeLogin({ name: 'Carl Committee', role: 'Committee', familyId: 'DEMO-S2', note: 'Reviews applications and sets amounts. His own family has an application that does not appear in his queue.' });
-  staff.trustee = await makeLogin({ name: 'Tara Trustee', role: 'Trustee', familyId: 'DEMO-S3', note: 'Final approval above the limit, and payments. Has applications at Financial approval and approved ones waiting for payment.' });
-  staff.admin = await makeLogin({ name: 'Ada Admin', role: 'Admin', familyId: 'DEMO-S4', note: 'Gives roles and sets the approval limit. Sees everything that is open.' });
+  staff.verifier = await makeLogin({ name: 'Vera Verifier', role: 'Verifier', designation: 'Office volunteer, document checks', familyId: 'DEMO-S1', note: 'Checks documents. Has applications waiting at Document check.' });
+  staff.committee = await makeLogin({ name: 'Carl Committee', role: 'Committee', designation: 'Vice President, Education Committee', familyId: 'DEMO-S2', note: 'Reviews applications and sets amounts. His own family has an application that does not appear in his queue.' });
+  staff.trustee = await makeLogin({ name: 'Tara Trustee', role: 'Trustee', designation: 'Trustee and Treasurer', familyId: 'DEMO-S3', note: 'Final approval above the limit, and payments. Has applications at Financial approval and approved ones waiting for payment.' });
+  staff.admin = await makeLogin({ name: 'Ada Admin', role: 'Admin', designation: 'Portal administrator', familyId: 'DEMO-S4', note: 'Gives roles and sets the approval limit. Sees everything that is open.' });
 
   // Family 1: Patel
   const ramesh = await makeLogin({ name: 'Ramesh Patel', familyId: 'DEMO-F1', note: 'Two applications: one waiting at Document check, one with the committee. Good for trying the apply flow.' });

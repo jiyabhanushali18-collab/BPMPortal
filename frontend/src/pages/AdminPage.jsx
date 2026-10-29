@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchPeople, changeRole, fetchSettings, saveSettings } from '../services/staffService';
+import { fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings } from '../services/staffService';
 import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
@@ -17,16 +17,32 @@ const fieldCls =
 
 function RoleRow({ person, isYou, onChanged }) {
   const [role, setRole] = useState(person.Role);
+  const [designation, setDesignation] = useState(person.Designation || '');
   const [busy, setBusy] = useState(false);
+  const [designationBusy, setDesignationBusy] = useState(false);
   const [error, setError] = useState(null);
   const changed = role !== person.Role;
+  const designationChanged = designation.trim() !== (person.Designation || '');
+
+  const saveTitle = async () => {
+    setDesignationBusy(true);
+    setError(null);
+    try {
+      const res = await saveDesignation(person.MemberID, designation);
+      onChanged(res.member, `${res.member.Name}’s designation was saved.`);
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setDesignationBusy(false);
+    }
+  };
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
       const res = await changeRole(person.MemberID, role);
-      onChanged(res.member);
+      onChanged(res.member, `${res.member.Name} is now ${ROLE_LABELS[res.member.Role]}.`);
     } catch (err) {
       setError(err.message || 'We could not save this.');
     } finally {
@@ -57,6 +73,24 @@ function RoleRow({ person, isYou, onChanged }) {
           {changed && <Button size="sm" variant="primary" onClick={save} isLoading={busy}>Save</Button>}
         </div>
       </div>
+      {person.Role !== 'Member' && (
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <div className="flex-1 min-w-[14rem]">
+            <label htmlFor={`designation-${person.MemberID}`} className="block text-xs text-slate-400 mb-1">
+              Designation, shown to families (for example “Vice President, Education Committee”)
+            </label>
+            <input
+              id={`designation-${person.MemberID}`}
+              type="text"
+              maxLength={100}
+              value={designation}
+              onChange={(e) => setDesignation(e.target.value)}
+              className={`${fieldCls} w-full`}
+            />
+          </div>
+          {designationChanged && <Button size="sm" variant="secondary" onClick={saveTitle} isLoading={designationBusy}>Save</Button>}
+        </div>
+      )}
       {error && <p role="alert" className="mt-1.5 text-sm text-danger-400">{error}</p>}
     </li>
   );
@@ -180,12 +214,12 @@ export function AdminPage() {
             <ul className="mt-4 divide-y divide-slate-800">
               {people.map((p) => (
                 <RoleRow
-                  key={`${p.MemberID}-${p.Role}`}
+                  key={`${p.MemberID}-${p.Role}-${p.Designation}`}
                   person={p}
                   isYou={p.MemberID === user?.MemberID}
-                  onChanged={(updated) => {
+                  onChanged={(updated, text) => {
                     setPeople((prev) => prev.map((x) => (x.MemberID === updated.MemberID ? updated : x)));
-                    setMessage(`${updated.Name} is now ${ROLE_LABELS[updated.Role]}.`);
+                    setMessage(text);
                   }}
                 />
               ))}

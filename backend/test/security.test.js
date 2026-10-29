@@ -24,6 +24,7 @@ const MEMBERS = [
   { MemberID: 4, Name: 'Carl Committee', FamilyID: 'FAM-C', Role: 'Committee' },
   { MemberID: 5, Name: 'Tara Trustee', FamilyID: 'FAM-T', Role: 'Trustee' },
   { MemberID: 6, Name: 'Ada Admin', FamilyID: 'FAM-AD', Role: 'Admin' },
+  { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 
 let server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
@@ -104,7 +105,7 @@ beforeEach(() => {
   const checklist = ['Aadhaar Card (Student)', 'Income Certificate'];
   // 4 has been sent back by the office (so the family may fix it); 7 is submitted and locked
   const aApp = { AppID: 4, FamilyID: 'FAM-A', MemberID: 1, StudentID: 10, Status: 'Returned for corrections', Details: { result: { documents: checklist } }, save: async () => {} };
-  const lockedApp = { AppID: 7, FamilyID: 'FAM-A', MemberID: 1, Status: 'Submitted', Details: { result: { documents: checklist } } };
+  const lockedApp = { AppID: 7, FamilyID: 'FAM-A', MemberID: 1, Status: 'Submitted', Details: { result: { documents: checklist } }, save: async () => {} };
   allApps = [aApp, bApp, sApp, lockedApp, stage2, stage3, stage4];
   mock.method(Application, 'findOne', async (q) => allApps.find((a) => a.AppID === q.AppID) || null);
   mock.method(Application, 'deleteOne', async () => ({}));
@@ -141,7 +142,8 @@ test('signed-out requests are refused everywhere', async () => {
     ['GET', '/api/family/member/10'],
     ['POST', '/api/family/add'],
     ['DELETE', '/api/family/10'],
-    ['GET', '/api/applications/member/1'],
+    ['GET', '/api/applications'],
+    ['POST', '/api/applications/4/withdraw'],
     ['POST', '/api/applications/submit'],
     ['GET', '/api/applications/5/workflow'],
     ['GET', '/api/members/1'],
@@ -240,9 +242,6 @@ const countFiles = (dir) =>
   fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? countFiles(path.join(dir, e.name)) : 1), 0);
 
 test('applications belong to the signed-in user, whatever the request says', async () => {
-  const other = await call('GET', '/api/applications/member/2', { headers: asUser(1) });
-  assert.equal(other.status, 403);
-
   const r = await submitApp(1, { memberId: 2, familyId: 'FAM-B', studentId: 10, category: 'Scholarship', answers });
   assert.equal(r.status, 200);
   assert.equal(createdApps[0].MemberID, 1);
@@ -957,3 +956,150 @@ test('an older saved relation can stay when a person is edited, but cannot be ch
   const other = await addMember(1, { name: 'New One', relation: 'Wife' });
   assert.equal(other.status, 400);
 });
+
+// ── Applications: the household's list, what the family sees, and withdrawing ──
+
+const listFor = async (user) => (await call('GET', '/api/applications', { headers: asUser(user) })).json.applications;
+
+test('the whole household sees its applications, whoever sent them in, and nobody else does', async () => {
+  const asha = (await listFor(1)).map((a) => a.AppID).sort((x, y) => x - y);
+  const arun = (await listFor(7)).map((a) => a.AppID).sort((x, y) => x - y); // the spouse
+  assert.deepEqual(asha, [4, 7]);
+  assert.deepEqual(arun, [4, 7]);
+  assert.deepEqual((await listFor(2)).map((a) => a.AppID).sort((x, y) => x - y), [5, 12, 13, 14]); // another family: only its own
+  assert.equal((await call('GET', '/api/applications')).status, 401);
+});
+
+test('the family sees who decided, but not the notes staff make when approving, and no internal ids for itself', async () => {
+  const app = [...allApps].find((a) => a.AppID === 4);
+  app.History = [
+    { At: new Date(), By: 'Asha A', ByMemberID: 1, ByRole: 'Family', Stage: 'Submitted', Action: 'submitted' },
+    { At: new Date(), By: 'Vera Verifier', ByMemberID: 3, ByRole: 'Verifier', Stage: 'Document check', Action: 'approved', Comment: 'internal note about the family' },
+    { At: new Date(), By: 'Vera Verifier', ByMemberID: 3, ByRole: 'Verifier', Stage: 'Document check', Action: 'sent back', Comment: 'The marksheet is unclear.' },
+  ];
+  for (const get of [() => listFor(1).then((l) => l.find((a) => a.AppID === 4)), () => call('GET', '/api/applications/4', { headers: asUser(7) }).then((r) => r.json.application)]) {
+    const seen = await get();
+    assert.equal(seen.History[0].By, 'You'); // the family's own step carries no id
+    assert.equal(seen.History[0].ByMemberID, undefined);
+    assert.equal(seen.History[1].By, 'Vera Verifier'); // who decided
+    assert.equal(seen.History[1].ByMemberID, 3); // so the family can open the profile
+    assert.equal(seen.History[1].RoleTitle, 'Verifier');
+    assert.equal(JSON.stringify(seen.History).includes('internal note'), false); // approval notes stay in the office
+    assert.equal(seen.History[2].Comment, 'The marksheet is unclear.'); // the reason it was sent back is for the family
+  }
+});
+
+test("staff cannot read a family's full application, with its income, through the family's route", async () => {
+  for (const staff of [3, 4, 5, 6]) {
+    assert.equal((await call('GET', '/api/applications/5', { headers: asUser(staff) })).status, 404);
+  }
+  assert.equal((await call('GET', '/api/applications/5', { headers: asUser(2) })).status, 200); // the family itself
+});
+
+test('a family can withdraw an application that has not been decided, and then the office can no longer act on it', async () => {
+  const r = await call('POST', '/api/applications/7/withdraw', { headers: asUser(7), body: { reason: 'Applied by mistake.' } });
+  assert.equal(r.status, 200); // any member of the household
+  assert.equal(r.json.application.Status, 'Withdrawn');
+  const last = allApps.find((a) => a.AppID === 7).History.at(-1);
+  assert.equal(last.Action, 'withdrawn');
+  assert.equal(last.Comment, 'Applied by mistake.');
+  // gone from the queues, and nobody can act on it, change its documents, or withdraw it twice
+  assert.equal((await call('GET', '/api/officer/queue', { headers: asUser(3) })).json.applications.some((a) => a.AppID === 7), false);
+  assert.equal((await review(3, 7, { action: 'approve' })).status, 409);
+  assert.equal((await uploadFile(7, 1, 'Income Certificate', PDF)).status, 409);
+  assert.equal((await call('POST', '/api/applications/7/withdraw', { headers: asUser(1) })).status, 409);
+});
+
+test('an application that is returned can be withdrawn, but a decided one cannot', async () => {
+  assert.equal((await call('POST', '/api/applications/4/withdraw', { headers: asUser(1) })).status, 200); // returned for corrections
+  const approved = allApps.find((a) => a.AppID === 14); // approved, waiting for payment
+  assert.equal((await call('POST', '/api/applications/14/withdraw', { headers: asUser(2) })).status, 409);
+  assert.equal(approved.Status, 'Approved');
+});
+
+test('only the family can withdraw its application', async () => {
+  assert.equal((await call('POST', '/api/applications/5/withdraw', { headers: asUser(1) })).status, 404); // another family's
+  for (const staff of [3, 4, 5, 6]) {
+    assert.equal((await call('POST', '/api/applications/5/withdraw', { headers: asUser(staff) })).status, 404);
+  }
+  assert.equal(allApps.find((a) => a.AppID === 5).Status, 'Submitted');
+  assert.equal((await call('POST', '/api/applications/abc/withdraw', { headers: asUser(1) })).status, 400);
+});
+
+// ── Who decided: the profile a family can open ──────────────────
+
+const profile = (user, appId, memberId) => call('GET', `/api/applications/${appId}/people/${memberId}`, { headers: asUser(user) });
+
+function recordDecisions() {
+  const mine = allApps.find((a) => a.AppID === 4); // Asha's household
+  mine.ApplicantName = 'Child A';
+  mine.AppUID = 'APP-26-0004';
+  mine.History = [
+    { At: new Date('2026-10-01'), By: 'Asha A', ByMemberID: 1, ByRole: 'Family', Stage: 'Submitted', Action: 'submitted' },
+    { At: new Date('2026-10-05'), By: 'Carl Committee', ByMemberID: 4, ByRole: 'Committee', Stage: 'Committee review', Action: 'approved', Amount: 25000, Comment: 'internal' },
+    { At: new Date('2026-10-09'), By: 'Carl Committee', ByMemberID: 4, ByRole: 'Committee', Stage: 'Committee review', Action: 'sent back', Comment: 'Please add the fee receipt.' },
+  ];
+  allApps.find((a) => a.AppID === 5).History = [ // another family's application, also decided by Carl
+    { At: new Date('2026-10-06'), By: 'Carl Committee', ByMemberID: 4, ByRole: 'Committee', Stage: 'Committee review', Action: 'approved', Amount: 99999 },
+  ];
+}
+
+test('a family can open the profile of someone who decided on its application, and sees only what they decided for it', async () => {
+  recordDecisions();
+  const r = await profile(1, 4, 4);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.person.Name, 'Carl Committee');
+  assert.equal(r.json.person.RoleTitle, 'Committee member');
+  assert.equal(r.json.person.Designation, '');
+  assert.deepEqual(r.json.decisions.map((d) => d.Action), ['sent back', 'approved']); // newest first
+  assert.equal(r.json.decisions[0].Comment, 'Please add the fee receipt.'); // the reason is shown
+  assert.equal(r.json.decisions[1].Comment, ''); // the approval note is not
+  assert.equal(r.json.decisions[1].Amount, 25000);
+  assert.equal(JSON.stringify(r.json).includes('99999'), false); // nothing from another family's application
+  // never personal details
+  for (const secret of ['Email', 'Mobile', 'Avatar', 'FamilyID', 'GoogleId', 'Role"', '@example.com']) {
+    assert.equal(JSON.stringify(r.json).includes(secret), false, secret);
+  }
+  assert.equal((await profile(7, 4, 4)).status, 200); // anyone in the household
+});
+
+test('the designation set by an Administrator is shown on the profile', async () => {
+  recordDecisions();
+  MEMBERS.find((m) => m.MemberID === 4).Designation = 'Vice President, Education Committee';
+  try {
+    assert.equal((await profile(1, 4, 4)).json.person.Designation, 'Vice President, Education Committee');
+  } finally {
+    MEMBERS.find((m) => m.MemberID === 4).Designation = '';
+  }
+});
+
+test('there is no way to browse staff: only people who acted on your own applications can be opened', async () => {
+  recordDecisions();
+  assert.equal((await profile(1, 4, 5)).status, 404); // Tara never acted on this family's applications
+  assert.equal((await profile(1, 4, 6)).status, 404); // an administrator
+  assert.equal((await profile(1, 4, 2)).status, 404); // an ordinary person from another family
+  assert.equal((await profile(1, 4, 1)).status, 404); // the family's own step is not a staff profile
+  assert.equal((await profile(1, 4, 999)).status, 404);
+  assert.equal((await profile(1, 4, 'abc')).status, 400);
+  assert.equal((await profile(2, 4, 4)).status, 404); // another family cannot reach this application
+  assert.equal((await profile(2, 5, 4)).status, 200); // but can open Carl, for the one he decided on theirs
+  for (const staff of [3, 4, 5, 6]) assert.equal((await profile(staff, 4, 4)).status, 404); // staff use the review page
+  assert.equal((await call('GET', '/api/applications/4/people/4')).status, 401);
+});
+
+test('only an Administrator can set a designation, and only for people who have a role', async () => {
+  const set = (user, id, designation) => call('PUT', `/api/admin/members/${id}/designation`, { headers: asUser(user), body: { designation } });
+  for (const user of [1, 3, 4, 5]) assert.equal((await set(user, 4, 'Chair')).status, 403);
+  assert.equal((await call('PUT', '/api/admin/members/4/designation', { body: { designation: 'Chair' } })).status, 401);
+
+  const ok = await set(6, 4, '  Vice President, Education Committee  ');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.member.Designation, 'Vice President, Education Committee');
+  assert.deepEqual(auditStore.at(-1).Detail, { from: '', to: 'Vice President, Education Committee' });
+  assert.equal((await set(6, 4, 'X'.repeat(500))).json.member.Designation.length, 100);
+  assert.equal((await set(6, 2, 'Treasurer')).status, 400); // an ordinary family member has no role yet
+  assert.equal((await set(6, 999, 'Treasurer')).status, 404);
+  assert.equal((await set(6, 'abc', 'Treasurer')).status, 400);
+  MEMBERS.find((m) => m.MemberID === 4).Designation = ''; // put the shared test person back
+});
+

@@ -3,21 +3,18 @@
 const express = require('express');
 const router  = express.Router();
 const multer = require('multer');
-const { Application, ApplicationDocument, FamilyMember, WorkflowStep, getNextSequence } = require('../models');
+const { Application, ApplicationDocument, FamilyMember, Member, WorkflowStep, getNextSequence } = require('../models');
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
 const { isStaff } = require('../middleware/auth');
 
-router.get('/member/:memberId', async (req, res) => {
+// Every application of the signed-in person's household, so a spouse sees what the other spouse sent in
+router.get('/', async (req, res) => {
   try {
-    const memberId = parseInt(req.params.memberId);
-    if (memberId !== req.user.memberID) {
-      return res.status(403).json({ success: false, message: 'You do not have access to these applications.' });
-    }
-    const found = await Application.find({ MemberID: memberId }).sort({ AppID: -1 });
+    const found = await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 });
     const uploaded = await ApplicationDocument.find({ AppID: { $in: found.map((a) => a.AppID) } }).select('AppID DocType');
-    res.json({ success: true, applications: found.map((a) => withDocumentCounts(a, uploaded)) });
+    res.json({ success: true, applications: found.map((a) => forFamily(withDocumentCounts(a, uploaded))) });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
@@ -39,6 +36,33 @@ function withDocumentCounts(app, uploaded) {
 function currentAcademicYear(now = new Date()) {
   const start = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+}
+
+// What the family may see of an application's history: what happened, when, and who decided (name and role, so the
+// family can open their profile). The reason is shown when it was sent back, not approved or withdrawn; the notes
+// staff make when approving stay inside the office.
+const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
+const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn'];
+function forFamily(app) {
+  return {
+    ...app,
+    History: (app.History || []).map((h) => {
+      const family = h.ByRole === 'Family';
+      return {
+        At: h.At,
+        By: family ? 'You' : h.By,
+        ByMemberID: family ? undefined : h.ByMemberID, // lets the family open the profile of staff, never of themselves
+        ByRole: h.ByRole,
+        RoleTitle: ROLE_TITLE[h.ByRole] || 'Office',
+        Stage: h.Stage,
+        Action: h.Action,
+        From: h.From,
+        To: h.To,
+        Amount: h.Amount,
+        Comment: REASON_ACTIONS.includes(h.Action) ? h.Comment : '',
+      };
+    }),
+  };
 }
 
 const text = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -213,6 +237,32 @@ router.post('/:id/resubmit', async (req, res) => {
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
+// The family can withdraw an application that has not been decided yet. It cannot be reopened; a new one is made instead.
+const WITHDRAWABLE = ['Submitted', 'In Review', 'Returned for corrections'];
+router.post('/:id/withdraw', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id);
+    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID !== req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+    if (!WITHDRAWABLE.includes(app.Status)) {
+      return res.status(409).json({ success: false, message: 'This application has been decided or closed, so it cannot be withdrawn.' });
+    }
+
+    const reason = text(req.body?.reason, 300);
+    const from = app.Status;
+    app.Status = 'Withdrawn';
+    app.History = [...(app.History || []), { At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: STEPS[app.CurrentStep - 1] || '', Action: 'withdrawn', From: from, To: 'Withdrawn', Comment: reason }];
+    app.UpdatedAt = new Date();
+    await app.save();
+    await WorkflowStep.updateOne({ AppID: appId, StepNumber: app.CurrentStep }, { Status: 'Withdrawn', Comments: reason });
+
+    res.json({ success: true, application: forFamily(app.toObject ? app.toObject() : app), message: 'Application withdrawn.' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
 // While the office has sent an application back, the family can correct the answers as well as the documents.
 // The student cannot be changed. The result, the amount and the document list are worked out again.
 router.put('/:id/answers', async (req, res) => {
@@ -249,17 +299,62 @@ router.put('/:id/answers', async (req, res) => {
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
+// The profile of someone who decided on this family's applications: who they are, and what they decided for this family.
+// A family can open only the profile of a person who acted on one of its own applications. There is no staff directory,
+// and no personal contact details: questions go to the Mandal office.
+router.get('/:id/people/:memberId', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id);
+    const memberId = parseInt(req.params.memberId);
+    if (Number.isNaN(appId) || Number.isNaN(memberId)) return res.status(400).json({ success: false, message: 'Invalid request' });
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID !== req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
+    const family = await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 });
+    const decisions = [];
+    for (const a of family) {
+      for (const h of a.History || []) {
+        if (h.ByMemberID === memberId && h.ByRole !== 'Family') {
+          decisions.push({
+            AppID: a.AppID, AppUID: a.AppUID, ApplicantName: a.ApplicantName, Category: a.Category,
+            Stage: h.Stage, Action: h.Action, At: h.At, Amount: h.Amount,
+            Comment: REASON_ACTIONS.includes(h.Action) ? h.Comment : '',
+          });
+        }
+      }
+    }
+    if (decisions.length === 0) return res.status(404).json({ success: false, message: 'Person not found' });
+    decisions.sort((x, y) => new Date(y.At) - new Date(x.At));
+
+    const latest = (family.flatMap((a) => a.History || []).filter((h) => h.ByMemberID === memberId).pop()) || {};
+    const person = await Member.findOne({ MemberID: memberId }).select('Name Designation');
+    res.json({
+      success: true,
+      person: {
+        MemberID: memberId,
+        Name: (person && person.Name) || latest.By || 'Mandal office',
+        RoleTitle: ROLE_TITLE[latest.ByRole] || 'Office',
+        Designation: (person && person.Designation) || '',
+      },
+      decisions,
+    });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
 // One application, for its own page
 router.get('/:id', async (req, res) => {
   try {
     const appId = parseInt(req.params.id);
     if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    // Only the family's own. Staff see an application through the review page, which shows them less (never the income).
     const app = await Application.findOne({ AppID: appId });
-    if (!app || (app.FamilyID !== req.user.familyId && !isStaff(req.user.role))) {
+    if (!app || app.FamilyID !== req.user.familyId) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
     const uploaded = await ApplicationDocument.find({ AppID: appId }).select('AppID DocType');
-    res.json({ success: true, application: withDocumentCounts(app, uploaded) });
+    res.json({ success: true, application: forFamily(withDocumentCounts(app, uploaded)) });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 

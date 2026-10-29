@@ -16,6 +16,7 @@ import {
   deleteDocument,
   fetchDocumentFile,
   resubmitApplication,
+  withdrawApplication,
 } from '../services/applicationService';
 import {
   normalizeStatus,
@@ -24,8 +25,13 @@ import {
   progressMessage,
   formatAmount,
   formatDate,
+  amountOf,
+  canWithdraw,
+  eventPhrase,
 } from '../utils/applications';
+import { getInitials } from '../utils/family';
 import { prepareFile } from '../utils/files';
+import { Trash2 } from 'lucide-react';
 
 // The documents of an application, kept on the server.
 // They can be changed only while the office has sent the application back (canChange).
@@ -101,13 +107,35 @@ function ServerDocuments({ appId, checklist, documents, canChange, onChanged }) 
   );
 }
 
-export function ApplicationPage({ appId, notice, onBack, onEditAnswers }) {
+// A staff member's name, which opens their profile. The family's own steps just say "You".
+function Actor({ h, onOpenPerson }) {
+  if (!h.ByMemberID) return <span className="font-medium text-white">You</span>;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => onOpenPerson(h.ByMemberID)}
+        className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+      >
+        {h.By}
+      </button>
+      <span className="text-slate-500"> ({h.RoleTitle})</span>
+    </>
+  );
+}
+
+export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPerson }) {
   const [app, setApp] = useState(null);
   const [docs, setDocs] = useState({ checklist: [], documents: [], canChange: false });
   const [error, setError] = useState(null);
   const [resending, setResending] = useState(false);
   const [resendError, setResendError] = useState(null);
   const [resent, setResent] = useState(false);
+  const [confirmingWithdraw, setConfirmingWithdraw] = useState(false);
+  const [withdrawReason, setWithdrawReason] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState(null);
+  const [withdrawn, setWithdrawn] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -159,6 +187,31 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers }) {
     }
   };
 
+  const handleWithdraw = async () => {
+    setWithdrawing(true);
+    setWithdrawError(null);
+    try {
+      await withdrawApplication(app.AppID, withdrawReason);
+      setConfirmingWithdraw(false);
+      setWithdrawn(true);
+      await load();
+    } catch (err) {
+      setWithdrawError(err.message || 'We could not withdraw the application.');
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
+  const amount = amountOf(app);
+
+  // The people who have acted on this application, each with the last thing they did
+  const deciders = [];
+  [...(app.History || [])].reverse().forEach((h) => {
+    if (h.ByMemberID && !deciders.some((d) => d.ByMemberID === h.ByMemberID)) deciders.push(h);
+  });
+  // Who made the decision, once there is one
+  const finalDecision = [...(app.History || [])].reverse().find((h) => h.ByMemberID && ['approved', 'not approved'].includes(h.Action) && (status === 'approved' || status === 'rejected'));
+
   const details = [
     ['Student', app.ApplicantName],
     ['Institution', app.InstitutionName],
@@ -166,7 +219,8 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers }) {
     ['Academic year', app.AcademicYear],
     ['Filed on', formatDate(app.SubmittedDate)],
     ['Amount requested', formatAmount(app.AmountRequested)],
-  ].filter(([, value]) => value);
+    status === 'approved' && app.ApprovedAmount ? ['Amount approved', formatAmount(app.ApprovedAmount)] : null,
+  ].filter(Boolean).filter(([, value]) => value);
 
   return (
     <FormPage
@@ -177,14 +231,29 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers }) {
       headerExtra={
         <div className="mt-4 flex items-center gap-3">
           <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status)}</Badge>
-          {formatAmount(app.AmountRequested) && (
-            <span className="text-xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</span>
+          {amount.main && (
+            <span className="text-xl font-semibold text-white tabular-nums">
+              {amount.main} <span className="text-sm font-normal text-slate-400">{amount.note}</span>
+            </span>
+          )}
+          {finalDecision && (
+            <span className="text-sm text-slate-300">
+              {finalDecision.Action === 'approved' ? 'Approved by' : 'Decided by'}{' '}
+              <button
+                type="button"
+                onClick={() => onOpenPerson(finalDecision.ByMemberID)}
+                className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              >
+                {finalDecision.By}
+              </button>
+            </span>
           )}
         </div>
       }
     >
       {notice && <Alert type="success">{notice}</Alert>}
       {resent && <Alert type="success">Your application has been sent in again. The office will check it.</Alert>}
+      {withdrawn && <Alert type="success">The application was withdrawn.</Alert>}
 
       {returned && (
         <section className="rounded-xl border border-warning-900 bg-warning-950/40 p-5 sm:p-6">
@@ -216,11 +285,66 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers }) {
         </section>
       )}
 
+      {status === 'rejected' && (
+        <section className="rounded-xl border border-danger-900 bg-danger-950/40 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">This application was not approved</h3>
+          {app.Remarks && <p className="mt-2 text-sm text-slate-200">Reason: “{app.Remarks}”</p>}
+          <p className="mt-2 text-sm text-slate-300">If your situation changes, you can start a new application.</p>
+        </section>
+      )}
+
+      {status === 'withdrawn' && (
+        <section className="rounded-xl border border-slate-800 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">You withdrew this application</h3>
+          <p className="mt-1.5 text-sm text-slate-300">It cannot be reopened. To apply again, start a new application.</p>
+        </section>
+      )}
+
       <section className="rounded-xl glass-panel p-5 sm:p-6">
         <h3 className="text-base font-semibold text-white mb-5">Progress</h3>
         <ApplicationProgress app={app} />
         <p className="mt-5 text-sm text-slate-300">{progressMessage(app)}</p>
       </section>
+
+      {deciders.length > 0 && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Who looked at this application</h3>
+          <p className="mt-1 text-sm text-slate-400">Open a profile to see who they are and what they decided for your family.</p>
+          <ul className="mt-4 divide-y divide-slate-800">
+            {deciders.map((h) => (
+              <li key={h.ByMemberID} className="py-3 first:pt-0 last:pb-0 flex items-center gap-3">
+                <span className="w-10 h-10 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-sm font-semibold" aria-hidden="true">
+                  {getInitials(h.By)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-white truncate">{h.By}</p>
+                  <p className="text-xs text-slate-400">
+                    {h.RoleTitle} · {eventPhrase(h)} · {formatDate(h.At)}
+                  </p>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => onOpenPerson(h.ByMemberID)}>View profile</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {(app.History || []).length > 0 && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white mb-4">What has happened</h3>
+          <ol className="flex flex-col gap-3 text-sm">
+            {[...app.History].reverse().map((h, i) => (
+              <li key={`${h.At}-${i}`} className="grid grid-cols-[6.5rem_1fr] gap-3">
+                <span className="text-slate-500">{formatDate(h.At)}</span>
+                <span className="text-slate-200">
+                  <Actor h={h} onOpenPerson={onOpenPerson} /> {eventPhrase(h)}
+                  {h.Comment && <span className="block text-slate-400">“{h.Comment}”</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       <ServerDocuments
         appId={app.AppID}
@@ -241,6 +365,47 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers }) {
           ))}
         </dl>
       </section>
+
+      {canWithdraw(app) && (
+        <section className="rounded-xl border border-slate-800 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Withdraw this application</h3>
+          <p className="mt-1 text-sm text-slate-400 max-w-xl">
+            Do this if it was made by mistake or you no longer need it. It cannot be reopened afterwards, but you can always start a new one.
+          </p>
+          <div className="mt-4">
+            <Button variant="secondary" icon={Trash2} onClick={() => { setWithdrawError(null); setConfirmingWithdraw(true); }}>
+              Withdraw application
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {confirmingWithdraw && (
+        <div role="alertdialog" aria-modal="true" aria-labelledby="withdraw-title" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fade-in">
+          <div className="glass-panel rounded-xl p-6 max-w-sm w-full flex flex-col gap-4 shadow-raised">
+            <h3 id="withdraw-title" className="text-base font-semibold text-white">Withdraw this application?</h3>
+            <p className="text-sm text-slate-300">The office will stop working on it. This cannot be undone.</p>
+            <div>
+              <label htmlFor="withdraw-reason" className="block text-sm font-medium text-slate-200 mb-1.5">
+                Why? <span className="font-normal text-slate-500">(optional)</span>
+              </label>
+              <textarea
+                id="withdraw-reason"
+                rows={2}
+                maxLength={300}
+                value={withdrawReason}
+                onChange={(e) => setWithdrawReason(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+              />
+            </div>
+            {withdrawError && <p role="alert" className="text-sm text-danger-400">{withdrawError}</p>}
+            <div className="flex items-center justify-end gap-3">
+              <Button autoFocus variant="secondary" size="sm" onClick={() => setConfirmingWithdraw(false)} disabled={withdrawing}>Keep it</Button>
+              <Button variant="danger" size="sm" onClick={handleWithdraw} isLoading={withdrawing}>Withdraw</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </FormPage>
   );
 }

@@ -2,10 +2,20 @@
 
 import { apiRequest, apiBlob } from './api';
 
-export async function fetchMemberApplications(memberId) {
-  if (!memberId) return [];
-  const data = await apiRequest(`/api/applications/member/${memberId}`);
+// Every application of the signed-in person's household
+export async function fetchApplications() {
+  const data = await apiRequest('/api/applications');
   return data.success ? data.applications || [] : [];
+}
+
+// Who decided on this family's application, and what they decided for the family
+export async function fetchApproverProfile(appId, memberId) {
+  return apiRequest(`/api/applications/${appId}/people/${memberId}`);
+}
+
+// Withdraw an application that has not been decided yet
+export async function withdrawApplication(appId, reason = '') {
+  return apiRequest(`/api/applications/${appId}/withdraw`, { method: 'POST', body: JSON.stringify({ reason }) });
 }
 
 export async function fetchApplicationWorkflow(appId) {

@@ -36,6 +36,11 @@ export async function changeRole(memberId, role) {
   return apiRequest(`/api/admin/members/${memberId}/role`, { method: 'PUT', body: JSON.stringify({ role }) });
 }
 
+// What a staff member is called in the Mandal; families see it on their profile
+export async function saveDesignation(memberId, designation) {
+  return apiRequest(`/api/admin/members/${memberId}/designation`, { method: 'PUT', body: JSON.stringify({ designation }) });
+}
+
 export async function fetchSettings() {
   const data = await apiRequest('/api/admin/settings');
   return data.settings;

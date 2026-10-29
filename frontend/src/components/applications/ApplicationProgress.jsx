@@ -53,3 +53,31 @@ export function ApplicationProgress({ app }) {
     </ol>
   );
 }
+
+// A slim version for lists: four segments and one line, instead of the full tracker
+export function ApplicationStepBar({ app }) {
+  const status = normalizeStatus(app.Status);
+  const current = currentStepOf(app);
+  const tone = { rejected: 'bg-danger-500', returned: 'bg-warning-500', withdrawn: 'bg-slate-600' }[status] || 'bg-brand-500';
+  const label = WORKFLOW_STEPS[current - 1];
+
+  return (
+    <div>
+      <div className="grid grid-cols-4 gap-1.5" role="img" aria-label={`Step ${current} of ${WORKFLOW_STEPS.length}: ${label}`}>
+        {WORKFLOW_STEPS.map((name, i) => {
+          const done = i + 1 < current || (status === 'approved' && i + 1 <= current && i + 1 < WORKFLOW_STEPS.length);
+          const here = i + 1 === current;
+          return (
+            <div
+              key={name}
+              className={`h-1.5 rounded-full ${done ? 'bg-brand-500' : here ? tone : 'bg-slate-800'}`}
+            />
+          );
+        })}
+      </div>
+      <p className="mt-1.5 text-xs text-slate-400">
+        Step {current} of {WORKFLOW_STEPS.length}: <span className="text-slate-300">{label}</span>
+      </p>
+    </div>
+  );
+}

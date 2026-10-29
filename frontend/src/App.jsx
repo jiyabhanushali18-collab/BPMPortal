@@ -12,6 +12,7 @@ import { ApplyPage } from './pages/ApplyPage';
 import { ApplicationPage } from './pages/ApplicationPage';
 import { MemberFormPage } from './pages/MemberFormPage';
 import { MemberPage } from './pages/MemberPage';
+import { ApproverProfilePage } from './pages/ApproverProfilePage';
 import { ReviewQueuePage } from './pages/ReviewQueuePage';
 import { ReviewPage } from './pages/ReviewPage';
 import { AdminPage } from './pages/AdminPage';
@@ -36,6 +37,7 @@ export default function App() {
   const openPerson = (member) => setPage({ type: 'person', memberId: member.FamilyMemberID });
   const openApplication = (app) => setPage({ type: 'application', appId: app.AppID });
   const openReview = (app) => setPage({ type: 'review', appId: app.AppID });
+  const openApprover = (appId, memberId) => setPage({ type: 'approver', appId, memberId });
   const backTo = (tab) => () => changeTab(tab);
 
   // Initial loading state while verifying stored session
@@ -74,7 +76,6 @@ export default function App() {
           {page?.type === 'apply' && (
             <ApplyPage
               familyId={user?.FamilyID}
-              memberId={user?.MemberID}
               initialStudentId={page.studentId}
               onBack={backTo('applications')}
               onSubmitted={(application) => {
@@ -99,7 +100,6 @@ export default function App() {
           {page?.type === 'edit' && (
             <ApplyPage
               familyId={user?.FamilyID}
-              memberId={user?.MemberID}
               editApplication={page.application}
               onBack={() => setPage({ type: 'application', appId: page.application.AppID })}
               onSubmitted={() => {
@@ -109,12 +109,23 @@ export default function App() {
             />
           )}
 
+          {page?.type === 'approver' && (
+            <ApproverProfilePage
+              key={`${page.appId}-${page.memberId}`}
+              appId={page.appId}
+              memberId={page.memberId}
+              onBack={() => setPage({ type: 'application', appId: page.appId })}
+              onOpenApplication={openApplication}
+            />
+          )}
+
           {page?.type === 'application' && (
             <ApplicationPage
               key={page.appId}
               appId={page.appId}
               notice={notice}
               onEditAnswers={(application) => setPage({ type: 'edit', application })}
+              onOpenPerson={(memberId) => openApprover(page.appId, memberId)}
               onBack={() => {
                 setNotice(null);
                 changeTab('applications');

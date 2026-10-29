@@ -8,7 +8,7 @@ const { getSetting, setSetting, APPROVAL_THRESHOLD } = require('../settings');
 const ROLES = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const describe = (m) => ({ MemberID: m.MemberID, Name: m.Name, Email: m.Email, Role: m.Role, FamilyID: m.FamilyID });
+const describe = (m) => ({ MemberID: m.MemberID, Name: m.Name, Email: m.Email, Role: m.Role, Designation: m.Designation || '', FamilyID: m.FamilyID });
 
 router.get('/members', async (req, res) => {
   try {
@@ -42,6 +42,32 @@ router.put('/members/:id/role', async (req, res) => {
       Action: 'role changed',
       Target: `${member.Name} (${member.MemberID})`,
       Detail: { from: before, to: role },
+    });
+    res.json({ success: true, member: describe(member) });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// What a staff member is called in the Mandal. Families see it on the profile of whoever decided on their application.
+router.put('/members/:id/designation', async (req, res) => {
+  try {
+    const memberId = parseInt(req.params.id);
+    const designation = typeof req.body.designation === 'string' ? req.body.designation.trim().slice(0, 100) : '';
+    if (Number.isNaN(memberId)) return res.status(400).json({ success: false, message: 'Invalid person' });
+    const member = await Member.findOne({ MemberID: memberId });
+    if (!member) return res.status(404).json({ success: false, message: 'Person not found' });
+    if (member.Role === 'Member') {
+      return res.status(400).json({ success: false, message: 'Give them a role first. A designation is for people who work on applications.' });
+    }
+
+    const before = member.Designation || '';
+    member.Designation = designation;
+    await member.save();
+    await AuditLog.create({
+      ByMemberID: req.user.memberID,
+      ByName: req.user.name,
+      Action: 'designation changed',
+      Target: `${member.Name} (${member.MemberID})`,
+      Detail: { from: before, to: designation },
     });
     res.json({ success: true, member: describe(member) });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }

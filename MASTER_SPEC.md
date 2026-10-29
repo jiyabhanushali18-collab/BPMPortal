@@ -252,7 +252,7 @@ The applicant can save a **draft** at any step. The **applicant** is the person 
 - **R6 [CONFIRMED]** Authorised staff can **return it for corrections** with a written note. The applicant can then edit and resubmit.
 - **R7 [PROPOSED]** Only the fields or documents named in the return note need changing, but the applicant may edit any field while it is returned. *(Built so far: while returned, the family can change the documents and send the application in again. Editing the other answers is not built yet.)*
 - **R8 [PROPOSED]** Every submission is stored as a version, so staff can see what changed between submissions.
-- **R9 [PROPOSED]** The applicant can **withdraw** an application at any point before a decision. A withdrawn application cannot be reopened; a new one must be created. For a loan offer, the applicant declines it instead (R26).
+- **R9 [PROPOSED]** The applicant can **withdraw** an application at any point before a decision. A withdrawn application cannot be reopened; a new one must be created. For a loan offer, the applicant declines it instead (R26). *(Built: a family can withdraw an application that is submitted, in review or returned, with an optional reason. A decided application cannot be withdrawn.)*
 
 ---
 
@@ -351,11 +351,10 @@ The table below is a **starting suggestion** for the Mandal to adjust:
 - **R25 [PROPOSED]** No staff member can act on an application from their own household. Such applications are hidden from their queue, and the action is blocked on the server.
 
 ### 7.4 Seeing who approved [CONFIRMED principle, content UNDECIDED]
-- **R28 [CONFIRMED]** The applicant can view the **profile and details of the person who approved their application.**
-- **What the profile shows is [UNDECIDED] and needs discussion first.** Starting suggestion [PROPOSED]:
-  - **Show:** name, role (for example "Education Committee member"), date of decision, and the reason or note they gave.
-  - **Don't show:** personal phone, email, home address or photo. These are volunteers, and personal details invite pressure. Show the Mandal office contact instead.
-- Also to decide (Q20): when several people acted (committee and then trustee), do we show each of them or only the final approver? Staff must be told in advance that their name is shown to applicants.
+- **R28 [CONFIRMED]** The applicant can view the **profile of each person who decided on their application**, and sees who approved it.
+- **What the profile shows [CONFIRMED]:** the person's name, their role in the portal, their designation in the Mandal (set by an Administrator, for example "Vice President, Education Committee"), and what they decided for **this family's** applications (what, at which stage, when, the amount, and the reason when it was sent back or not approved).
+- **What it never shows:** personal phone, email, home address or photo. Questions go to the Mandal office. A family can open only the profile of someone who acted on one of its own applications; there is no staff directory.
+- **Which people are shown [CONFIRMED]:** every person who acted (the Verifier, the Committee member and the Trustee / Treasurer), each with what they did, and an "Approved by …" line on the application once it is decided. The notes staff make when approving stay inside the office.
 
 ---
 
@@ -705,7 +704,7 @@ These block any use with real families' data:
 | Q17 | Are Trustee and Treasurer separate people? | §2.2 | **Resolved**: same person, one role |
 | Q18 | Whose Mandal membership counts for Rule 1: the head, either parent, or any member? | R15 | Open |
 | Q19 | How long does a loan offer stay open? Does a reduced scholarship also need acceptance? | R26 | Open |
-| Q20 | What does the approver's profile show? When several people acted, show each or only the final approver? | §7.4 | Open |
+| Q20 | What does the approver's profile show? When several people acted, show each or only the final approver? | §7.4 | **Resolved**: name, role, designation and what they decided for the family; every person who acted is shown (see R28) |
 | Q21 | What does each staff role see in the queue? | §7.1.1 | Open (starting suggestion given) |
 | Q22 | Who besides the Administrator can see the activity log? | §13.3 | Open |
 | Q23 | Should other household members get a copy of notifications? | R29 | Open (default: no) |

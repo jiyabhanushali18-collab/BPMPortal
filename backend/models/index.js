@@ -37,6 +37,8 @@ const MemberSchema = new mongoose.Schema({
   BPMDept: { type: String, default: '' },
   BPMPosition: { type: String, default: '' },
   BPMMemberSince: { type: String, default: '' },
+  // What the person is called in the Mandal, for example "Vice President, Education Committee". Set by an Administrator.
+  Designation: { type: String, default: '', trim: true, maxlength: 100 },
   // Test accounts made by `npm run seed:demo`. Only these can be used with the test sign-in (see routes/auth.js).
   IsDemo: { type: Boolean, default: false },
   DemoNote: { type: String, default: '' },
@@ -81,7 +83,7 @@ const ApplicationSchema = new mongoose.Schema({
   ApprovedAmount: { type: Number, default: 0 },
   ExtraGrantAmt: { type: Number, default: 0 },
   ExtraGrantReason: { type: String, default: '' },
-  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Rejected'] },
+  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Rejected', 'Withdrawn'] },
   CurrentStep: { type: Number, default: 1 },
   Remarks: { type: String, default: '' },
   Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers, the eligibility result and the documents to hand in, as submitted

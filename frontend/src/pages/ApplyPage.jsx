@@ -7,7 +7,7 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { DocumentChecklist } from '../components/applications/DocumentChecklist';
-import { submitApplication, updateApplicationAnswers, checkEligibility, fetchMemberApplications } from '../services/applicationService';
+import { submitApplication, updateApplicationAnswers, checkEligibility, fetchApplications } from '../services/applicationService';
 import { fetchFamilyMembers } from '../services/familyService';
 import { formatAmount, normalizeStatus } from '../utils/applications';
 import { prepareFile } from '../utils/files';
@@ -237,14 +237,14 @@ function Summary({ a, student, preview, docs }) {
   );
 }
 
-export function ApplyPage({ familyId, memberId, initialStudentId = null, editApplication = null, onBack, onSubmitted }) {
+export function ApplyPage({ familyId, initialStudentId = null, editApplication = null, onBack, onSubmitted }) {
   const [familyMembers, setFamilyMembers] = useState(null);
   const [applications, setApplications] = useState([]);
   const [loadError, setLoadError] = useState(null);
 
   useEffect(() => {
     let ignore = false;
-    Promise.all([fetchFamilyMembers(familyId), fetchMemberApplications(memberId).catch(() => [])])
+    Promise.all([fetchFamilyMembers(familyId), fetchApplications().catch(() => [])])
       .then(([members, apps]) => {
         if (ignore) return;
         setFamilyMembers(members);
@@ -252,7 +252,7 @@ export function ApplyPage({ familyId, memberId, initialStudentId = null, editApp
       })
       .catch((err) => { if (!ignore) setLoadError(err.message || 'We could not load your family.'); });
     return () => { ignore = true; };
-  }, [familyId, memberId]);
+  }, [familyId]);
 
   if (loadError || !familyMembers) {
     return (
