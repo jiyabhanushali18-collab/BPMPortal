@@ -30,6 +30,11 @@ export async function fetchPayments() {
   return data.payments || [];
 }
 
+// Totals only: households, people, applications and money
+export async function fetchOverview() {
+  return apiRequest('/api/officer/overview');
+}
+
 export async function fetchQueue() {
   const data = await apiRequest('/api/officer/queue');
   return data.applications || [];

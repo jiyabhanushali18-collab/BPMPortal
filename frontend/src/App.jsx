@@ -16,6 +16,7 @@ import { ApproverProfilePage } from './pages/ApproverProfilePage';
 import { ReviewQueuePage } from './pages/ReviewQueuePage';
 import { ReviewPage } from './pages/ReviewPage';
 import { AdminPage } from './pages/AdminPage';
+import { OverviewPage } from './pages/OverviewPage';
 import { fetchRegistration } from './services/familyService';
 import { isStaffRole } from './utils/roles';
 import { Spinner } from './components/common/Spinner';
@@ -218,6 +219,8 @@ export default function App() {
           )}
 
           {!page && activeTab === 'admin' && user?.Role === 'Admin' && <AdminPage />}
+
+          {!page && activeTab === 'overview' && (user?.Role === 'Trustee' || user?.Role === 'Admin') && <OverviewPage />}
 
           {!waitingToKnow && !page && shownTab === 'applications' && (
             <ApplicationsHubPage

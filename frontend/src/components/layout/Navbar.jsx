@@ -23,6 +23,7 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
     { id: 'family',       label: 'Family Hub' },
     { id: 'applications', label: 'Applications' },
     ...(isStaffRole(user?.Role) ? [{ id: 'review', label: 'Review' }] : []),
+    ...(user?.Role === 'Trustee' || user?.Role === 'Admin' ? [{ id: 'overview', label: 'Overview' }] : []),
     ...(user?.Role === 'Admin' ? [{ id: 'admin', label: 'Admin' }] : []),
   ];
   const navItems = limited ? allItems.filter((item) => item.id === 'family') : allItems;
@@ -56,7 +57,7 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
 
         {/* Navigation links */}
         <div
-          className="flex items-center gap-1 order-3 sm:order-2 w-full sm:w-auto sm:flex-1 sm:ml-4"
+          className="flex flex-wrap sm:flex-nowrap items-center gap-1 order-3 sm:order-2 w-full sm:w-auto sm:flex-1 sm:ml-4"
           role="list"
         >
           {navItems.map((item) => {
@@ -67,7 +68,7 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
                 role="listitem"
                 onClick={() => onTabChange && onTabChange(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-150 cursor-pointer
+                className={`px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer
                   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300
                   ${isActive
                     ? 'bg-on-brand/15 text-on-brand'

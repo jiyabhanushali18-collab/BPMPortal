@@ -4,6 +4,7 @@
 const express = require('express');
 const router  = express.Router();
 const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, AuditLog, getNextSequence } = require('../models');
+const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
@@ -398,6 +399,47 @@ router.get('/payments', async (req, res) => {
         Category: byId.get(p.AppID)?.Category, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo,
         RecordedByName: p.RecordedByName,
       })),
+    });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// Totals only, for the Trustee / Treasurer and the Administrator (spec 14.3). People are counted from accepted households,
+// so this is a minimum and not the village's population.
+router.get('/overview', async (req, res) => {
+  try {
+    if (req.user.role !== 'Trustee' && req.user.role !== 'Admin') {
+      return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+    }
+    const households = await Household.find({});
+    const statusOf = new Map(households.map((h) => [h.FamilyID, h.Status]));
+    const count = (status) => households.filter((h) => h.Status === status).length;
+
+    const people = await FamilyMember.find({});
+    const confirmed = people.filter((p) => statusOf.get(p.FamilyID) === 'Accepted');
+    const adults = confirmed.filter((p) => isAdult(p.DOB, p.Relation)).length;
+
+    const applications = await Application.find({});
+    const byStatus = {};
+    let committed = 0;
+    let paid = 0;
+    for (const a of applications) {
+      byStatus[a.Status] = (byStatus[a.Status] || 0) + 1;
+      paid += a.PaidAmount || 0;
+      if (a.Status === 'Approved') committed += Math.max(0, (a.ApprovedAmount || 0) - (a.PaidAmount || 0));
+    }
+
+    res.json({
+      success: true,
+      households: { accepted: count('Accepted'), waiting: count('Pending'), notAccepted: count('Not accepted'), notSent: count('Draft') },
+      people: {
+        confirmed: confirmed.length,
+        adults,
+        children: confirmed.length - adults,
+        students: confirmed.filter(isStudent).length,
+        waiting: people.filter((p) => statusOf.get(p.FamilyID) === 'Pending').length,
+      },
+      applications: { total: applications.length, byStatus },
+      money: { committed, paid },
     });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });

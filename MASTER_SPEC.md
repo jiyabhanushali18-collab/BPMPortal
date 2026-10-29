@@ -600,7 +600,13 @@ Staff never act on their own household (R25).
   The Verifier opens a household, compares it with the Mandal's membership register or the membership certificate, and marks it **Verified** (with the membership start date) or **Not verified** (with a reason). The result is saved on the household and used by Rule 1 for every application, so no one re-checks each time. How long a verification stays valid is [UNDECIDED]; suggestion: renewed with the yearly check-up (R14).
 - **Payments list** (treasurer).
 
-### 14.3 Trustee and admin [PROPOSED; not built]
+### 14.3 Trustee and admin [PROPOSED]
+- **Overview (built):** one page for the Trustee / Treasurer and the Administrator, with only totals:
+  - **Households:** accepted, waiting, not accepted, and started but not yet sent.
+  - **People:** counted from accepted households (all, adults, children, students), and separately those in households still waiting. This is a *minimum*: it is shown as "at least", never as the village's population.
+  - **Applications** by status, and **money**: approved but not yet paid, and paid.
+  - The Trustee / Treasurer also sees the list of payments made.
+
 - Applications by stage, overdue count, average time to decision
 - Money approved and paid this year by level and category; budget remaining
 - Loans outstanding vs repaid

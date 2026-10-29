@@ -4,6 +4,7 @@
 const express = require('express');
 const router  = express.Router();
 const { FamilyMember, Application, Household, Member, getNextSequence } = require('../models');
+const { isAdult } = require('../people');
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -21,19 +22,8 @@ const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 // Applications that are still going: a person with one of these cannot be removed
 const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Approved'];
 
-const CHILD_RELATIONS = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
 const MOBILE = /^[6-9]\d{9}$/;
 const PINCODE = /^\d{6}$/;
-
-// 18 or over by date of birth; with no date of birth, by relation (a son or daughter is taken as a child)
-function isAdult(dob, relation) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob || '');
-  if (!match) return !CHILD_RELATIONS.includes(relation);
-  const today = new Date();
-  let age = today.getFullYear() - +match[1];
-  if (today.getMonth() + 1 < +match[2] || (today.getMonth() + 1 === +match[2] && today.getDate() < +match[3])) age -= 1;
-  return age >= 18;
-}
 
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isSelf = (relation) => /^self/i.test(relation || '');

@@ -51,7 +51,7 @@ beforeEach(() => {
   mock.restoreAll();
   familyStore = [
     { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son', EducationLevel: 'Std 5 to 7', Occupation: 'Student' },
-    { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Child B' },
+    { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Child B', Relation: 'Son' },
   ];
   createdApps = [];
   // Households that have finished registering; the others cannot apply
@@ -1578,3 +1578,28 @@ test('the payment list is for the Trustee / Treasurer and the Administrator', as
   assert.equal((await call('GET', '/api/officer/payments')).status, 401);
 });
 
+test('the overview gives totals only: people from accepted households, applications and money', async () => {
+  households['FAM-W'] = { FamilyID: 'FAM-W', Status: 'Pending' };
+  households['FAM-X'] = { FamilyID: 'FAM-X', Status: 'Draft' };
+  familyStore.push(
+    { FamilyMemberID: 80, FamilyID: 'FAM-A', Name: 'Grown A', Relation: 'Self', DOB: '1980-01-01', Occupation: 'Business', AnnualIncome: 999111 },
+    { FamilyMemberID: 81, FamilyID: 'FAM-W', Name: 'Waiting W', Relation: 'Self', DOB: '1980-01-01' },
+  );
+  await pay(5, 14, goodPayment);
+  const r = await call('GET', '/api/officer/overview', { headers: asUser(5) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.households.accepted, 2);
+  assert.equal(r.json.households.waiting, 1);
+  assert.equal(r.json.households.notSent, 1);
+  // FAM-A has Child A (a son, taken as a child) and Grown A; FAM-B has Child B
+  assert.equal(r.json.people.confirmed, 3);
+  assert.equal(r.json.people.adults, 1);
+  assert.equal(r.json.people.children, 2);
+  assert.equal(r.json.people.waiting, 1);
+  assert.equal(r.json.money.paid, 10000);
+  assert.equal(r.json.money.committed, 30000); // 40,000 approved, 10,000 paid
+  assert.equal(JSON.stringify(r.json).includes('999111'), false); // totals only, never a family's details
+  assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(6) })).status, 200);
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/officer/overview')).status, 401);
+});
