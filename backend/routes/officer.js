@@ -90,6 +90,8 @@ router.get('/households', async (req, res) => {
         People: people.map((p) => ({
           Name: p.Name, Relation: p.Relation, DOB: p.DOB, Gender: p.Gender,
           Mobile: p.Mobile || '', MobileShared: !!p.MobileShared, MobileInOtherHousehold: !!p.Mobile && seenElsewhere.has(p.Mobile),
+          // Someone who lives somewhere else gives their own address
+          OwnAddress: p.SameAddress === false && p.Address ? { House: p.Address.House, Street: p.Address.Street, Area: p.Address.Area, Landmark: p.Address.Landmark, Pincode: p.Address.Pincode } : null,
         })),
       });
     }

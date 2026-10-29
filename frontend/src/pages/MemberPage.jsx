@@ -160,6 +160,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onApply
           ['Date of birth', member.DOB ? `${formatDate(member.DOB)}${age ? ` (${age})` : ''}` : ''],
           ['Gender', member.Gender],
           ...(isAdultPerson(member.DOB, member.Relation) ? [['Mobile', member.Mobile ? `${member.Mobile}${member.MobileShared ? ' (another family member’s number)' : ''}` : '']] : []),
+          ['Address', member.SameAddress === false && member.Address ? [member.Address.House, member.Address.Street, member.Address.Area, member.Address.Landmark, member.Address.Pincode && `PIN ${member.Address.Pincode}`].filter(Boolean).join(', ') : 'Same as the family'],
           ['Blood group', member.BloodGroup],
           ['Married', yesNo(member.IsMarried)],
           ['Medical insurance', member.MedInsurance ? `Yes${member.MedInsuranceDetails ? `, ${member.MedInsuranceDetails}` : ''}` : 'No'],

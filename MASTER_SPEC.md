@@ -173,7 +173,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 | Medical insurance | Yes or No | If Yes, the insurance company or scheme is required. It is not asked, and not saved, when the answer is No |
 | Mobile number | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED] | 10 digits. A child's contact is the household's number. If an adult has no phone, they can use **another family member's number** from a pick-list (R56). The same number inside one household is fine; the same number in two households is flagged to the Verifier |
 
-**Home address [CONFIRMED]:** one per household, not per person. It is asked once, together with the first person added, and shown already filled in for everyone added after. Any household member can edit it from the Family Hub. Required parts: house or flat number, street, area, landmark and a 6-digit PIN code.
+**Home address [CONFIRMED]:** the household's address is entered once, by the person marked Self, together with their own details; that person can change it later by editing themselves. For everyone else the form asks **"Does this person live at the same address?"**, already answered Yes and showing the household's address. If the answer is No, the family gives that person's own address (for example a student away at a hostel). Required parts, for either: house or flat number, street, area, landmark and a 6-digit PIN code.
 
 **Not collected [CONFIRMED]:** Aadhaar number (the Verifier sees the uploaded document instead), ration card colour, Mandal member-since year or status (on hold, R15), business address, "lives in the village", dashboard language, and any life-insurance amount.
 

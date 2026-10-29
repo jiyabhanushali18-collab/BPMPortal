@@ -61,6 +61,12 @@ function HouseholdCard({ household, canDecide, onDecided }) {
           <li key={`${p.Name}-${p.Relation}`} className="py-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
             <span className="font-medium text-slate-100">{p.Name}</span>
             <span className="text-slate-400">{[p.Relation, ageLabel(p.DOB), p.Gender].filter(Boolean).join(' · ')}</span>
+            {p.OwnAddress && (
+              <span className="basis-full text-slate-300">
+                <span className="text-slate-500">Lives at: </span>
+                {p.OwnAddress.House}, {p.OwnAddress.Street}, {p.OwnAddress.Area}, {p.OwnAddress.Landmark}, PIN {p.OwnAddress.Pincode}
+              </span>
+            )}
             {!p.Mobile && isAdultPerson(p.DOB, p.Relation) && (
               <span className="basis-full text-warning-400">No mobile number given</span>
             )}

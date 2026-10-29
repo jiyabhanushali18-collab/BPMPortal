@@ -67,6 +67,15 @@ const FamilyMemberSchema = new mongoose.Schema({
   // Asked for everyone 18 and over; children use the household's number (spec §4.2)
   Mobile: { type: String, default: '', trim: true },
   MobileShared: { type: Boolean, default: false }, // the number is another family member's
+  // Lives at the household's address, unless the family says otherwise and gives their own
+  SameAddress: { type: Boolean, default: true },
+  Address: {
+    House: { type: String, default: '' },
+    Street: { type: String, default: '' },
+    Area: { type: String, default: '' },
+    Landmark: { type: String, default: '' },
+    Pincode: { type: String, default: '' },
+  },
   CreatedAt: { type: Date, default: Date.now }
 });
 

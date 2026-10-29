@@ -51,6 +51,7 @@ const emptyForm = {
   medInsuranceDetails: '',
   mobile: '',
   mobileShared: false,
+  sameAddress: true, // lives at the household's address
 };
 
 // Fill the form from a saved member (the saved name is one string)
@@ -74,6 +75,7 @@ function formFromMember(member) {
     medInsuranceDetails: member.MedInsuranceDetails || '',
     mobile: member.Mobile || '',
     mobileShared: Boolean(member.MobileShared),
+    sameAddress: member.SameAddress !== false,
   };
 }
 
@@ -103,6 +105,10 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
   // The household has one home address. It is asked here only while it is still missing.
   const [addressKnown, setAddressKnown] = useState(null); // null = still finding out
   const [address, setAddress] = useState(EMPTY_ADDRESS);
+  // Someone who lives somewhere else gives their own address
+  const [ownAddress, setOwnAddress] = useState(() => (member?.Address && member.SameAddress === false
+    ? { house: member.Address.House || '', street: member.Address.Street || '', area: member.Address.Area || '', landmark: member.Address.Landmark || '', pincode: member.Address.Pincode || '' }
+    : EMPTY_ADDRESS));
   const firstInputRef = useRef(null);
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -126,7 +132,14 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
   const needsMobile = isAdultPerson(formData.dob, formData.relation);
   // Numbers an adult with no phone can use: the family's own, each listed once
   const familyNumbers = [...new Map(family.filter((m) => m.Mobile && !m.MobileShared).map((m) => [m.Mobile, m])).values()];
-  const showAddress = addressKnown === false;
+  // The person marked Self gives (and can change) the household's address; it is also asked while it is still missing.
+  // Everyone else is asked whether they live at that address, and only gives their own if they do not.
+  const showAddress = formData.relation === 'Self' || addressKnown === false;
+  const showOwnAddress = !showAddress && !formData.sameAddress;
+  const setOwnField = (name, value) => {
+    setOwnAddress((prev) => ({ ...prev, [name]: value }));
+    setErrors((prev) => ({ ...prev, [`own-${name}`]: undefined }));
+  };
   // Only a student has a school and something they are studying now; only someone who earns has an income
   const isStudent = isStudentOccupation(formData.occupation);
   const earns = isEarner(formData.occupation);
@@ -188,8 +201,12 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     if (showAddress) {
       for (const [name, text] of Object.entries(addressProblems(address))) found[`address-${name}`] = text;
     }
+    if (showOwnAddress) {
+      for (const [name, text] of Object.entries(addressProblems(ownAddress))) found[`own-${name}`] = text;
+    }
     setErrors(found);
-    const first = ['firstName', 'middleName', 'lastName', 'dob', 'mobile', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'annualIncome', 'medInsuranceDetails', ...['house', 'street', 'area', 'landmark', 'pincode'].map((n) => `address-${n}`)].find((k) => found[k]);
+    const parts = ['house', 'street', 'area', 'landmark', 'pincode'];
+    const first = ['firstName', 'middleName', 'lastName', 'dob', 'mobile', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'annualIncome', 'medInsuranceDetails', ...parts.map((n) => `address-${n}`), ...parts.map((n) => `own-${n}`)].find((k) => found[k]);
     if (first) {
       document.getElementById(first)?.focus();
       return;
@@ -221,6 +238,8 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         medInsuranceDetails: formData.medInsurance ? formData.medInsuranceDetails : '',
         mobile: needsMobile ? formData.mobile : '',
         mobileShared: needsMobile && formData.mobileShared,
+        sameAddress: showAddress ? true : formData.sameAddress,
+        address: showOwnAddress ? ownAddress : undefined,
       };
       const res = isEdit ? await updateFamilyMember(member.FamilyMemberID, payload) : await addFamilyMember(payload);
       if (res?.success) {
@@ -386,8 +405,25 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         </FormSection>
 
         {showAddress && (
-          <FormSection title="Home address" description="One address for the whole family. You only need to enter it once.">
+          <FormSection title="Home address" description="The family's address. You only need to enter it once.">
             <AddressFields value={address} errors={Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith('address-')).map(([k, v]) => [k.slice(8), v]))} onChange={setAddressField} />
+          </FormSection>
+        )}
+
+        {!showAddress && (
+          <FormSection title="Address">
+            <div className="sm:col-span-2">
+              <span id="sameAddress-label" className={labelCls}>Does this person live at the same address?</span>
+              <YesNo name="sameAddress" labelledBy="sameAddress-label" value={formData.sameAddress} onChange={(v) => setField('sameAddress', v)} />
+              {formData.sameAddress && addressComplete(address) && (
+                <address className="mt-3 not-italic text-sm text-slate-300 leading-relaxed">
+                  {address.house}, {address.street}, {address.area}, {address.landmark}, PIN {address.pincode}
+                </address>
+              )}
+            </div>
+            {showOwnAddress && (
+              <AddressFields idPrefix="own" value={ownAddress} errors={Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith('own-')).map(([k, v]) => [k.slice(4), v]))} onChange={setOwnField} />
+            )}
           </FormSection>
         )}
 

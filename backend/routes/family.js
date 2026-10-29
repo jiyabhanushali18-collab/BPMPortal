@@ -218,6 +218,30 @@ const addressOf = (household) => {
 };
 const addressComplete = (a) => Object.values(a).every(Boolean);
 
+// Check an address sent by the browser: every part is needed and the PIN code is 6 digits
+function cleanAddress(raw) {
+  const body = raw && typeof raw === 'object' ? raw : {};
+  const value = {};
+  for (const [key, field, label, max] of ADDRESS_PARTS) {
+    const part = text(body[key], max);
+    if (!part) return { error: `Please enter the ${label}.` };
+    value[field] = part;
+  }
+  const pincode = typeof body.pincode === 'string' ? body.pincode.replace(/\s+/g, '') : '';
+  if (!PINCODE.test(pincode)) return { error: 'Please enter the 6-digit PIN code.' };
+  value.Pincode = pincode;
+  return { value };
+}
+
+// Whether this person lives at the household's address. If not, they give their own.
+// The person marked Self is the one who gives the household's address, so they always live there.
+const NO_ADDRESS = { House: '', Street: '', Area: '', Landmark: '', Pincode: '' };
+function addressChoice(body, details) {
+  if (isSelf(details.Relation) || body.sameAddress !== false) return { value: { SameAddress: true, Address: NO_ADDRESS } };
+  const own = cleanAddress(body.address);
+  return own.error ? { error: own.error } : { value: { SameAddress: false, Address: own.value } };
+}
+
 router.get('/address', async (req, res) => {
   try {
     res.json({ success: true, address: addressOf(await Household.findOne({ FamilyID: req.user.familyId })) });
@@ -226,15 +250,9 @@ router.get('/address', async (req, res) => {
 
 router.put('/address', async (req, res) => {
   try {
-    const set = {};
-    for (const [key, field, label, max] of ADDRESS_PARTS) {
-      const value = text(req.body[key], max);
-      if (!value) return res.status(400).json({ success: false, message: `Please enter the ${label}.` });
-      set[`Address.${field}`] = value;
-    }
-    const pincode = typeof req.body.pincode === 'string' ? req.body.pincode.replace(/\s+/g, '') : '';
-    if (!PINCODE.test(pincode)) return res.status(400).json({ success: false, message: 'Please enter the 6-digit PIN code.' });
-    set['Address.Pincode'] = pincode;
+    const cleaned = cleanAddress(req.body);
+    if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
+    const set = Object.fromEntries(Object.entries(cleaned.value).map(([field, value]) => [`Address.${field}`, value]));
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: set }, { upsert: true });
     res.json({ success: true, message: 'The home address was saved.' });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
@@ -322,6 +340,9 @@ router.post('/add', async (req, res) => {
     const phone = await mobileFor(req.body, details, familyId);
     if (phone.error) return res.status(400).json({ success: false, message: phone.error });
     Object.assign(details, phone.value);
+    const where = addressChoice(req.body, details);
+    if (where.error) return res.status(400).json({ success: false, message: where.error });
+    Object.assign(details, where.value);
 
     if (await FamilyMember.findOne(sameName(familyId, details.Name))) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
@@ -355,6 +376,9 @@ router.put('/:id', async (req, res) => {
     const phone = await mobileFor(req.body, details, familyId, id);
     if (phone.error) return res.status(400).json({ success: false, message: phone.error });
     Object.assign(details, phone.value);
+    const where = addressChoice(req.body, details);
+    if (where.error) return res.status(400).json({ success: false, message: where.error });
+    Object.assign(details, where.value);
 
     if (await FamilyMember.findOne({ ...sameName(familyId, details.Name), FamilyMemberID: { $ne: id } })) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });

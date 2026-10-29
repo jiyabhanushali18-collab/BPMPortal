@@ -1429,3 +1429,47 @@ test('the profile of who verified a household is only for that household, and sh
   assert.equal((await call('GET', '/api/family/people/3')).status, 401);
 });
 
+// ── Where each person lives ─────────────────────────────────────
+
+test('a person lives at the household address unless the family gives another, and then it is checked', async () => {
+  const base = { name: 'Away A', relation: 'Son', dob: '2015-05-05' };
+  const away = { house: 'Room 4, Hostel B', street: 'College Road', area: 'Bhuj', landmark: 'Near the bus stand', pincode: '370001' };
+
+  const same = await addMember(1, base);
+  assert.equal(same.status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Away A').SameAddress, true);
+  assert.equal(familyStore.find((m) => m.Name === 'Away A').Address.Street, '');
+
+  assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false })).status, 400); // No needs an address
+  for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
+    assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false, address: { ...away, [missing]: ' ' } })).status, 400, missing);
+  }
+  assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false, address: { ...away, pincode: '12' } })).status, 400);
+  assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false, address: 'nonsense' })).status, 400);
+
+  const own = await addMember(1, { ...base, name: 'Away C', sameAddress: false, address: away });
+  assert.equal(own.status, 200);
+  const saved = familyStore.find((m) => m.Name === 'Away C');
+  assert.equal(saved.SameAddress, false);
+  assert.equal(saved.Address.House, 'Room 4, Hostel B');
+
+  // saying Yes again clears the other address
+  const back = await call('PUT', `/api/family/${saved.FamilyMemberID}`, { headers: asUser(1), body: { ...BASICS, ...base, name: 'Away C', sameAddress: true } });
+  assert.equal(back.status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Away C').Address.House, '');
+});
+
+test('the person marked Self always lives at the household address', async () => {
+  const r = await addMember(1, { name: 'Head A', relation: 'Self', dob: '1980-01-01', mobile: '9876500030', sameAddress: false, address: { house: 'x' } });
+  assert.equal(r.status, 200); // the household address is theirs; nothing else to give
+  assert.equal(familyStore.find((m) => m.Name === 'Head A').SameAddress, true);
+});
+
+test('the Verifier sees the own address of someone who lives elsewhere', async () => {
+  waiting();
+  familyStore.push({ FamilyMemberID: 71, FamilyID: 'FAM-W', Name: 'Elsewhere W', Relation: 'Son', DOB: '2005-01-01', SameAddress: false, Address: { House: 'Room 9', Street: 'Hostel Road', Area: 'Bhuj', Landmark: 'Near college', Pincode: '370001' } });
+  const r = await call('GET', '/api/officer/households', { headers: asUser(3) });
+  const people = r.json.households.find((h) => h.FamilyID === 'FAM-W').People;
+  assert.equal(people.find((p) => p.Name === 'Elsewhere W').OwnAddress.House, 'Room 9');
+  assert.equal(people.find((p) => p.Name === 'Wita W').OwnAddress, null);
+});

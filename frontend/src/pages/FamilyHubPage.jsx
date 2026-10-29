@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchFamilyMembers, registerHousehold } from '../services/familyService';
 import { FamilyMemberCard } from '../components/family/FamilyMemberCard';
-import { HomeAddressCard } from '../components/family/HomeAddressCard';
 import { isStudentMember, getFamilyHead, sortMembers, missingDetails } from '../utils/family';
 import { Card, CardBody } from '../components/common/Card';
 import { Button } from '../components/common/Button';
@@ -218,10 +217,6 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
           </Card>
         )}
 
-        {familyId && !isLoading && members.length > 0 && (
-          <HomeAddressCard onSaved={(text) => { setMessage(text); setTimeout(() => setMessage(null), 5000); }} />
-        )}
-
         {!familyId ? (
           <Alert type="warning">
             Your account is not linked to a family yet. Please sign out and sign in again, and if this stays, tell the Mandal office.
@@ -261,14 +256,6 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
                 onApplyAid={status === 'Accepted' ? onSelectStudentForAid : undefined}
               />
             ))}
-            <button
-              type="button"
-              onClick={() => onOpenMemberForm?.(null)}
-              className="min-h-[9rem] rounded-xl border border-dashed border-slate-700 hover:border-brand-500 hover:bg-brand-950/30 flex flex-col items-center justify-center gap-2 text-sm font-medium text-slate-300 hover:text-white cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-            >
-              <UserPlus className="w-6 h-6 text-brand-400" aria-hidden="true" />
-              Add family member
-            </button>
           </section>
         )}
       </div>
