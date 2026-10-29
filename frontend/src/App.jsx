@@ -11,6 +11,10 @@ import { ApplicationsHubPage } from './pages/ApplicationsHubPage';
 import { ApplyPage } from './pages/ApplyPage';
 import { ApplicationPage } from './pages/ApplicationPage';
 import { MemberFormPage } from './pages/MemberFormPage';
+import { ReviewQueuePage } from './pages/ReviewQueuePage';
+import { ReviewPage } from './pages/ReviewPage';
+import { AdminPage } from './pages/AdminPage';
+import { isStaffRole } from './utils/roles';
 import { Spinner } from './components/common/Spinner';
 
 export default function App() {
@@ -20,7 +24,6 @@ export default function App() {
   const [page, setPage] = useState(null);
   // A message for the tab we return to (for example "Riya was added to your family.")
   const [notice, setNotice] = useState(null);
-  const [noticeType, setNoticeType] = useState('success');
 
   const changeTab = (tab) => {
     setPage(null);
@@ -29,6 +32,7 @@ export default function App() {
   const startApply = (student) => setPage({ type: 'apply', studentId: student?.FamilyMemberID ?? null });
   const openMemberForm = (member) => setPage({ type: 'member', member });
   const openApplication = (app) => setPage({ type: 'application', appId: app.AppID });
+  const openReview = (app) => setPage({ type: 'review', appId: app.AppID });
   const backTo = (tab) => () => changeTab(tab);
 
   // Initial loading state while verifying stored session
@@ -60,7 +64,7 @@ export default function App() {
   if (isAuthenticated) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-        <Navbar activeTab={page ? (page.type === 'member' ? 'family' : 'applications') : activeTab} onTabChange={changeTab} />
+        <Navbar activeTab={page ? (page.type === 'member' ? 'family' : page.type === 'review' ? 'review' : 'applications') : activeTab} onTabChange={changeTab} />
 
         {/* id="main-content" is the skip-link target from index.html */}
         <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
@@ -70,20 +74,34 @@ export default function App() {
               memberId={user?.MemberID}
               initialStudentId={page.studentId}
               onBack={backTo('applications')}
-              onSubmitted={(application, { total, failed }) => {
-                const ref = `Application ${application?.AppUID || ''} submitted`;
-                if (failed > 0) {
-                  setNoticeType('warning');
-                  setNotice(`${ref}, but ${failed === 1 ? '1 file' : `${failed} files`} did not upload. Please add ${failed === 1 ? 'it' : 'them'} again below.`);
-                } else {
-                  setNoticeType('success');
-                  setNotice(
-                    total > 0
-                      ? `${ref} with ${total === 1 ? '1 document' : `${total} documents`}. You can add more below.`
-                      : `${ref}. Add your documents below so the office can check it.`
-                  );
-                }
+              onSubmitted={(application) => {
+                setNotice(`Application ${application?.AppUID || ''} has been sent to the office. You can follow its progress here.`);
                 setPage({ type: 'application', appId: application.AppID });
+              }}
+            />
+          )}
+
+          {page?.type === 'review' && (
+            <ReviewPage
+              key={page.appId}
+              appId={page.appId}
+              onBack={backTo('review')}
+              onDone={(message) => {
+                setNotice(message);
+                changeTab('review');
+              }}
+            />
+          )}
+
+          {page?.type === 'edit' && (
+            <ApplyPage
+              familyId={user?.FamilyID}
+              memberId={user?.MemberID}
+              editApplication={page.application}
+              onBack={() => setPage({ type: 'application', appId: page.application.AppID })}
+              onSubmitted={() => {
+                setNotice('Your changes are saved. Check the documents below, then send the application in again.');
+                setPage({ type: 'application', appId: page.application.AppID });
               }}
             />
           )}
@@ -93,7 +111,7 @@ export default function App() {
               key={page.appId}
               appId={page.appId}
               notice={notice}
-              noticeType={noticeType}
+              onEditAnswers={(application) => setPage({ type: 'edit', application })}
               onBack={() => {
                 setNotice(null);
                 changeTab('applications');
@@ -125,6 +143,16 @@ export default function App() {
               onNoticeShown={() => setNotice(null)}
             />
           )}
+
+          {!page && activeTab === 'review' && isStaffRole(user?.Role) && (
+            <ReviewQueuePage
+              onOpen={openReview}
+              notice={notice}
+              onNoticeShown={() => setNotice(null)}
+            />
+          )}
+
+          {!page && activeTab === 'admin' && user?.Role === 'Admin' && <AdminPage />}
 
           {!page && activeTab === 'applications' && (
             <ApplicationsHubPage

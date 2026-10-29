@@ -58,7 +58,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
   const sorted = [...applications].sort(
     (a, b) => new Date(b.SubmittedDate || 0) - new Date(a.SubmittedDate || 0)
   );
-  const inProgress = applications.filter((a) => ['submitted', 'review'].includes(normalizeStatus(a.Status))).length;
+  const inProgress = applications.filter((a) => ['submitted', 'review', 'returned'].includes(normalizeStatus(a.Status))).length;
   const approved = applications.filter((a) => normalizeStatus(a.Status) === 'approved').length;
 
   return (
@@ -164,10 +164,8 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
                       .join(' · ')}
                   </span>
                   <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    {app.DocsRequired > 0 && (
-                      <span className={app.DocsUploaded < app.DocsRequired ? 'text-warning-400' : 'text-slate-400'}>
-                        {app.DocsUploaded} of {app.DocsRequired} documents added
-                      </span>
+                    {normalizeStatus(app.Status) === 'returned' && (
+                      <span className="text-warning-400">Needs your attention</span>
                     )}
                     <span className={`font-medium ${rejected ? 'text-danger-400' : 'text-slate-300'}`}>
                       {progressMessage(app)}
@@ -177,7 +175,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
                       onClick={() => onOpenApplication?.(app)}
                       className="font-medium text-brand-400 hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                     >
-                      {app.DocsUploaded < app.DocsRequired ? 'Add documents' : 'View details'} →
+                      {normalizeStatus(app.Status) === 'returned' ? 'Fix and send again' : 'View details'} →
                     </button>
                   </span>
                 </div>

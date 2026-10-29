@@ -5,33 +5,46 @@ import { FormPage } from '../components/layout/FormPage';
 import { ApplicationProgress } from '../components/applications/ApplicationProgress';
 import { DocumentChecklist } from '../components/applications/DocumentChecklist';
 import { Badge } from '../components/common/Badge';
+import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
+import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import {
   fetchApplication,
   fetchDocuments,
   uploadDocument,
   deleteDocument,
-  openDocument,
+  fetchDocumentFile,
+  resubmitApplication,
 } from '../services/applicationService';
-import { statusVariant, statusLabel, progressMessage, formatAmount, formatDate } from '../utils/applications';
+import {
+  normalizeStatus,
+  statusVariant,
+  statusLabel,
+  progressMessage,
+  formatAmount,
+  formatDate,
+} from '../utils/applications';
 import { prepareFile } from '../utils/files';
 
-// The documents of an application, kept on the server
+// The documents of an application, kept on the server.
+// They can be changed only while the office has sent the application back (canChange).
 function ServerDocuments({ appId, checklist, documents, canChange, onChanged }) {
+  const { open: openViewer, viewer } = useDocumentViewer();
   const [busy, setBusy] = useState(null);
   const [errors, setErrors] = useState({});
 
   const fail = (name, message) => setErrors((prev) => ({ ...prev, [name]: message }));
 
-  const items = checklist.map(({ name, inPerson }) => ({
+  const items = checklist.map(({ name, inPerson, handIn }) => ({
     name,
     inPerson,
+    handIn,
     busy: busy === name,
     error: errors[name],
     files: documents
       .filter((d) => d.DocType === name)
-      .map((d) => ({ id: d.DocID, name: d.FileName, size: d.Size, status: d.Status, note: d.Note, doc: d })),
+      .map((d) => ({ id: d.DocID, name: d.FileName, size: d.Size, status: d.Status, note: d.Note })),
   }));
 
   const handleAdd = async (name, fileList) => {
@@ -64,40 +77,37 @@ function ServerDocuments({ appId, checklist, documents, canChange, onChanged }) 
 
   const handleView = async (name, file) => {
     fail(name, null);
-    try {
-      await openDocument(appId, file.id);
-    } catch (err) {
-      fail(name, err.message || 'We could not open this file.');
-    }
+    openViewer(file.name, () => fetchDocumentFile(appId, file.id));
   };
 
-  const required = checklist.filter((c) => !c.inPerson);
-  const added = required.filter((c) => documents.some((d) => d.DocType === c.name)).length;
-
   return (
-    <DocumentChecklist
+    <>
+      {viewer}
+      <DocumentChecklist
       items={items}
       canChange={canChange}
       addedLabel="Added"
       intro={
         canChange
-          ? added < required.length
-            ? 'Add these so the office can check your application. A clear photo from your phone is fine.'
-            : 'All documents are in. The office will check them.'
-          : undefined
+          ? 'The office asked for changes. Fix the documents below, then send the application in again.'
+          : 'These documents were sent with your application and cannot be changed.'
       }
-      emptyMessage="This application was made before documents could be added, so it has no document list. To add documents, start a new application. Your family’s details are kept."
+      emptyMessage="This application was made before documents were collected with it, so it has no document list."
       onAdd={handleAdd}
       onRemove={handleRemove}
       onView={handleView}
-    />
+      />
+    </>
   );
 }
 
-export function ApplicationPage({ appId, notice, noticeType = 'success', onBack }) {
+export function ApplicationPage({ appId, notice, onBack, onEditAnswers }) {
   const [app, setApp] = useState(null);
   const [docs, setDocs] = useState({ checklist: [], documents: [], canChange: false });
   const [error, setError] = useState(null);
+  const [resending, setResending] = useState(false);
+  const [resendError, setResendError] = useState(null);
+  const [resent, setResent] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -128,6 +138,27 @@ export function ApplicationPage({ appId, notice, noticeType = 'success', onBack 
     );
   }
 
+  const status = normalizeStatus(app.Status);
+  const returned = status === 'returned';
+  const withOffice = status === 'submitted' || status === 'review';
+  const docsComplete = docs.checklist.every(
+    (c) => c.inPerson || c.handIn || docs.documents.some((d) => d.DocType === c.name)
+  );
+
+  const handleResubmit = async () => {
+    setResending(true);
+    setResendError(null);
+    try {
+      await resubmitApplication(app.AppID);
+      setResent(true);
+      await load();
+    } catch (err) {
+      setResendError(err.message || 'We could not send the application in again.');
+    } finally {
+      setResending(false);
+    }
+  };
+
   const details = [
     ['Student', app.ApplicantName],
     ['Institution', app.InstitutionName],
@@ -152,7 +183,38 @@ export function ApplicationPage({ appId, notice, noticeType = 'success', onBack 
         </div>
       }
     >
-      {notice && <Alert type={noticeType}>{notice}</Alert>}
+      {notice && <Alert type="success">{notice}</Alert>}
+      {resent && <Alert type="success">Your application has been sent in again. The office will check it.</Alert>}
+
+      {returned && (
+        <section className="rounded-xl border border-warning-900 bg-warning-950/40 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">The office sent this back to you</h3>
+          {app.Remarks && <p className="mt-2 text-sm text-slate-200">“{app.Remarks}”</p>}
+          <p className="mt-3 text-sm text-slate-300">
+            Fix what is asked, in your answers or in the documents below, then send the application in again.
+          </p>
+          {resendError && <p role="alert" className="mt-3 text-sm text-danger-400">{resendError}</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button variant="secondary" onClick={() => onEditAnswers?.(app)}>
+              Change my answers
+            </Button>
+            <Button variant="primary" onClick={handleResubmit} isLoading={resending} disabled={!docsComplete}>
+              Send the application in again
+            </Button>
+            {!docsComplete && <span className="text-sm text-slate-400">Add every document first.</span>}
+          </div>
+        </section>
+      )}
+
+      {withOffice && (
+        <section className="rounded-xl border border-brand-900 bg-brand-950/40 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Sent to the office</h3>
+          <p className="mt-1.5 text-sm text-slate-300">
+            This application cannot be changed now. If the office needs something fixed, it will send the
+            application back to you here.
+          </p>
+        </section>
+      )}
 
       <section className="rounded-xl glass-panel p-5 sm:p-6">
         <h3 className="text-base font-semibold text-white mb-5">Progress</h3>

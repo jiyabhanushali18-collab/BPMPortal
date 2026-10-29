@@ -85,3 +85,30 @@ export function toEligibilityInput(a) {
     appType: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
   };
 }
+
+// The form answers for an application that is being corrected (the opposite of toEligibilityInput)
+export function answersFromApplication(app) {
+  const x = app.Details?.answers || {};
+  const text = (v) => (v ? String(v) : '');
+  return {
+    studentId: String(app.StudentID ?? ''),
+    helpType: app.Category === 'Education Loan' ? 'loan' : 'scholarship',
+    level: x.eduLevel || '',
+    stream: x.eduLevel === 'graduation' ? x.stream || '' : '',
+    currentStd: text(x.currentStd),
+    institution: app.InstitutionName || '',
+    course: app.CourseName || '',
+    lastResultPct: text(x.lastResultPct),
+    pendingSubjects: Boolean(x.promoted_atkt),
+    totalExpenses: text(x.totalExpenses),
+    otherScholarship: text(x.otherScholarship),
+    parentContrib: text(x.parentContrib),
+    awayFromHome: Boolean(x.studyingRemote),
+    hostelMonths: text(x.hostelMonths) || '10',
+    monthlyIncome: String((Number(x.fatherMonthlyIncome) || 0) + (Number(x.motherMonthlyIncome) || 0) + (Number(x.otherMonthlyIncome) || 0)),
+    isMetro: Boolean(x.isMetroCity),
+    ownsProperty: Boolean(x.ownsProperty),
+    requestLower: true,
+    requestedAmount: text(app.AmountRequested),
+  };
+}

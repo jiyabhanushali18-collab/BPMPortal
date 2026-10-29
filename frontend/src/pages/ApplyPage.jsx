@@ -5,8 +5,9 @@ import { FormPage, FormSection } from '../components/layout/FormPage';
 import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
+import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { DocumentChecklist } from '../components/applications/DocumentChecklist';
-import { submitApplication, checkEligibility, fetchMemberApplications, uploadDocument } from '../services/applicationService';
+import { submitApplication, updateApplicationAnswers, checkEligibility, fetchMemberApplications } from '../services/applicationService';
 import { fetchFamilyMembers } from '../services/familyService';
 import { formatAmount, normalizeStatus } from '../utils/applications';
 import { prepareFile } from '../utils/files';
@@ -19,6 +20,7 @@ import {
   asksAboutHostel,
   asksAboutSpecialCase,
   toEligibilityInput,
+  answersFromApplication,
 } from '../utils/apply';
 import { ArrowLeft, Check } from 'lucide-react';
 
@@ -168,14 +170,15 @@ function YesNo({ name, value, onChange, labelledBy, error }) {
   );
 }
 
-// Progress through the three steps, shown in the page header
-function Stepper({ step }) {
+// Progress through the steps that apply, shown in the page header
+function Stepper({ step, numbers }) {
+  const position = numbers.indexOf(step);
   return (
     <ol className="mt-5 flex items-center gap-2 sm:gap-3 text-sm" aria-label="Progress">
-      {STEPS.map((label, i) => {
-        const n = i + 1;
-        const done = n < step;
-        const current = n === step;
+      {numbers.map((n, i) => {
+        const label = STEPS[n - 1];
+        const done = i < position;
+        const current = i === position;
         return (
           <li key={label} className="flex items-center gap-2 sm:gap-3" aria-current={current ? 'step' : undefined}>
             <span
@@ -183,10 +186,10 @@ function Stepper({ step }) {
                 done ? 'bg-brand-600 border-brand-600 text-on-brand' : current ? 'border-brand-400 text-white' : 'border-slate-700 text-slate-500'
               }`}
             >
-              {done ? <Check className="w-4 h-4" aria-hidden="true" /> : n}
+              {done ? <Check className="w-4 h-4" aria-hidden="true" /> : i + 1}
             </span>
             <span className={`${current ? 'text-white font-medium' : 'hidden sm:inline text-slate-400'}`}>{label}</span>
-            {n < STEPS.length && <span className="w-6 sm:w-10 h-px bg-slate-700" aria-hidden="true" />}
+            {i < numbers.length - 1 && <span className="w-6 sm:w-10 h-px bg-slate-700" aria-hidden="true" />}
           </li>
         );
       })}
@@ -234,7 +237,7 @@ function Summary({ a, student, preview, docs }) {
   );
 }
 
-export function ApplyPage({ familyId, memberId, initialStudentId = null, onBack, onSubmitted }) {
+export function ApplyPage({ familyId, memberId, initialStudentId = null, editApplication = null, onBack, onSubmitted }) {
   const [familyMembers, setFamilyMembers] = useState(null);
   const [applications, setApplications] = useState([]);
   const [loadError, setLoadError] = useState(null);
@@ -253,7 +256,7 @@ export function ApplyPage({ familyId, memberId, initialStudentId = null, onBack,
 
   if (loadError || !familyMembers) {
     return (
-      <FormPage backLabel="Back to applications" onBack={onBack} title="Apply for support">
+      <FormPage backLabel={editApplication ? 'Back to the application' : 'Back to applications'} onBack={onBack} title={editApplication ? 'Change your answers' : 'Apply for support'}>
         {loadError ? (
           <Alert type="error">{loadError}</Alert>
         ) : (
@@ -272,14 +275,24 @@ export function ApplyPage({ familyId, memberId, initialStudentId = null, onBack,
       familyMembers={familyMembers}
       applications={applications}
       initialStudentId={initialStudentId}
+      editApplication={editApplication}
       onBack={onBack}
       onSubmitted={onSubmitted}
     />
   );
 }
 
-function ApplyForm({ familyId, familyMembers, applications, initialStudentId, onBack, onSubmitted }) {
-  const [initial] = useState(() => startingPoint(familyId, familyMembers, initialStudentId));
+function ApplyForm({ familyId, familyMembers, applications, initialStudentId, editApplication, onBack, onSubmitted }) {
+  // Correcting a returned application uses the same form: the student is fixed and the documents are fixed on the application page
+  const editing = Boolean(editApplication);
+  const [initial] = useState(() =>
+    editApplication
+      ? { answers: answersFromApplication(editApplication), step: 1, restored: false }
+      : startingPoint(familyId, familyMembers, initialStudentId)
+  );
+  const stepNumbers = editing ? [1, 2, STEPS.length] : STEPS.map((_, i) => i + 1);
+  const nextStep = (n) => (editing && n === 2 ? LAST : n + 1);
+  const previousStep = (n) => (editing && n === LAST ? 2 : n - 1);
   const [step, setStep] = useState(initial.step);
   const [a, setA] = useState(initial.answers);
   const [restored, setRestored] = useState(initial.restored);
@@ -290,13 +303,14 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
   const [understood, setUnderstood] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+  const { open: openViewer, viewer } = useDocumentViewer();
   // Only save once the family has changed something
   const touched = useRef(false);
   // Documents chosen so far. They stay in the browser until the family submits, then go up with the application.
   const [files, setFiles] = useState({}); // { [document name]: [{ id, file }] }
   const [docBusy, setDocBusy] = useState(null);
   const [docErrors, setDocErrors] = useState({});
-  const [uploadNote, setUploadNote] = useState(null);
+  const [handIn, setHandIn] = useState([]); // documents the family will hand to the office instead of uploading
   const fileCounter = useRef(0);
 
   const students = useMemo(
@@ -306,8 +320,8 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
   const student = familyMembers.find((m) => String(m.FamilyMemberID) === a.studentId);
 
   useEffect(() => {
-    if (touched.current) saveDraft(familyId, { step, answers: a });
-  }, [familyId, step, a]);
+    if (touched.current && !editing) saveDraft(familyId, { step, answers: a });
+  }, [familyId, step, a, editing]);
 
   const input = useMemo(() => toEligibilityInput(a), [a]);
 
@@ -382,6 +396,13 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
       if (showSpecial && a.isMetro === null) e.isMetro = 'Please choose Yes or No.';
       if (showSpecial && a.ownsProperty === null) e.ownsProperty = 'Please choose Yes or No.';
     }
+    if (step === 3) {
+      const missing = documentItems.filter((i) => !i.inPerson && !i.handIn && i.files.length === 0);
+      if (missing.length > 0) {
+        const names = missing.length <= 3 ? `: ${missing.map((i) => i.name).join(', ')}` : ` (${missing.length} documents, marked “Missing” below)`;
+        e.documents = `Please add every document, or choose “I’ll hand this in at the office” for the ones you can’t upload. Still missing${names}.`;
+      }
+    }
     if (step === LAST) {
       if (!preview) e.preview = 'Please wait while we work out your result.';
       if (needsAmount) {
@@ -407,11 +428,27 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
       document.getElementById(first)?.focus();
       return;
     }
-    if (step < LAST) { goTo(step + 1); return; }
+    if (step < LAST) { goTo(nextStep(step)); return; }
 
     setIsSubmitting(true);
     setSubmitError(null);
     try {
+      // The application and its documents are sent together, and are locked from then on
+      const toSend = documentItems
+        .filter((item) => !item.inPerson && !item.handIn)
+        .flatMap((item) => (files[item.name] || []).map((f) => ({ type: item.name, file: f.file })));
+      if (editing) {
+        const saved = await updateApplicationAnswers(editApplication.AppID, {
+          category: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
+          answers: input,
+          requestedAmount: needsAmount ? Number(a.requestedAmount) : 0,
+          courseName: a.course,
+          institutionName: a.institution,
+        });
+        if (saved?.success) onSubmitted?.(saved.application);
+        else setSubmitError(saved?.message || 'We could not save your changes. Please try again.');
+        return;
+      }
       const res = await submitApplication({
         studentId: Number(a.studentId),
         category: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
@@ -419,23 +456,12 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
         requestedAmount: needsAmount ? Number(a.requestedAmount) : 0,
         courseName: a.course,
         institutionName: a.institution,
+        files: toSend,
+        handIn: handIn,
       });
       if (res?.success) {
-        // The documents go up with the application, one after another
-        const toSend = documentItems
-          .filter((item) => !item.inPerson)
-          .flatMap((item) => (files[item.name] || []).map((f) => ({ type: item.name, file: f.file })));
-        let failed = 0;
-        for (let i = 0; i < toSend.length; i += 1) {
-          setUploadNote(`Uploading document ${i + 1} of ${toSend.length}…`);
-          try {
-            await uploadDocument(res.application.AppID, toSend[i].type, toSend[i].file);
-          } catch {
-            failed += 1;
-          }
-        }
         clearDraft(familyId);
-        onSubmitted?.(res.application, { total: toSend.length, failed });
+        onSubmitted?.(res.application);
       } else {
         setSubmitError(res?.message || 'We could not submit your application. Please try again.');
       }
@@ -443,7 +469,6 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
       setSubmitError(err.message || 'We could not submit your application. Please try again.');
     } finally {
       setIsSubmitting(false);
-      setUploadNote(null);
     }
   };
 
@@ -463,10 +488,11 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
     inPerson,
     busy: docBusy === name,
     error: docErrors[name],
+    handIn: handIn.includes(name),
     files: (files[name] || []).map((f) => ({ id: f.id, name: f.file.name, size: f.file.size })),
   }));
   const docRequired = documentItems.filter((i) => !i.inPerson);
-  const docCounts = { required: docRequired.length, added: docRequired.filter((i) => i.files.length > 0).length };
+  const docCounts = { required: docRequired.length, added: docRequired.filter((i) => i.files.length > 0 || i.handIn).length };
 
   const addFiles = async (name, fileList) => {
     const chosen = Array.from(fileList || []);
@@ -489,15 +515,18 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
       setDocBusy(null);
     }
   };
+  const toggleHandIn = (name, on) => {
+    setHandIn((prev) => (on ? [...prev, name] : prev.filter((n) => n !== name)));
+    if (on) setFiles((prev) => ({ ...prev, [name]: [] })); // nothing to upload for it
+    setErrors((prev) => ({ ...prev, documents: undefined }));
+  };
   const removeFile = (name, file) => {
     setFiles((prev) => ({ ...prev, [name]: (prev[name] || []).filter((f) => f.id !== file.id) }));
   };
   const viewFile = (name, file) => {
     const found = (files[name] || []).find((f) => f.id === file.id);
     if (!found) return;
-    const url = URL.createObjectURL(found.file);
-    window.open(url, '_blank');
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    openViewer(found.file.name, async () => found.file);
   };
 
   const contribution = Math.round(Math.max(Number(a.totalExpenses) - Number(a.otherScholarship || 0), 0) * 0.25);
@@ -524,26 +553,31 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
 
   return (
     <FormPage
-      backLabel="Back to applications"
+      backLabel={editing ? 'Back to the application' : 'Back to applications'}
       onBack={onBack}
-      title="Apply for support"
-      subtitle="Your answers are saved as you go. Documents can also be added after you submit."
-      headerExtra={<Stepper step={step} />}
-      aside={<Summary a={a} student={student} preview={preview} docs={docCounts} />}
+      title={editing ? 'Change your answers' : 'Apply for support'}
+      subtitle={
+        editing
+          ? 'The office sent this back. Change what is needed, then check your documents and send the application in again.'
+          : 'Your answers are saved as you go. Have your documents ready: they are sent with the application.'
+      }
+      headerExtra={<Stepper step={step} numbers={stepNumbers} />}
+      aside={<Summary a={a} student={student} preview={preview} docs={editing ? null : docCounts} />}
       actions={
         <>
-          <Button variant="ghost" icon={ArrowLeft} onClick={() => (step > 1 ? goTo(step - 1) : onBack())} disabled={isSubmitting}>
+          <Button variant="ghost" icon={ArrowLeft} onClick={() => (step > 1 ? goTo(previousStep(step)) : onBack())} disabled={isSubmitting}>
             {step > 1 ? 'Back' : 'Cancel'}
           </Button>
           <div className="flex items-center gap-4">
-            <span className="hidden sm:block text-xs text-slate-400">Step {step} of {LAST}</span>
+            <span className="hidden sm:block text-xs text-slate-400">Step {stepNumbers.indexOf(step) + 1} of {stepNumbers.length}</span>
             <Button variant="primary" onClick={handleNext} isLoading={isSubmitting}>
-              {isSubmitting && uploadNote ? uploadNote : step < LAST ? 'Next' : 'Submit application'}
+              {isSubmitting ? (editing ? 'Saving…' : 'Sending…') : step < LAST ? 'Next' : editing ? 'Save changes' : 'Submit application'}
             </Button>
           </div>
         </>
       }
     >
+      {viewer}
       {submitError && <Alert type="error">{submitError}</Alert>}
       {restored && (
         <p className="text-sm text-slate-400">
@@ -561,6 +595,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
               <select
                 id="studentId"
                 name="studentId"
+                disabled={editing}
                 value={a.studentId}
                 aria-invalid={Boolean(errors.studentId)}
                 onChange={(e) => { touched.current = true; setA((prev) => withStudent(prev, familyMembers, e.target.value)); setErrors((p) => ({ ...p, studentId: undefined })); }}
@@ -828,15 +863,23 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
       )}
 
       {step === 3 && (
-        <DocumentChecklist
-          items={documentItems}
-          addedLabel="Added"
-          intro="Add what you have now. You can add the rest later from your application. A clear photo from your phone is fine."
-          emptyMessage={previewFailed ? 'We could not load the document list. Please go back and try again.' : 'Loading the document list…'}
-          onAdd={addFiles}
-          onRemove={removeFile}
-          onView={viewFile}
-        />
+        <>
+          {errors.documents && (
+            <div id="documents" tabIndex={-1}>
+              <Alert type="error">{errors.documents}</Alert>
+            </div>
+          )}
+          <DocumentChecklist
+            items={documentItems}
+            addedLabel="Added"
+            intro="Your documents are sent together with the application, and it cannot be changed after that. Add each one, or choose to hand it in at the office. A clear photo from your phone is fine."
+            emptyMessage={previewFailed ? 'We could not load the document list. Please go back and try again.' : 'Loading the document list…'}
+            onAdd={addFiles}
+            onRemove={removeFile}
+            onView={viewFile}
+            onHandIn={toggleHandIn}
+          />
+        </>
       )}
 
       {step === 4 && (
@@ -901,16 +944,23 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, on
                 </p>
               )}
 
-              {docCounts.required > 0 && (
+              {!editing && docCounts.required > 0 && (
                 <p className="sm:col-span-2 text-sm text-slate-300">
-                  {docCounts.added === docCounts.required
-                    ? 'All documents are added.'
-                    : `${docCounts.added} of ${docCounts.required} documents added. You can add the rest after you submit, from your application page.`}{' '}
+                  {docCounts.required - handIn.length} {docCounts.required - handIn.length === 1 ? 'document' : 'documents'} added
+                  {handIn.length > 0 && `, ${handIn.length} to hand in at the office`}.{' '}
                   <button type="button" onClick={() => goTo(3)} className="text-brand-400 hover:text-brand-300 underline cursor-pointer">
-                    {docCounts.added === 0 ? 'Add documents' : 'Change documents'}
+                    Change documents
                   </button>
                 </p>
               )}
+              <div className="sm:col-span-2 rounded-lg border border-brand-900 bg-brand-950/40 px-4 py-3 text-sm text-slate-200">
+                <p className="font-medium text-white">{editing ? 'Please check your changes.' : 'Please check everything before you submit.'}</p>
+                <p className="mt-1 text-slate-300">
+                  {editing
+                    ? 'Your changes are saved to the application. After that, check the documents and send the application in again.'
+                    : 'Once you submit, the application is sent to the office and cannot be changed. If the office needs something fixed, it will send the application back to you.'}
+                </p>
+              </div>
 
               <details className="sm:col-span-2 text-sm text-slate-300">
                 <summary className="cursor-pointer text-slate-200 hover:text-white">How this was worked out</summary>

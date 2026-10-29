@@ -9,13 +9,17 @@ import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { getInitials } from '../utils/family';
 import { ApplicationProgress } from '../components/applications/ApplicationProgress';
-import { statusVariant, statusLabel, formatAmount } from '../utils/applications';
+import { normalizeStatus, statusVariant, statusLabel, formatAmount } from '../utils/applications';
+import { useReviewSummary } from '../hooks/useReviewSummary';
+import { ROLE_LABELS } from '../utils/roles';
 import { GraduationCap, ArrowRight } from 'lucide-react';
 
 export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplication }) {
   const { user } = useAuth();
   const [members, setMembers] = useState(null);
   const [apps, setApps] = useState(null);
+  // For reviewers: how many applications are waiting for them (nothing for family members)
+  const summary = useReviewSummary(user, 'home');
 
   useEffect(() => {
     let isMounted = true;
@@ -79,6 +83,36 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
       </section>
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+        {/* For reviewers: what is waiting for them */}
+        {summary && (
+          <section
+            className="rounded-xl border border-brand-900 bg-brand-950/40 px-5 py-4 flex flex-wrap items-center justify-between gap-4"
+            aria-label="Waiting for you"
+          >
+            <div className="flex items-center gap-4">
+              <span className="text-4xl font-bold font-display text-white tabular-nums">{summary.waiting}</span>
+              <div>
+                <p className="text-sm font-medium text-white">
+                  {summary.canDecide
+                    ? summary.waiting === 1 ? 'application is waiting for you' : 'applications are waiting for you'
+                    : summary.waiting === 1 ? 'application is open' : 'applications are open'}
+                </p>
+                <p className="text-sm text-slate-400">
+                  {summary.waiting === 0
+                    ? `Nothing needs you right now, ${ROLE_LABELS[user.Role]}.`
+                    : summary.oldestWaitingDays > 0
+                      ? `The oldest has been waiting ${summary.oldestWaitingDays} ${summary.oldestWaitingDays === 1 ? 'day' : 'days'}.`
+                      : 'All of them arrived today.'}
+                  {summary.forPayment > 0 && ` ${summary.forPayment} approved, waiting for payment.`}
+                </p>
+              </div>
+            </div>
+            <Button variant="primary" size="sm" onClick={() => go('review')}>
+              {summary.waiting > 0 ? 'Open the queue' : 'See the queue'}
+            </Button>
+          </section>
+        )}
+
         {nextStep && (
           <div className="rounded-xl glass-panel px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-sm text-slate-200">{nextStep.text}</p>
@@ -132,13 +166,11 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
 
                   <ApplicationProgress app={latestApp} />
 
-                  {latestApp.DocsUploaded < latestApp.DocsRequired && (
+                  {normalizeStatus(latestApp.Status) === 'returned' && (
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-950/40 border border-warning-900 px-4 py-3">
-                      <p className="text-sm text-slate-200">
-                        {latestApp.DocsRequired - latestApp.DocsUploaded} of {latestApp.DocsRequired} documents still to add.
-                      </p>
+                      <p className="text-sm text-slate-200">The office sent this back. Please fix what it asks and send it again.</p>
                       <Button variant="secondary" size="sm" onClick={() => onOpenApplication?.(latestApp)}>
-                        Add documents
+                        See what to fix
                       </Button>
                     </div>
                   )}

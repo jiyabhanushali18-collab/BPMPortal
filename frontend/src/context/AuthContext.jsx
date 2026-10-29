@@ -8,6 +8,7 @@ import {
 } from '../utils/storage';
 import { 
   loginWithGoogle as apiLoginWithGoogle, 
+  loginAsDemo as apiLoginAsDemo,
   fetchCurrentUser, 
   logout as apiLogout 
 } from '../services/authService';
@@ -91,6 +92,27 @@ export function AuthProvider({ children }) {
     }
   }, [rememberMe]);
 
+  // Test sign-in as one of the demo accounts (development only; the server refuses it otherwise)
+  const loginAsDemo = useCallback(async (memberId) => {
+    setIsAuthenticating(true);
+    setAuthError(null);
+    try {
+      const result = await apiLoginAsDemo(memberId);
+      if (result.success && result.token && result.user) {
+        setToken(result.token);
+        setUser(result.user);
+        return { success: true, user: result.user };
+      }
+      throw new Error(result.message || 'Test sign-in failed');
+    } catch (err) {
+      const msg = err.message || 'Test sign-in failed';
+      setAuthError(msg);
+      return { success: false, error: msg };
+    } finally {
+      setIsAuthenticating(false);
+    }
+  }, []);
+
   // Handle Logout
   const logout = useCallback(() => {
     apiLogout();
@@ -110,6 +132,7 @@ export function AuthProvider({ children }) {
     rememberMe,
     setRememberMe,
     login,
+    loginAsDemo,
     logout,
   };
 

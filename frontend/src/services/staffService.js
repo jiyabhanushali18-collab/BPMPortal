@@ -1,0 +1,46 @@
+// src/services/staffService.js — The staff side and the Administrator screens
+
+import { apiRequest } from './api';
+
+// How many applications are waiting for the signed-in role
+export async function fetchSummary() {
+  return apiRequest('/api/officer/summary');
+}
+
+export async function fetchQueue() {
+  const data = await apiRequest('/api/officer/queue');
+  return data.applications || [];
+}
+
+// One application as the signed-in staff member may see it
+export async function fetchStaffApplication(appId) {
+  return apiRequest(`/api/officer/applications/${appId}`);
+}
+
+// action: 'approve', 'return' or 'reject'
+export async function reviewApplication(appId, body) {
+  return apiRequest(`/api/officer/applications/${appId}/review`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+// status: 'Accepted' or 'Needs another look' (with a note)
+export async function checkDocument(appId, docId, body) {
+  return apiRequest(`/api/applications/${appId}/documents/${docId}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export async function fetchPeople(query = '') {
+  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}`);
+  return data.members || [];
+}
+
+export async function changeRole(memberId, role) {
+  return apiRequest(`/api/admin/members/${memberId}/role`, { method: 'PUT', body: JSON.stringify({ role }) });
+}
+
+export async function fetchSettings() {
+  const data = await apiRequest('/api/admin/settings');
+  return data.settings;
+}
+
+export async function saveSettings(settings) {
+  return apiRequest('/api/admin/settings', { method: 'PUT', body: JSON.stringify(settings) });
+}

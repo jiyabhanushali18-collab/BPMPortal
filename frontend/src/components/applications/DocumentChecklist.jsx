@@ -19,7 +19,8 @@ function documentState(files, addedLabel) {
 
 /**
  * items: [{ name, inPerson, files: [{ id, name, size, status?, note? }], busy?, error? }]
- * onAdd(name, FileList), onRemove(name, file), onView(name, file)
+ * onAdd(name, FileList), onRemove(name, file), onView(name, file), onHandIn(name, true | false)
+ * An item is `handIn` when the family chose to hand it to the office instead of uploading it.
  */
 export function DocumentChecklist({
   items,
@@ -30,9 +31,10 @@ export function DocumentChecklist({
   onAdd,
   onRemove,
   onView,
+  onHandIn,
 }) {
   const required = items.filter((i) => !i.inPerson);
-  const added = required.filter((i) => i.files.length > 0).length;
+  const added = required.filter((i) => i.files.length > 0 || i.handIn).length;
   const hasInPerson = items.some((i) => i.inPerson);
   const anyBusy = items.some((i) => i.busy);
 
@@ -55,23 +57,41 @@ export function DocumentChecklist({
       {items.length > 0 && intro && <p className="mt-3 text-sm text-slate-400">{intro}</p>}
 
       <ul className="mt-4 divide-y divide-slate-800">
-        {items.map(({ name, inPerson, files, busy, error }) => {
+        {items.map(({ name, inPerson, handIn, files, busy, error }) => {
           const state = documentState(files, addedLabel);
           return (
             <li key={name} className="py-4 first:pt-1 last:pb-0">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-100">{name}</p>
-                  <div className="mt-1.5">
-                    {inPerson ? (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {inPerson || handIn ? (
                       <span className="text-xs text-slate-400">Hand this in at the office</span>
                     ) : (
                       <Badge variant={state.variant} size="sm">{state.label}</Badge>
                     )}
+                    {handIn && canChange && onHandIn && (
+                      <button
+                        type="button"
+                        onClick={() => onHandIn(name, false)}
+                        className="text-xs text-brand-400 hover:text-brand-300 underline cursor-pointer"
+                      >
+                        Upload it instead
+                      </button>
+                    )}
+                    {!inPerson && !handIn && files.length === 0 && canChange && onHandIn && (
+                      <button
+                        type="button"
+                        onClick={() => onHandIn(name, true)}
+                        className="text-xs text-brand-400 hover:text-brand-300 underline cursor-pointer"
+                      >
+                        I’ll hand this in at the office
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {!inPerson && canChange && (
+                {!inPerson && !handIn && canChange && (
                   <label
                     className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 text-sm font-medium text-slate-200 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${
                       anyBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer hover:border-brand-500 hover:text-white'

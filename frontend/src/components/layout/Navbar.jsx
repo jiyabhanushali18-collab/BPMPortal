@@ -3,6 +3,8 @@
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../common/Button';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { isStaffRole } from '../../utils/roles';
+import { useReviewSummary } from '../../hooks/useReviewSummary';
 import {
   LogOut,
   User as UserIcon,
@@ -10,11 +12,15 @@ import {
 
 export function Navbar({ activeTab = 'home', onTabChange, className = '' }) {
   const { user, logout } = useAuth();
+  // How many applications are waiting for this reviewer; refreshed whenever they move between tabs
+  const summary = useReviewSummary(user, activeTab);
 
   const navItems = [
     { id: 'home',         label: 'Dashboard' },
     { id: 'family',       label: 'Family Hub' },
     { id: 'applications', label: 'Applications' },
+    ...(isStaffRole(user?.Role) ? [{ id: 'review', label: 'Review' }] : []),
+    ...(user?.Role === 'Admin' ? [{ id: 'admin', label: 'Admin' }] : []),
   ];
 
   return (
@@ -22,7 +28,7 @@ export function Navbar({ activeTab = 'home', onTabChange, className = '' }) {
       className={`w-full bg-ink-700 dark:bg-ink-900 border-b border-ink-accent-500/60 ${className}`}
       aria-label="Primary navigation"
     >
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-auto sm:h-16 py-3 sm:py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-auto sm:min-h-16 py-3 sm:py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         {/* Brand */}
         <button
           onClick={() => onTabChange && onTabChange('home')}
@@ -65,6 +71,17 @@ export function Navbar({ activeTab = 'home', onTabChange, className = '' }) {
                   }`}
               >
                 {item.label}
+                {item.id === 'review' && summary?.canDecide && summary.waiting > 0 && (
+                  <>
+                    <span
+                      className="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-ink-accent-400 px-1.5 py-0.5 text-xs font-semibold text-ink-950 tabular-nums"
+                      aria-hidden="true"
+                    >
+                      {summary.waiting}
+                    </span>
+                    <span className="sr-only"> ({summary.waiting} waiting for you)</span>
+                  </>
+                )}
               </button>
             );
           })}
@@ -73,9 +90,15 @@ export function Navbar({ activeTab = 'home', onTabChange, className = '' }) {
         {/* User */}
         {user && (
           <div className="flex items-center gap-2 sm:gap-3 order-2 sm:order-3">
-            <span className="hidden md:block text-sm font-medium text-ink-50 truncate max-w-[160px]">
+            {/* Staff have more tabs, so their name waits for a wider screen */}
+            <span className={`${navItems.length > 3 ? 'hidden xl:block' : 'hidden md:block'} text-sm font-medium text-ink-50 truncate max-w-[160px]`}>
               {user.Name || 'Member'}
             </span>
+            {user.IsDemo && (
+              <span className="hidden sm:inline text-xs font-medium px-1.5 py-0.5 rounded bg-ink-accent-400 text-ink-950">
+                Test account
+              </span>
+            )}
 
             {user.Avatar ? (
               <img

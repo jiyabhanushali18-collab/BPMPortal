@@ -22,12 +22,22 @@ export async function checkEligibility(answers) {
   });
 }
 
-export async function submitApplication(appData) {
-  const data = await apiRequest('/api/applications/submit', {
-    method: 'POST',
-    body: JSON.stringify(appData),
-  });
-  return data;
+// The application and its documents are sent together: files is [{ type, file }], handIn is a list of document names
+export async function submitApplication({ files = [], handIn = [], ...appData }) {
+  const form = new FormData();
+  form.append('payload', JSON.stringify({ ...appData, docTypes: files.map((f) => f.type), handIn }));
+  files.forEach((f) => form.append('files', f.file, f.file.name));
+  return apiRequest('/api/applications/submit', { method: 'POST', body: form, timeout: 120000 });
+}
+
+// While the office has sent an application back, the family can correct the answers
+export async function updateApplicationAnswers(appId, data) {
+  return apiRequest(`/api/applications/${appId}/answers`, { method: 'PUT', body: JSON.stringify(data) });
+}
+
+// After the office sends an application back, the family sends it in again
+export async function resubmitApplication(appId) {
+  return apiRequest(`/api/applications/${appId}/resubmit`, { method: 'POST' });
 }
 
 export async function fetchApplication(appId) {
@@ -51,18 +61,7 @@ export async function deleteDocument(appId, docId) {
   return apiRequest(`/api/applications/${appId}/documents/${docId}`, { method: 'DELETE' });
 }
 
-// Open a document in a new tab
-export async function openDocument(appId, docId) {
-  // Open the tab first, from the click, so the browser doesn't block it
-  const tab = window.open('', '_blank');
-  try {
-    const blob = await apiBlob(`/api/applications/${appId}/documents/${docId}/file`);
-    const url = URL.createObjectURL(blob);
-    if (tab) tab.location.href = url;
-    else window.location.href = url;
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } catch (err) {
-    tab?.close();
-    throw err;
-  }
+// The file of an uploaded document, to show in the page's viewer
+export async function fetchDocumentFile(appId, docId) {
+  return apiBlob(`/api/applications/${appId}/documents/${docId}/file`);
 }

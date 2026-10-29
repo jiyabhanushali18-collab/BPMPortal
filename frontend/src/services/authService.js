@@ -23,6 +23,27 @@ export async function loginWithGoogle(credential, rememberMe = true) {
 }
 
 /**
+ * Test accounts for trying each role without Google. The server answers "not found" unless it is
+ * a development setup with DEV_LOGIN=true, so this only ever shows up on a developer's own computer.
+ */
+export async function fetchDemoAccounts() {
+  const data = await apiRequest('/api/auth/dev-accounts', { method: 'GET', timeout: 4000 });
+  return data.accounts || [];
+}
+
+export async function loginAsDemo(memberId) {
+  const data = await apiRequest('/api/auth/dev-login', {
+    method: 'POST',
+    body: JSON.stringify({ memberId }),
+  });
+  if (data.success && data.token && data.user) {
+    setStoredToken(data.token);
+    setStoredUser(data.user);
+  }
+  return data;
+}
+
+/**
  * Validate existing session token and fetch freshest user profile
  */
 export async function fetchCurrentUser() {
