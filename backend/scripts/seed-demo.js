@@ -10,7 +10,7 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const mongoose = require('mongoose');
 const {
-  Member, FamilyMember, Application, ApplicationDocument, WorkflowStep, Setting, getNextSequence,
+  Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, getNextSequence,
 } = require('../models');
 const storage = require('../storage');
 const { checkPolicy, cleanInput, isInPerson } = require('../routes/eligibility');
@@ -55,6 +55,11 @@ function demoPdf(title) {
   return Buffer.from(pdf, 'latin1');
 }
 
+// Every demo household lives at the same made-up address, and every adult gets a made-up number
+const DEMO_ADDRESS = { House: '12, Shivam Society', Street: 'Station Road', Area: 'Bharapar', Landmark: 'Near the temple', Pincode: '370165' };
+let phoneSeq = 9876500000;
+const isAdultDob = (dob) => Boolean(dob) && (Date.now() - new Date(dob).getTime()) / 31557600000 >= 18;
+
 const daysAgo = (n) => new Date(Date.now() - n * 86400000);
 
 // ── Remove earlier demo data ──────────────────────────────────
@@ -67,6 +72,7 @@ async function removeDemo() {
   await WorkflowStep.deleteMany({ AppID: { $in: ids } });
   await Application.deleteMany({ FamilyID: DEMO_FAMILY });
   await FamilyMember.deleteMany({ FamilyID: DEMO_FAMILY });
+  await Household.deleteMany({ FamilyID: DEMO_FAMILY });
   await Member.deleteMany({ IsDemo: true });
   return { applications: ids.length, documents: docs.length };
 }
@@ -100,6 +106,7 @@ async function addPerson(familyId, p) {
     Occupation: p.occupation || '',
     AnnualIncome: p.income || 0,
     IsMarried: Boolean(p.married),
+    Mobile: isAdultDob(p.dob) ? String(++phoneSeq) : '',
     UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
   });
 }
@@ -228,8 +235,22 @@ async function createDemo() {
   const kiran = await addPerson('DEMO-F3', { name: 'Kiran Gami', relation: 'Son', dob: '2004-01-25', education: 'Diploma in Civil Engineering', school: 'Government Polytechnic, Bhuj', occupation: 'Student' });
   const jiya = await addPerson('DEMO-F3', { name: 'Jiya Gami', relation: 'Daughter', dob: '2008-05-14', gender: 'Female', education: 'Class 12 Commerce', school: 'Shree Bharapar Vidyalaya', occupation: 'Student' });
 
+  // Families 1 to 3 have finished registering. Family 4 has not, so the first-time screen can be tried.
+  for (const [familyId, login] of [['DEMO-F1', ramesh], ['DEMO-F2', sunita], ['DEMO-F3', mahesh]]) {
+    await Household.create({
+      FamilyID: familyId, RegisteredBy: login.MemberID, RegisteredByName: login.Name,
+      Address: DEMO_ADDRESS, Status: 'Accepted', DecidedBy: staff.verifier.MemberID, DecidedByName: staff.verifier.Name, DecidedAt: daysAgo(30),
+    });
+  }
+
+  // Family 5 has registered and is waiting for the Verifier to accept it
+  const kavita = await makeLogin({ name: 'Kavita Joshi', familyId: 'DEMO-F5', note: 'Registered and waiting to be accepted. Sign in as Vera (Verifier) to accept or not accept it; this family sees nothing until then.' });
+  await addPerson('DEMO-F5', { name: 'Kavita Joshi', relation: 'Self', dob: '1985-05-05', gender: 'Female', occupation: 'Tailor', education: 'HSC' });
+  await addPerson('DEMO-F5', { name: 'Hiren Joshi', relation: 'Son', dob: '2011-09-09', education: 'Class 7', school: 'Shree Bharapar Vidyalaya', occupation: 'Student' });
+  await Household.create({ FamilyID: 'DEMO-F5', Status: 'Pending', RegisteredBy: kavita.MemberID, RegisteredByName: kavita.Name, RegisteredAt: daysAgo(2), Address: DEMO_ADDRESS });
+
   // Family 4: Desai, brand new
-  await makeLogin({ name: 'Nirali Desai', familyId: 'DEMO-F4', note: 'A brand new family with nothing in it. Good for trying "Add family member" from the start.' });
+  await makeLogin({ name: 'Nirali Desai', familyId: 'DEMO-F4', note: 'A brand new family that has not registered. Good for trying registration, then "Add family member", from the start.' });
 
   // Carl's own household, so the conflict-of-interest rule can be seen
   await addPerson('DEMO-S2', { name: 'Carl Committee', relation: 'Self', dob: '1975-04-04', occupation: 'Businessman', education: 'B.Com' });

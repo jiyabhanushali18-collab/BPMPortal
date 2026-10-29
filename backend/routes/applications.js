@@ -108,6 +108,10 @@ router.post('/submit', readSubmission, async (req, res) => {
     let body;
     try { body = JSON.parse(req.body.payload); } catch { body = null; }
     if (!body || typeof body !== 'object') return res.status(400).json({ success: false, message: 'Invalid request' });
+    // Only an accepted household gets this far; it must also say again that everyone is listed (spec R55)
+    if (body.allListed !== true) {
+      return res.status(400).json({ success: false, message: 'Please tick the box to say everyone who lives in your home is listed.' });
+    }
     const { courseName, institutionName, remarks } = body;
     const files = req.files || [];
     const docTypes = Array.isArray(body.docTypes) ? body.docTypes : [];

@@ -1,6 +1,6 @@
 // middleware/auth.js — session checks shared by every protected route
 const jwt = require('jsonwebtoken');
-const { Member } = require('../models');
+const { Member, Household } = require('../models');
 
 const STAFF_ROLES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
 const isStaff = (role) => STAFF_ROLES.includes(role);
@@ -47,4 +47,19 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-module.exports = { verifyToken, requireStaff, requireAdmin, isStaff, STAFF_ROLES };
+// A family sees and does nothing here until the office has accepted its household (spec R55).
+// The household screens (list, add, register) are the only way in before that. Staff are not held back.
+async function requireAcceptedHousehold(req, res, next) {
+  if (isStaff(req.user?.role)) return next();
+  try {
+    const household = await Household.findOne({ FamilyID: req.user.familyId });
+    if (!household || household.Status !== 'Accepted') {
+      return res.status(403).json({ success: false, code: 'HOUSEHOLD_NOT_ACCEPTED', message: 'Your household has not been accepted by the Mandal yet.' });
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { verifyToken, requireAcceptedHousehold, requireStaff, requireAdmin, isStaff, STAFF_ROLES };

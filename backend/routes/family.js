@@ -3,7 +3,7 @@
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
 const router  = express.Router();
-const { FamilyMember, Application, getNextSequence } = require('../models');
+const { FamilyMember, Application, Household, getNextSequence } = require('../models');
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -16,6 +16,20 @@ const GENDERS = ['Male', 'Female', 'Other'];
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 // Applications that are still going: a person with one of these cannot be removed
 const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Approved'];
+
+const CHILD_RELATIONS = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
+const MOBILE = /^[6-9]\d{9}$/;
+const PINCODE = /^\d{6}$/;
+
+// 18 or over by date of birth; with no date of birth, by relation (a son or daughter is taken as a child)
+function isAdult(dob, relation) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob || '');
+  if (!match) return !CHILD_RELATIONS.includes(relation);
+  const today = new Date();
+  let age = today.getFullYear() - +match[1];
+  if (today.getMonth() + 1 < +match[2] || (today.getMonth() + 1 === +match[2] && today.getDate() < +match[3])) age -= 1;
+  return age >= 18;
+}
 
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isSelf = (relation) => /^self/i.test(relation || '');
@@ -66,6 +80,22 @@ function cleanDetails(body, currentRelation = null) {
   };
 }
 
+// Mobile number rules (spec §4.2). Children are not asked. An adult gives their own 10-digit number, or
+// says they use another family member's, which must be a number already in the household.
+async function mobileFor(body, details, familyId, selfId = null) {
+  if (!isAdult(details.DOB, details.Relation)) return { value: { Mobile: '', MobileShared: false } };
+  const mobile = typeof body.mobile === 'string' ? body.mobile.replace(/\s+/g, '') : '';
+  if (!MOBILE.test(mobile)) return { error: 'Please enter a 10-digit mobile number.' };
+  if (body.mobileShared === true) {
+    const others = await FamilyMember.find({ FamilyID: familyId });
+    if (!others.some((m) => m.FamilyMemberID !== selfId && m.Mobile === mobile && !m.MobileShared)) {
+      return { error: 'Please choose a number that belongs to someone in your family.' };
+    }
+    return { value: { Mobile: mobile, MobileShared: true } };
+  }
+  return { value: { Mobile: mobile, MobileShared: false } };
+}
+
 const sameName = (familyId, name) => ({
   FamilyID: familyId,
   Name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' },
@@ -85,6 +115,88 @@ async function removalBlock(member, familyId) {
   }
   return null;
 }
+
+// Where this household stands: None (not registered), Pending, Accepted or Not accepted (with the reason)
+router.get('/registration/status', async (req, res) => {
+  try {
+    const household = await Household.findOne({ FamilyID: req.user.familyId });
+    res.json({
+      success: true,
+      status: household && household.Status !== 'Draft' ? household.Status : 'None',
+      reason: household && household.Status === 'Not accepted' ? household.Reason : '',
+    });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// The household's one home address. Any member can read and change it; it is asked once, with the first person added.
+const ADDRESS_PARTS = [
+  ['house', 'House', 'house or flat number', 100],
+  ['street', 'Street', 'street', 100],
+  ['area', 'Area', 'area', 100],
+  ['landmark', 'Landmark', 'landmark', 100],
+];
+const addressOf = (household) => {
+  const a = (household && household.Address) || {};
+  return { house: a.House || '', street: a.Street || '', area: a.Area || '', landmark: a.Landmark || '', pincode: a.Pincode || '' };
+};
+const addressComplete = (a) => Object.values(a).every(Boolean);
+
+router.get('/address', async (req, res) => {
+  try {
+    res.json({ success: true, address: addressOf(await Household.findOne({ FamilyID: req.user.familyId })) });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+router.put('/address', async (req, res) => {
+  try {
+    const set = {};
+    for (const [key, field, label, max] of ADDRESS_PARTS) {
+      const value = text(req.body[key], max);
+      if (!value) return res.status(400).json({ success: false, message: `Please enter the ${label}.` });
+      set[`Address.${field}`] = value;
+    }
+    const pincode = typeof req.body.pincode === 'string' ? req.body.pincode.replace(/\s+/g, '') : '';
+    if (!PINCODE.test(pincode)) return res.status(400).json({ success: false, message: 'Please enter the 6-digit PIN code.' });
+    set['Address.Pincode'] = pincode;
+    await Household.updateOne({ FamilyID: req.user.familyId }, { $set: set }, { upsert: true });
+    res.json({ success: true, message: 'The home address was saved.' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// The family says everyone who lives in the home is listed, and sends the household to the office to be accepted.
+// Anyone in the household can do this. After a "Not accepted" it is sent again the same way.
+router.post('/register', async (req, res) => {
+  try {
+    if (req.body.allListed !== true) {
+      return res.status(400).json({ success: false, message: 'Please tick the box to say everyone who lives in your home is listed.' });
+    }
+    const familyId = req.user.familyId;
+    const existing = await Household.findOne({ FamilyID: familyId });
+    if (existing && !['Not accepted', 'Draft'].includes(existing.Status)) {
+      return res.json({ success: true, status: existing.Status, message: 'Your household is already sent to the Mandal.' });
+    }
+    const people = await FamilyMember.find({ FamilyID: familyId });
+    if (people.length === 0) {
+      return res.status(400).json({ success: false, message: 'Please add yourself and the people who live in your home first.' });
+    }
+    if (!people.some((m) => isSelf(m.Relation))) {
+      return res.status(400).json({ success: false, message: 'Please add yourself to the family first (relation “Self”).' });
+    }
+    if (!addressComplete(addressOf(existing))) {
+      return res.status(400).json({ success: false, message: 'Please add your home address first.' });
+    }
+    const noPhone = people.filter((m) => isAdult(m.DOB, m.Relation) && !m.Mobile);
+    if (noPhone.length > 0) {
+      return res.status(400).json({ success: false, message: `Please add a mobile number for ${noPhone.map((m) => m.Name).join(', ')}.` });
+    }
+    await Household.updateOne(
+      { FamilyID: familyId },
+      { $set: { Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name } },
+      { upsert: true }
+    );
+    res.json({ success: true, status: 'Pending', message: 'Your household was sent to the Mandal. You can use the portal once it is accepted.' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
 
 router.get('/:familyId', async (req, res) => {
   try {
@@ -126,6 +238,9 @@ router.post('/add', async (req, res) => {
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
     const familyId = req.user.familyId;
+    const phone = await mobileFor(req.body, details, familyId);
+    if (phone.error) return res.status(400).json({ success: false, message: phone.error });
+    Object.assign(details, phone.value);
 
     if (await FamilyMember.findOne(sameName(familyId, details.Name))) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
@@ -156,6 +271,9 @@ router.put('/:id', async (req, res) => {
     const cleaned = cleanDetails(req.body, existing.Relation);
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
+    const phone = await mobileFor(req.body, details, familyId, id);
+    if (phone.error) return res.status(400).json({ success: false, message: phone.error });
+    Object.assign(details, phone.value);
 
     if (await FamilyMember.findOne({ ...sameName(familyId, details.Name), FamilyMemberID: { $ne: id } })) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });

@@ -3,7 +3,7 @@
 // and never on an application from its own household.
 const express = require('express');
 const router  = express.Router();
-const { Application, ApplicationDocument, WorkflowStep } = require('../models');
+const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member } = require('../models');
 const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
@@ -42,15 +42,90 @@ router.get('/summary', async (req, res) => {
   try {
     const filter = QUEUE_FILTER[req.user.role];
     if (!filter) return res.json({ success: true, waiting: 0, oldestWaitingDays: 0, canDecide: false });
+    const households = req.user.role === 'Verifier'
+      ? (await Household.find({ Status: 'Pending' })).filter((h) => h.FamilyID !== req.user.familyId).length
+      : 0;
     const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
     res.json({
       success: true,
       waiting: apps.length,
+      householdsWaiting: households,
       oldestWaitingDays: apps.length > 0 ? daysSince(apps[0].SubmittedDate) : 0,
       canDecide: req.user.role !== 'Admin',
       // The Trustee / Treasurer has two kinds of work: approving, and payments for what is approved
       forPayment: req.user.role === 'Trustee' ? apps.filter((a) => a.Status === 'Approved').length : undefined,
     });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// New households waiting to be accepted. A Verifier decides; an Administrator can only see the list.
+// The Verifier phones the household to check it (spec R56), so the card shows the adults' mobile numbers and the home address.
+// Income and other private details are never shown.
+const canSeeHouseholds = (role) => role === 'Verifier' || role === 'Admin';
+
+router.get('/households', async (req, res) => {
+  try {
+    if (!canSeeHouseholds(req.user.role)) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+    }
+    const waiting = (await Household.find({ Status: 'Pending' }).sort({ RegisteredAt: 1 }))
+      .filter((h) => h.FamilyID !== req.user.familyId); // never their own household
+    const households = [];
+    for (const h of waiting) {
+      const [people, logins] = await Promise.all([
+        FamilyMember.find({ FamilyID: h.FamilyID }).sort({ FamilyMemberID: 1 }),
+        Member.find({ FamilyID: h.FamilyID }),
+      ]);
+      // A number that is also in another household is worth a second look
+      const numbers = people.map((p) => p.Mobile).filter(Boolean);
+      const elsewhere = numbers.length > 0 ? await FamilyMember.find({ Mobile: { $in: numbers }, FamilyID: { $ne: h.FamilyID } }) : [];
+      const seenElsewhere = new Set(elsewhere.map((p) => p.Mobile));
+      households.push({
+        FamilyID: h.FamilyID,
+        RegisteredAt: h.RegisteredAt,
+        RegisteredByName: h.RegisteredByName,
+        WaitingDays: daysSince(h.RegisteredAt),
+        SignedInAs: logins.map((m) => ({ Name: m.Name, Email: m.Email })),
+        Address: h.Address ? { House: h.Address.House, Street: h.Address.Street, Area: h.Address.Area, Landmark: h.Address.Landmark, Pincode: h.Address.Pincode } : null,
+        People: people.map((p) => ({
+          Name: p.Name, Relation: p.Relation, DOB: p.DOB, Gender: p.Gender,
+          Mobile: p.Mobile || '', MobileShared: !!p.MobileShared, MobileInOtherHousehold: !!p.Mobile && seenElsewhere.has(p.Mobile),
+        })),
+      });
+    }
+    res.json({ success: true, households, canDecide: req.user.role === 'Verifier' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+router.post('/households/:familyId/decision', async (req, res) => {
+  try {
+    if (req.user.role !== 'Verifier') {
+      return res.status(403).json({ success: false, message: 'Only a Verifier can accept a household.' });
+    }
+    const { decision } = req.body;
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+    if (!['accept', 'not accept'].includes(decision)) {
+      return res.status(400).json({ success: false, message: 'Invalid request' });
+    }
+    if (decision === 'not accept' && !reason) {
+      return res.status(400).json({ success: false, message: 'Please give a reason the family can read.' });
+    }
+    const household = await Household.findOne({ FamilyID: req.params.familyId });
+    // Not their own household, and only one that is waiting
+    if (!household || household.FamilyID === req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Household not found' });
+    }
+    if (household.Status !== 'Pending') {
+      return res.status(409).json({ success: false, message: 'This household has already been decided.' });
+    }
+    await Household.updateOne({ FamilyID: household.FamilyID }, {
+      $set: {
+        Status: decision === 'accept' ? 'Accepted' : 'Not accepted',
+        Reason: decision === 'accept' ? '' : reason,
+        DecidedBy: req.user.memberID, DecidedByName: req.user.name, DecidedAt: new Date(),
+      },
+    });
+    res.json({ success: true, message: decision === 'accept' ? 'The household was accepted.' : 'The household was sent back with your reason.' });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 

@@ -159,7 +159,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 
 | Field | Required | Notes |
 |---|---|---|
-| Full name (first, middle, surname) | First name required | |
+| Full name (first, middle, surname) | **All three required** [CONFIRMED by the owner] | The middle name is usually the father's name. The server stores one full name, so the three parts are checked on the form |
 | Relation | Yes | From a fixed list, recorded **once, relative to the person who created the household**, and never recomputed [CONFIRMED]. The family head label is shown separately (§4.4) |
 | Gender | Yes | Male / Female / Other |
 | Date of birth | **Required for adults** (needed to decide the family head, §4.4) and required to apply [PROPOSED] | |
@@ -170,6 +170,11 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 | Annual income | Optional | Sensitive (see §13) |
 | Married | Optional | |
 | Medical insurance | Optional | |
+| Mobile number | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED] | 10 digits. A child's contact is the household's number. If an adult has no phone, they can use **another family member's number** from a pick-list (R56). The same number inside one household is fine; the same number in two households is flagged to the Verifier |
+
+**Home address [CONFIRMED]:** one per household, not per person. It is asked once, together with the first person added, and shown already filled in for everyone added after. Any household member can edit it from the Family Hub. Required parts: house or flat number, street, area, landmark and a 6-digit PIN code.
+
+**Not collected [CONFIRMED]:** Aadhaar number (the Verifier sees the uploaded document instead), ration card colour, Mandal member-since year or status (on hold, R15), business address, "lives in the village", dashboard language, and any life-insurance amount.
 
 ### 4.3 Rules
 - **R10 [CONFIRMED]** A person is treated as a **student** if a school or college is recorded, or if their occupation says "student". Holding a degree does not make someone a student.
@@ -189,6 +194,20 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
   - *Why:* the portal cannot know who belongs to the Mandal; only the office register can. Without this, anyone could tick the box and pass Rule 1.
   - *Example:* Ramesh says he has been a member since 2015. The Verifier finds him in the register and records "Member since 2015, verified". Rule 1 then passes automatically on every later application. Nobody re-checks each time.
   - Whose membership counts (the oldest member, either parent, or any member) is [UNDECIDED] (Q18).
+- **R55 [CONFIRMED] Register the household, and be accepted, before anything else.**
+  - After signing in, a family can use only the Family Hub. It must **register its household**: add themselves (relation "Self") and everyone who lives in the home, then tick "Everyone who lives in my home is listed." Any household member can do this.
+  - The household then **waits for the Mandal to accept it**. A **Verifier** looks at who is listed and either **accepts** it or **does not accept** it with a reason the family can read. The Administrator can see the waiting list but does not decide. Nobody decides on their own household.
+  - Until it is **accepted**, the family sees and can do nothing else: no Dashboard, no Applications, no applying. The server refuses every such request, not just the screen. A family that is not accepted can fix its list and **send it again**.
+  - At **every** application, on the last step, the family ticks the same statement again. The server refuses an application without it.
+  - What the portal records: when the household registered and who ticked, and who accepted it or did not, when, and why.
+  - Verifiers see names, relations, ages and gender of the people listed; never income or other private details.
+  - *Why:* the Mandal needs to know who lives in the village and that a household is real before it can see or ask for anything. A person missing from the household cannot be a student on an application, so people are added when they need the portal.
+  - *Not decided yet:* how to find people a family forgot to list, and warnings for a mobile number or a name and date of birth that appears in two households.
+- **R56 [CONFIRMED] Who is the contact, and how a household is verified.**
+  - The **contact** for a household is the person marked "You" (who registered). Notices about an application go to the person who sent it in.
+  - A **Verifier** verifies a new household by **phoning** that number and confirming who they are and that everyone in the home is listed. The Verifier sees the adults' mobile numbers and the home address on the "New households" card; nobody else outside the office sees them.
+  - If the contact does not answer, the Verifier tries another adult listed. If nobody answers the household stays waiting; it is never rejected automatically. The Verifier may choose "Not accepted" with a reason such as "We could not reach you", and the family fixes the number and sends it again. A family may also visit the office.
+  - A phone call proves the number works and the person answers, not that they belong to the village; the Verifier uses local knowledge.
 - **R16 [PROPOSED]** Because anyone can edit, **every household change is recorded** (who, what, when) and shown to the household under "Recent changes" (§13.3).
 - **R19 [PROPOSED]** Once §4.1 is confirmed: a person joins a household only by **invitation** from an existing member (or a manual link by the office). Invites expire and can be cancelled.
 

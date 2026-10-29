@@ -62,6 +62,9 @@ const FamilyMemberSchema = new mongoose.Schema({
   MedInsuranceDetails: { type: String, default: '' },
   Occupation: { type: String, default: '' },
   AnnualIncome: { type: Number, default: 0 },
+  // Asked for everyone 18 and over; children use the household's number (spec §4.2)
+  Mobile: { type: String, default: '', trim: true },
+  MobileShared: { type: Boolean, default: false }, // the number is another family member's
   CreatedAt: { type: Date, default: Date.now }
 });
 
@@ -137,7 +140,32 @@ const AuditLogSchema = new mongoose.Schema({
   Detail: { type: mongoose.Schema.Types.Mixed, default: {} },
 });
 
+// A household that has finished registering: everyone who lives in the home is listed (spec R55).
+// A household with no row here has not registered yet. Until the office accepts it, the family can see nothing else.
+// Only a Verifier decides (see routes/officer.js).
+const HouseholdSchema = new mongoose.Schema({
+  FamilyID: { type: String, required: true, unique: true },
+  RegisteredAt: { type: Date, default: Date.now },
+  RegisteredBy: { type: Number }, // MemberID of the person who ticked "everyone is listed"
+  RegisteredByName: { type: String, default: '' },
+  // Draft: only the home address is saved so far; the family has not registered yet
+  Status: { type: String, default: 'Draft', enum: ['Draft', 'Pending', 'Accepted', 'Not accepted'] },
+  // One home address for the whole household (spec §4.2)
+  Address: {
+    House: { type: String, default: '' },
+    Street: { type: String, default: '' },
+    Area: { type: String, default: '' },
+    Landmark: { type: String, default: '' },
+    Pincode: { type: String, default: '' },
+  },
+  Reason: { type: String, default: '' }, // shown to the family when not accepted
+  DecidedBy: { type: Number },
+  DecidedByName: { type: String, default: '' },
+  DecidedAt: { type: Date },
+});
+
 const Member = mongoose.model('Member', MemberSchema);
+const Household = mongoose.model('Household', HouseholdSchema);
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const WorkflowStep = mongoose.model('WorkflowStep', WorkflowStepSchema);
@@ -147,6 +175,7 @@ const AuditLog = mongoose.model('AuditLog', AuditLogSchema);
 
 module.exports = {
   Member,
+  Household,
   FamilyMember,
   Application,
   WorkflowStep,

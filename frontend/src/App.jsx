@@ -16,6 +16,7 @@ import { ApproverProfilePage } from './pages/ApproverProfilePage';
 import { ReviewQueuePage } from './pages/ReviewQueuePage';
 import { ReviewPage } from './pages/ReviewPage';
 import { AdminPage } from './pages/AdminPage';
+import { fetchRegistration } from './services/familyService';
 import { isStaffRole } from './utils/roles';
 import { Spinner } from './components/common/Spinner';
 
@@ -73,7 +74,11 @@ export default function App() {
 
         {/* id="main-content" is the skip-link target from index.html */}
         <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
-          {page?.type === 'apply' && (
+          {waitingToKnow && (
+            <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>
+          )}
+
+          {!waitingToKnow && page?.type === 'apply' && (
             <ApplyPage
               familyId={user?.FamilyID}
               initialStudentId={page.studentId}
@@ -167,8 +172,10 @@ export default function App() {
             <PortalLandingPage onNavigateTab={changeTab} onStartApply={startApply} onOpenApplication={openApplication} />
           )}
 
-          {!page && activeTab === 'family' && (
+          {!waitingToKnow && !page && shownTab === 'family' && (
             <FamilyHubPage
+              registration={registration}
+              onRegistrationChange={loadRegistration}
               onSelectStudentForAid={startApply}
               onOpenMemberForm={openMemberForm}
               onOpenPerson={openPerson}
@@ -187,7 +194,7 @@ export default function App() {
 
           {!page && activeTab === 'admin' && user?.Role === 'Admin' && <AdminPage />}
 
-          {!page && activeTab === 'applications' && (
+          {!waitingToKnow && !page && shownTab === 'applications' && (
             <ApplicationsHubPage
               onStartApply={startApply}
               onOpenApplication={openApplication}

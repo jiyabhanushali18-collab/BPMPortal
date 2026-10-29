@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
+const { Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
 const app = require('../server');
 
 const MEMBERS = [
@@ -27,7 +27,7 @@ const MEMBERS = [
   { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 
-let server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
+let households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
 const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
 
@@ -50,10 +50,27 @@ after(() => {
 beforeEach(() => {
   mock.restoreAll();
   familyStore = [
-    { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A' },
+    { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son' },
     { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Child B' },
   ];
   createdApps = [];
+  // Households that have finished registering; the others cannot apply
+  households = {
+    'FAM-A': { FamilyID: 'FAM-A', Status: 'Accepted' },
+    'FAM-B': { FamilyID: 'FAM-B', Status: 'Accepted' },
+  };
+  mock.method(Household, 'findOne', async (q) => households[q.FamilyID] || null);
+  const waitingHouseholds = (q) => Object.values(households).filter((h) => !q || !q.Status || h.Status === q.Status);
+  mock.method(Household, 'find', (q) => ({ sort: async () => waitingHouseholds(q), then: (ok, fail) => Promise.resolve(waitingHouseholds(q)).then(ok, fail) }));
+  mock.method(Household, 'updateOne', async (q, update) => {
+    const row = { Status: 'Draft', ...(households[q.FamilyID] || {}), FamilyID: q.FamilyID };
+    for (const [key, value] of Object.entries(update.$set)) {
+      const [outer, inner] = key.split('.');
+      if (inner) row[outer] = { ...row[outer], [inner]: value }; else row[key] = value;
+    }
+    households[q.FamilyID] = row;
+    return {};
+  });
   // A family's application, waiting at some stage. The answers include income, which staff must never see.
   const mkApp = (over) => ({
     MemberID: 2, FamilyID: 'FAM-B', StudentID: 20, ApplicantName: 'Child B', Category: 'Scholarship',
@@ -74,13 +91,14 @@ beforeEach(() => {
     select: async () => personFor(q),
     then: (ok, fail) => Promise.resolve(personFor(q)).then(ok, fail),
   }));
-  mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => (q && q.IsDemo ? MEMBERS.filter((m) => m.IsDemo) : MEMBERS) }) }));
+  const membersFor = (q) => (q && q.IsDemo ? MEMBERS.filter((m) => m.IsDemo) : q && q.FamilyID ? MEMBERS.filter((m) => m.FamilyID === q.FamilyID) : MEMBERS);
+  mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => membersFor(q) }), then: (ok, fail) => Promise.resolve(membersFor(q)).then(ok, fail) }));
   settingsStore = {};
   auditStore = [];
   mock.method(Setting, 'findOne', async (q) => (q.Key in settingsStore ? { Key: q.Key, Value: settingsStore[q.Key] } : null));
   mock.method(Setting, 'updateOne', async (q, doc) => { settingsStore[q.Key] = doc.Value; return {}; });
   mock.method(AuditLog, 'create', async (doc) => { auditStore.push(doc); return doc; });
-  const householdOf = (q) => familyStore.filter((m) => m.FamilyID === q.FamilyID);
+  const householdOf = (q) => familyStore.filter((m) => (q.FamilyID === undefined || (typeof q.FamilyID === 'object' ? m.FamilyID !== q.FamilyID.$ne : m.FamilyID === q.FamilyID)) && (!q.Mobile || q.Mobile.$in.includes(m.Mobile)));
   mock.method(FamilyMember, 'find', (q) => ({ sort: async () => householdOf(q), then: (ok, fail) => Promise.resolve(householdOf(q)).then(ok, fail) }));
   // Looking up a student by id finds them in the store; a name lookup (duplicate check) finds nothing
   mock.method(FamilyMember, 'findOne', async (q) => {
@@ -226,7 +244,7 @@ async function submitApp(userId, body, { send = 'all', handIn = [], content = PD
   const uploadable = checkPolicy(body.answers || {}).documents.filter((name) => !isInPerson(name));
   const names = send === 'all' ? uploadable : send === 'none' ? [] : send;
   const form = new FormData();
-  form.append('payload', JSON.stringify({ ...body, docTypes: names, handIn }));
+  form.append('payload', JSON.stringify({ allListed: true, ...body, docTypes: names, handIn }));
   for (const name of names) form.append('files', new Blob([content]), `${name}.pdf`);
   const res = await fetch(`${base}/api/applications/submit`, {
     method: 'POST',
@@ -940,18 +958,19 @@ test('very long text is cut to a sensible length, and only the fields that exist
 });
 
 test('a family has only one person marked Self', async () => {
-  assert.equal((await addMember(1, { name: 'Asha A', relation: 'Self' })).status, 200);
-  const second = await addMember(1, { name: 'Another A', relation: 'Self' });
+  assert.equal((await addMember(1, { name: 'Asha A', relation: 'Self', mobile: '9876543210' })).status, 200);
+  const second = await addMember(1, { name: 'Another A', relation: 'Self', mobile: '9876543212' });
   assert.equal(second.status, 400);
   assert.match(second.json.message, /already marked as Self/);
   // and an existing person cannot be changed into a second Self
-  const change = await call('PUT', '/api/family/10', { headers: asUser(1), body: { name: 'Child A', relation: 'Self' } });
+  const change = await call('PUT', '/api/family/10', { headers: asUser(1), body: { name: 'Child A', relation: 'Self', mobile: '9876543213' } });
   assert.equal(change.status, 400);
+  assert.match(change.json.message, /already marked as Self/);
 });
 
 test('an older saved relation can stay when a person is edited, but cannot be chosen for someone else', async () => {
   familyStore.push({ FamilyMemberID: 13, FamilyID: 'FAM-A', Name: 'Old Record', Relation: 'Wife' });
-  const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { name: 'Old Record', relation: 'Wife', education: 'HSC' } });
+  const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { name: 'Old Record', relation: 'Wife', education: 'HSC', mobile: '9876543211' } });
   assert.equal(keep.status, 200);
   const other = await addMember(1, { name: 'New One', relation: 'Wife' });
   assert.equal(other.status, 400);
@@ -1103,3 +1122,198 @@ test('only an Administrator can set a designation, and only for people who have 
   MEMBERS.find((m) => m.MemberID === 4).Designation = ''; // put the shared test person back
 });
 
+// ── Registering the household, and being accepted ───────────────
+
+const register = (user, body = { allListed: true }) => call('POST', '/api/family/register', { headers: asUser(user), body });
+const standing = (user) => call('GET', '/api/family/registration/status', { headers: asUser(user) });
+
+test('the household status is only ever for the signed-in family', async () => {
+  assert.equal((await standing(1)).json.status, 'Accepted');
+  assert.equal((await standing(4)).json.status, 'None');
+  assert.equal((await call('GET', '/api/family/registration/status')).status, 401);
+});
+
+const HOME = { house: '12, Shivam Society', street: 'Station Road', area: 'Bharapar', landmark: 'Near the temple', pincode: '370165' };
+
+test('registering needs the tick, the person themselves, a mobile number for each adult and the home address, and only counts for your own household', async () => {
+  delete households['FAM-A'];
+  assert.equal((await register(1, {})).status, 400); // no tick
+  assert.equal((await register(1, { allListed: 'yes' })).status, 400); // must be a real true
+  assert.equal((await register(4)).status, 400); // nobody listed in that household yet
+  assert.equal((await register(1)).status, 400); // listed, but not the person themselves (no "Self")
+  assert.equal(households['FAM-A'], undefined);
+
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '' });
+  const noAddress = await register(1);
+  assert.equal(noAddress.status, 400);
+  assert.match(noAddress.json.message, /home address/);
+
+  assert.equal((await call('PUT', '/api/family/address', { headers: asUser(1), body: HOME })).status, 200);
+  const noPhone = await register(1);
+  assert.equal(noPhone.status, 400);
+  assert.match(noPhone.json.message, /Asha A/); // an adult with no number
+  assert.equal(households['FAM-A'].Status, 'Draft'); // the address alone does not send it to the office
+
+  familyStore.find((m) => m.FamilyMemberID === 11).Mobile = '9876543210';
+  const ok = await register(1, { allListed: true, familyId: 'FAM-B', status: 'Accepted' });
+  assert.equal(ok.status, 200);
+  assert.equal(households['FAM-A'].Status, 'Pending'); // waiting for the office, never accepted by the family itself
+  assert.equal(households['FAM-C'], undefined); // nothing leaks to other households
+  assert.equal((await call('POST', '/api/family/register', { body: { allListed: true } })).status, 401);
+});
+
+test('a family cannot accept itself again after it was decided', async () => {
+  assert.equal((await register(1)).json.status, 'Accepted'); // already accepted: nothing changes
+  households['FAM-A'].Status = 'Not accepted';
+  households['FAM-A'].Reason = 'Names do not match.';
+  households['FAM-A'].Address = { House: '1', Street: 'S', Area: 'A', Landmark: 'L', Pincode: '370165' };
+  assert.equal((await standing(1)).json.reason, 'Names do not match.');
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210' });
+  assert.equal((await register(1)).json.status, 'Pending'); // sent again, the reason is cleared
+  assert.equal(households['FAM-A'].Reason, '');
+});
+
+test('the household address is one for the whole family, needs every part, and is private to it', async () => {
+  const put = (user, body) => call('PUT', '/api/family/address', { headers: asUser(user), body });
+  for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
+    assert.equal((await put(1, { ...HOME, [missing]: '  ' })).status, 400, missing);
+  }
+  assert.equal((await put(1, { ...HOME, pincode: '12345' })).status, 400); // 6 digits
+  assert.equal((await put(1, { ...HOME, pincode: '12ab56' })).status, 400);
+  assert.equal((await put(1, { ...HOME, familyId: 'FAM-B', Status: 'Accepted' })).status, 200);
+  assert.equal(households['FAM-A'].Status, 'Accepted'); // the address never changes where the household stands
+  assert.equal(households['FAM-A'].Address.Street, 'Station Road');
+  assert.equal((await put(7, { ...HOME, street: 'Other Road' })).status, 200); // anyone in the household
+  assert.equal((await call('GET', '/api/family/address', { headers: asUser(1) })).json.address.street, 'Other Road');
+  assert.equal(households['FAM-B'].Address, undefined); // another household is untouched
+  assert.equal((await call('GET', '/api/family/address', { headers: asUser(2) })).json.address.street, '');
+  assert.equal((await call('PUT', '/api/family/address', { body: HOME })).status, 401);
+  assert.equal((await call('GET', '/api/family/address')).status, 401);
+});
+
+test('a mobile number is asked for adults only, and must be a real 10-digit number', async () => {
+  const adult = { name: 'Adult A', relation: 'Brother', dob: '1990-02-02' };
+  assert.equal((await addMember(1, adult)).status, 400); // no number
+  for (const bad of ['12345', '0123456789', '98765 4321x', '5876543210', 'abcdefghij']) {
+    assert.equal((await addMember(1, { ...adult, mobile: bad })).status, 400, bad);
+  }
+  assert.equal((await addMember(1, { ...adult, mobile: '98765 43210' })).status, 200); // spaces are fine
+  assert.equal(familyStore.find((m) => m.Name === 'Adult A').Mobile, '9876543210');
+
+  // a child is never asked, and a number sent for a child is dropped
+  const child = await addMember(1, { name: 'Kid A', relation: 'Son', dob: '2015-05-05', mobile: '9876543299' });
+  assert.equal(child.status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Kid A').Mobile, '');
+  // a son who is over 18 is an adult; with no date of birth a son is taken as a child
+  assert.equal((await addMember(1, { name: 'Grown Son', relation: 'Son', dob: '2000-01-01' })).status, 400);
+  assert.equal((await addMember(1, { name: 'Young Son', relation: 'Son' })).status, 200);
+  assert.equal((await addMember(1, { name: 'Elder Aunt', relation: 'Mother' })).status, 400);
+});
+
+test('an adult with no phone can use a number that already belongs to someone in the family', async () => {
+  familyStore.push({ FamilyMemberID: 40, FamilyID: 'FAM-A', Name: 'Owner A', Relation: 'Father', DOB: '1960-01-01', Mobile: '9876500001', MobileShared: false });
+  familyStore.push({ FamilyMemberID: 50, FamilyID: 'FAM-B', Name: 'Owner B', Relation: 'Father', DOB: '1960-01-01', Mobile: '9876500002', MobileShared: false });
+  const grandma = { name: 'Grandma A', relation: 'Mother', dob: '1940-01-01', mobileShared: true };
+  assert.equal((await addMember(1, { ...grandma, mobile: '9876500002' })).status, 400); // another family's number
+  assert.equal((await addMember(1, { ...grandma, mobile: '9876500099' })).status, 400); // a number nobody has
+  assert.equal((await addMember(1, { ...grandma, mobile: '9876500001' })).status, 200);
+  const saved = familyStore.find((m) => m.Name === 'Grandma A');
+  assert.equal(saved.Mobile, '9876500001');
+  assert.equal(saved.MobileShared, true);
+  // without saying it is shared, the same number is still fine within a household
+  assert.equal((await addMember(1, { name: 'Uncle A', relation: 'Brother', dob: '1970-01-01', mobile: '9876500001' })).status, 200);
+});
+
+test('until the office accepts the household, a family can see and do nothing but build its household', async () => {
+  for (const status of [undefined, 'Pending', 'Not accepted']) {
+    if (status) households['FAM-A'] = { FamilyID: 'FAM-A', Status: status }; else delete households['FAM-A'];
+    for (const [method, path] of [
+      ['GET', '/api/applications'],
+      ['GET', '/api/applications/4'],
+      ['GET', '/api/applications/4/documents'],
+      ['POST', '/api/applications/submit'],
+      ['POST', '/api/eligibility/check-policy'],
+      ['GET', '/api/dashboard/1'],
+      ['GET', '/api/members/1'],
+    ]) {
+      const r = await call(method, path, { headers: asUser(1) });
+      assert.equal(r.status, 403, `${status}: ${method} ${path}`);
+      assert.equal(r.json.code, 'HOUSEHOLD_NOT_ACCEPTED');
+    }
+    assert.equal((await call('GET', '/api/family/FAM-A', { headers: asUser(1) })).status, 200); // they can still build the household
+  }
+  households['FAM-A'] = { FamilyID: 'FAM-A', Status: 'Accepted' };
+  assert.equal((await call('GET', '/api/applications', { headers: asUser(1) })).status, 200);
+  for (const staff of [3, 4, 5, 6]) assert.equal((await call('GET', '/api/applications/5/workflow', { headers: asUser(staff) })).status, 200); // staff are not held back
+});
+
+test('everyone-is-listed must be ticked on each application', async () => {
+  const noTick = await submitApp(1, { studentId: 10, category: 'Scholarship', answers, allListed: false });
+  assert.equal(noTick.status, 400);
+  assert.equal(createdApps.length, 0);
+  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers })).status, 200);
+  assert.equal(createdApps.length, 1);
+});
+
+// ── The Verifier accepts new households ─────────────────────────
+
+const waiting = () => {
+  households['FAM-W'] = { FamilyID: 'FAM-W', Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Wita W' };
+  households['FAM-S'] = { FamilyID: 'FAM-S', Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Vera Verifier' };
+  familyStore.push({ FamilyMemberID: 31, FamilyID: 'FAM-W', Name: 'Wita W', Relation: 'Self', DOB: '1980-01-01', Gender: 'Female', AnnualIncome: 999111, Occupation: 'Secret job' });
+};
+const decide = (user, familyId, body) => call('POST', `/api/officer/households/${familyId}/decision`, { headers: asUser(user), body });
+
+test('a Verifier sees new households with who is in them, but no income or private details', async () => {
+  waiting();
+  const r = await call('GET', '/api/officer/households', { headers: asUser(3) });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.households.map((h) => h.FamilyID), ['FAM-W']); // not their own household (FAM-S)
+  assert.equal(r.json.households[0].People[0].Name, 'Wita W');
+  assert.equal(JSON.stringify(r.json).includes('999111'), false);
+  assert.equal(JSON.stringify(r.json).includes('Secret job'), false);
+  assert.equal(r.json.canDecide, true);
+  assert.equal((await call('GET', '/api/officer/households', { headers: asUser(6) })).json.canDecide, false); // an Administrator can only look
+  for (const user of [1, 4, 5]) assert.equal((await call('GET', '/api/officer/households', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/officer/households')).status, 401);
+});
+
+test('the Verifier sees the adults\' numbers and the home address, and a number that is in another household', async () => {
+  waiting();
+  households['FAM-W'].Address = { House: '9', Street: 'Main Road', Area: 'Bharapar', Landmark: 'Near the school', Pincode: '370165' };
+  familyStore.find((m) => m.FamilyID === 'FAM-W').Mobile = '9876500002';
+  familyStore.push({ FamilyMemberID: 60, FamilyID: 'FAM-B', Name: 'Owner B', Relation: 'Father', DOB: '1960-01-01', Mobile: '9876500002' });
+  const r = await call('GET', '/api/officer/households', { headers: asUser(3) });
+  const card = r.json.households.find((h) => h.FamilyID === 'FAM-W');
+  assert.equal(card.Address.Street, 'Main Road');
+  assert.equal(card.People[0].Mobile, '9876500002');
+  assert.equal(card.People[0].MobileInOtherHousehold, true); // worth a second look
+  assert.equal(JSON.stringify(r.json).includes('999111'), false); // still no income
+  for (const user of [1, 4, 5]) assert.equal((await call('GET', '/api/officer/households', { headers: asUser(user) })).status, 403); // numbers are for the office only
+});
+
+test('only a Verifier accepts a household; not accepting needs a reason; never their own household', async () => {
+  waiting();
+  for (const user of [1, 4, 5, 6]) assert.equal((await decide(user, 'FAM-W', { decision: 'accept' })).status, 403);
+  assert.equal((await decide(3, 'FAM-W', { decision: 'maybe' })).status, 400);
+  assert.equal((await decide(3, 'FAM-W', { decision: 'not accept' })).status, 400); // a reason is needed
+  assert.equal((await decide(3, 'FAM-S', { decision: 'accept' })).status, 404); // their own household
+  assert.equal((await decide(3, 'FAM-NOPE', { decision: 'accept' })).status, 404);
+  assert.equal(households['FAM-W'].Status, 'Pending');
+
+  assert.equal((await decide(3, 'FAM-W', { decision: 'not accept', reason: 'Please list your parents.' })).status, 200);
+  assert.equal(households['FAM-W'].Status, 'Not accepted');
+  assert.equal(households['FAM-W'].DecidedBy, 3); // who decided is recorded
+  assert.equal((await decide(3, 'FAM-W', { decision: 'accept' })).status, 409); // already decided
+
+  households['FAM-W'].Status = 'Pending';
+  assert.equal((await decide(3, 'FAM-W', { decision: 'accept' })).status, 200);
+  assert.equal(households['FAM-W'].Status, 'Accepted');
+  assert.equal((await call('POST', '/api/officer/households/FAM-W/decision', { body: { decision: 'accept' } })).status, 401);
+});
+
+test('the Verifier summary counts households waiting', async () => {
+  waiting();
+  assert.equal((await call('GET', '/api/officer/summary', { headers: asUser(3) })).json.householdsWaiting, 1);
+  assert.equal((await call('GET', '/api/officer/summary', { headers: asUser(4) })).json.householdsWaiting, 0);
+});

@@ -301,6 +301,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [understood, setUnderstood] = useState(false);
+  const [allListed, setAllListed] = useState(false); // "everyone who lives in my home is listed"
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const { open: openViewer, viewer } = useDocumentViewer();
@@ -410,6 +411,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         else if (maximum > 0 && Number(a.requestedAmount) > maximum) e.requestedAmount = `This can be at most ${formatAmount(maximum)}.`;
       }
       if (hasConcerns && !understood) e.understood = 'Please tick the box to continue.';
+      if (!editing && !allListed) e.allListed = 'Please tick the box to say everyone who lives in your home is listed.';
     }
     return e;
   };
@@ -458,6 +460,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         institutionName: a.institution,
         files: toSend,
         handIn: handIn,
+        allListed,
       });
       if (res?.success) {
         clearDraft(familyId);
@@ -592,7 +595,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         <>
           <FormSection title="Who and what">
             <Field id="studentId" label="Who is this for?" error={errors.studentId} wide>
-              <select
+              <SelectBox
                 id="studentId"
                 name="studentId"
                 disabled={editing}
