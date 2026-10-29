@@ -15,6 +15,7 @@ Every requirement is tagged **CONFIRMED**, **PROPOSED**, **UNDECIDED** or **ON H
 - Backend: `cd backend && npm install && npm run dev` (port 3000; `npm start` for production)
 - Frontend: `cd frontend && npm install && npm run dev` (Vite; proxies `/api` to localhost:3000)
 - Backend tests: `cd backend && npm test` (no database needed)
+- Demo data and test sign-in: `cd backend && npm run seed:demo`, with `DEV_LOGIN=true` in `backend/.env` (development only)
 - Frontend checks: `npm run lint`, `npm run build`
 - Config: copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env`. Never commit `.env` files or secrets.
 
@@ -31,6 +32,7 @@ Every requirement is tagged **CONFIRMED**, **PROPOSED**, **UNDECIDED** or **ON H
 - A user may only read or change their own household's data. Staff see only what their stage needs.
 - Roles are granted only by an Administrator. Never derive a role from a profile field a user can edit.
 - No default secrets, no open admin or purge endpoints, no open CORS, no logging of personal data or tokens.
+- The test sign-in (`DEV_LOGIN`) is for development only: it must stay refused when `NODE_ENV=production`, and limited to demo accounts. Never weaken those checks.
 - Escape or validate all user input used in database queries (no raw regex from user input).
 
 **Product**

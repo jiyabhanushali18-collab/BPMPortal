@@ -250,7 +250,7 @@ The applicant can save a **draft** at any step. The **applicant** is the person 
 ### 5.4 Editing and locking
 - **R5 [CONFIRMED]** Once submitted, an application is **locked**. The applicant cannot edit it.
 - **R6 [CONFIRMED]** Authorised staff can **return it for corrections** with a written note. The applicant can then edit and resubmit.
-- **R7 [PROPOSED]** Only the fields or documents named in the return note need changing, but the applicant may edit any field while it is returned.
+- **R7 [PROPOSED]** Only the fields or documents named in the return note need changing, but the applicant may edit any field while it is returned. *(Built so far: while returned, the family can change the documents and send the application in again. Editing the other answers is not built yet.)*
 - **R8 [PROPOSED]** Every submission is stored as a version, so staff can see what changed between submissions.
 - **R9 [PROPOSED]** The applicant can **withdraw** an application at any point before a decision. A withdrawn application cannot be reopened; a new one must be created. For a loan offer, the applicant declines it instead (R26).
 
@@ -438,7 +438,7 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 | PG / Professional | Student Aadhaar, parents' Aadhaar, last marksheet, admission letter, fee structure letter, income certificate, post-dated cheques (all instalments), membership certificate, 4 passport photos |
 | Any loan | Applicant's and parents' Aadhaar, income certificate, IT returns / Form 16, 3 months' salary slips, admission letter, fee structure, post-dated cheques, 6-month bank statement, membership certificate |
 
-- **R42 [PROPOSED]** Documents are part of the application: one guided flow (details, money, documents, review, submit). Families add what they have; the rest can be added afterwards from the application's own page, using the same checklist. An application cannot pass Document check until every required document is in. Items that are handed over physically (post-dated cheques, passport photos) are listed as "Hand this in at the office" and are not uploaded.
+- **R42 [CONFIRMED]** Documents are part of the application: one guided flow (details, money, documents, review, submit). Every document on the list must be added before the application is sent, or marked "I'll hand this in at the office". The application and its documents are sent together and are then **locked** (R5). Items that are always handed over physically (post-dated cheques, passport photos) are listed as "Hand this in at the office" and are not uploaded.
 - **R43 [PROPOSED]** Accepted file types are PDF, JPG and PNG, up to 5 MB each, and up to 5 files for each document. The type is checked from the file itself, not its name. Phone photos are made smaller automatically before upload. Documents are private: only the family and staff in other households can open them.
 - DigiLocker sharing is a **next-phase** feature (§1.5). First release is upload only.
 

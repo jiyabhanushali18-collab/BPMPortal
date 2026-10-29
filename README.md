@@ -63,8 +63,26 @@ Open `http://localhost:5173` and sign in with Google.
 - Backend tests: `cd backend && npm test` (no database needed)
 - Frontend: `cd frontend && npm run lint` and `npm run build`
 
-## Giving someone a staff role
-Staff roles are not self-service yet. In the database, set the person's `Role` to `Approver` or `Admin`. An Administrator screen comes later (see the plan).
+## Staff roles
+There are four staff roles: **Verifier** (checks documents), **Committee**, **Trustee / Treasurer** and **Administrator**. Everyone else is a family member.
+
+- **The first Administrator:** the person signs in to the portal once, then run
+  `cd backend && node scripts/make-admin.js their-google-email@example.com`
+- **Everyone else:** an Administrator opens the **Admin** tab and picks a role for each person. Every change is recorded.
+- **The approval limit** (Admin tab): the amount up to which the committee can approve on its own. Above it, the Trustee / Treasurer also approves. Leave it empty until the Mandal decides: every amount then goes to the Trustee / Treasurer.
+
+## Trying the portal with demo data
+You can try every screen and every role without Google accounts.
+
+1. In `backend/.env`, set `DEV_LOGIN=true`, then restart the backend.
+2. Fill the database with made-up data: `cd backend && npm run seed:demo`
+3. Open the sign-in page. A **Test accounts** box lists four families and four staff, each with a note about what to try. Click one to sign in.
+
+The demo has applications at every stage: waiting at Document check, with the committee, waiting for the Trustee, approved and waiting for payment, sent back for corrections, and not approved. The sample documents are small real PDFs, so **View** works.
+
+- **Start over:** `npm run seed:demo` again. It removes the earlier demo data first.
+- **Remove it:** `npm run seed:demo -- --remove`. This removes only the demo data.
+- **Safe by design:** the test sign-in only works when `DEV_LOGIN=true`, is always refused when `NODE_ENV=production` (the server will not even start), and can only sign in as the demo accounts, never a real person. The seed script also refuses to run in production or against a database that is not on your computer.
 
 ## Changing colours
 Edit **only** `frontend/src/index.css`. The whole portal, the browser theme colour and the app manifest follow it.

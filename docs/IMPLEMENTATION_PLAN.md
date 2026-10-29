@@ -18,8 +18,8 @@ Using the existing family and application data.
 - ☑ Anyone in a household can add, edit and remove members.
 - ☑ Date of birth for adults; the "head" label shown by age.
 - ☑ Stage names match everywhere (Document check, Committee review, Financial approval, Disbursement).
-- ☑ The guided application form (3 steps, pre-filled, live estimate), using the eligibility rules in the backend. ☑ Document upload, as step 3 of the apply flow and on each application's page (same checklist; local folder storage for now, R2 later). Server-side drafts still to do.
-- Submitted applications are locked; staff can return one for corrections.
+- ☑ The guided application form (3 steps, pre-filled, live estimate), using the eligibility rules in the backend. ☑ Document upload, as step 3 of the apply flow (sent together with the application); local folder storage for now, R2 later. Server-side drafts still to do.
+- ☑ Submitted applications are locked (including their documents); staff can return one with a reason, and the family fixes the documents and sends it in again. Editing the other answers while returned is still to do.
 - Applications show the right stages and status names (frontend and backend currently disagree).
 - Invite by email, when you're ready for it.
 
@@ -27,10 +27,13 @@ Done when: a family can register, apply, and track an application end to end.
 
 ## Step 3 — Basic staff side
 Using the existing application and workflow data.
-- Staff roles that only an Administrator can give.
-- A list of applications for each stage, with review, return for corrections, approve or reject (with reason).
-- Treasurer records the payment.
-- Staff can't act on their own family's application.
+- ☑ Staff roles that only an Administrator can give (Admin tab; the first Administrator is made with `scripts/make-admin.js`). Role and setting changes are logged.
+- ☑ A work queue for each role, showing only what that role needs (never the family's income), oldest first.
+- ☑ A review page: check each document (accept, or "needs another look" with a note), then pass on, send back with a reason, or not approve with a reason. Each role acts only at its own stage.
+- ☑ Approval limit as an Administrator setting, with no default: with none set, every amount goes to the Trustee / Treasurer.
+- ☑ Staff can't act on their own family's application; it does not appear for them.
+- ☑ History of who did what, shown on the review page.
+- Trustee / Treasurer records the payment (status "Paid"). **Next.**
 
 Done when: an application goes from submitted to paid.
 
