@@ -11,12 +11,17 @@ export async function fetchFamilyMembers(familyId) {
 // Where the household stands: None, Pending, Accepted or Not accepted (with the reason). Nothing else opens until Accepted.
 export async function fetchRegistration() {
   const data = await apiRequest('/api/family/registration/status');
-  return { status: data.status || 'None', reason: data.reason || '' };
+  return { status: data.status || 'None', reason: data.reason || '', decidedBy: data.decidedBy || null, decidedAt: data.decidedAt || null };
 }
 
 // The family says everyone who lives in the home is listed
 export async function registerHousehold() {
   return apiRequest('/api/family/register', { method: 'POST', body: JSON.stringify({ allListed: true }) });
+}
+
+// The person who verified (or reviewed) this household, and what they decided for this family
+export async function fetchHouseholdPerson(memberId) {
+  return apiRequest(`/api/family/people/${memberId}`);
 }
 
 // The household's one home address (house, street, area, landmark, pincode)

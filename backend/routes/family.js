@@ -3,7 +3,7 @@
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
 const router  = express.Router();
-const { FamilyMember, Application, Household, getNextSequence } = require('../models');
+const { FamilyMember, Application, Household, Member, getNextSequence } = require('../models');
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -142,6 +142,22 @@ async function removalBlock(member, familyId) {
   return null;
 }
 
+const ROLE_TITLE = { Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
+// Applications: only these actions carry a reason the family may read (same rule as the application history)
+const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn'];
+
+// Who decided on a household, as the family may see them: a name, a role and a designation. Never contact details.
+async function deciderOf(household) {
+  if (!household || !household.DecidedBy) return null;
+  const person = await Member.findOne({ MemberID: household.DecidedBy }).select('Name Role Designation');
+  return {
+    MemberID: household.DecidedBy,
+    Name: (person && person.Name) || household.DecidedByName || 'Mandal office',
+    RoleTitle: ROLE_TITLE[person && person.Role] || 'Office',
+    Designation: (person && person.Designation) || '',
+  };
+}
+
 // Where this household stands: None (not registered), Pending, Accepted or Not accepted (with the reason)
 router.get('/registration/status', async (req, res) => {
   try {
@@ -150,7 +166,42 @@ router.get('/registration/status', async (req, res) => {
       success: true,
       status: household && household.Status !== 'Draft' ? household.Status : 'None',
       reason: household && household.Status === 'Not accepted' ? household.Reason : '',
+      // Who decided, and when, once it has been decided
+      decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,
+      decidedAt: household && ['Accepted', 'Not accepted'].includes(household.Status) ? household.DecidedAt || null : null,
     });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// The profile of the person who decided on this household: what they decided for this family, and nothing else about them.
+// A family can open only the profile of someone who decided on its own household.
+router.get('/people/:memberId', async (req, res) => {
+  try {
+    const memberId = parseInt(req.params.memberId);
+    if (Number.isNaN(memberId)) return res.status(400).json({ success: false, message: 'Invalid request' });
+    const household = await Household.findOne({ FamilyID: req.user.familyId });
+    if (!household || household.DecidedBy !== memberId || !['Accepted', 'Not accepted'].includes(household.Status)) {
+      return res.status(404).json({ success: false, message: 'Person not found' });
+    }
+    const decisions = [{
+      Kind: 'household',
+      Action: household.Status === 'Accepted' ? 'accepted' : 'not accepted',
+      At: household.DecidedAt,
+      Comment: household.Status === 'Not accepted' ? household.Reason : '',
+    }];
+    // Anything else this person decided for this family's applications
+    for (const a of await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 })) {
+      for (const h of a.History || []) {
+        if (h.ByMemberID === memberId && h.ByRole !== 'Family') {
+          decisions.push({
+            Kind: 'application', AppID: a.AppID, AppUID: a.AppUID, ApplicantName: a.ApplicantName, Category: a.Category,
+            Stage: h.Stage, Action: h.Action, At: h.At, Amount: h.Amount, Comment: REASON_ACTIONS.includes(h.Action) ? h.Comment : '',
+          });
+        }
+      }
+    }
+    decisions.sort((x, y) => new Date(y.At) - new Date(x.At));
+    res.json({ success: true, person: await deciderOf(household), decisions });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 

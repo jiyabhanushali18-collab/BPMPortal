@@ -1385,3 +1385,47 @@ test('medical insurance needs the company or scheme when it is Yes, and keeps no
   assert.equal(none.status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'No Cover A').MedInsuranceDetails, '');
 });
+
+// ── The family sees who verified its household ──────────────────
+
+test('once decided, the family sees who verified its household, and can open that person\'s profile', async () => {
+  households['FAM-A'] = { FamilyID: 'FAM-A', Status: 'Accepted', DecidedBy: 3, DecidedByName: 'Vera Verifier', DecidedAt: new Date('2026-10-01') };
+  MEMBERS.find((m) => m.MemberID === 3).Designation = 'Office volunteer, document checks';
+  try {
+    const status = (await standing(1)).json;
+    assert.equal(status.status, 'Accepted');
+    assert.equal(status.decidedBy.Name, 'Vera Verifier');
+    assert.equal(status.decidedBy.RoleTitle, 'Verifier');
+    assert.equal(status.decidedBy.Designation, 'Office volunteer, document checks');
+    assert.ok(status.decidedAt);
+
+    const profile = await call('GET', '/api/family/people/3', { headers: asUser(1) });
+    assert.equal(profile.status, 200);
+    assert.equal(profile.json.person.Name, 'Vera Verifier');
+    assert.equal(profile.json.decisions[0].Kind, 'household');
+    assert.equal(profile.json.decisions[0].Action, 'accepted');
+    for (const secret of ['Email', 'Mobile', 'FamilyID', 'GoogleId', '@example.com']) {
+      assert.equal(JSON.stringify(profile.json).includes(secret), false, secret);
+    }
+  } finally {
+    MEMBERS.find((m) => m.MemberID === 3).Designation = '';
+  }
+});
+
+test('the profile of who verified a household is only for that household, and shows the reason when not accepted', async () => {
+  households['FAM-A'] = { FamilyID: 'FAM-A', Status: 'Accepted', DecidedBy: 3, DecidedByName: 'Vera Verifier', DecidedAt: new Date() };
+  const open = (user, id) => call('GET', `/api/family/people/${id}`, { headers: asUser(user) });
+  assert.equal((await open(1, 4)).status, 404); // someone who did not decide on this household
+  assert.equal((await open(1, 999)).status, 404);
+  assert.equal((await open(1, 'abc')).status, 400);
+  assert.equal((await open(2, 3)).status, 404); // another family cannot open the person who verified this one
+  households['FAM-A'] = { FamilyID: 'FAM-A', Status: 'Not accepted', Reason: 'Please list your parents.', DecidedBy: 3, DecidedAt: new Date() };
+  const notAccepted = await open(1, 3);
+  assert.equal(notAccepted.status, 200);
+  assert.equal(notAccepted.json.decisions[0].Action, 'not accepted');
+  assert.equal(notAccepted.json.decisions[0].Comment, 'Please list your parents.'); // the reason is for the family
+  households['FAM-A'] = { FamilyID: 'FAM-A', Status: 'Pending' };
+  assert.equal((await open(1, 3)).status, 404); // nothing to show until it is decided
+  assert.equal((await call('GET', '/api/family/people/3')).status, 401);
+});
+

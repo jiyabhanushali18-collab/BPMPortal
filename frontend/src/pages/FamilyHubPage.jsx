@@ -10,9 +10,10 @@ import { Card, CardBody } from '../components/common/Card';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
-import { Users, UserPlus } from 'lucide-react';
+import { Users, UserPlus, ShieldCheck } from 'lucide-react';
+import { formatDate } from '../utils/applications';
 
-export function FamilyHubPage({ registration, onRegistrationChange, onSelectStudentForAid, onOpenMemberForm, onOpenPerson, notice, onNoticeShown }) {
+export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifier, onSelectStudentForAid, onOpenMemberForm, onOpenPerson, notice, onNoticeShown }) {
   const { user } = useAuth();
   const [members, setMembers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -134,6 +135,28 @@ export function FamilyHubPage({ registration, onRegistrationChange, onSelectStud
           </Alert>
         )}
 
+        {familyId && !isLoading && status === 'Accepted' && registration.decidedBy && (
+          <div className="rounded-xl border border-success-800 bg-success-950/40 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="flex items-center gap-2 font-semibold text-success-300">
+              <ShieldCheck className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+              Your household is verified
+            </span>
+            <p className="flex-1 min-w-[14rem] text-sm text-slate-300">
+              Checked and accepted by{' '}
+              <button
+                type="button"
+                onClick={() => onOpenVerifier?.(registration.decidedBy.MemberID)}
+                className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              >
+                {registration.decidedBy.Name}
+              </button>
+              <span className="text-slate-400"> ({registration.decidedBy.Designation || registration.decidedBy.RoleTitle})</span>
+              {registration.decidedAt && <> on {formatDate(registration.decidedAt)}</>}.
+            </p>
+            <Button size="sm" variant="secondary" onClick={() => onOpenVerifier?.(registration.decidedBy.MemberID)}>View profile</Button>
+          </div>
+        )}
+
         {familyId && !isLoading && status === 'Pending' && (
           <Card glass className="p-5 sm:p-6">
             <h3 className="text-base font-semibold text-white">Waiting for the Mandal to accept your household</h3>
@@ -155,7 +178,16 @@ export function FamilyHubPage({ registration, onRegistrationChange, onSelectStud
             {status === 'Not accepted' ? (
               <>
                 <p className="mt-1 text-sm text-slate-300 max-w-2xl">
-                  The office gave this reason: <span className="font-medium text-white">“{registration.reason}”</span>
+                  {registration.decidedBy ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenVerifier?.(registration.decidedBy.MemberID)}
+                      className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                    >
+                      {registration.decidedBy.Name}
+                    </button>
+                  ) : 'The office'}{' '}
+                  gave this reason: <span className="font-medium text-white">“{registration.reason}”</span>
                 </p>
                 <p className="mt-1 text-sm text-slate-300 max-w-2xl">Please fix your family list below, then send it again.</p>
               </>

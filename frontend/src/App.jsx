@@ -61,6 +61,8 @@ export default function App() {
   const openApplication = (app) => setPage({ type: 'application', appId: app.AppID });
   const openReview = (app) => setPage({ type: 'review', appId: app.AppID });
   const openApprover = (appId, memberId) => setPage({ type: 'approver', appId, memberId });
+  // The person who verified the household, opened from the Family Hub
+  const openVerifier = (memberId) => setPage({ type: 'approver', appId: null, memberId });
   const backTo = (tab) => () => changeTab(tab);
 
   // Initial loading state while verifying stored session
@@ -92,7 +94,7 @@ export default function App() {
   if (isAuthenticated) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-        <Navbar activeTab={page ? (page.type === 'member' || page.type === 'person' ? 'family' : page.type === 'review' ? 'review' : 'applications') : shownTab} onTabChange={changeTab} limited={!accepted} />
+        <Navbar activeTab={page ? (page.type === 'member' || page.type === 'person' || (page.type === 'approver' && !page.appId) ? 'family' : page.type === 'review' ? 'review' : 'applications') : shownTab} onTabChange={changeTab} limited={!accepted} />
 
         {/* id="main-content" is the skip-link target from index.html */}
         <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
@@ -138,10 +140,10 @@ export default function App() {
 
           {page?.type === 'approver' && (
             <ApproverProfilePage
-              key={`${page.appId}-${page.memberId}`}
+              key={`${page.appId || 'household'}-${page.memberId}`}
               appId={page.appId}
               memberId={page.memberId}
-              onBack={() => setPage({ type: 'application', appId: page.appId })}
+              onBack={() => (page.appId ? setPage({ type: 'application', appId: page.appId }) : changeTab('family'))}
               onOpenApplication={openApplication}
             />
           )}
@@ -197,6 +199,7 @@ export default function App() {
           {!waitingToKnow && !page && shownTab === 'family' && (
             <FamilyHubPage
               registration={registration}
+              onOpenVerifier={openVerifier}
               onRegistrationChange={loadRegistration}
               onSelectStudentForAid={startApply}
               onOpenMemberForm={openMemberForm}
