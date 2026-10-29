@@ -8,6 +8,7 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { fetchMemberProfile, fetchFamilyMembers, deleteFamilyMember } from '../services/familyService';
 import { statusVariant, statusLabel, formatAmount, formatDate } from '../utils/applications';
+import { isEarner } from '../utils/education';
 import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson } from '../utils/family';
 import { Pencil, GraduationCap, Trash2 } from 'lucide-react';
 
@@ -161,17 +162,17 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onApply
           ...(isAdultPerson(member.DOB, member.Relation) ? [['Mobile', member.Mobile ? `${member.Mobile}${member.MobileShared ? ' (another family member’s number)' : ''}` : '']] : []),
           ['Blood group', member.BloodGroup],
           ['Married', yesNo(member.IsMarried)],
-          ['Medical insurance', yesNo(member.MedInsurance)],
+          ['Medical insurance', member.MedInsurance ? `Yes${member.MedInsuranceDetails ? `, ${member.MedInsuranceDetails}` : ''}` : 'No'],
         ]}
       />
 
       <Details
         title="Education and work"
         rows={[
-          ['Education', member.Education],
-          ['School or college', member.SchoolCollege],
+          ['Highest education level', member.EducationLevel],
           ['Occupation', member.Occupation],
-          ['Yearly income', member.AnnualIncome > 0 ? formatAmount(member.AnnualIncome) : ''],
+          ...(isStudentMember(member) ? [['School or college', member.SchoolCollege], ['Studying now', member.Education]] : []),
+          ...(isEarner(member.Occupation) ? [['Yearly income', member.AnnualIncome > 0 ? formatAmount(member.AnnualIncome) : '']] : []),
         ]}
       />
 

@@ -118,6 +118,25 @@ export function BloodGroupPicker({ value, onChange, labelledBy, error }) {
   );
 }
 
+// A Yes / No answer as two buttons. The answer is always a real choice (false means No).
+export function YesNo({ name, value, onChange, labelledBy }) {
+  return (
+    <div role="radiogroup" aria-labelledby={labelledBy} className="grid grid-cols-2 h-11 p-1 rounded-lg bg-slate-950 border border-slate-800 sm:w-48">
+      {[['Yes', true], ['No', false]].map(([label, answer]) => (
+        <label
+          key={label}
+          className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${
+            value === answer ? 'bg-slate-900 text-white font-medium shadow-card' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <input type="radio" name={name} checked={value === answer} onChange={() => onChange(answer)} className="sr-only" />
+          {label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 // An amount in rupees: digits only, with the Indian format shown underneath (₹5,40,000)
 export function MoneyInput({ id, value, onChange, error, placeholder = '0' }) {
   return (

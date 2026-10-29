@@ -1,5 +1,7 @@
 // src/utils/family.js — Family member helpers
 
+import { OCCUPATIONS } from './education';
+
 // Children need not have a date of birth recorded; adults do (the oldest adult is the family head)
 export const CHILD_RELATIONS = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
 export const isChildRelation = (relation) => CHILD_RELATIONS.includes(relation);
@@ -14,6 +16,7 @@ export function isAdultPerson(dob, relation, today = new Date()) {
 }
 
 // Someone currently studying: has a school/college listed or "student" as occupation
+// (Older records with only a school written in are still taken as students until they are edited.)
 export function isStudentMember(member) {
   return Boolean(member.SchoolCollege || /student/i.test(member.Occupation || ''));
 }
@@ -85,6 +88,8 @@ export function missingDetails(member) {
   const missing = [];
   const adult = !isChildRelation(member.Relation) && !(getAge(member.DOB) !== null && getAge(member.DOB) < 18);
   if (!member.DOB && adult) missing.push('date of birth');
+  if (!member.EducationLevel) missing.push('highest education level');
+  if (!member.Occupation || !OCCUPATIONS.includes(member.Occupation)) missing.push('occupation');
   if (isAdultPerson(member.DOB, member.Relation) && !member.Mobile) missing.push('mobile number');
   if (isStudentMember(member) && !member.SchoolCollege) missing.push('school or college');
   return missing;

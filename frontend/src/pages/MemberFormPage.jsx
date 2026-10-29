@@ -8,8 +8,9 @@ import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddress, 
 import { AddressFields } from '../components/family/AddressFields';
 import { EMPTY_ADDRESS, addressComplete, addressProblems } from '../utils/address';
 import { isChildRelation, isAdultPerson } from '../utils/family';
-import { SelectBox, DateInput, BloodGroupPicker, MoneyInput } from '../components/common/FormControls';
+import { SelectBox, DateInput, BloodGroupPicker, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
+import { EDUCATION_LEVELS, OCCUPATIONS, isEarner, isStudentOccupation } from '../utils/education';
 
 const RELATIONS = [
   'Self',
@@ -40,12 +41,14 @@ const emptyForm = {
   gender: 'Male',
   // Unknown by default — never record a blood group the user didn't choose
   bloodGroup: '',
-  education: '',
-  schoolCollege: '',
+  educationLevel: '', // the highest level completed
   occupation: '',
-  annualIncome: '',
+  schoolCollege: '', // a student only
+  education: '', // what a student is studying now
+  annualIncome: '', // someone who earns only
   isMarried: false,
   medInsurance: false,
+  medInsuranceDetails: '',
   mobile: '',
   mobileShared: false,
 };
@@ -61,12 +64,14 @@ function formFromMember(member) {
     dob: (member.DOB || '').slice(0, 10),
     gender: member.Gender || 'Male',
     bloodGroup: member.BloodGroup || '',
+    educationLevel: EDUCATION_LEVELS.includes(member.EducationLevel) ? member.EducationLevel : '',
+    occupation: OCCUPATIONS.includes(member.Occupation) ? member.Occupation : '', // an older typed-in one has to be chosen again
     education: member.Education || '',
     schoolCollege: member.SchoolCollege || '',
-    occupation: member.Occupation || '',
     annualIncome: member.AnnualIncome ? String(member.AnnualIncome) : '',
     isMarried: Boolean(member.IsMarried),
     medInsurance: Boolean(member.MedInsurance),
+    medInsuranceDetails: member.MedInsuranceDetails || '',
     mobile: member.Mobile || '',
     mobileShared: Boolean(member.MobileShared),
   };
@@ -122,6 +127,9 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
   // Numbers an adult with no phone can use: the family's own, each listed once
   const familyNumbers = [...new Map(family.filter((m) => m.Mobile && !m.MobileShared).map((m) => [m.Mobile, m])).values()];
   const showAddress = addressKnown === false;
+  // Only a student has a school and something they are studying now; only someone who earns has an income
+  const isStudent = isStudentOccupation(formData.occupation);
+  const earns = isEarner(formData.occupation);
   const setAddressField = (name, value) => {
     setAddress((prev) => ({ ...prev, [name]: value }));
     setErrors((prev) => ({ ...prev, [`address-${name}`]: undefined }));
@@ -167,6 +175,12 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     } else if (formData.dob < '1900-01-01') {
       found.dob = 'Please check the year of birth.';
     }
+    if (!formData.educationLevel) found.educationLevel = 'Please choose the highest education level.';
+    if (!formData.occupation) found.occupation = 'Please choose an occupation.';
+    if (isStudent && !formData.schoolCollege.trim()) found.schoolCollege = 'Please enter the school or college.';
+    if (isStudent && !formData.education.trim()) found.education = 'Please enter what they are studying now.';
+    if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
+    if (earns && formData.annualIncome === '') found.annualIncome = 'Please enter the yearly income.';
     if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose + or −, or choose Not known.';
     if (needsMobile && !/^[6-9]\d{9}$/.test(formData.mobile.replace(/\s+/g, ''))) {
       found.mobile = formData.mobileShared ? 'Please choose a number from your family.' : 'Please enter a 10-digit mobile number.';
@@ -175,7 +189,7 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
       for (const [name, text] of Object.entries(addressProblems(address))) found[`address-${name}`] = text;
     }
     setErrors(found);
-    const first = ['firstName', 'middleName', 'lastName', 'dob', 'mobile', 'bloodGroup', ...['house', 'street', 'area', 'landmark', 'pincode'].map((n) => `address-${n}`)].find((k) => found[k]);
+    const first = ['firstName', 'middleName', 'lastName', 'dob', 'mobile', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'annualIncome', 'medInsuranceDetails', ...['house', 'street', 'area', 'landmark', 'pincode'].map((n) => `address-${n}`)].find((k) => found[k]);
     if (first) {
       document.getElementById(first)?.focus();
       return;
@@ -197,12 +211,14 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         dob: formData.dob,
         gender: formData.gender,
         bloodGroup: formData.bloodGroup,
-        education: formData.education,
-        schoolCollege: formData.schoolCollege,
+        educationLevel: formData.educationLevel,
         occupation: formData.occupation,
-        annualIncome: formData.annualIncome,
-        isMarried: formData.isMarried,
+        education: isStudent ? formData.education : '',
+        schoolCollege: isStudent ? formData.schoolCollege : '',
+        annualIncome: earns ? formData.annualIncome : '',
+        isMarried: needsMobile && formData.isMarried,
         medInsurance: formData.medInsurance,
+        medInsuranceDetails: formData.medInsurance ? formData.medInsuranceDetails : '',
         mobile: needsMobile ? formData.mobile : '',
         mobileShared: needsMobile && formData.mobileShared,
       };
@@ -376,31 +392,85 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         )}
 
         <FormSection title="Education and work">
-          <Field id="education" label="Education">
-            <input id="education" type="text" name="education" placeholder="For example 12th Commerce or B.Tech" value={formData.education} onChange={handleChange} className={fieldCls} />
+          <Field id="educationLevel" label="Highest education level" error={errors.educationLevel} hint={formData.educationLevel ? undefined : 'The level completed so far.'}>
+            <SelectBox id="educationLevel" name="educationLevel" aria-invalid={Boolean(errors.educationLevel)} value={formData.educationLevel} onChange={handleChange} className={`${fieldCls}${errors.educationLevel ? errorCls : ''}`}>
+              <option value="">Choose one</option>
+              {EDUCATION_LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
+            </SelectBox>
           </Field>
-          <Field id="schoolCollege" label="School or college" hint="Fill this in only if they are studying now.">
-            <input id="schoolCollege" type="text" name="schoolCollege" autoComplete="organization" value={formData.schoolCollege} onChange={handleChange} className={fieldCls} />
+          <Field id="occupation" label="Occupation" error={errors.occupation}>
+            <SelectBox id="occupation" name="occupation" aria-invalid={Boolean(errors.occupation)} value={formData.occupation} onChange={handleChange} className={`${fieldCls}${errors.occupation ? errorCls : ''}`}>
+              <option value="">Choose one</option>
+              {OCCUPATIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+            </SelectBox>
           </Field>
 
-          <Field id="occupation" label="Occupation">
-            <input id="occupation" type="text" name="occupation" placeholder="For example Student or Business" autoComplete="organization-title" value={formData.occupation} onChange={handleChange} className={fieldCls} />
-          </Field>
-          <Field id="annualIncome" label="Yearly income">
-            <MoneyInput id="annualIncome" value={formData.annualIncome} onChange={(v) => setField('annualIncome', v)} />
-          </Field>
+          {isStudent && (
+            <>
+              <Field id="schoolCollege" label="School or college" error={errors.schoolCollege}>
+                <input
+                  id="schoolCollege"
+                  type="text"
+                  name="schoolCollege"
+                  required
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.schoolCollege)}
+                  autoComplete="organization"
+                  value={formData.schoolCollege}
+                  onChange={handleChange}
+                  className={`${fieldCls}${errors.schoolCollege ? errorCls : ''}`}
+                />
+              </Field>
+              <Field id="education" label="Studying now" error={errors.education} hint="For example Class 11 Science or B.Tech 2nd year.">
+                <input
+                  id="education"
+                  type="text"
+                  name="education"
+                  required
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.education)}
+                  value={formData.education}
+                  onChange={handleChange}
+                  className={`${fieldCls}${errors.education ? errorCls : ''}`}
+                />
+              </Field>
+            </>
+          )}
 
-          <div className="sm:col-span-2 flex flex-col sm:flex-row gap-3 sm:gap-8">
-            {[
-              { name: 'isMarried', label: 'Married' },
-              { name: 'medInsurance', label: 'Has medical insurance' },
-            ].map((c) => (
-              <label key={c.name} className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
-                <input type="checkbox" name={c.name} checked={formData[c.name]} onChange={handleChange} className="w-4 h-4 rounded accent-brand-600 cursor-pointer" />
-                {c.label}
-              </label>
-            ))}
+          {earns && (
+            <Field id="annualIncome" label="Yearly income" error={errors.annualIncome}>
+              <MoneyInput id="annualIncome" value={formData.annualIncome} error={errors.annualIncome} onChange={(v) => setField('annualIncome', v)} />
+            </Field>
+          )}
+        </FormSection>
+
+        <FormSection title="Other details">
+          {needsMobile && (
+            <div>
+              <span id="isMarried-label" className={labelCls}>Married</span>
+              <YesNo name="isMarried" labelledBy="isMarried-label" value={formData.isMarried} onChange={(v) => setField('isMarried', v)} />
+            </div>
+          )}
+          <div>
+            <span id="medInsurance-label" className={labelCls}>Has medical insurance</span>
+            <YesNo name="medInsurance" labelledBy="medInsurance-label" value={formData.medInsurance} onChange={(v) => setField('medInsurance', v)} />
           </div>
+          {formData.medInsurance && (
+            <Field id="medInsuranceDetails" label="Insurance company or scheme" error={errors.medInsuranceDetails} wide>
+              <input
+                id="medInsuranceDetails"
+                type="text"
+                name="medInsuranceDetails"
+                required
+                aria-required="true"
+                aria-invalid={Boolean(errors.medInsuranceDetails)}
+                maxLength={200}
+                value={formData.medInsuranceDetails}
+                onChange={handleChange}
+                className={`${fieldCls}${errors.medInsuranceDetails ? errorCls : ''}`}
+              />
+            </Field>
+          )}
         </FormSection>
       </FormPage>
     </form>

@@ -54,6 +54,8 @@ const FamilyMemberSchema = new mongoose.Schema({
   DOB: { type: String, default: '' },
   Gender: { type: String, default: 'Male' },
   BloodGroup: { type: String, default: '' },
+  // Highest education level, from a fixed list (see routes/family.js). `Education` is what a student is studying now.
+  EducationLevel: { type: String, default: '' },
   Education: { type: String, default: '' },
   SchoolCollege: { type: String, default: '' },
   IsMarried: { type: Boolean, default: false },

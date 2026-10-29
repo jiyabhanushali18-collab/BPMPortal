@@ -164,12 +164,13 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 | Gender | Yes | Male / Female / Other |
 | Date of birth | **Required for adults** (needed to decide the family head, §4.4) and required to apply [PROPOSED] | |
 | Blood group | Optional | Default "Not known". **Never pre-filled** [CONFIRMED] |
-| Education | Optional | e.g. "Class 11 Science", "B.Tech 2nd year" |
-| School / college | Optional | Filled only if currently studying |
-| Occupation | Optional | |
-| Annual income | Optional | Sensitive (see §13) |
-| Married | Optional | |
-| Medical insurance | Optional | |
+| Highest education level | **Required for everyone** [CONFIRMED] | Chosen from a list: No schooling, Std 1 to 4, Std 5 to 7, Std 8, Std 9 to 10, Std 11 to 12, Diploma or ITI, Graduation, Post-graduation, Doctorate. For a child it means the level completed so far |
+| Occupation | **Required for everyone** [PROPOSED list] | Chosen from a list: Student, Salaried job, Business, Farming, Daily wage or labour, Homemaker, Retired, Not working |
+| School or college | Required, **only for a Student** | Not shown, and not saved, for anyone else |
+| Studying now | Required, **only for a Student** | The class or course, for example "Class 11 Science" or "B.Tech 2nd year". The application form asks for the current class again, because it changes every year |
+| Yearly income | Required, **only for someone who earns** | Salaried job, Business, Farming, Daily wage or labour, or Retired (pension). Not asked for a Student, Homemaker or Not working, so the household total counts earners only. Sensitive (see §13) |
+| Married | Asked for adults only | Yes or No |
+| Medical insurance | Yes or No | If Yes, the insurance company or scheme is required. It is not asked, and not saved, when the answer is No |
 | Mobile number | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED] | 10 digits. A child's contact is the household's number. If an adult has no phone, they can use **another family member's number** from a pick-list (R56). The same number inside one household is fine; the same number in two households is flagged to the Verifier |
 
 **Home address [CONFIRMED]:** one per household, not per person. It is asked once, together with the first person added, and shown already filled in for everyone added after. Any household member can edit it from the Family Hub. Required parts: house or flat number, street, area, landmark and a 6-digit PIN code.
@@ -177,7 +178,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 **Not collected [CONFIRMED]:** Aadhaar number (the Verifier sees the uploaded document instead), ration card colour, Mandal member-since year or status (on hold, R15), business address, "lives in the village", dashboard language, and any life-insurance amount.
 
 ### 4.3 Rules
-- **R10 [CONFIRMED]** A person is treated as a **student** if a school or college is recorded, or if their occupation says "student". Holding a degree does not make someone a student.
+- **R10 [CONFIRMED]** A person is treated as a **student** if their occupation is **Student**. That is the one place it is decided, and it is what asks for the school or college and what they are studying. Holding a degree does not make someone a student. (Older records that only have a school or college written in are still treated as students until they are edited.)
 - **R11 [CONFIRMED]** **Anyone in the household can add, edit or remove household members.** "Anyone" means any signed-in person who belongs to that household. People outside it have no access.
 - **R12 [PROPOSED]** A member who has an application in progress cannot be removed. Removal is a soft delete that keeps the history. *(Built: the server refuses to remove someone with an application in progress, and the person who registered the family cannot be removed while others are in it. Finished applications keep the person's name. A true soft delete is not built yet.)*
 - **R13 [PROPOSED]** Every detail is marked **self-declared** or **verified** (checked by the office). Verification is done only by staff.

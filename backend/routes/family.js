@@ -13,6 +13,10 @@ const RELATIONS = [
   'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter', 'Daughter-in-law', 'Other Dependent',
 ];
 const GENDERS = ['Male', 'Female', 'Other'];
+// Keep these lists in step with frontend/src/utils/education.js (spec section 4.2)
+const EDUCATION_LEVELS = ['No schooling', 'Std 1 to 4', 'Std 5 to 7', 'Std 8', 'Std 9 to 10', 'Std 11 to 12', 'Diploma or ITI', 'Graduation', 'Post-graduation', 'Doctorate'];
+const OCCUPATIONS = ['Student', 'Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Homemaker', 'Retired', 'Not working'];
+const EARNERS = ['Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Retired'];
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 // Applications that are still going: a person with one of these cannot be removed
 const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Approved'];
@@ -59,8 +63,29 @@ function cleanDetails(body, currentRelation = null) {
     dob = `${match[1]}-${match[2]}-${match[3]}`;
   }
 
-  const income = body.annualIncome === '' || body.annualIncome === undefined ? 0 : Number(body.annualIncome);
-  if (!Number.isFinite(income) || income < 0 || income > 1e9) return { error: 'Please enter a yearly income of 0 or more.' };
+  const educationLevel = typeof body.educationLevel === 'string' ? body.educationLevel : '';
+  if (!EDUCATION_LEVELS.includes(educationLevel)) return { error: 'Please choose the highest education level.' };
+
+  const occupation = typeof body.occupation === 'string' ? body.occupation : '';
+  if (!OCCUPATIONS.includes(occupation)) return { error: 'Please choose an occupation from the list.' };
+
+  // Only a student has a school or college and something they are studying now
+  const isStudent = occupation === 'Student';
+  const schoolCollege = isStudent ? text(body.schoolCollege, 150) : '';
+  const studyingNow = isStudent ? text(body.education, 100) : '';
+  if (isStudent && !schoolCollege) return { error: 'Please enter the school or college.' };
+  if (isStudent && !studyingNow) return { error: 'Please enter what they are studying now, for example Class 11 Science.' };
+
+  // Only someone who earns has a yearly income; it is 0 for everyone else
+  let income = 0;
+  if (EARNERS.includes(occupation)) {
+    income = body.annualIncome === '' || body.annualIncome === undefined || body.annualIncome === null ? NaN : Number(body.annualIncome);
+    if (!Number.isFinite(income) || income < 0 || income > 1e9) return { error: 'Please enter the yearly income.' };
+  }
+
+  const medInsurance = body.medInsurance === true;
+  const medInsuranceDetails = medInsurance ? text(body.medInsuranceDetails, 200) : '';
+  if (medInsurance && !medInsuranceDetails) return { error: 'Please enter the insurance company or scheme.' };
 
   return {
     value: {
@@ -69,12 +94,13 @@ function cleanDetails(body, currentRelation = null) {
       DOB: dob,
       Gender: gender,
       BloodGroup: bloodGroup,
-      Education: text(body.education, 100),
-      SchoolCollege: text(body.schoolCollege, 150),
+      EducationLevel: educationLevel,
+      Education: studyingNow,
+      SchoolCollege: schoolCollege,
       IsMarried: !!body.isMarried,
-      MedInsurance: !!body.medInsurance,
-      MedInsuranceDetails: text(body.medInsuranceDetails, 200),
-      Occupation: text(body.occupation, 100),
+      MedInsurance: medInsurance,
+      MedInsuranceDetails: medInsuranceDetails,
+      Occupation: occupation,
       AnnualIncome: income,
     },
   };
@@ -184,6 +210,10 @@ router.post('/register', async (req, res) => {
     }
     if (!addressComplete(addressOf(existing))) {
       return res.status(400).json({ success: false, message: 'Please add your home address first.' });
+    }
+    const incomplete = people.filter((m) => !EDUCATION_LEVELS.includes(m.EducationLevel) || !OCCUPATIONS.includes(m.Occupation));
+    if (incomplete.length > 0) {
+      return res.status(400).json({ success: false, message: `Please add the education level and occupation for ${incomplete.map((m) => m.Name).join(', ')}.` });
     }
     const noPhone = people.filter((m) => isAdult(m.DOB, m.Relation) && !m.Mobile);
     if (noPhone.length > 0) {

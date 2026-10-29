@@ -50,7 +50,7 @@ after(() => {
 beforeEach(() => {
   mock.restoreAll();
   familyStore = [
-    { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son' },
+    { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son', EducationLevel: 'Std 5 to 7', Occupation: 'Student' },
     { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Child B' },
   ];
   createdApps = [];
@@ -210,14 +210,14 @@ test('family A cannot delete a member of family B', async () => {
 });
 
 test('a new family member always goes into the signed-in user\'s own family', async () => {
-  const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { familyId: 'FAM-B', name: 'Sneaky', relation: 'Son' } });
+  const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { ...{ educationLevel: 'Std 5 to 7', occupation: 'Not working' }, familyId: 'FAM-B', name: 'Sneaky', relation: 'Son' } });
   assert.equal(r.status, 200);
   const added = familyStore.find((m) => m.Name === 'Sneaky');
   assert.equal(added.FamilyID, 'FAM-A');
 });
 
 test("anyone in the household can edit a member, but not another family's", async () => {
-  const ok = await call('PUT', '/api/family/10', { headers: asUser(1), body: { name: 'Child A Renamed', relation: 'Son', dob: '2010-01-01' } });
+  const ok = await call('PUT', '/api/family/10', { headers: asUser(1), body: { educationLevel: 'Std 5 to 7', occupation: 'Not working', name: 'Child A Renamed', relation: 'Son', dob: '2010-01-01' } });
   assert.equal(ok.status, 200);
   assert.equal(familyStore.find((m) => m.FamilyMemberID === 10).Name, 'Child A Renamed');
 
@@ -886,7 +886,9 @@ test('the reviewer is told how many applications are waiting, and for how long',
 
 // ── Family members: viewing one, removing one safely, and checking what is entered ──
 
-const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body });
+// Everyone needs a highest education level and an occupation; tests that do not care about them get these
+const BASICS = { educationLevel: 'Std 5 to 7', occupation: 'Not working' };
+const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body: { ...BASICS, ...body } });
 
 test('a person can be viewed with the applications made for them, and only by their own family', async () => {
   const r = await call('GET', '/api/family/member/10', { headers: asUser(1) });
@@ -937,8 +939,8 @@ test('what is entered for a person is checked on the server', async () => {
     ['a date long before anyone was born', { dob: '1500-01-01' }],
     ['an unknown blood group', { bloodGroup: 'Z+' }],
     ['an unknown gender', { gender: 'Robot' }],
-    ['a negative income', { annualIncome: -5 }],
-    ['an income that is not a number', { annualIncome: 'lots' }],
+    ['a negative income', { occupation: 'Business', annualIncome: -5 }],
+    ['an income that is not a number', { occupation: 'Business', annualIncome: 'lots' }],
     ['no name', { name: '   ' }],
   ]) {
     const r = await addMember(1, { ...good, name: `Test ${why}`.slice(0, 40), ...change });
@@ -948,11 +950,12 @@ test('what is entered for a person is checked on the server', async () => {
 });
 
 test('very long text is cut to a sensible length, and only the fields that exist are saved', async () => {
-  const r = await addMember(1, { name: 'N'.repeat(500), relation: 'Son', education: 'E'.repeat(500), role: 'Admin', FamilyID: 'FAM-B', Role: 'Admin' });
+  const r = await addMember(1, { name: 'N'.repeat(500), relation: 'Son', occupation: 'Student', schoolCollege: 'S'.repeat(500), education: 'E'.repeat(500), role: 'Admin', FamilyID: 'FAM-B', Role: 'Admin' });
   assert.equal(r.status, 200);
   const saved = familyStore.find((m) => m.Name.startsWith('NNN'));
   assert.equal(saved.Name.length, 100);
   assert.equal(saved.Education.length, 100);
+  assert.equal(saved.SchoolCollege.length, 150);
   assert.equal(saved.FamilyID, 'FAM-A'); // never taken from the request
   assert.equal(saved.Role, undefined);
 });
@@ -963,14 +966,14 @@ test('a family has only one person marked Self', async () => {
   assert.equal(second.status, 400);
   assert.match(second.json.message, /already marked as Self/);
   // and an existing person cannot be changed into a second Self
-  const change = await call('PUT', '/api/family/10', { headers: asUser(1), body: { name: 'Child A', relation: 'Self', mobile: '9876543213' } });
+  const change = await call('PUT', '/api/family/10', { headers: asUser(1), body: { educationLevel: 'Std 5 to 7', occupation: 'Not working', name: 'Child A', relation: 'Self', mobile: '9876543213' } });
   assert.equal(change.status, 400);
   assert.match(change.json.message, /already marked as Self/);
 });
 
 test('an older saved relation can stay when a person is edited, but cannot be chosen for someone else', async () => {
   familyStore.push({ FamilyMemberID: 13, FamilyID: 'FAM-A', Name: 'Old Record', Relation: 'Wife' });
-  const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { name: 'Old Record', relation: 'Wife', education: 'HSC', mobile: '9876543211' } });
+  const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { educationLevel: 'Std 11 to 12', occupation: 'Homemaker', name: 'Old Record', relation: 'Wife', mobile: '9876543211' } });
   assert.equal(keep.status, 200);
   const other = await addMember(1, { name: 'New One', relation: 'Wife' });
   assert.equal(other.status, 400);
@@ -1143,7 +1146,7 @@ test('registering needs the tick, the person themselves, a mobile number for eac
   assert.equal((await register(1)).status, 400); // listed, but not the person themselves (no "Self")
   assert.equal(households['FAM-A'], undefined);
 
-  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '' });
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '', EducationLevel: 'Graduation', Occupation: 'Homemaker' });
   const noAddress = await register(1);
   assert.equal(noAddress.status, 400);
   assert.match(noAddress.json.message, /home address/);
@@ -1168,7 +1171,7 @@ test('a family cannot accept itself again after it was decided', async () => {
   households['FAM-A'].Reason = 'Names do not match.';
   households['FAM-A'].Address = { House: '1', Street: 'S', Area: 'A', Landmark: 'L', Pincode: '370165' };
   assert.equal((await standing(1)).json.reason, 'Names do not match.');
-  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210' });
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210', EducationLevel: 'Graduation', Occupation: 'Homemaker' });
   assert.equal((await register(1)).json.status, 'Pending'); // sent again, the reason is cleared
   assert.equal(households['FAM-A'].Reason, '');
 });
@@ -1316,4 +1319,69 @@ test('the Verifier summary counts households waiting', async () => {
   waiting();
   assert.equal((await call('GET', '/api/officer/summary', { headers: asUser(3) })).json.householdsWaiting, 1);
   assert.equal((await call('GET', '/api/officer/summary', { headers: asUser(4) })).json.householdsWaiting, 0);
+});
+
+// ── Education and work ──────────────────────────────────────────
+
+test('everyone needs a highest education level and an occupation, chosen from the lists', async () => {
+  const base = { name: 'Edu A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500010' };
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...base, ...extra } });
+  assert.equal((await add({ occupation: 'Not working' })).status, 400); // no education level
+  assert.equal((await add({ educationLevel: 'Graduation' })).status, 400); // no occupation
+  assert.equal((await add({ educationLevel: 'PhD in everything', occupation: 'Not working' })).status, 400);
+  assert.equal((await add({ educationLevel: 'Graduation', occupation: 'Wizard' })).status, 400);
+  assert.equal((await add({ educationLevel: 'Graduation', occupation: 'Not working' })).status, 200);
+});
+
+test('only a student has a school or college and something they are studying now', async () => {
+  const base = { name: 'Stu A', relation: 'Brother', dob: '2005-01-01', mobile: '9876500011', educationLevel: 'Std 11 to 12' };
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...base, ...extra } });
+  assert.equal((await add({ occupation: 'Student' })).status, 400); // a student needs both
+  assert.equal((await add({ occupation: 'Student', schoolCollege: 'City College' })).status, 400);
+  assert.equal((await add({ occupation: 'Student', schoolCollege: 'City College', education: 'B.Com 1st year' })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Stu A').SchoolCollege, 'City College');
+
+  // for anyone else the school and course are not kept, even if sent
+  const other = await call('POST', '/api/family/add', { headers: asUser(1), body: { ...base, name: 'Working A', occupation: 'Business', annualIncome: 120000, schoolCollege: 'Old School', education: 'Old course' } });
+  assert.equal(other.status, 200);
+  const saved = familyStore.find((m) => m.Name === 'Working A');
+  assert.equal(saved.SchoolCollege, '');
+  assert.equal(saved.Education, '');
+});
+
+test('yearly income is asked only of someone who earns, and is zero for everyone else', async () => {
+  const base = { dob: '1985-01-01', mobile: '9876500012', educationLevel: 'Graduation' };
+  const add = (name, extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { name, relation: 'Brother', ...base, ...extra } });
+  for (const occupation of ['Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Retired']) {
+    assert.equal((await add(`Earner ${occupation}`, { occupation })).status, 400, occupation); // income needed
+    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: -5 })).status, 400);
+    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: 250000 })).status, 200);
+    assert.equal(familyStore.find((m) => m.Name === `Earner ${occupation}`).AnnualIncome, 250000);
+  }
+  // a homemaker's income is not counted, whatever was sent
+  assert.equal((await add('Home A', { occupation: 'Homemaker', annualIncome: 900000 })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Home A').AnnualIncome, 0);
+});
+
+test('a household cannot be sent to the office while someone is missing their education level or occupation', async () => {
+  delete households['FAM-A'];
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210' }); // an older record
+  await call('PUT', '/api/family/address', { headers: asUser(1), body: HOME });
+  const blocked = await register(1);
+  assert.equal(blocked.status, 400);
+  assert.match(blocked.json.message, /Asha A/);
+  familyStore.find((m) => m.FamilyMemberID === 11).EducationLevel = 'Graduation';
+  familyStore.find((m) => m.FamilyMemberID === 11).Occupation = 'Homemaker';
+  assert.equal((await register(1)).status, 200);
+});
+
+test('medical insurance needs the company or scheme when it is Yes, and keeps nothing when it is No', async () => {
+  const base = { name: 'Cover A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500020' };
+  assert.equal((await addMember(1, { ...base, medInsurance: true })).status, 400); // Yes needs the details
+  assert.equal((await addMember(1, { ...base, medInsurance: true, medInsuranceDetails: '   ' })).status, 400);
+  assert.equal((await addMember(1, { ...base, medInsurance: true, medInsuranceDetails: 'Star Health' })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Cover A').MedInsuranceDetails, 'Star Health');
+  const none = await addMember(1, { ...base, name: 'No Cover A', mobile: '9876500021', medInsurance: false, medInsuranceDetails: 'Leftover' });
+  assert.equal(none.status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'No Cover A').MedInsuranceDetails, '');
 });

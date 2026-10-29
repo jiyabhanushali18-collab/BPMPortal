@@ -10,7 +10,7 @@ export function FamilyMemberCard({ member, isHead, onOpen, onApplyAid }) {
   const meta = [isYou ? 'You' : member.Relation, ageLabel(member.DOB)].filter(Boolean).join(' · ');
   const missing = missingDetails(member);
   // One useful line: where they study, otherwise what they do
-  const detail = isStudent ? member.SchoolCollege || member.Education : member.Occupation || member.Education;
+  const detail = isStudent ? member.SchoolCollege || member.Education : member.Occupation;
 
   return (
     <article className="relative rounded-xl glass-card flex flex-col transition-colors hover:border-brand-700 focus-within:ring-2 focus-within:ring-brand-400">

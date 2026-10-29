@@ -92,7 +92,33 @@ async function makeLogin({ name, role = 'Member', familyId, note, designation = 
   });
 }
 
+// What the form now asks for: an occupation from the list, and the highest education level completed
+function occupationFor(text) {
+  const t = (text || '').toLowerCase();
+  if (/student/.test(t)) return 'Student';
+  if (/homemaker/.test(t)) return 'Homemaker';
+  if (/retired/.test(t)) return 'Retired';
+  if (/teacher|accountant/.test(t)) return 'Salaried job';
+  if (/shop|business|contractor|tailor/.test(t)) return 'Business';
+  return 'Not working';
+}
+const levelForClass = (n) => (n <= 0 ? 'No schooling' : n <= 4 ? 'Std 1 to 4' : n <= 7 ? 'Std 5 to 7' : n === 8 ? 'Std 8' : n <= 10 ? 'Std 9 to 10' : 'Std 11 to 12');
+// For a student the written education is what they are studying now, so the highest level completed is the one before it
+function educationLevelFor(education, studying) {
+  const t = (education || '').toLowerCase();
+  const cls = /(?:class|std)\s*(\d{1,2})/.exec(t);
+  if (cls) return levelForClass(studying ? +cls[1] - 1 : +cls[1]);
+  if (/diploma|iti/.test(t)) return studying ? 'Std 9 to 10' : 'Diploma or ITI';
+  if (/mba|m\.?com|m\.?ed|m\.?sc|master/.test(t)) return studying ? 'Graduation' : 'Post-graduation';
+  if (/b\.?tech|b\.?e|b\.?com|b\.?ed|b\.?sc|degree/.test(t)) return studying ? 'Std 11 to 12' : 'Graduation';
+  if (/hsc/.test(t)) return 'Std 11 to 12';
+  return 'Std 9 to 10';
+}
+
 async function addPerson(familyId, p) {
+  const occupation = occupationFor(p.occupation);
+  const student = occupation === 'Student';
+  const earns = ['Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Retired'].includes(occupation);
   return FamilyMember.create({
     FamilyMemberID: await getNextSequence('familyMemberId'),
     FamilyID: familyId,
@@ -101,10 +127,11 @@ async function addPerson(familyId, p) {
     DOB: p.dob || '',
     Gender: p.gender || 'Male',
     BloodGroup: p.blood || '',
-    Education: p.education || '',
-    SchoolCollege: p.school || '',
-    Occupation: p.occupation || '',
-    AnnualIncome: p.income || 0,
+    EducationLevel: educationLevelFor(p.education, student),
+    Education: student ? p.education || '' : '',
+    SchoolCollege: student ? p.school || '' : '',
+    Occupation: occupation,
+    AnnualIncome: earns ? p.income || 0 : 0,
     IsMarried: Boolean(p.married),
     Mobile: isAdultDob(p.dob) ? String(++phoneSeq) : '',
     UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
