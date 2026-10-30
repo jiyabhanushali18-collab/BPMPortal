@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
+const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
 const app = require('../server');
 
 const MEMBERS = [
@@ -27,7 +27,7 @@ const MEMBERS = [
   { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 
-let paymentStore, noteStore, readStore, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
+let paymentStore, noteStore, readStore, teamStore, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
 const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
 
@@ -71,6 +71,10 @@ beforeEach(() => {
     households[q.FamilyID] = row;
     return {};
   });
+  teamStore = [];
+  mock.method(TeamMessage, 'create', async (doc) => { const row = { At: new Date(), ...doc }; teamStore.push(row); return row; });
+  mock.method(TeamMessage, 'find', () => ({ sort: () => ({ limit: async (n) => [...teamStore].sort((a, b) => b.MessageID - a.MessageID).slice(0, n) }) }));
+  mock.method(TeamMessage, 'countDocuments', async (q) => teamStore.filter((m) => m.At > q.At.$gt && m.ByMemberID !== q.ByMemberID.$ne && (q.Mentions === undefined || m.Mentions.includes(q.Mentions))).length);
   noteStore = [];
   readStore = [];
   mock.method(StaffNote, 'create', async (doc) => { const row = { At: new Date(), ...doc }; noteStore.push(row); return row; });
@@ -115,7 +119,10 @@ beforeEach(() => {
     select: async () => personFor(q),
     then: (ok, fail) => Promise.resolve(personFor(q)).then(ok, fail),
   }));
-  const membersFor = (q) => (q && q.IsDemo ? MEMBERS.filter((m) => m.IsDemo) : q && q.FamilyID ? MEMBERS.filter((m) => m.FamilyID === q.FamilyID) : MEMBERS);
+  const membersFor = (q) => {
+    if (q && q.Role?.$in) return MEMBERS.filter((m) => q.Role.$in.includes(m.Role) && (!q.MemberID?.$in || q.MemberID.$in.includes(m.MemberID)));
+    return q && q.IsDemo ? MEMBERS.filter((m) => m.IsDemo) : q && q.FamilyID ? MEMBERS.filter((m) => m.FamilyID === q.FamilyID) : MEMBERS;
+  };
   mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => membersFor(q) }), then: (ok, fail) => Promise.resolve(membersFor(q)).then(ok, fail) }));
   settingsStore = {};
   auditStore = [];
@@ -1869,5 +1876,99 @@ test('posting a message is recorded without its text', async () => {
   const entry = auditStore.find((e) => e.Action === 'staff message');
   assert.equal(entry.ByMemberID, 4);
   assert.equal(entry.Detail.askRole, 'Trustee');
+  assert.ok(!JSON.stringify(entry).includes('private remark'));
+});
+
+// ── Team chat (spec R62–R65) ───────────────────────────────────
+const chatOf = (user) => call('GET', '/api/officer/chat', { headers: asUser(user) });
+const chat = (user, body) => call('POST', '/api/officer/chat', { headers: asUser(user), body });
+const summaryOf = async (user) => (await call('GET', '/api/officer/summary', { headers: asUser(user) })).json;
+
+test('every staff role, the Administrator included, reads and writes the team chat, and who wrote it comes from the sign-in', async () => {
+  for (const user of [3, 4, 5, 6]) assert.equal((await chat(user, { text: `hello from ${user}`, ByName: 'Someone Else', ByRole: 'Trustee', ByMemberID: 5 })).status, 200);
+  for (const user of [3, 4, 5, 6]) {
+    const { status, json } = await chatOf(user);
+    assert.equal(status, 200);
+    assert.deepEqual(json.messages.map((m) => [m.ByName, m.ByRole]), [['Vera Verifier', 'Verifier'], ['Carl Committee', 'Committee'], ['Tara Trustee', 'Trustee'], ['Ada Admin', 'Admin']]);
+    assert.equal(json.messages.filter((m) => m.Mine).length, 1);
+  }
+});
+
+test('a family never reaches the team chat or the team list, and signed-out visitors are refused', async () => {
+  for (const user of [1, 2, 7]) {
+    assert.equal((await chatOf(user)).status, 403);
+    assert.equal((await chat(user, { text: 'hello' })).status, 403);
+    assert.equal((await call('GET', '/api/officer/team', { headers: asUser(user) })).status, 403);
+  }
+  assert.equal((await call('GET', '/api/officer/chat')).status, 401);
+  assert.equal((await call('POST', '/api/officer/chat', { headers: { 'Content-Type': 'application/json' }, body: { text: 'hi' } })).status, 401);
+  assert.equal(teamStore.length, 0);
+});
+
+test('the team list is staff only, shows name, role and designation, and nothing private', async () => {
+  MEMBERS.find((m) => m.MemberID === 4).Designation = 'Vice President, Education Committee';
+  const { status, json } = await call('GET', '/api/officer/team', { headers: asUser(4) });
+  assert.equal(status, 200);
+  assert.deepEqual(json.team.map((t) => t.Name), ['Vera Verifier', 'Carl Committee', 'Tara Trustee', 'Ada Admin']);
+  assert.equal(json.team[1].Designation, 'Vice President, Education Committee');
+  for (const person of json.team) assert.deepEqual(Object.keys(person).sort(), ['Designation', 'MemberID', 'Name', 'Role']);
+  assert.ok(!JSON.stringify(json).includes('example.com'));
+});
+
+test('a team message needs text, has a length limit, and can mention only staff', async () => {
+  assert.equal((await chat(4, { text: '   ' })).status, 400);
+  assert.equal((await chat(4, {})).status, 400);
+  assert.equal((await chat(4, { text: 'x'.repeat(1001) })).status, 400);
+  assert.equal((await chat(4, { text: 'x'.repeat(1000) })).status, 200);
+  // a family member, a person who does not exist, junk and too many are refused
+  assert.equal((await chat(4, { text: 'hi @Asha', mentions: [1] })).status, 400);
+  assert.equal((await chat(4, { text: 'hi', mentions: [999] })).status, 400);
+  assert.equal((await chat(4, { text: 'hi', mentions: ['3'] })).status, 400);
+  assert.equal((await chat(4, { text: 'hi', mentions: { 0: 3 } })).status, 200);
+  assert.equal((await chat(4, { text: 'hi', mentions: Array.from({ length: 21 }, (_, i) => i + 1) })).status, 400);
+  assert.equal((await chat(4, { text: 'hi @Vera Verifier @Vera Verifier @Carl Committee', mentions: [3, 3, 4] })).status, 200);
+  // your own name is left out and repeats are counted once
+  assert.deepEqual(teamStore.at(-1).Mentions, [3]);
+});
+
+test('unread and mention counts show on the summary and clear when the chat is opened', async () => {
+  await chat(3, { text: 'Anyone about? @Carl Committee', mentions: [4] });
+  await chat(5, { text: 'Hello all' });
+  await pause();
+  assert.deepEqual([(await summaryOf(4)).chatUnread, (await summaryOf(4)).chatMentions], [2, 1]);
+  assert.deepEqual([(await summaryOf(6)).chatUnread, (await summaryOf(6)).chatMentions], [2, 0]);
+  // your own messages are never unread for you
+  assert.equal((await summaryOf(3)).chatUnread, 1);
+  const first = await chatOf(4);
+  assert.equal(first.json.lastReadAt, null);
+  assert.equal(first.json.messages[0].MentionsMe, true);
+  assert.equal(first.json.messages[1].MentionsMe, false);
+  assert.deepEqual([(await summaryOf(4)).chatUnread, (await summaryOf(4)).chatMentions], [0, 0]);
+  assert.equal((await summaryOf(6)).chatUnread, 2);
+  await pause();
+  await chat(5, { text: 'One more' });
+  assert.equal((await summaryOf(4)).chatUnread, 1);
+  assert.ok((await chatOf(4)).json.lastReadAt);
+});
+
+test('an application in a message shows its applicant and stage, but not to staff from that household, and never anything else', async () => {
+  allApps.find((a) => a.AppID === 12).AppUID = 'APP-26-0012';
+  allApps.find((a) => a.AppID === 6).AppUID = 'APP-26-0006';
+  await chat(3, { text: 'Please see #APP-26-0012, and #APP-26-0006 which is mine, and #APP-26-9999 which is nobody\'s.' });
+  const committee = (await chatOf(4)).json.cases;
+  assert.deepEqual(Object.keys(committee).sort(), ['APP-26-0006', 'APP-26-0012']);
+  assert.deepEqual(committee['APP-26-0012'], { AppID: 12, ApplicantName: 'Child B', Stage: 'Committee review' });
+  // the Verifier lives in the household of application 6, so it is hidden from them
+  const verifier = (await chatOf(3)).json.cases;
+  assert.deepEqual(Object.keys(verifier), ['APP-26-0012']);
+  // no income or other answers travel with a link
+  assert.ok(!JSON.stringify(committee).includes('123456'));
+});
+
+test('posting to the team chat is recorded without its text', async () => {
+  await chat(6, { text: 'private remark', mentions: [3, 4] });
+  const entry = auditStore.find((e) => e.Action === 'team message');
+  assert.equal(entry.ByMemberID, 6);
+  assert.equal(entry.Detail.mentions, 2);
   assert.ok(!JSON.stringify(entry).includes('private remark'));
 });

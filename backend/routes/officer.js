@@ -3,11 +3,12 @@
 // and never on an application from its own household.
 const express = require('express');
 const router  = express.Router();
-const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, StaffNote, NoteRead, AuditLog, getNextSequence } = require('../models');
+const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, StaffNote, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
+const { STAFF_ROLES } = require('../middleware/auth');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -63,6 +64,17 @@ async function noteCounts(appIds, user) {
   return counts;
 }
 
+// Team chat messages from others since this staff member last opened the chat, and how many of them mention them
+async function chatCounts(user) {
+  const read = await NoteRead.findOne({ MemberID: user.memberID, AppID: 0 });
+  const since = read ? new Date(read.ReadAt) : new Date(0);
+  const [chatUnread, chatMentions] = await Promise.all([
+    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID } }),
+    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID }, Mentions: user.memberID }),
+  ]);
+  return { chatUnread, chatMentions };
+}
+
 const daysSince = (date) => Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 86400000));
 
 // How many applications are waiting for the signed-in role, and for how long the oldest has waited.
@@ -70,7 +82,8 @@ const daysSince = (date) => Math.max(0, Math.floor((Date.now() - new Date(date).
 router.get('/summary', async (req, res) => {
   try {
     const filter = QUEUE_FILTER[req.user.role];
-    if (!filter) return res.json({ success: true, waiting: 0, oldestWaitingDays: 0, canDecide: false });
+    const chat = await chatCounts(req.user);
+    if (!filter) return res.json({ success: true, waiting: 0, oldestWaitingDays: 0, canDecide: false, ...chat });
     const households = req.user.role === 'Verifier'
       ? (await Household.find({ Status: 'Pending' })).filter((h) => h.FamilyID !== req.user.familyId).length
       : 0;
@@ -81,6 +94,7 @@ router.get('/summary', async (req, res) => {
       householdsWaiting: households,
       oldestWaitingDays: apps.length > 0 ? daysSince(apps[0].SubmittedDate) : 0,
       canDecide: req.user.role !== 'Admin',
+      ...chat,
       // The Trustee / Treasurer has two kinds of work: approving, and payments for what is approved
       forPayment: req.user.role === 'Trustee' ? apps.filter((a) => a.Status === 'Approved').length : undefined,
     });
@@ -269,6 +283,90 @@ router.post('/applications/:id/notes', async (req, res) => {
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'staff message', Target: app.AppUID,
       Detail: { noteId: note.NoteID, askRole },
+    });
+    res.json({ success: true, message: 'Message sent.' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// ── Team chat for all staff (spec R62–R65) ─────────────────────
+// The team list shows name, role and designation only: never phone, email, address or photo.
+const CHAT_MAX = 1000;
+const CHAT_SHOWN = 200;
+const ROLE_ORDER = { Verifier: 0, Committee: 1, Trustee: 2, Admin: 3 };
+const CASE_TAG = /#(APP-\d{2}-\d{4})/g;
+
+router.get('/team', async (req, res) => {
+  try {
+    const people = await Member.find({ Role: { $in: STAFF_ROLES } });
+    const team = people
+      .map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role, Designation: m.Designation || '' }))
+      .sort((a, b) => ROLE_ORDER[a.Role] - ROLE_ORDER[b.Role] || a.Name.localeCompare(b.Name));
+    res.json({ success: true, team });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// Where an application is, in a few words, for a link in a message
+const stageOf = (app) => {
+  if (app.Status === 'Returned for corrections') return 'With the family';
+  if (app.Status === 'Rejected') return 'Not approved';
+  if (['Paid', 'Withdrawn'].includes(app.Status)) return app.Status;
+  if (app.Status === 'Approved') return 'Approved, waiting for payment';
+  return STEP_NAMES[(app.CurrentStep || 1) - 1] || app.Status;
+};
+
+router.get('/chat', async (req, res) => {
+  try {
+    const [latest, read] = await Promise.all([
+      TeamMessage.find({}).sort({ MessageID: -1 }).limit(CHAT_SHOWN),
+      NoteRead.findOne({ MemberID: req.user.memberID, AppID: 0 }),
+    ]);
+    const messages = [...latest].reverse();
+    // An application in a message is shown by name and stage, and only if this staff member may open it
+    const tags = [...new Set(messages.flatMap((m) => [...m.Text.matchAll(CASE_TAG)].map((x) => x[1])))];
+    const found = tags.length > 0 ? await Application.find({ AppUID: { $in: tags } }) : [];
+    const cases = {};
+    for (const app of found) {
+      if (app.FamilyID === req.user.familyId) continue;
+      cases[app.AppUID] = { AppID: app.AppID, ApplicantName: app.ApplicantName, Stage: stageOf(app) };
+    }
+    await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: 0 }, { $set: { ReadAt: new Date() } }, { upsert: true });
+    res.json({
+      success: true,
+      messages: messages.map((m) => ({
+        MessageID: m.MessageID, ByName: m.ByName, ByRole: m.ByRole, Text: m.Text, At: m.At,
+        Mine: m.ByMemberID === req.user.memberID,
+        MentionsMe: (m.Mentions || []).includes(req.user.memberID),
+      })),
+      cases,
+      lastReadAt: read ? read.ReadAt : null,
+    });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+router.post('/chat', async (req, res) => {
+  try {
+    const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+    if (!text) return res.status(400).json({ success: false, message: 'Please write a message.' });
+    if (text.length > CHAT_MAX) return res.status(400).json({ success: false, message: `A message can be up to ${CHAT_MAX} characters.` });
+    // Only staff can be mentioned; a person's own name is left out
+    const asked = Array.isArray(req.body.mentions) ? req.body.mentions : [];
+    if (asked.length > 20 || !asked.every((id) => Number.isInteger(id))) {
+      return res.status(400).json({ success: false, message: 'Those people cannot be mentioned.' });
+    }
+    const ids = [...new Set(asked)].filter((id) => id !== req.user.memberID);
+    if (ids.length > 0) {
+      const staff = await Member.find({ MemberID: { $in: ids }, Role: { $in: STAFF_ROLES } });
+      if (staff.length !== ids.length) return res.status(400).json({ success: false, message: 'You can only mention staff.' });
+    }
+    const message = await TeamMessage.create({
+      MessageID: await getNextSequence('TeamMessage'),
+      ByMemberID: req.user.memberID, ByName: req.user.name, ByRole: req.user.role, Text: text, Mentions: ids,
+    });
+    await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: 0 }, { $set: { ReadAt: new Date() } }, { upsert: true });
+    // The text itself is not copied into the audit log
+    await AuditLog.create({
+      ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message', Target: 'team chat',
+      Detail: { messageId: message.MessageID, mentions: ids.length },
     });
     res.json({ success: true, message: 'Message sent.' });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }

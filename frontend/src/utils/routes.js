@@ -5,6 +5,7 @@ export const TAB_PATHS = {
   family: '/family',
   applications: '/applications',
   review: '/review',
+  team: '/team',
   overview: '/overview',
   admin: '/admin',
 };
@@ -20,6 +21,7 @@ const TITLES = {
   family: 'Family Hub',
   applications: 'Applications',
   review: 'Review',
+  team: 'Team',
   overview: 'Overview',
   admin: 'Admin',
 };

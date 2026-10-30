@@ -179,6 +179,19 @@ const NoteReadSchema = new mongoose.Schema({
 });
 NoteReadSchema.index({ MemberID: 1, AppID: 1 }, { unique: true });
 
+// ── Team chat (spec R62–R65) ───────────────────────────────────
+// One message in the chat shared by all staff. Never shown to a family. Only ever added, never edited or deleted.
+// The "read up to" time for each staff member is a NoteRead row with AppID 0.
+const TeamMessageSchema = new mongoose.Schema({
+  MessageID: { type: Number, unique: true },
+  ByMemberID: { type: Number, required: true },
+  ByName: { type: String, default: '' },
+  ByRole: { type: String, required: true }, // the role when it was written
+  Text: { type: String, required: true },
+  Mentions: { type: [Number], default: [] }, // MemberIDs of staff mentioned with @
+  At: { type: Date, default: Date.now, index: true },
+});
+
 // ── Settings and audit log ─────────────────────────────────────
 // Settings the Administrator can change, for example the approval threshold
 const SettingSchema = new mongoose.Schema({
@@ -230,8 +243,10 @@ const Setting = mongoose.model('Setting', SettingSchema);
 const AuditLog = mongoose.model('AuditLog', AuditLogSchema);
 const StaffNote = mongoose.model('StaffNote', StaffNoteSchema);
 const NoteRead = mongoose.model('NoteRead', NoteReadSchema);
+const TeamMessage = mongoose.model('TeamMessage', TeamMessageSchema);
 
 module.exports = {
+  TeamMessage,
   StaffNote,
   NoteRead,
   Member,

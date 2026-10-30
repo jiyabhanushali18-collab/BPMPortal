@@ -3,6 +3,8 @@
 //   const summary = useReviewSummary(user, activeTab);
 //   summary?.waiting, summary?.oldestWaitingDays, summary?.canDecide, summary?.forPayment
 //
+//   summary?.chatUnread, summary?.chatMentions: messages in the team chat you have not opened yet
+//
 // `refreshKey` is anything that changes when the number may have changed (for example the current tab),
 // so the count is fresh after a decision. It is null for people who are not staff.
 
@@ -20,7 +22,12 @@ export function useReviewSummary(user, refreshKey) {
     fetchSummary()
       .then((s) => { if (!ignore) setSummary(s); })
       .catch(() => { /* the count is a convenience; the queue still works */ });
-    return () => { ignore = true; };
+    // Colleagues write while this page is open, so the counts are refreshed now and then
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      fetchSummary().then((s) => { if (!ignore) setSummary(s); }).catch(() => {});
+    }, 60000);
+    return () => { ignore = true; clearInterval(timer); };
   }, [staff, refreshKey]);
 
   return staff ? summary : null;

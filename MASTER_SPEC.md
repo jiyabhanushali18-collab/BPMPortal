@@ -377,6 +377,13 @@ Staff talk about a case in a **discussion thread on each application**. It is no
 - **R61 [PROPOSED]** When an application is closed (paid, not approved or withdrawn) the thread stays readable but nobody can add to it. Mandal to confirm.
 - R25 applies: staff never see or write in the thread of an application from their own household. Posting is recorded in the audit log without the text.
 
+### 7.2.2 Team chat [CONFIRMED by the owner, details decided by the builder]
+A place where all staff (Verifier, Committee, Trustee and Administrator) talk to each other about the work in general. The case thread (§7.2.1) stays for talk about one application.
+- **R62 [CONFIRMED]** There is one **Team** chat for all staff, in its own **Team** tab. It has a list of the team: name, role and designation (set by an Administrator). The list never shows personal phone, email, address or photo. Families never see the chat or the list.
+- **R63 [CONFIRMED]** A message can **mention** colleagues (`@Name`). A mentioned person sees a highlighted message and a badge on the Team tab. Only staff can be mentioned.
+- **R64 [CONFIRMED]** A message can point to an application (`#APP-26-0008`). Only the applicant's name and the stage are shown, and only to a staff member who may open that application (never their own household's). Opening it follows the normal rules. Do not paste family details into the chat.
+- **R65 [PROPOSED]** All staff including the Administrator can write. There are no private one-to-one messages yet, so everything stays on the record. Messages are plain text up to 1,000 characters, no attachments, cannot be edited or deleted, and are kept. The same income warning as R60 is shown. Posting is recorded in the audit log without the text. Mandal to confirm, especially private messages and how long messages are kept.
+
 ### 7.3 Conflict of interest
 - **R25 [PROPOSED]** No staff member can act on an application from their own household. Such applications are hidden from their queue, and the action is blocked on the server.
 
@@ -774,6 +781,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **v0.4** (2026-10-30):
+- Added the staff Team chat with mentions, a team list and case links (§7.2.2, R62–R65).
 - Added the staff discussion on each application (§7.2.1, R57–R61). The Verifier now reads the whole thread, so "committee discussion" was removed from the list of what the Verifier does not see.
 
 **v0.3** (2026-10-28):

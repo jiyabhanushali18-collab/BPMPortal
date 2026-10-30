@@ -30,7 +30,7 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
     { id: 'home',         label: 'Dashboard' },
     { id: 'family',       label: 'Family Hub' },
     { id: 'applications', label: 'Applications' },
-    ...(isStaffRole(user?.Role) ? [{ id: 'review', label: 'Review' }] : []),
+    ...(isStaffRole(user?.Role) ? [{ id: 'review', label: 'Review' }, { id: 'team', label: 'Team' }] : []),
     ...(user?.Role === 'Trustee' || user?.Role === 'Admin' ? [{ id: 'overview', label: 'Overview' }] : []),
     ...(user?.Role === 'Admin' ? [{ id: 'admin', label: 'Admin' }] : []),
   ];
@@ -95,6 +95,17 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
                       {waitingTotal}
                     </span>
                     <span className="sr-only"> ({waitingTotal} waiting for you)</span>
+                  </>
+                )}
+                {item.id === 'team' && activeTab !== 'team' && summary?.chatUnread > 0 && (
+                  <>
+                    <span
+                      className="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-ink-accent-400 px-1.5 py-0.5 text-xs font-semibold text-ink-950 tabular-nums"
+                      aria-hidden="true"
+                    >
+                      {summary.chatUnread}
+                    </span>
+                    <span className="sr-only"> ({summary.chatUnread} unread{summary.chatMentions > 0 ? `, ${summary.chatMentions} mention you` : ''})</span>
                   </>
                 )}
               </a>

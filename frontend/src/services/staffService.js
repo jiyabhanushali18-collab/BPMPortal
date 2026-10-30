@@ -55,6 +55,22 @@ export async function sendNote(appId, body) {
   return apiRequest(`/api/officer/applications/${appId}/notes`, { method: 'POST', body: JSON.stringify(body) });
 }
 
+// The team chat for all staff: the people in it, the messages, and sending one
+export async function fetchTeam() {
+  const data = await apiRequest('/api/officer/team');
+  return data.team || [];
+}
+
+// Reading the chat marks it as read for the signed-in staff member
+export async function fetchChat() {
+  return apiRequest('/api/officer/chat');
+}
+
+// body: { text, mentions } — mentions are the MemberIDs of the staff mentioned with @
+export async function sendChat(body) {
+  return apiRequest('/api/officer/chat', { method: 'POST', body: JSON.stringify(body) });
+}
+
 // action: 'approve', 'return' or 'reject'
 export async function reviewApplication(appId, body) {
   return apiRequest(`/api/officer/applications/${appId}/review`, { method: 'POST', body: JSON.stringify(body) });
