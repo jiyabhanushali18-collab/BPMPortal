@@ -38,14 +38,14 @@ export function OverviewPage() {
   return (
     <div className="w-full animate-fade-in">
       <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
           <p className="text-sm font-medium text-brand-300">{ROLE_LABELS[user?.Role]}</p>
           <h2 className="mt-1 text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">Overview</h2>
           <p className="mt-2 text-sm text-slate-400 max-w-xl">Totals for the community, the applications and the money.</p>
         </div>
       </section>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
         {error && <Alert type="error">{error}</Alert>}
         {!data && !error && (
           <div className="py-16 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>

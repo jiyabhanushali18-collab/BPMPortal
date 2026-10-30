@@ -64,7 +64,7 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
     <div className="w-full animate-fade-in">
       {/* Greeting */}
       <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div>
             {/* <h1> on the login page lives in Header; h2 is correct here */}
             <h2 className="text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">
@@ -82,7 +82,7 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
         </div>
       </section>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
         {/* For reviewers: what is waiting for them */}
         {summary && (
           <section

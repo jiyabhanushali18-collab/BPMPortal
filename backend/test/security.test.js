@@ -718,7 +718,7 @@ test('above the approval limit, the Trustee decides', async () => {
   settingsStore.approvalThreshold = 30000;
   const r = await review(4, 12, { action: 'approve', approvedAmount: 40000 });
   assert.equal(r.json.application.CurrentStep, 3);
-  const final = await review(5, 13, { action: 'approve' });
+  const final = await review(5, 13, { action: 'approve', approvedAmount: 40000 });
   assert.equal(final.json.application.Status, 'Approved');
   assert.equal(final.json.application.CurrentStep, 4);
 });
@@ -1603,3 +1603,57 @@ test('the overview gives totals only: people from accepted households, applicati
   for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(user) })).status, 403);
   assert.equal((await call('GET', '/api/officer/overview')).status, 401);
 });
+
+// ── The amount is decided, not assumed; and the committee can see how the policy amount was worked out ──
+
+test('whoever sets the amount has to enter it: nothing is filled in on their behalf', async () => {
+  for (const missing of [undefined, null, '']) {
+    const r = await review(4, 12, { action: 'approve', approvedAmount: missing });
+    assert.equal(r.status, 400);
+    assert.match(r.json.message, /amount/i);
+  }
+  assert.equal(allApps.find((a) => a.AppID === 12).CurrentStep, 2); // nothing moved
+  assert.equal((await review(5, 13, { action: 'approve' })).status, 400); // the Trustee as well
+  assert.equal(allApps.find((a) => a.AppID === 13).CurrentStep, 3);
+  assert.equal((await review(4, 12, { action: 'approve', approvedAmount: 40000 })).status, 200);
+});
+
+test('the committee sees how the policy amount was worked out; the Verifier does not see the policy amount or the working', async () => {
+  allApps.find((a) => a.AppID === 12).Details.result = {
+    documents: [], eligible: true, eligibleAmount: 31500, isSpecialCase: false,
+    totalExpenses: 60000, otherScholarship: 10000, parentContrib: 15000, netExpenses: 35000,
+    effectiveMaxGrant: 30000, baseGrant: 30000, requestedAmount: 40000, hostelAmount: 1500, hostelMonths: 1,
+    info: ['Std 9–12: Base max ₹30,000/AY.', '📊 Calculation: min(35000, 30000, 40000) = 30000 + hostel 1500'],
+  };
+  const committee = await call('GET', '/api/officer/applications/12', { headers: asUser(4) });
+  const how = committee.json.application.Eligibility.Calculation;
+  assert.equal(how.netExpenses, 35000);
+  assert.equal(how.policyLimit, 30000);
+  assert.equal(how.requested, 40000);
+  assert.equal(how.lowest, 30000); // the lowest of what needs covering, the policy limit and what was asked
+  assert.equal(how.hostelAmount, 1500);
+  assert.equal(how.eligibleAmount, 31500);
+  assert.deepEqual(how.notes, ['Std 9–12: Base max ₹30,000/AY.']); // the rules in words, without the arithmetic line
+  assert.equal(JSON.stringify(committee.json).includes('fatherMonthlyIncome'), false); // never the family's income
+
+  const verifier = await call('GET', '/api/officer/applications/12', { headers: asUser(3) });
+  assert.equal(verifier.json.application.Eligibility, undefined);
+  assert.equal(JSON.stringify(verifier.json).includes('31500'), false);
+});
+
+test('the working shown to the committee never contains the family\'s income, even where the policy wording does', async () => {
+  allApps.find((a) => a.AppID === 12).Details.result = {
+    documents: [], eligible: false, eligibleAmount: 0, isSpecialCase: true,
+    errors: ['Rule 15: Annual income ₹24,00,000 > ₹20L. Not eligible for scholarship.'],
+    info: ['✅ Rule 14: Special case — income ₹35,000/mo, no property. Enhanced limits may apply.', 'Std 1–8: Max ₹20,000/AY.'],
+  };
+  for (const user of [4, 5, 6]) {
+    const r = await call('GET', '/api/officer/applications/12', { headers: asUser(user) });
+    const text = JSON.stringify(r.json);
+    assert.equal(text.includes('24,00,000'), false, `user ${user}`);
+    assert.equal(text.includes('35,000/mo'), false, `user ${user}`);
+    assert.match(r.json.application.Eligibility.errors[0], /Rule 15/); // the rule is still named
+    assert.ok(r.json.application.Eligibility.Calculation.notes.some((n) => /^Rule 14/.test(n)));
+  }
+});
+

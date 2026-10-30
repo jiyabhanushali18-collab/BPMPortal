@@ -28,6 +28,42 @@ function afterApproval(app, amount, threshold) {
   return null; // step 4 ends with a payment, not an approval
 }
 
+// The policy's own wording can contain the family's income (Rule 14 and Rule 15). Those who decide the amount are told the
+// rule that applied, never the figure (spec section 7.1.1).
+function withoutIncome(line) {
+  if (/^Rule 14/.test(line)) return 'Rule 14: Special case. A lower-income family with no property, so higher limits may apply.';
+  if (/^Rule 15/.test(line)) return 'Rule 15: The family’s annual income is above ₹20 lakh, so it is not eligible for a scholarship.';
+  return /income\s*₹/i.test(line) ? '' : line;
+}
+
+// How the policy amount was worked out, step by step, for the people who decide the amount (never the family's income).
+// The amount is the lowest of what still needs covering, the policy limit and what was asked, plus any hostel allowance,
+// and never more than was asked.
+function explainAmount(result, asked) {
+  const requested = Number(result.requestedAmount) || Number(asked) || 0;
+  const net = Number(result.netExpenses) || 0;
+  const limit = result.loanOnly ? Number(result.loanMax) || 0 : Number(result.effectiveMaxGrant) || 0;
+  const candidates = result.loanOnly ? [limit] : [net, limit].filter((v) => v > 0);
+  if (requested > 0) candidates.push(requested);
+  const lowest = candidates.filter((v) => v > 0).length > 0 ? Math.min(...candidates.filter((v) => v > 0)) : 0;
+  return {
+    totalExpenses: Number(result.totalExpenses) || 0,
+    otherScholarship: Number(result.otherScholarship) || 0,
+    parentContrib: Number(result.parentContrib) || 0,
+    netExpenses: net,
+    policyLimit: limit,
+    specialLimit: !!result.specialGrant,
+    loanOnly: !!result.loanOnly,
+    hostelAmount: Number(result.hostelAmount) || 0,
+    hostelMonths: Number(result.hostelMonths) || 0,
+    requested,
+    lowest,
+    eligibleAmount: Number(result.eligibleAmount) || 0,
+    // The rules that applied, in words (the arithmetic is shown above, so that line is left out)
+    notes: (result.info || []).filter((line) => !/Calculation:/.test(line)).map((line) => withoutIncome(line.replace(/^[^\p{L}\p{N}]+/u, ''))).filter(Boolean),
+  };
+}
+
 // What each role may see about an application (spec §7.1.1: show less by default)
 function viewFor(role, app) {
   const result = app.Details?.result || {};
@@ -58,8 +94,9 @@ function viewFor(role, app) {
       eligibleAmount: result.eligibleAmount,
       specialCase: result.isSpecialCase,
       loanOnly: result.loanOnly,
-      errors: result.errors || [],
-      warnings: result.warnings || [],
+      errors: (result.errors || []).map(withoutIncome).filter(Boolean),
+      warnings: (result.warnings || []).map(withoutIncome).filter(Boolean),
+      Calculation: explainAmount(result, app.AmountRequested),
     },
     Costs: {
       totalExpenses: answers.totalExpenses,

@@ -33,7 +33,7 @@ const splitDate = (value) => {
 
 // Day, month and year as three plain boxes. `value` and `onChange` use "YYYY-MM-DD"; while only some boxes are
 // filled in, the value is still half-written (for example "2009--15") so the page can ask for the rest.
-export function DateInput({ id, value, onChange, error, describedBy }) {
+export function DateInput({ id, value, onChange, error, describedBy, compact = false }) {
   const [parts, setParts] = useState(() => splitDate(value));
 
   const update = (next) => {
@@ -53,7 +53,7 @@ export function DateInput({ id, value, onChange, error, describedBy }) {
       </SelectBox>
       <SelectBox aria-label="Month" aria-invalid={invalid} value={parts.m ? String(+parts.m) : ''} onChange={(e) => update({ ...parts, m: e.target.value ? pad(e.target.value) : '' })} className={cls}>
         <option value="">Month</option>
-        {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+        {MONTHS.map((name, i) => <option key={name} value={i + 1}>{compact ? name.slice(0, 3) : name}</option>)}
       </SelectBox>
       <input
         aria-label="Year"

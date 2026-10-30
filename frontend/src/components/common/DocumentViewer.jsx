@@ -46,7 +46,7 @@ export function DocumentViewer({ title, url, type, loading, error, onClose }) {
       className="fixed inset-0 z-50 flex bg-black/70 sm:p-6 animate-fade-in"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="flex flex-col flex-1 min-h-0 w-full max-w-5xl mx-auto sm:rounded-xl glass-panel overflow-hidden shadow-raised">
+      <div className="flex flex-col flex-1 min-h-0 w-full max-w-6xl mx-auto sm:rounded-xl glass-panel overflow-hidden shadow-raised">
         <header className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-800">
           <h2 className="min-w-0 truncate text-sm sm:text-base font-semibold text-white">{title}</h2>
           <div className="flex items-center gap-1 flex-shrink-0">

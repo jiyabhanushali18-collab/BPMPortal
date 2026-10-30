@@ -251,7 +251,7 @@ function checkPolicy(raw) {
     return {
       success: true,
       eligible: errors.length === 0,
-      loanOnly, isSpecialCase, isAtkt,
+      loanOnly, loanMax, isSpecialCase, isAtkt,
       baseGrant,
       specialGrant: specialGrant > 0 ? specialGrant : null,
       eligibleAmount,

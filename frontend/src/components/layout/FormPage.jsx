@@ -2,12 +2,12 @@
 
 import { ArrowLeft } from 'lucide-react';
 
-export function FormPage({ backLabel, onBack, title, subtitle, headerExtra, aside, actions, children }) {
+export function FormPage({ backLabel, onBack, title, subtitle, headerExtra, aside, wide = false, actions, children }) {
   return (
     <div className="w-full animate-fade-in">
       {/* Header band, same style as the other pages */}
       <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-6">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-6">
           <button
             type="button"
             onClick={onBack}
@@ -24,8 +24,8 @@ export function FormPage({ backLabel, onBack, title, subtitle, headerExtra, asid
 
       {/* Content */}
       <div
-        className={`max-w-5xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 gap-8 items-start ${
-          aside ? 'lg:grid-cols-[minmax(0,1fr)_19rem]' : 'lg:grid-cols-[minmax(0,42rem)]'
+        className={`max-w-6xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 gap-8 items-start ${
+          aside ? 'lg:grid-cols-[minmax(0,1fr)_19rem]' : wide ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,42rem)]'
         }`}
       >
         <div className="min-w-0 flex flex-col gap-6">{children}</div>
@@ -35,7 +35,7 @@ export function FormPage({ backLabel, onBack, title, subtitle, headerExtra, asid
       {/* Action bar stays in view while the page scrolls */}
       {actions && (
         <div className="sticky bottom-0 z-20 border-t border-slate-800 bg-slate-950/95 backdrop-blur">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
             {actions}
           </div>
         </div>

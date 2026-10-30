@@ -5,8 +5,10 @@ import { recordPayment } from '../../services/staffService';
 import { SelectBox, DateInput, MoneyInput } from '../common/FormControls';
 import { Button } from '../common/Button';
 import { Alert } from '../common/Alert';
+import { Badge } from '../common/Badge';
 import { fieldCls, errorCls, labelCls, isRealDate } from '../../utils/formFields';
 import { formatAmount, formatDate } from '../../utils/applications';
+import { CheckCircle2 } from 'lucide-react';
 
 const METHODS = ['Bank transfer', 'Cheque'];
 
@@ -15,11 +17,22 @@ function todayText() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+function Row({ label, value, strong }) {
+  return (
+    <div className="py-2 flex items-baseline justify-between gap-4">
+      <dt className={strong ? 'text-sm font-medium text-white' : 'text-sm text-slate-300'}>{label}</dt>
+      <dd className={`tabular-nums ${strong ? 'text-lg font-semibold text-white' : 'text-sm text-slate-100'}`}>{value}</dd>
+    </div>
+  );
+}
+
 export function PaymentPanel({ app, payments, canPay, onRecorded }) {
   const approved = Number(app.ApprovedAmount) || 0;
   const paid = Number(app.PaidAmount) || 0;
   const remaining = Math.max(0, approved - paid);
+  const percent = approved > 0 ? Math.min(100, Math.round((paid / approved) * 100)) : 0;
   const isLoan = app.Category === 'Education Loan';
+  const settled = remaining === 0 && paid > 0;
 
   const [form, setForm] = useState({ amount: String(remaining || ''), paidOn: todayText(), method: '', reference: '', paidTo: '' });
   const [errors, setErrors] = useState({});
@@ -59,34 +72,64 @@ export function PaymentPanel({ app, payments, canPay, onRecorded }) {
     }
   };
 
+  const action = canPay && !isLoan && remaining > 0;
+
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Payment</h3>
-      <dl className="mt-3 grid grid-cols-3 gap-x-4 text-sm">
-        <div><dt className="text-xs text-slate-500">Approved</dt><dd className="text-slate-100 tabular-nums">{formatAmount(approved)}</dd></div>
-        <div><dt className="text-xs text-slate-500">Paid so far</dt><dd className="text-slate-100 tabular-nums">{formatAmount(paid) || '₹0'}</dd></div>
-        <div><dt className="text-xs text-slate-500">Still to pay</dt><dd className="text-white font-medium tabular-nums">{formatAmount(remaining) || '₹0'}</dd></div>
+    <section
+      className={`rounded-xl p-5 sm:p-6 ${action ? 'border border-brand-900 bg-brand-950/40' : 'glass-panel'}`}
+      aria-label="Payment"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-base font-semibold text-white">Payment</h3>
+        {settled ? <Badge variant="success" size="sm">Paid in full</Badge> : paid > 0 ? <Badge variant="warning" size="sm">Part paid</Badge> : <Badge variant="brand" size="sm">Waiting for payment</Badge>}
+      </div>
+
+      <dl className="mt-3 divide-y divide-slate-800/80">
+        <Row label="Approved" value={formatAmount(approved) || '₹0'} />
+        <Row label="Paid so far" value={formatAmount(paid) || '₹0'} />
+        <Row label="Still to pay" value={formatAmount(remaining) || '₹0'} strong />
       </dl>
+      {approved > 0 && (
+        <div
+          className="mt-2 h-2 rounded-full bg-slate-800 overflow-hidden"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-label="Share of the approved amount that has been paid"
+        >
+          <div className="h-full bg-success-500 transition-all" style={{ width: `${percent}%` }} />
+        </div>
+      )}
 
       {payments.length > 0 && (
-        <ul className="mt-4 pt-4 border-t border-slate-800 divide-y divide-slate-800 text-sm">
-          {payments.map((p) => (
-            <li key={p.PaymentID} className="py-2.5 first:pt-0 last:pb-0 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-              <span className="font-medium text-white tabular-nums">{formatAmount(p.Amount)}</span>
-              <span className="text-slate-300">{formatDate(p.PaidOn)} · {p.Method} · paid to {p.PaidTo}</span>
-              <span className="basis-full text-xs text-slate-500">Reference {p.Reference} · recorded by {p.RecordedByName}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="mt-5">
+          <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">Payments made</h4>
+          <ul className="mt-2 flex flex-col gap-2">
+            {payments.map((p) => (
+              <li key={p.PaymentID} className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-1.5 font-medium text-white tabular-nums">
+                    <CheckCircle2 className="w-4 h-4 text-success-400" aria-hidden="true" />
+                    {formatAmount(p.Amount)}
+                  </span>
+                  <span className="text-xs text-slate-400">{formatDate(p.PaidOn)}</span>
+                </div>
+                <p className="mt-1 text-slate-300">{p.Method} · paid to {p.PaidTo}</p>
+                <p className="text-xs text-slate-500">Ref. {p.Reference} · recorded by {p.RecordedByName}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {canPay && isLoan && (
-        <div className="mt-4"><Alert type="info">Loan payments wait for the loan offer step, which is not built yet.</Alert></div>
+        <div className="mt-5"><Alert type="info">Loan payments wait for the loan offer step, which is not built yet.</Alert></div>
       )}
 
-      {canPay && !isLoan && remaining > 0 && (
-        <form onSubmit={submit} noValidate className="mt-4 pt-4 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
-          <h4 className="sm:col-span-2 text-sm font-medium text-slate-200">Record a payment</h4>
+      {action && (
+        <form onSubmit={submit} noValidate className="mt-5 pt-5 border-t border-slate-800 flex flex-col gap-4">
+          <h4 className="text-sm font-medium text-slate-200">Record a payment</h4>
           <div>
             <label htmlFor="pay-amount" className={labelCls}>Amount paid</label>
             <MoneyInput id="pay-amount" value={form.amount} error={errors.amount} onChange={(v) => set('amount', v)} />
@@ -94,9 +137,9 @@ export function PaymentPanel({ app, payments, canPay, onRecorded }) {
               <p className="mt-1.5 text-xs text-slate-400">Part of the amount is fine. You can record the rest later.</p>
             )}
           </div>
-          <div className="sm:max-w-sm">
+          <div>
             <span id="pay-paidOn-label" className={labelCls}>Date paid</span>
-            <DateInput id="pay-paidOn" value={form.paidOn} error={errors.paidOn} onChange={(v) => set('paidOn', v)} />
+            <DateInput compact id="pay-paidOn" value={form.paidOn} error={errors.paidOn} onChange={(v) => set('paidOn', v)} />
             {errors.paidOn && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.paidOn}</p>}
           </div>
           <div>
@@ -112,17 +155,15 @@ export function PaymentPanel({ app, payments, canPay, onRecorded }) {
             <input id="pay-reference" type="text" maxLength={60} value={form.reference} aria-invalid={Boolean(errors.reference)} onChange={(e) => set('reference', e.target.value)} className={`${fieldCls}${errors.reference ? errorCls : ''}`} />
             {errors.reference && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.reference}</p>}
           </div>
-          <div className="sm:col-span-2">
+          <div>
             <label htmlFor="pay-paidTo" className={labelCls}>Paid to</label>
             <input id="pay-paidTo" type="text" maxLength={100} value={form.paidTo} aria-invalid={Boolean(errors.paidTo)} onChange={(e) => set('paidTo', e.target.value)} className={`${fieldCls}${errors.paidTo ? errorCls : ''}`} />
             {errors.paidTo ? <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.paidTo}</p> : (
               <p className="mt-1.5 text-xs text-slate-400">The name of whoever received the money, as on the transfer or cheque.</p>
             )}
           </div>
-          {error && <p role="alert" className="sm:col-span-2 text-sm text-danger-400">{error}</p>}
-          <div className="sm:col-span-2">
-            <Button type="submit" variant="primary" isLoading={busy}>Record payment</Button>
-          </div>
+          {error && <p role="alert" className="text-sm text-danger-400">{error}</p>}
+          <Button type="submit" variant="primary" isLoading={busy}>Record payment</Button>
         </form>
       )}
     </section>

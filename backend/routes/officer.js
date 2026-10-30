@@ -224,7 +224,11 @@ router.post('/applications/:id/review', async (req, res) => {
       }
       let amount = app.ApprovedAmount || app.AmountRequested;
       if (step === 2 || step === 3) {
-        amount = approvedAmount === undefined || approvedAmount === '' ? amount : Number(approvedAmount);
+        // Nothing is assumed: whoever decides the amount has to say what it is
+        if (approvedAmount === undefined || approvedAmount === null || approvedAmount === '') {
+          return res.status(400).json({ success: false, message: 'Please enter the amount you are approving.' });
+        }
+        amount = Number(approvedAmount);
         if (!(amount > 0) || amount > app.AmountRequested) {
           return res.status(400).json({ success: false, message: 'The amount must be more than 0 and no more than what was asked.' });
         }

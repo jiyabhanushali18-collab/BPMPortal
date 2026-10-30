@@ -33,7 +33,7 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
       className={`w-full bg-ink-700 dark:bg-ink-900 border-b border-ink-accent-500/60 ${className}`}
       aria-label="Primary navigation"
     >
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-auto sm:min-h-16 py-3 sm:py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-auto sm:min-h-16 py-3 sm:py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         {/* Brand */}
         <button
           onClick={() => onTabChange && onTabChange('home')}
@@ -68,7 +68,7 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
                 role="listitem"
                 onClick={() => onTabChange && onTabChange(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer
+                className={`px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer
                   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300
                   ${isActive
                     ? 'bg-on-brand/15 text-on-brand'
@@ -96,7 +96,7 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
         {user && (
           <div className="flex items-center gap-2 sm:gap-3 order-2 sm:order-3">
             {/* Staff have more tabs, so their name waits for a wider screen */}
-            <span className={`${navItems.length > 3 ? 'hidden xl:block' : 'hidden md:block'} text-sm font-medium text-ink-50 truncate max-w-[160px]`}>
+            <span className={`${navItems.length > 3 ? 'hidden 2xl:block' : 'hidden md:block'} text-sm font-medium text-ink-50 truncate max-w-[160px]`}>
               {user.Name || 'Member'}
             </span>
             {user.IsDemo && (
