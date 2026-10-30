@@ -61,7 +61,7 @@ function Details({ title, rows }) {
   );
 }
 
-export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onApply, onOpenApplication, onRemoved }) {
+export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenApplication, onRemoved }) {
   const [data, setData] = useState(null);
   const [head, setHead] = useState(null);
   const [error, setError] = useState(null);

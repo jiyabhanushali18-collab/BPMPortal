@@ -68,8 +68,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
     if (!notice) return undefined;
     setSuccessMsg(notice);
     onNoticeShown?.();
-    const timer = setTimeout(() => setSuccessMsg(null), 6000);
-    return () => clearTimeout(timer);
+    return undefined;
   }, [notice, onNoticeShown]);
 
   // Who the applications are for, so a family with several students can look at one
@@ -102,26 +101,12 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
             <h2 className="mt-1 text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">
               Applications
             </h2>
-            <p className="mt-2 text-sm text-slate-400 max-w-xl">
-              Interest-free education loans and merit scholarships under Policy 2023–24. Everyone in your family sees the same list.
-            </p>
-            {!isLoading && applications.length > 0 && (
-              <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                <div className="flex items-baseline gap-1.5">
-                  <dd className="font-semibold text-slate-100 tabular-nums">{counts.progress + counts.attention}</dd>
-                  <dt className="text-slate-400">in progress</dt>
-                </div>
-                <div className="flex items-baseline gap-1.5">
-                  <dd className="font-semibold text-slate-100 tabular-nums">{counts.approved}</dd>
-                  <dt className="text-slate-400">approved</dt>
-                </div>
-                {counts.attention > 0 && (
-                  <div className="flex items-baseline gap-1.5">
-                    <dd className="font-semibold text-warning-400 tabular-nums">{counts.attention}</dd>
-                    <dt className="text-slate-400">{counts.attention === 1 ? 'needs your attention' : 'need your attention'}</dt>
-                  </div>
-                )}
-              </dl>
+            <p className="mt-2 text-sm text-slate-300 max-w-xl">Everyone in your family sees the same list.</p>
+            {!isLoading && counts.attention > 0 && (
+              <p className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-warning-300">
+                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                {counts.attention === 1 ? '1 application needs your action' : `${counts.attention} applications need your action`}
+              </p>
             )}
           </div>
 
@@ -150,7 +135,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
                   type="button"
                   onClick={() => setFilter(f.id)}
                   aria-pressed={filter === f.id}
-                  className={`px-3 py-1.5 rounded-full text-sm border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
+                  className={`min-h-11 px-4 rounded-full text-sm border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
                     filter === f.id
                       ? 'bg-brand-600 border-brand-600 text-on-brand font-medium'
                       : 'border-slate-700 text-slate-300 hover:border-brand-500 hover:text-white'
@@ -167,7 +152,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
                   id="student-filter"
                   value={student}
                   onChange={(e) => setStudent(e.target.value)}
-                  className="h-9 px-3 rounded-lg bg-slate-900 border border-slate-700 text-sm text-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                  className="h-11 px-3 rounded-lg bg-slate-900 border border-slate-700 text-sm text-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
                 >
                   <option value="all">Everyone</option>
                   {students.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -178,10 +163,18 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
         )}
 
         {isLoading ? (
-          <div className="py-20 flex flex-col items-center justify-center gap-3">
+          <div className="py-20 flex flex-col items-center justify-center gap-3" role="status">
             <Spinner size="lg" className="text-brand-400" />
             <p className="text-sm text-slate-400">Loading your applications…</p>
           </div>
+        ) : applications.length === 0 && error ? (
+          // The list did not load, so do not say there are none. The message above has Try again.
+          <Card glass className="rounded-xl py-10 px-6 text-center">
+            <CardBody className="max-w-md mx-auto flex flex-col items-center gap-3">
+              <p className="text-sm text-slate-300">We could not load your applications. They have not been lost.</p>
+              <Button variant="secondary" size="sm" onClick={loadApplications}>Try again</Button>
+            </CardBody>
+          </Card>
         ) : applications.length === 0 ? (
           <Card glass className="rounded-xl py-14 px-6 text-center">
             <CardBody className="max-w-md mx-auto flex flex-col items-center gap-4">

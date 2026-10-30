@@ -1,6 +1,6 @@
 // src/utils/applications.js — Application status helpers
 
-export const WORKFLOW_STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
+export const WORKFLOW_STEPS = ['Papers checked', 'Committee decides', 'Final approval', 'Money sent'];
 
 const STEP_MESSAGES = [
   'Documents are being checked',
@@ -21,7 +21,7 @@ export function normalizeStatus(status) {
 }
 
 export function statusVariant(status) {
-  return { paid: 'success', approved: 'success', rejected: 'danger', withdrawn: 'default', returned: 'warning', review: 'warning', submitted: 'brand' }[normalizeStatus(status)];
+  return { paid: 'success', approved: 'success', rejected: 'danger', withdrawn: 'default', returned: 'warning', review: 'info', submitted: 'brand' }[normalizeStatus(status)];
 }
 
 export function statusLabel(status) {
@@ -41,7 +41,7 @@ export function progressMessage(app) {
       ? `Approved. ${formatAmount(app.PaidAmount)} of ${formatAmount(app.ApprovedAmount)} has been paid so far.`
       : 'Approved. Payment is being arranged.';
   }
-  if (status === 'rejected') return 'Not approved';
+  if (status === 'rejected') return 'Not approved. If you have questions, please contact the office.';
   if (status === 'withdrawn') return 'You withdrew this application.';
   if (status === 'returned') return 'Sent back by the office. Please fix what it asks.';
   return STEP_MESSAGES[currentStepOf(app) - 1];
