@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, Payment, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
+const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
 const app = require('../server');
 
 const MEMBERS = [
@@ -27,7 +27,7 @@ const MEMBERS = [
   { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 
-let paymentStore, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
+let paymentStore, noteStore, readStore, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
 const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
 
@@ -69,6 +69,24 @@ beforeEach(() => {
       if (inner) row[outer] = { ...row[outer], [inner]: value }; else row[key] = value;
     }
     households[q.FamilyID] = row;
+    return {};
+  });
+  noteStore = [];
+  readStore = [];
+  mock.method(StaffNote, 'create', async (doc) => { const row = { At: new Date(), ...doc }; noteStore.push(row); return row; });
+  mock.method(StaffNote, 'find', (q) => {
+    const rows = () => noteStore.filter((n) => (q.AppID?.$in ? q.AppID.$in.includes(n.AppID) : n.AppID === q.AppID));
+    return { sort: async () => rows().sort((a, b) => a.NoteID - b.NoteID), then: (ok, fail) => Promise.resolve(rows()).then(ok, fail) };
+  });
+  mock.method(StaffNote, 'updateMany', async (q, update) => {
+    noteStore.filter((n) => n.AppID === q.AppID && n.AskRole === q.AskRole && !n.AnsweredAt).forEach((n) => Object.assign(n, update.$set));
+    return {};
+  });
+  mock.method(NoteRead, 'findOne', async (q) => readStore.find((r) => r.MemberID === q.MemberID && r.AppID === q.AppID) || null);
+  mock.method(NoteRead, 'find', async (q) => readStore.filter((r) => r.MemberID === q.MemberID && q.AppID.$in.includes(r.AppID)));
+  mock.method(NoteRead, 'updateOne', async (q, update) => {
+    const row = readStore.find((r) => r.MemberID === q.MemberID && r.AppID === q.AppID);
+    if (row) Object.assign(row, update.$set); else readStore.push({ MemberID: q.MemberID, AppID: q.AppID, ...update.$set });
     return {};
   });
   paymentStore = [];
@@ -1741,4 +1759,115 @@ test('once approved, the family sees the approved figure and the amounts in its 
   const seen = (await call('GET', '/api/applications/14', { headers: asUser(2) })).json.application;
   assert.equal(seen.ApprovedAmount, 40000);
   assert.equal(seen.History[0].Amount, 40000);
+});
+
+// ── Staff discussion (spec R57–R61) ────────────────────────────
+const notesOf = (user, appId) => call('GET', `/api/officer/applications/${appId}/notes`, { headers: asUser(user) });
+const say = (user, appId, body) => call('POST', `/api/officer/applications/${appId}/notes`, { headers: asUser(user), body });
+const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test('the Verifier, Committee and Trustee all read and write one thread, and who wrote it comes from the sign-in', async () => {
+  const first = await say(3, 12, { text: 'Income certificate is faint but readable.', ByName: 'Someone Else', ByRole: 'Trustee', byMemberID: 5 });
+  assert.equal(first.status, 200);
+  assert.equal((await say(4, 12, { text: 'Seen it, fine by me.' })).status, 200);
+  for (const user of [3, 4, 5, 6]) {
+    const { status, json } = await notesOf(user, 12);
+    assert.equal(status, 200);
+    assert.deepEqual(json.notes.map((n) => [n.ByName, n.ByRole]), [['Vera Verifier', 'Verifier'], ['Carl Committee', 'Committee']]);
+  }
+  assert.equal((await notesOf(3, 12)).json.notes[0].Mine, true);
+  assert.equal((await notesOf(4, 12)).json.notes[0].Mine, false);
+});
+
+test("a family never reaches the staff discussion, and staff never reach their own household's", async () => {
+  for (const user of [1, 2]) {
+    assert.equal((await notesOf(user, 12)).status, 403);
+    assert.equal((await say(user, 12, { text: 'hello' })).status, 403);
+  }
+  assert.equal((await call('GET', '/api/officer/applications/12/notes')).status, 401);
+  // application 6 belongs to the Verifier's own household
+  assert.equal((await notesOf(3, 6)).status, 404);
+  assert.equal((await say(3, 6, { text: 'hello' })).status, 404);
+  assert.equal(noteStore.length, 0);
+});
+
+test('nothing from the staff discussion is in what the family is sent', async () => {
+  await say(3, 5, { text: 'secret staff remark about this family' });
+  const own = await call('GET', '/api/applications/5', { headers: asUser(2) });
+  assert.equal(own.status, 200);
+  assert.ok(!JSON.stringify(own.json).includes('secret staff remark'));
+  const list = await call('GET', '/api/applications', { headers: asUser(2) });
+  assert.ok(!JSON.stringify(list.json).includes('secret staff remark'));
+});
+
+test('the Administrator can read the discussion but not write in it', async () => {
+  assert.equal((await say(6, 12, { text: 'hello' })).status, 403);
+  await say(4, 12, { text: 'hello' });
+  const { json } = await notesOf(6, 12);
+  assert.equal(json.notes.length, 1);
+  assert.equal(json.canWrite, false);
+  assert.equal((await notesOf(4, 12)).json.canWrite, true);
+});
+
+test('a message needs text, has a length limit, and can only ask another staff role', async () => {
+  assert.equal((await say(4, 12, { text: '   ' })).status, 400);
+  assert.equal((await say(4, 12, {})).status, 400);
+  assert.equal((await say(4, 12, { text: 'x'.repeat(1001) })).status, 400);
+  assert.equal((await say(4, 12, { text: 'x'.repeat(1000) })).status, 200);
+  assert.equal((await say(4, 12, { text: 'hi', askRole: 'Committee' })).status, 400);
+  assert.equal((await say(4, 12, { text: 'hi', askRole: 'Admin' })).status, 400);
+  assert.equal((await say(4, 12, { text: 'hi', askRole: 'Member' })).status, 400);
+  assert.equal((await say(4, 12, { text: 'hi', askRole: 'Trustee' })).status, 200);
+  assert.equal((await call('GET', '/api/officer/applications/abc/notes', { headers: asUser(4) })).status, 400);
+});
+
+test('a question waits for the role it was asked of until someone of that role writes', async () => {
+  const queueNotes = async (user, appId) => (await call('GET', '/api/officer/queue', { headers: asUser(user) })).json.applications.find((a) => a.AppID === appId)?.Notes;
+  await say(3, 12, { text: 'Please look at the income figure again.', askRole: 'Committee' });
+  assert.deepEqual(await queueNotes(4, 12), { total: 1, unread: 1, waiting: 1 });
+  // the Trustee is not the one asked, and the writer never waits on their own question
+  assert.equal((await notesOf(5, 12)).json.notes.length, 1);
+  assert.equal((await notesOf(3, 12)).json.notes[0].AnsweredAt, null);
+  await pause();
+  assert.equal((await say(4, 12, { text: 'Checked, it is fine.' })).status, 200);
+  const { json } = await notesOf(3, 12);
+  assert.ok(json.notes[0].AnsweredAt);
+  assert.equal(json.notes[0].AnsweredByName, 'Carl Committee');
+  assert.equal((await queueNotes(4, 12)).waiting, 0);
+});
+
+test('opening the thread clears the unread count, and your own messages are never unread for you', async () => {
+  const unread = async (user) => (await call('GET', '/api/officer/queue', { headers: asUser(user) })).json.applications.find((a) => a.AppID === 12).Notes.unread;
+  await say(3, 12, { text: 'one' });
+  await say(5, 12, { text: 'two' });
+  await pause();
+  assert.equal(await unread(4), 2);
+  assert.equal(await unread(6), 2);
+  await notesOf(4, 12);
+  assert.equal(await unread(4), 0);
+  assert.equal(await unread(6), 2);
+  await say(4, 12, { text: 'three' });
+  assert.equal(await unread(4), 0);
+  await pause();
+  await say(5, 12, { text: 'four' });
+  await pause();
+  assert.equal(await unread(4), 1);
+});
+
+test('a closed application keeps its discussion readable but takes no new messages', async () => {
+  await say(5, 14, { text: 'Paying this week.' });
+  allApps.find((a) => a.AppID === 14).Status = 'Paid';
+  const { json } = await notesOf(5, 14);
+  assert.equal(json.notes.length, 1);
+  assert.equal(json.closed, true);
+  assert.equal(json.canWrite, false);
+  assert.equal((await say(5, 14, { text: 'More' })).status, 409);
+});
+
+test('posting a message is recorded without its text', async () => {
+  await say(4, 12, { text: 'private remark', askRole: 'Trustee' });
+  const entry = auditStore.find((e) => e.Action === 'staff message');
+  assert.equal(entry.ByMemberID, 4);
+  assert.equal(entry.Detail.askRole, 'Trustee');
+  assert.ok(!JSON.stringify(entry).includes('private remark'));
 });

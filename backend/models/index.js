@@ -156,6 +156,29 @@ const PaymentSchema = new mongoose.Schema({
   RecordedAt: { type: Date, default: Date.now },
 });
 
+// ── Staff discussion (spec R57–R61) ────────────────────────────
+// One message in the staff thread of an application. Never shown to a family. Only ever added, never edited or deleted;
+// the only field that changes later is the answered marker.
+const StaffNoteSchema = new mongoose.Schema({
+  NoteID: { type: Number, unique: true },
+  AppID: { type: Number, required: true, index: true },
+  ByMemberID: { type: Number, required: true },
+  ByName: { type: String, default: '' },
+  ByRole: { type: String, required: true }, // the role when it was written
+  Text: { type: String, required: true },
+  AskRole: { type: String, default: '', enum: ['', 'Verifier', 'Committee', 'Trustee'] }, // the role asked to answer
+  AnsweredAt: { type: Date },
+  AnsweredByName: { type: String, default: '' },
+  At: { type: Date, default: Date.now },
+});
+// When each staff member last opened an application's thread, so unread messages can be counted
+const NoteReadSchema = new mongoose.Schema({
+  MemberID: { type: Number, required: true },
+  AppID: { type: Number, required: true },
+  ReadAt: { type: Date, default: Date.now },
+});
+NoteReadSchema.index({ MemberID: 1, AppID: 1 }, { unique: true });
+
 // ── Settings and audit log ─────────────────────────────────────
 // Settings the Administrator can change, for example the approval threshold
 const SettingSchema = new mongoose.Schema({
@@ -205,8 +228,12 @@ const WorkflowStep = mongoose.model('WorkflowStep', WorkflowStepSchema);
 const ApplicationDocument = mongoose.model('ApplicationDocument', ApplicationDocumentSchema);
 const Setting = mongoose.model('Setting', SettingSchema);
 const AuditLog = mongoose.model('AuditLog', AuditLogSchema);
+const StaffNote = mongoose.model('StaffNote', StaffNoteSchema);
+const NoteRead = mongoose.model('NoteRead', NoteReadSchema);
 
 module.exports = {
+  StaffNote,
+  NoteRead,
   Member,
   Household,
   Payment,

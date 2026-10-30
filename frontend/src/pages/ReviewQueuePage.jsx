@@ -13,7 +13,7 @@ import { fieldCls } from '../utils/formFields';
 import { formatAmount, formatDate } from '../utils/applications';
 import { documentState, filtersFor, sortsFor, sortApplications, timeAgo } from '../utils/queue';
 import { ROLE_LABELS, ROLE_JOBS } from '../utils/roles';
-import { Inbox, Clock, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, History } from 'lucide-react';
+import { Inbox, MessageSquare, Clock, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, History } from 'lucide-react';
 
 const SORT_KEY = 'ks_queue_sort';
 const readSort = () => { try { return localStorage.getItem(SORT_KEY) || 'oldest'; } catch { return 'oldest'; } };
@@ -112,6 +112,20 @@ function QueueCard({ app, role, onOpen }) {
                 {priority.label}
               </Badge>
               {app.Eligibility?.specialCase && <Badge variant="info" size="sm">Special case</Badge>}
+            </p>
+          )}
+
+          {app.Notes?.total > 0 && (
+            <p className="mt-3 flex flex-wrap items-center gap-2">
+              {app.Notes.waiting > 0 && (
+                <Badge variant="warning" size="sm"><MessageSquare className="w-3.5 h-3.5 mr-1" aria-hidden="true" />{app.Notes.waiting} waiting for your reply</Badge>
+              )}
+              {app.Notes.unread > 0 && (
+                <Badge variant="info" size="sm"><MessageSquare className="w-3.5 h-3.5 mr-1" aria-hidden="true" />{app.Notes.unread} new {app.Notes.unread === 1 ? 'message' : 'messages'}</Badge>
+              )}
+              {app.Notes.waiting === 0 && app.Notes.unread === 0 && (
+                <Badge variant="default" size="sm"><MessageSquare className="w-3.5 h-3.5 mr-1" aria-hidden="true" />{app.Notes.total} {app.Notes.total === 1 ? 'message' : 'messages'}</Badge>
+              )}
             </p>
           )}
 

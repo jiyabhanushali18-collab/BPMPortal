@@ -15,6 +15,7 @@ import { statusVariant, statusLabel, formatAmount, formatDate } from '../utils/a
 import { formatSize } from '../utils/files';
 import { ROLE_LABELS } from '../utils/roles';
 import { PaymentPanel } from '../components/review/PaymentPanel';
+import { StaffDiscussion } from '../components/review/StaffDiscussion';
 import { FileText, CheckCircle2, AlertCircle, AlertTriangle, CircleDashed, Hand, Eye, ChevronDown, Send, Undo2, XCircle, Banknote } from 'lucide-react';
 
 const fieldCls =
@@ -574,6 +575,8 @@ export function ReviewPage({ appId, onBack, onDone }) {
           )}
 
           {isVerifier && <Timeline history={history} />}
+
+          <StaffDiscussion appId={app.AppID} />
         </div>
 
         {/* What you do: pay, or decide. Beside the rest on a wide screen so it stays in view */}

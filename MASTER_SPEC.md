@@ -355,7 +355,7 @@ The table below is a **starting suggestion** for the Mandal to adjust:
 
 | Role | Sees on the card | Opens on request (logged) | Does not see |
 |---|---|---|---|
-| Verifier | Student, category, level, amount requested, date submitted, days waiting, document checklist, membership status | Uploaded documents (including Aadhaar and income certificate) | Committee discussion, bank details |
+| Verifier | Student, category, level, amount requested, date submitted, days waiting, document checklist, membership status | Uploaded documents (including Aadhaar and income certificate) | Bank details |
 | Committee | Student, course, institution, last result %, amount requested, eligibility result (limit, special case yes/no), verifier's note | Marksheets, fee documents, income certificate | Aadhaar numbers, bank details, blood group, medical insurance |
 | Trustee / Treasurer | **At approval:** student, category, amount requested and recommended, committee note, exception flag, budget remaining. **At payment:** payee name, approved amount, payment method, bank details, reference | The full application, read-only | At the payment stage: income, marks, notes, household details |
 
@@ -367,6 +367,15 @@ The table below is a **starting suggestion** for the Mandal to adjust:
 | Committee review | Set the amount, add notes, **approve** / **recommend to trustee** / **reject** / **return**. For a loan, approving **makes the offer** (R26) |
 | Final approval | **Approve** (may change the amount, with a reason) / **reject** / **return** |
 | Disbursement | Record the payment (date, amount, method, reference, paid to) |
+
+### 7.2.1 Staff discussion [CONFIRMED by the owner]
+Staff talk about a case in a **discussion thread on each application**. It is not a general chat room.
+- **R57 [CONFIRMED]** Anyone on the staff who may open an application (Verifier, Committee, Trustee) can read **all** of its messages and write in it, whatever stage it is at. The Administrator can read but not write. The thread is **never** shown to the family or to any other household.
+- **R58 [CONFIRMED]** A message can ask a role for an answer ("Needs an answer from the Committee"). It counts as waiting until someone of that role writes a message on the same application. The Review queue shows unread and waiting counts for each application.
+- **R59 [CONFIRMED]** Messages are plain text, up to 1,000 characters, no attachments. They cannot be edited or deleted. Each records who wrote it, their role at the time and when.
+- **R60 [CONFIRMED]** A warning above the box says: do not type the family's income here, because the Committee does not see it. This does not replace the written reason the family sees when an application is returned or not approved (R22).
+- **R61 [PROPOSED]** When an application is closed (paid, not approved or withdrawn) the thread stays readable but nobody can add to it. Mandal to confirm.
+- R25 applies: staff never see or write in the thread of an application from their own household. Posting is recorded in the audit log without the text.
 
 ### 7.3 Conflict of interest
 - **R25 [PROPOSED]** No staff member can act on an application from their own household. Such applications are hidden from their queue, and the action is blocked on the server.
@@ -763,6 +772,9 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**v0.4** (2026-10-30):
+- Added the staff discussion on each application (§7.2.1, R57–R61). The Verifier now reads the whole thread, so "committee discussion" was removed from the list of what the Verifier does not see.
 
 **v0.3** (2026-10-28):
 - Trustee and Treasurer merged into one role (§2.2).
