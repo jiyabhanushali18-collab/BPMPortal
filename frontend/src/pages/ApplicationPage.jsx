@@ -218,7 +218,6 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
     ['Course', app.CourseName],
     ['Academic year', app.AcademicYear],
     ['Filed on', formatDate(app.SubmittedDate)],
-    ['Amount requested', formatAmount(app.AmountRequested)],
     (status === 'approved' || status === 'paid') && app.ApprovedAmount ? ['Amount approved', formatAmount(app.ApprovedAmount)] : null,
     Number(app.PaidAmount) > 0 ? ['Paid so far', formatAmount(app.PaidAmount)] : null,
   ].filter(Boolean).filter(([, value]) => value);

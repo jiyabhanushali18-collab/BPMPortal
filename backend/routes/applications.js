@@ -43,10 +43,23 @@ function currentAcademicYear(now = new Date()) {
 // staff make when approving stay inside the office.
 const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
 const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn'];
+// The figure is the family's only once the application is approved. Until then they are not shown what has been approved
+// at any stage, or what the policy allows or how it was worked out (those are for the committee and the Trustee).
+const FIGURE_SHOWN = ['Approved', 'Paid'];
 function forFamily(app) {
+  const plain = typeof app.toObject === 'function' ? app.toObject() : app;
+  const decided = FIGURE_SHOWN.includes(plain.Status);
+  const result = plain.Details?.result || {};
   return {
-    ...app,
-    History: (app.History || []).map((h) => {
+    ...plain,
+    ApprovedAmount: decided ? plain.ApprovedAmount : 0,
+    // The answers (to correct them) and the document list stay; the policy result is cut down to what the family may know
+    Details: plain.Details && {
+      answers: plain.Details.answers,
+      handIn: plain.Details.handIn,
+      result: { documents: result.documents, documentItems: result.documentItems, eligible: result.eligible, loanOnly: result.loanOnly, errors: result.errors, warnings: result.warnings },
+    },
+    History: (plain.History || []).map((h) => {
       const family = h.ByRole === 'Family';
       return {
         At: h.At,
@@ -58,7 +71,7 @@ function forFamily(app) {
         Action: h.Action,
         From: h.From,
         To: h.To,
-        Amount: h.Amount,
+        Amount: decided ? h.Amount : undefined,
         Comment: REASON_ACTIONS.includes(h.Action) ? h.Comment : '',
       };
     }),
@@ -201,7 +214,7 @@ router.post('/submit', readSubmission, async (req, res) => {
       AppID: appId, StepNumber: i + 1, StepName: name, Status: i === 0 ? 'In Progress' : 'Pending',
     })));
 
-    res.json({ success: true, application: app, message: `Application ${appUid} submitted successfully!` });
+    res.json({ success: true, application: forFamily(app), message: `Application ${appUid} submitted successfully!` });
   } catch(e) {
     // Leave nothing half-made behind
     await Promise.all(savedKeys.map((key) => storage.remove(key).catch(() => {})));
@@ -243,7 +256,7 @@ router.post('/:id/resubmit', async (req, res) => {
     await WorkflowStep.updateMany({ AppID: appId, StepNumber: { $gt: 1 } }, { Status: 'Pending' });
     await WorkflowStep.updateOne({ AppID: appId, StepNumber: 1 }, { Status: 'In Progress', Comments: '' });
 
-    res.json({ success: true, application: app, message: 'Application sent in again.' });
+    res.json({ success: true, application: forFamily(app), message: 'Application sent in again.' });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
@@ -269,7 +282,7 @@ router.post('/:id/withdraw', async (req, res) => {
     await app.save();
     await WorkflowStep.updateOne({ AppID: appId, StepNumber: app.CurrentStep }, { Status: 'Withdrawn', Comments: reason });
 
-    res.json({ success: true, application: forFamily(app.toObject ? app.toObject() : app), message: 'Application withdrawn.' });
+    res.json({ success: true, application: forFamily(app), message: 'Application withdrawn.' });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
@@ -305,7 +318,7 @@ router.put('/:id/answers', async (req, res) => {
     app.UpdatedAt = new Date();
     await app.save();
 
-    res.json({ success: true, application: app, message: 'Your changes are saved.' });
+    res.json({ success: true, application: forFamily(app), message: 'Your changes are saved.' });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 

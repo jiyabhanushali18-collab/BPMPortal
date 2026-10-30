@@ -84,19 +84,13 @@ export function sortApplications(applications) {
   );
 }
 
-/** The amount to show: what was approved once it is approved (and what was asked, if that differs), otherwise what was asked. */
+/** The figure to show the family: only the approved amount, and only once the application is approved or paid. Nothing before that. */
 export function amountOf(app) {
-  const asked = formatAmount(app.AmountRequested);
   const status = normalizeStatus(app.Status);
   if ((status === 'approved' || status === 'paid') && Number(app.ApprovedAmount) > 0) {
-    const approved = formatAmount(app.ApprovedAmount);
-    const word = status === 'paid' ? 'paid' : 'approved';
-    return {
-      main: approved,
-      note: Number(app.ApprovedAmount) === Number(app.AmountRequested) ? word : `${word} of ${asked} asked`,
-    };
+    return { main: formatAmount(app.ApprovedAmount), note: status === 'paid' ? 'approved and paid' : 'approved' };
   }
-  return { main: asked, note: 'asked' };
+  return { main: null, note: '' };
 }
 
 /** Can the family still withdraw it? Only before a decision. */

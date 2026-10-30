@@ -155,8 +155,12 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
                       </p>
                     </div>
                     <div className="text-right flex-shrink-0 flex flex-col items-end gap-1.5">
-                      <span className="text-lg font-semibold text-white tabular-nums">{amountOf(latestApp).main}</span>
-                      <span className="-mt-1 text-xs text-slate-500">{amountOf(latestApp).note}</span>
+                      {amountOf(latestApp).main && (
+                        <>
+                          <span className="text-lg font-semibold text-white tabular-nums">{amountOf(latestApp).main}</span>
+                          <span className="-mt-1 text-xs text-slate-500">{amountOf(latestApp).note}</span>
+                        </>
+                      )}
                       <Badge variant={statusVariant(latestApp.Status)} size="sm">{statusLabel(latestApp.Status)}</Badge>
                     </div>
                   </div>

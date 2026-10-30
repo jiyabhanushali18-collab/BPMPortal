@@ -1712,3 +1712,33 @@ test('the queue shows how far each application has got, and where the signed-in 
   assert.equal(admin.CheckedByMe, false);
   assert.equal(admin.LastCheckedBy, 'Vera Verifier');
 });
+
+// ── The family sees a figure only once the application is approved ──
+
+test('until it is approved, the family is not shown what has been approved at any stage, or what the policy allows', async () => {
+  const app = allApps.find((a) => a.AppID === 5); // Bharat's application, with the committee
+  app.ApprovedAmount = 25000;
+  app.Details.result = { documents: ['Income Certificate'], documentItems: [], eligible: true, eligibleAmount: 31500, baseGrant: 30000, info: ['Std 9–12: Base max ₹30,000/AY.'] };
+  app.History = [
+    { At: new Date(), By: 'Carl Committee', ByMemberID: 4, ByRole: 'Committee', Stage: 'Committee review', Action: 'approved', Amount: 25000 },
+  ];
+  for (const get of [() => call('GET', '/api/applications/5', { headers: asUser(2) }).then((r) => r.json.application), () => call('GET', '/api/applications', { headers: asUser(2) }).then((r) => r.json.applications.find((a) => a.AppID === 5))]) {
+    const seen = await get();
+    assert.equal(seen.ApprovedAmount, 0);
+    assert.equal(seen.History[0].Amount, undefined);
+    assert.equal(seen.Details.result.eligibleAmount, undefined); // never the policy amount
+    assert.equal(seen.Details.result.baseGrant, undefined);
+    assert.equal(seen.Details.result.info, undefined);
+    assert.deepEqual(seen.Details.result.documents, ['Income Certificate']); // the document list stays
+  }
+  // the staff still see it
+  assert.equal((await call('GET', '/api/officer/applications/5', { headers: asUser(4) })).json.application.ApprovedAmount, 25000);
+});
+
+test('once approved, the family sees the approved figure and the amounts in its history', async () => {
+  const app = allApps.find((a) => a.AppID === 14); // approved for 40,000 at the final stage
+  app.History = [{ At: new Date(), By: 'Tara Trustee', ByMemberID: 5, ByRole: 'Trustee', Stage: 'Financial approval', Action: 'approved', Amount: 40000 }];
+  const seen = (await call('GET', '/api/applications/14', { headers: asUser(2) })).json.application;
+  assert.equal(seen.ApprovedAmount, 40000);
+  assert.equal(seen.History[0].Amount, 40000);
+});

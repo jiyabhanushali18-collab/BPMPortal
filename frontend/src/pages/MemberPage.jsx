@@ -7,7 +7,7 @@ import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { fetchMemberProfile, fetchFamilyMembers, deleteFamilyMember } from '../services/familyService';
-import { statusVariant, statusLabel, formatAmount, formatDate } from '../utils/applications';
+import { statusVariant, statusLabel, formatAmount, formatDate, amountOf } from '../utils/applications';
 import { isEarner } from '../utils/education';
 import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson } from '../utils/family';
 import { Pencil, GraduationCap, Trash2 } from 'lucide-react';
@@ -196,7 +196,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onApply
                   <p className="text-xs text-slate-500">{app.AppUID} · {formatDate(app.SubmittedDate)}</p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-sm font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</span>
+                  {amountOf(app).main && <span className="text-sm font-semibold text-white tabular-nums">{amountOf(app).main}</span>}
                   <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status)}</Badge>
                 </div>
               </li>
