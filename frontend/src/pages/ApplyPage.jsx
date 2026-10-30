@@ -824,7 +824,6 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                     </div>
                     {errors.ownsProperty && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.ownsProperty}</p>}
                   </div>
-                  <p className="sm:col-span-2 text-xs text-slate-400">These two questions decide if extra support is possible for lower-income families.</p>
                 </div>
               </>
             )}
