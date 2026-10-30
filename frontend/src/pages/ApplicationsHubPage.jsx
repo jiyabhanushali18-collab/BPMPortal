@@ -20,8 +20,23 @@ import {
   progressMessage,
   formatDate,
 } from '../utils/applications';
-import { FileText, Plus } from 'lucide-react';
+import { FileText, Plus, Clock, CheckCircle2, AlertTriangle, XCircle, MinusCircle } from 'lucide-react';
+import { getInitials } from '../utils/family';
+import { timeAgo } from '../utils/queue';
 import { SelectBox } from '../components/common/FormControls';
+
+const LOOK = {
+  submitted: { Icon: Clock, box: 'border-slate-800 bg-slate-950/40', tone: 'text-brand-300' },
+  review: { Icon: Clock, box: 'border-info-800 bg-info-950/40', tone: 'text-info-300' },
+  returned: { Icon: AlertTriangle, box: 'border-warning-800 bg-warning-950/40', tone: 'text-warning-300' },
+  rejected: { Icon: XCircle, box: 'border-danger-800 bg-danger-950/40', tone: 'text-danger-300' },
+  approved: { Icon: CheckCircle2, box: 'border-success-800 bg-success-950/40', tone: 'text-success-300' },
+  paid: { Icon: CheckCircle2, box: 'border-success-800 bg-success-950/40', tone: 'text-success-300' },
+  withdrawn: { Icon: MinusCircle, box: 'border-slate-800 bg-slate-950/40', tone: 'text-slate-400' },
+};
+
+// The reason the office gave, when it sent the application back or did not approve it
+const reasonOf = (app) => app.Remarks || [...(app.History || [])].reverse().find((h) => h.Comment)?.Comment || '';
 
 export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, onNoticeShown }) {
   const { user } = useAuth();
@@ -199,54 +214,81 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
             const filed = formatDate(app.SubmittedDate);
             const status = normalizeStatus(app.Status);
             const attention = status === 'returned';
+            const look = LOOK[status] || LOOK.submitted;
+            const reason = status === 'returned' || status === 'rejected' ? reasonOf(app) : '';
+            const updated = app.UpdatedAt && new Date(app.UpdatedAt) > new Date(app.SubmittedDate) ? timeAgo(app.UpdatedAt) : null;
             return (
               <article
                 key={app.AppID || app.AppUID}
-                className={`rounded-xl glass-panel ${attention ? 'border-warning-800/70' : ''}`}
+                className={`relative rounded-xl glass-panel ${attention ? 'ring-1 ring-warning-600' : ''} transition-colors hover:border-brand-700 focus-within:ring-2 focus-within:ring-brand-400`}
               >
                 <div className="px-5 sm:px-6 pt-5 pb-5 flex flex-col gap-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <h3 className="text-lg font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => onOpenApplication?.(app)}
-                          className="text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                        >
-                          {app.Category}{app.CourseName ? ` — ${app.CourseName}` : ''}
-                        </button>
-                      </h3>
-                      <p className="text-sm text-slate-400">
-                        For {app.ApplicantName}
-                        {app.InstitutionName && ` · ${app.InstitutionName}`}
-                      </p>
+                  <div className="flex flex-col-reverse items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span
+                        className="w-11 h-11 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-sm font-semibold"
+                        aria-hidden="true"
+                      >
+                        {getInitials(app.ApplicantName)}
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="text-lg font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => onOpenApplication?.(app)}
+                            className="text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl"
+                          >
+                            {app.Category} for {app.ApplicantName}
+                          </button>
+                        </h3>
+                        {(app.CourseName || app.InstitutionName) && (
+                          <p className="mt-0.5 text-sm text-slate-300">{[app.CourseName, app.InstitutionName].filter(Boolean).join(' · ')}</p>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex-shrink-0 flex flex-col items-end gap-1.5 text-right">
-                      <span className="text-lg font-semibold text-white tabular-nums">{amount.main}</span>
-                      <span className="-mt-1 text-xs text-slate-500">{amount.note}</span>
-                      <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status)}</Badge>
-                    </div>
+                    <Badge variant={statusVariant(app.Status)} size="sm" className="flex-shrink-0">
+                      <look.Icon className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                      {statusLabel(app.Status)}
+                    </Badge>
                   </div>
 
                   <ApplicationStepBar app={app} />
+
+                  <div className={`rounded-lg border px-4 py-3 flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4 ${look.box}`}>
+                    <div className="min-w-0 text-sm">
+                      <p className={`font-medium ${look.tone}`}>{progressMessage(app)}</p>
+                      {reason && (
+                        <p className="mt-1 text-slate-200">
+                          <span className="text-slate-400">{status === 'rejected' ? 'Reason: ' : 'The office says: '}</span>“{reason}”
+                        </p>
+                      )}
+                    </div>
+                    {amount.main && (
+                      <div className="flex-shrink-0 sm:text-right">
+                        <p className="text-xl font-semibold text-white tabular-nums">{amount.main}</p>
+                        <p className="text-xs text-slate-400">{amount.note}</p>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="px-5 sm:px-6 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
-                  <span className="text-slate-500">
-                    {[filed && `Sent ${filed}`, app.AppUID].filter(Boolean).join(' · ')}
-                  </span>
-                  <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <span className={attention ? 'text-warning-400 font-medium' : status === 'rejected' ? 'text-danger-400' : 'text-slate-300'}>
-                      {progressMessage(app)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onOpenApplication?.(app)}
-                      className="font-medium text-brand-400 hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                    >
-                      {attention ? 'Fix and send again' : 'View details'} →
-                    </button>
-                  </span>
+                <div className="px-5 sm:px-6 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+                  <div className="min-w-0 text-slate-400">
+                    {app.AppUID && (
+                      <p className="font-medium text-slate-200">
+                        <span className="font-normal text-slate-400">Reference </span>{app.AppUID}
+                      </p>
+                    )}
+                    <p>{[filed && `Sent ${filed}`, updated && `Updated ${updated}`].filter(Boolean).join(' · ')}</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={attention ? 'primary' : 'secondary'}
+                    onClick={() => onOpenApplication?.(app)}
+                    className="relative z-10"
+                  >
+                    {attention ? 'Fix and send again' : 'View details'}
+                  </Button>
                 </div>
               </article>
             );

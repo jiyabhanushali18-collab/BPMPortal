@@ -10,7 +10,7 @@ import { fetchMemberProfile, fetchFamilyMembers, deleteFamilyMember } from '../s
 import { statusVariant, statusLabel, formatAmount, formatDate, amountOf } from '../utils/applications';
 import { isEarner } from '../utils/education';
 import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson } from '../utils/family';
-import { Pencil, GraduationCap, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 
 const yesNo = (v) => (v ? 'Yes' : 'No');
 
