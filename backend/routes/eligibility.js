@@ -261,6 +261,8 @@ function checkPolicy(raw) {
       effectiveMaxGrant: effectiveGrantFinal,
       requestedAmount: reqAmt,
       emi: emiInfo,
+      emiPerLakh: POLICY.loanEMIPerLakh,
+      repayMonths: POLICY.loanRepayYears * 12,
       balanceAfterDeductions: netExpenses,
       // Echo back input values so frontend can display them correctly
       totalExpenses: totalExp,

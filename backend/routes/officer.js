@@ -21,17 +21,25 @@ const QUEUE_FILTER = {
 };
 
 // How many of the required documents are in, and how many the office has accepted
-async function documentProgress(apps) {
-  const docs = await ApplicationDocument.find({ AppID: { $in: apps.map((a) => a.AppID) } }).select('AppID DocType Status');
+// `userId` (the signed-in staff member) lets the queue say whether they have already started on an application.
+async function documentProgress(apps, userId = null) {
+  const docs = await ApplicationDocument.find({ AppID: { $in: apps.map((a) => a.AppID) } }).select('AppID DocType Status CheckedBy CheckedByName CheckedAt');
   return apps.map((app) => {
     const handIn = app.Details?.handIn || [];
-    const required = (app.Details?.result?.documents || []).filter((name) => !isInPerson(name) && !handIn.includes(name));
+    const checklist = app.Details?.result?.documents || [];
+    const required = checklist.filter((name) => !isInPerson(name) && !handIn.includes(name));
     const mine = docs.filter((d) => d.AppID === app.AppID);
     const filesFor = (name) => mine.filter((d) => d.DocType === name);
+    const checked = mine.filter((d) => d.CheckedAt).sort((a, b) => new Date(b.CheckedAt) - new Date(a.CheckedAt));
     return {
       DocsRequired: required.length,
       DocsUploaded: required.filter((name) => filesFor(name).length > 0).length,
       DocsAccepted: required.filter((name) => filesFor(name).length > 0 && filesFor(name).every((d) => d.Status === 'Accepted')).length,
+      DocsFlagged: required.filter((name) => filesFor(name).some((d) => d.Status === 'Needs another look')).length,
+      DocsHandIn: checklist.length - required.length, // the family brings these to the office
+      LastCheckedAt: checked[0] ? checked[0].CheckedAt : null,
+      LastCheckedBy: checked[0] ? checked[0].CheckedByName : '',
+      CheckedByMe: userId !== null && checked.some((d) => d.CheckedBy === userId),
     };
   });
 }
@@ -139,9 +147,10 @@ router.get('/queue', async (req, res) => {
     if (!filter) return res.json({ success: true, applications: [] });
     // Applications from the staff member's own household never appear
     const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
-    const progress = await documentProgress(apps);
+    const progress = await documentProgress(apps, req.user.memberID);
     const applications = apps.map((app, i) => ({
       ...viewFor(req.user.role, app),
+      PaidAmount: app.PaidAmount || 0,
       WaitingDays: daysSince(app.SubmittedDate),
       WaitingFor: roleWaitedFor(app),
       ...progress[i],

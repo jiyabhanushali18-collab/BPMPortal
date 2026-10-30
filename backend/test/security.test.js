@@ -1657,3 +1657,33 @@ test('the working shown to the committee never contains the family\'s income, ev
   }
 });
 
+test('the queue shows how far each application has got, and where the signed-in person left off', async () => {
+  docStore.push(
+    { DocID: 800, AppID: 5, FamilyID: 'FAM-B', DocType: 'Income Certificate', FileName: 'a.pdf', Status: 'Uploaded' },
+  );
+  const queue = (user) => call('GET', '/api/officer/queue', { headers: asUser(user) }).then((r) => r.json.applications.find((a) => a.AppID === 5));
+
+  const before = await queue(3);
+  assert.equal(before.DocsRequired, 1);
+  assert.equal(before.DocsAccepted, 0);
+  assert.equal(before.CheckedByMe, false);
+  assert.equal(before.LastCheckedAt, null);
+
+  const flagged = await call('PATCH', '/api/applications/5/documents/800', { headers: asUser(3), body: { status: 'Needs another look', note: 'Blurred.' } });
+  assert.equal(flagged.status, 200);
+  const afterFlag = await queue(3);
+  assert.equal(afterFlag.DocsFlagged, 1);
+  assert.equal(afterFlag.CheckedByMe, true); // Vera has started on it
+  assert.equal(afterFlag.LastCheckedBy, 'Vera Verifier');
+  assert.ok(afterFlag.LastCheckedAt);
+
+  await call('PATCH', '/api/applications/5/documents/800', { headers: asUser(3), body: { status: 'Accepted' } });
+  const done = await queue(3);
+  assert.equal(done.DocsAccepted, 1);
+  assert.equal(done.DocsFlagged, 0);
+
+  // someone else sees that it was checked, but it is not "theirs"
+  const admin = await queue(6);
+  assert.equal(admin.CheckedByMe, false);
+  assert.equal(admin.LastCheckedBy, 'Vera Verifier');
+});

@@ -187,7 +187,7 @@ router.patch('/:id/documents/:docId', async (req, res) => {
     if (!doc) return res.status(404).json({ success: false, message: 'Document not found' });
 
     const saved = { Status: status, Note: status === 'Accepted' ? '' : note };
-    await ApplicationDocument.updateOne({ DocID: doc.DocID }, saved);
+    await ApplicationDocument.updateOne({ DocID: doc.DocID }, { ...saved, CheckedBy: req.user.memberID, CheckedByName: req.user.name, CheckedAt: new Date() });
     res.json({ success: true, document: { ...describe(doc), ...saved } });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });

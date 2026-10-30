@@ -133,6 +133,10 @@ const ApplicationDocumentSchema = new mongoose.Schema({
   UploadedBy: { type: Number, required: true }, // MemberID
   Status: { type: String, default: 'Uploaded', enum: ['Uploaded', 'Accepted', 'Needs another look'] },
   Note: { type: String, default: '' },
+  // Who last checked it, and when, so the queue can show where someone left off
+  CheckedBy: { type: Number },
+  CheckedByName: { type: String, default: '' },
+  CheckedAt: { type: Date },
   UploadedAt: { type: Date, default: Date.now }
 });
 
