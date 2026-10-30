@@ -108,7 +108,6 @@ export function answersFromApplication(app) {
     monthlyIncome: String((Number(x.fatherMonthlyIncome) || 0) + (Number(x.motherMonthlyIncome) || 0) + (Number(x.otherMonthlyIncome) || 0)),
     isMetro: Boolean(x.isMetroCity),
     ownsProperty: Boolean(x.ownsProperty),
-    requestLower: true,
     requestedAmount: text(app.AmountRequested),
   };
 }

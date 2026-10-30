@@ -81,10 +81,16 @@ async function computeApplication(body, familyId) {
   // Work out the result on the server, so it never depends on what the browser says it is
   const input = { ...cleanInput(answers), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
   if (!(input.totalExpenses > 0)) return { error: { status: 400, message: 'Please enter the total yearly costs.' } };
-  const maximum = checkPolicy({ ...input, requestedAmount: 0 }).eligibleAmount;
-  const asked = Math.max(parseFloat(requestedAmount) || 0, 0);
-  const amount = maximum > 0 ? (asked > 0 ? Math.min(asked, maximum) : maximum) : asked;
-  if (!(amount > 0)) return { error: { status: 400, message: 'Please enter the amount you need.' } };
+  // The family says how much it needs. The policy amount is the committee's to weigh, so it is not used here;
+  // the only limit is what the family's own costs still need (costs, less what it pays and other scholarships, plus any hostel allowance).
+  const asked = Math.round(Math.max(parseFloat(requestedAmount) || 0, 0));
+  if (!(asked > 0)) return { error: { status: 400, message: 'Please enter the amount you need.' } };
+  const probe = checkPolicy({ ...input, requestedAmount: 0 });
+  const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
+  if (asked > stillNeeded) {
+    return { error: { status: 400, message: `The amount cannot be more than the costs still to be covered (₹${stillNeeded.toLocaleString('en-IN')}).` } };
+  }
+  const amount = asked;
   const result = checkPolicy({ ...input, requestedAmount: amount });
   // Post-graduation is loan only, whatever was chosen
   const isLoan = result.loanOnly || input.appType === 'Loan';

@@ -250,7 +250,7 @@ async function submitApp(userId, body, { send = 'all', handIn = [], content = PD
   const uploadable = checkPolicy(body.answers || {}).documents.filter((name) => !isInPerson(name));
   const names = send === 'all' ? uploadable : send === 'none' ? [] : send;
   const form = new FormData();
-  form.append('payload', JSON.stringify({ allListed: true, ...body, docTypes: names, handIn }));
+  form.append('payload', JSON.stringify({ allListed: true, requestedAmount: 20000, ...body, docTypes: names, handIn }));
   for (const name of names) form.append('files', new Blob([content]), `${name}.pdf`);
   const res = await fetch(`${base}/api/applications/submit`, {
     method: 'POST',
@@ -278,22 +278,37 @@ test('a student from another family cannot be used', async () => {
   assert.equal(createdApps.length, 0);
 });
 
-test('the server works out the amount and result, not the browser', async () => {
-  const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers, requestedAmount: 9999999, applicantName: 'Someone Else' });
+test('the server takes the student and the result from its own records, and the amount is what the family asked for', async () => {
+  const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers, requestedAmount: 25000, applicantName: 'Someone Else' });
   assert.equal(r.status, 200);
   const saved = createdApps[0];
   assert.equal(saved.StudentID, 10);
   assert.equal(saved.ApplicantName, 'Child A'); // taken from the student record
-  assert.equal(saved.AmountRequested, 40000); // capped at what the rules allow
-  assert.equal(saved.Details.result.eligibleAmount, 40000);
-  assert.equal(saved.Details.result.specialGrant, 75000);
+  assert.equal(saved.AmountRequested, 25000); // what the family asked for; the policy amount is for the committee to weigh
+  assert.equal(saved.Details.result.eligibleAmount, 25000);
+});
+
+test('the amount asked for must be given, and cannot be more than the costs still to be covered', async () => {
+  const ask = (requestedAmount, extra = {}) => submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...extra }, requestedAmount });
+  assert.equal((await ask(0)).status, 400);
+  assert.equal((await ask(undefined)).status, 400);
+  assert.equal((await ask(-5)).status, 400);
+  assert.equal((await ask(9999999)).status, 400); // costs are 40,000
+  const tooMuch = await ask(40001);
+  assert.equal(tooMuch.status, 400);
+  assert.match(tooMuch.json.message, /40,000/);
+  assert.equal((await ask(40000)).status, 200); // exactly what is needed is fine
+  // what the family pays itself and other scholarships come off the costs
+  assert.equal((await ask(30001, { parentContrib: 10000 })).status, 400);
+  assert.equal((await ask(30000, { parentContrib: 10000 })).status, 200);
+  assert.equal(createdApps.length, 2);
 });
 
 test('post-graduation is always a loan', async () => {
-  const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { eduLevel: 'pg', totalExpenses: 300000 } });
+  const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { eduLevel: 'pg', totalExpenses: 300000 }, requestedAmount: 150000 });
   assert.equal(r.status, 200);
   assert.equal(createdApps[0].Category, 'Education Loan');
-  assert.equal(createdApps[0].AmountRequested, 200000);
+  assert.equal(createdApps[0].AmountRequested, 150000);
 });
 
 test('an application with no student or no amount is refused', async () => {
@@ -414,10 +429,20 @@ test('only the family can resubmit, and only a returned application', async () =
 test('the eligibility check works for a signed-in user and ignores junk', async () => {
   const r = await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: { ...answers, totalExpenses: '40000', hostelMonths: -5, eduLevel: 'std9to12' } });
   assert.equal(r.status, 200);
-  assert.equal(r.json.eligibleAmount, 40000);
+  assert.equal(r.json.eligible, true);
+  assert.ok(r.json.documents.length > 0);
   const junk = await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: { eduLevel: { $ne: 1 }, totalExpenses: 'abc' } });
   assert.equal(junk.status, 200);
-  assert.equal(junk.json.eligibleAmount, 0);
+  assert.deepEqual(junk.json.documents.length > 0, true);
+});
+
+test('the family is never sent the amount the policy allows, or how it was worked out', async () => {
+  const r = await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: { ...answers, totalExpenses: '40000', eduLevel: 'std9to12', fatherMonthlyIncome: 30000 } });
+  assert.equal(r.status, 200);
+  for (const hidden of ['eligibleAmount', 'eligibleAmountFormatted', 'baseGrant', 'specialGrant', 'effectiveMaxGrant', 'netExpenses', 'balanceAfterDeductions', 'hostelAmount', 'info', 'emi']) {
+    assert.equal(hidden in r.json, false, hidden);
+  }
+  assert.equal(JSON.stringify(r.json).includes('75,000'), false); // not even in the rules text for this case
 });
 
 test('family A cannot see the progress of family B\'s application', async () => {

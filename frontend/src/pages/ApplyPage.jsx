@@ -47,7 +47,6 @@ const emptyAnswers = {
   monthlyIncome: '',
   isMetro: null,
   ownsProperty: null,
-  requestLower: false,
   requestedAmount: '',
 };
 
@@ -198,8 +197,8 @@ function Stepper({ step, numbers }) {
   );
 }
 
-// Side panel: the answers so far and what they may get
-function Summary({ a, student, preview, docs }) {
+// Side panel: the answers so far
+function Summary({ a, student, docs }) {
   const level = LEVELS.find((l) => l.value === a.level)?.label;
   const rows = [
     ['Student', student?.Name],
@@ -208,6 +207,7 @@ function Summary({ a, student, preview, docs }) {
     ['Institution', a.institution],
     ['Costs for the year', Number(a.totalExpenses) > 0 ? formatAmount(a.totalExpenses) : null],
     ['Family’s contribution', Number(a.parentContrib) > 0 ? formatAmount(a.parentContrib) : null],
+    ['Amount you need', Number(a.requestedAmount) > 0 ? formatAmount(a.requestedAmount) : null],
     ['Monthly income', a.monthlyIncome !== '' ? formatAmount(a.monthlyIncome) : null],
     ['Documents added', docs && docs.required > 0 ? `${docs.added} of ${docs.required}` : null],
   ].filter(([, v]) => v);
@@ -227,13 +227,6 @@ function Summary({ a, student, preview, docs }) {
           ))}
         </dl>
       )}
-      <div className="mt-4 pt-4 border-t border-slate-800">
-        <p className="text-xs text-slate-500">You may get up to</p>
-        <p className="text-2xl font-bold font-display text-white tabular-nums">
-          {preview && preview.eligibleAmount > 0 ? formatAmount(preview.eligibleAmount) : '—'}
-        </p>
-        {!preview && <p className="mt-1 text-xs text-slate-400">Shown once you enter the yearly costs.</p>}
-      </div>
     </div>
   );
 }
@@ -299,7 +292,6 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
   const [restored, setRestored] = useState(initial.restored);
   const [errors, setErrors] = useState({});
   const [preview, setPreview] = useState(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [understood, setUnderstood] = useState(false);
   const [allListed, setAllListed] = useState(false); // "everyone who lives in my home is listed"
@@ -334,12 +326,10 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
       return undefined;
     }
     let ignore = false;
-    setPreviewLoading(true);
     const timer = setTimeout(() => {
       checkEligibility(input)
         .then((res) => { if (!ignore) { setPreview(res); setPreviewFailed(false); } })
-        .catch(() => { if (!ignore) setPreviewFailed(true); })
-        .finally(() => { if (!ignore) setPreviewLoading(false); });
+        .catch(() => { if (!ignore) setPreviewFailed(true); });
     }, 400);
     return () => { ignore = true; clearTimeout(timer); };
   }, [step, input]);
@@ -368,8 +358,8 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
   const school = a.level === 'std1to8' || a.level === 'std9to12';
   const showHostel = asksAboutHostel(a);
   const showSpecial = asksAboutSpecialCase(a);
-  const maximum = preview?.eligibleAmount ?? 0;
-  const needsAmount = preview && (maximum === 0 || a.requestLower);
+  // What the costs still need once the family's own money and other scholarships are taken off (the server checks this again)
+  const stillNeeded = Math.max(Number(a.totalExpenses || 0) - Number(a.otherScholarship || 0) - (college ? Number(a.parentContrib || 0) : 0), 0);
   const hasConcerns = preview && (!preview.eligible || preview.errors.length > 0);
 
   // An open application for the same student and kind of support
@@ -407,10 +397,8 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
     }
     if (step === LAST) {
       if (!preview) e.preview = 'Please wait while we work out your result.';
-      if (needsAmount) {
-        if (!(Number(a.requestedAmount) > 0)) e.requestedAmount = 'Please enter the amount you need.';
-        else if (maximum > 0 && Number(a.requestedAmount) > maximum) e.requestedAmount = `This can be at most ${formatAmount(maximum)}.`;
-      }
+      if (!(Number(a.requestedAmount) > 0)) e.requestedAmount = 'Please enter the amount you need.';
+      else if (Number(a.requestedAmount) > stillNeeded + 100000) e.requestedAmount = `This is far more than the costs you still need to cover (${formatAmount(stillNeeded)}). Please check it.`;
       if (hasConcerns && !understood) e.understood = 'Please tick the box to continue.';
       if (!editing && !allListed) e.allListed = 'Please tick the box to say everyone who lives in your home is listed.';
     }
@@ -444,7 +432,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         const saved = await updateApplicationAnswers(editApplication.AppID, {
           category: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
           answers: input,
-          requestedAmount: needsAmount ? Number(a.requestedAmount) : 0,
+          requestedAmount: Number(a.requestedAmount),
           courseName: a.course,
           institutionName: a.institution,
         });
@@ -456,7 +444,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         studentId: Number(a.studentId),
         category: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
         answers: input,
-        requestedAmount: needsAmount ? Number(a.requestedAmount) : 0,
+        requestedAmount: Number(a.requestedAmount),
         courseName: a.course,
         institutionName: a.institution,
         files: toSend,
@@ -534,27 +522,6 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
   };
 
   const contribution = Math.round(Math.max(Number(a.totalExpenses) - Number(a.otherScholarship || 0), 0) * 0.25);
-  const requestLabel = a.helpType === 'loan' || preview?.loanOnly ? 'loan' : 'scholarship';
-  const estimateBanner = (
-    <div className="sm:col-span-2 lg:hidden rounded-lg bg-brand-950/50 border border-brand-900 px-4 py-3" aria-live="polite">
-      {previewFailed ? (
-        <p className="text-sm text-slate-300">We could not work out an estimate just now. You can still continue.</p>
-      ) : preview ? (
-        <p className="text-sm text-slate-200">
-          {preview.eligibleAmount > 0 ? (
-            <>You may get up to <span className="font-semibold text-white tabular-nums">{formatAmount(preview.eligibleAmount)}</span>.</>
-          ) : (
-            <>This may not qualify. You will see why on the next step.</>
-          )}
-        </p>
-      ) : (
-        <p className="text-sm text-slate-400">
-          {previewLoading ? 'Working it out…' : 'Enter the yearly costs and we will show what you may get.'}
-        </p>
-      )}
-    </div>
-  );
-
   return (
     <FormPage
       backLabel={editing ? 'Back to the application' : 'Back to applications'}
@@ -566,7 +533,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
           : 'Your answers are saved as you go. Have your documents ready: they are sent with the application.'
       }
       headerExtra={<Stepper step={step} numbers={stepNumbers} />}
-      aside={<Summary a={a} student={student} preview={preview} docs={editing ? null : docCounts} />}
+      aside={<Summary a={a} student={student} docs={editing ? null : docCounts} />}
       actions={
         <>
           <Button variant="ghost" icon={ArrowLeft} onClick={() => (step > 1 ? goTo(previousStep(step)) : onBack())} disabled={isSubmitting}>
@@ -861,7 +828,6 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                 </div>
               </>
             )}
-            {estimateBanner}
           </FormSection>
         </>
       )}
@@ -894,39 +860,22 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
             </p>
           ) : (
             <>
-              <div className="sm:col-span-2 rounded-lg bg-brand-950/50 border border-brand-900 px-5 py-4">
-                {preview.eligibleAmount > 0 ? (
-                  <>
-                    <p className="text-sm text-slate-300">You may get up to</p>
-                    <p className="text-3xl font-bold font-display text-white tabular-nums">{formatAmount(preview.eligibleAmount)}</p>
-                    {!needsAmount && (
-                      <p className="mt-1 text-sm text-slate-300">
-                        We will request this {requestLabel} for you.{' '}
-                        <button type="button" onClick={() => set('requestLower', true)} className="text-brand-400 hover:text-brand-300 underline cursor-pointer">
-                          Ask for less
-                        </button>
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p className="text-sm text-slate-200">
-                    Based on these answers, this may not qualify. You can still apply and the committee will decide.
-                  </p>
-                )}
-              </div>
+              <Field
+                id="requestedAmount"
+                label="How much do you need?"
+                error={errors.requestedAmount}
+                hint={stillNeeded > 0 ? `The costs still to be covered, after what the family pays and other scholarships: ${formatAmount(stillNeeded)}.` : undefined}
+                wide
+              >
+                <div className="sm:max-w-xs">
+                  <MoneyInput id="requestedAmount" value={a.requestedAmount} onChange={(v) => set('requestedAmount', v)} error={errors.requestedAmount} hasHint={stillNeeded > 0} />
+                </div>
+              </Field>
 
-              {needsAmount && (
-                <Field
-                  id="requestedAmount"
-                  label="How much do you need?"
-                  error={errors.requestedAmount}
-                  hint={maximum > 0 ? `Up to ${formatAmount(maximum)}.` : undefined}
-                  wide
-                >
-                  <div className="sm:max-w-xs">
-                    <MoneyInput id="requestedAmount" value={a.requestedAmount} onChange={(v) => set('requestedAmount', v)} error={errors.requestedAmount} hasHint={maximum > 0} />
-                  </div>
-                </Field>
+              {!preview.eligible && (
+                <p className="sm:col-span-2 text-sm text-slate-300">
+                  Based on these answers, this may not qualify. You can still apply and the committee will decide.
+                </p>
               )}
 
               {(preview.errors.length > 0 || preview.warnings.length > 0 || duplicate) && (
@@ -941,10 +890,11 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                 </div>
               )}
 
-              {preview.emi && (
+              {(a.helpType === 'loan' || preview.loanOnly) && Number(a.requestedAmount) > 0 && preview.emiPerLakh > 0 && (
                 <p className="sm:col-span-2 text-sm text-slate-300">
-                  Loan repayment would be about <span className="font-medium text-white tabular-nums">{formatAmount(preview.emi.emi)}</span> a month
-                  for {preview.emi.totalMonths} months, starting after the course or when the student starts earning.
+                  Loan repayment would be about{' '}
+                  <span className="font-medium text-white tabular-nums">{formatAmount(Math.round((Number(a.requestedAmount) / 100000) * preview.emiPerLakh))}</span> a month
+                  for {preview.repayMonths} months, starting after the course or when the student starts earning.
                 </p>
               )}
 
@@ -965,14 +915,6 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                     : 'Once you submit, the application is sent to the office and cannot be changed. If the office needs something fixed, it will send the application back to you.'}
                 </p>
               </div>
-
-              <details className="sm:col-span-2 text-sm text-slate-300">
-                <summary className="cursor-pointer text-slate-200 hover:text-white">How this was worked out</summary>
-                <ul className="mt-2 flex flex-col gap-1.5 text-slate-400 list-disc pl-5">
-                  {preview.info.map((line) => <li key={line}>{line}</li>)}
-                </ul>
-                <p className="mt-2 text-xs text-slate-500">Based on the Mandal’s Education Scholarship & Loan Policy 2023-24.</p>
-              </details>
 
               {!editing && (
                 <div className="sm:col-span-2">

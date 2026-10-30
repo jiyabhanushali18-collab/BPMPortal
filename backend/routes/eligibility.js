@@ -288,9 +288,29 @@ function checkPolicy(raw) {
     };
 }
 
+// What the family sees while filling in the form: whether it may qualify, what to fix, and which documents to bring.
+// The amount the policy allows, and how it is worked out, are for the committee and the Trustee (spec section 7.1.1),
+// so they are not sent to the family at all.
+function familyPreview(result) {
+  return {
+    success: result.success,
+    eligible: result.eligible,
+    loanOnly: result.loanOnly,
+    isAtkt: result.isAtkt,
+    eduLevel: result.eduLevel,
+    stream: result.stream,
+    errors: result.errors,
+    warnings: result.warnings,
+    documents: result.documents,
+    documentItems: result.documentItems,
+    emiPerLakh: result.emiPerLakh,
+    repayMonths: result.repayMonths,
+  };
+}
+
 router.post('/check-policy', (req, res) => {
   try {
-    res.json(checkPolicy(req.body || {}));
+    res.json(familyPreview(checkPolicy(req.body || {})));
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
