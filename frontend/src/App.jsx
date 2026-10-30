@@ -184,7 +184,6 @@ export default function App() {
               notice={notice}
               onBack={backTo('family')}
               onEdit={(member) => openMemberForm(member, 'person')}
-              onApply={accepted ? startApply : undefined}
               onOpenApplication={openApplication}
               onRemoved={(message) => {
                 setNotice(message);
@@ -202,7 +201,6 @@ export default function App() {
               registration={registration}
               onOpenVerifier={openVerifier}
               onRegistrationChange={loadRegistration}
-              onSelectStudentForAid={startApply}
               onOpenMemberForm={openMemberForm}
               onOpenPerson={openPerson}
               notice={notice}

@@ -1,10 +1,10 @@
 // src/components/family/FamilyMemberCard.jsx — A short summary of one person. Everything else is on their own page.
-// The whole card opens the person; the Apply button (students only) is the only other thing you can press.
+// The whole card opens the person.
 
 import { ChevronRight } from 'lucide-react';
 import { isStudentMember, ageLabel, getInitials, missingDetails, isSelfRelation } from '../../utils/family';
 
-export function FamilyMemberCard({ member, isHead, onOpen, onApplyAid }) {
+export function FamilyMemberCard({ member, isHead, onOpen }) {
   const isStudent = isStudentMember(member);
   const isYou = isSelfRelation(member.Relation);
   const meta = [isYou ? 'You' : (member.Relation || '').replace(/\s*\(.*\)$/, ''), ageLabel(member.DOB)].filter(Boolean).join(' · ');
@@ -58,18 +58,6 @@ export function FamilyMemberCard({ member, isHead, onOpen, onApplyAid }) {
         <ChevronRight className="w-5 h-5 flex-shrink-0 text-slate-500 mt-3" aria-hidden="true" />
       </div>
 
-      {isStudent && onApplyAid && (
-        <div className="px-5 pb-4">
-          <button
-            type="button"
-            onClick={() => onApplyAid(member)}
-            aria-label={`Apply for a loan or scholarship for ${member.Name}`}
-            className="relative z-10 w-full sm:w-auto px-3 h-9 rounded-lg border border-brand-700 text-sm font-medium cursor-pointer transition-colors text-brand-300 hover:text-white hover:bg-brand-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-          >
-            Apply for support
-          </button>
-        </div>
-      )}
     </article>
   );
 }

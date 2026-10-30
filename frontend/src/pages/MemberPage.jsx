@@ -138,7 +138,6 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
           {isStudentMember(member) && <Badge variant="info" size="sm">Student</Badge>}
           <div className="flex flex-wrap gap-2 sm:ml-auto">
             <Button variant="secondary" icon={Pencil} onClick={() => onEdit(member)}>Edit details</Button>
-            {onApply && <Button variant="primary" icon={GraduationCap} onClick={() => onApply(member)}>Apply for support</Button>}
           </div>
         </div>
       }

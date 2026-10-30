@@ -12,7 +12,7 @@ import { Alert } from '../components/common/Alert';
 import { Users, UserPlus, ShieldCheck } from 'lucide-react';
 import { formatDate } from '../utils/applications';
 
-export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifier, onSelectStudentForAid, onOpenMemberForm, onOpenPerson, notice, onNoticeShown }) {
+export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifier, onOpenMemberForm, onOpenPerson, notice, onNoticeShown }) {
   const { user } = useAuth();
   const [members, setMembers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -253,7 +253,6 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
                 member={m}
                 isHead={head?.FamilyMemberID === m.FamilyMemberID}
                 onOpen={(person) => onOpenPerson?.(person)}
-                onApplyAid={status === 'Accepted' ? onSelectStudentForAid : undefined}
               />
             ))}
           </section>
