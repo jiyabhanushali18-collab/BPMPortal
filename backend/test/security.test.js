@@ -15,6 +15,7 @@ const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
 const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
+const mailer = require('../mailer');
 const app = require('../server');
 
 const MEMBERS = [
@@ -27,7 +28,7 @@ const MEMBERS = [
   { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 
-let paymentStore, noteStore, readStore, teamStore, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
+let paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
 const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
 
@@ -73,7 +74,27 @@ beforeEach(() => {
   });
   teamStore = [];
   mock.method(TeamMessage, 'create', async (doc) => { const row = { At: new Date(), ...doc }; teamStore.push(row); return row; });
-  mock.method(TeamMessage, 'find', () => ({ sort: () => ({ limit: async (n) => [...teamStore].sort((a, b) => b.MessageID - a.MessageID).slice(0, n) }) }));
+  mock.method(TeamMessage, 'find', (q = {}) => {
+    const rows = teamStore.filter((m) => (q.MessageID?.$gt === undefined || m.MessageID > q.MessageID.$gt)
+      && (q.MessageID?.$lt === undefined || m.MessageID < q.MessageID.$lt)
+      && (q.HiddenAt?.$gt === undefined || (m.HiddenAt && m.HiddenAt > q.HiddenAt.$gt)));
+    return {
+      sort: (spec) => ({ limit: async (n) => [...rows].sort((a, b) => (spec.MessageID === 1 ? a.MessageID - b.MessageID : b.MessageID - a.MessageID)).slice(0, n) }),
+      then: (ok, fail) => Promise.resolve(rows).then(ok, fail),
+    };
+  });
+  mock.method(TeamMessage, 'findOne', async (q) => teamStore.find((m) => m.MessageID === q.MessageID) || null);
+  mock.method(TeamMessage, 'updateOne', async (q, update) => {
+    const row = teamStore.find((m) => m.MessageID === q.MessageID);
+    if (update.$addToSet) row.ReportedBy = [...new Set([...(row.ReportedBy || []), update.$addToSet.ReportedBy])];
+    if (update.$set) Object.assign(row, update.$set);
+    return {};
+  });
+  // Mention emails are recorded instead of sent, and the "last emailed" time is kept on the test members
+  sentMail = [];
+  MEMBERS.forEach((m) => { delete m.ChatEmailedAt; });
+  mock.method(mailer, 'sendMail', async (mail) => { sentMail.push(mail); return {}; });
+  mock.method(Member, 'updateOne', async (q, update) => { Object.assign(MEMBERS.find((m) => m.MemberID === q.MemberID), update.$set); return {}; });
   mock.method(TeamMessage, 'countDocuments', async (q) => teamStore.filter((m) => m.At > q.At.$gt && m.ByMemberID !== q.ByMemberID.$ne && (q.Mentions === undefined || m.Mentions.includes(q.Mentions))).length);
   noteStore = [];
   readStore = [];
@@ -1971,4 +1992,150 @@ test('posting to the team chat is recorded without its text', async () => {
   assert.equal(entry.ByMemberID, 6);
   assert.equal(entry.Detail.mentions, 2);
   assert.ok(!JSON.stringify(entry).includes('private remark'));
+});
+
+// ── Team chat: earlier messages, light refreshes, reporting, hiding and mention emails (spec R66, R67) ──
+const chatPage = (user, query = '') => call('GET', `/api/officer/chat${query}`, { headers: asUser(user) });
+const report = (user, id) => call('POST', `/api/officer/chat/${id}/report`, { headers: asUser(user), body: {} });
+const hide = (user, id) => call('POST', `/api/officer/chat/${id}/hide`, { headers: asUser(user), body: {} });
+const fill = (count, over = () => ({})) => {
+  for (let i = 1; i <= count; i += 1) teamStore.push({ MessageID: i, ByMemberID: 3, ByName: 'Vera Verifier', ByRole: 'Verifier', Text: `message ${i}`, Mentions: [], At: new Date(Date.now() - (count - i) * 1000), ...over(i) });
+};
+
+test('the chat opens with the latest 100 messages and older ones come 50 at a time', async () => {
+  fill(180);
+  const first = await chatPage(4);
+  assert.equal(first.json.messages.length, 100);
+  assert.deepEqual([first.json.messages[0].MessageID, first.json.messages.at(-1).MessageID], [81, 180]);
+  assert.equal(first.json.hasMore, true);
+  const older = await chatPage(4, '?before=81');
+  assert.deepEqual([older.json.messages.length, older.json.messages[0].MessageID, older.json.messages.at(-1).MessageID], [50, 31, 80]);
+  assert.equal(older.json.hasMore, true);
+  const oldest = await chatPage(4, '?before=31');
+  assert.deepEqual([oldest.json.messages.length, oldest.json.hasMore], [30, false]);
+  const few = await chatPage(4, '?before=3');
+  assert.deepEqual(few.json.messages.map((m) => m.MessageID), [1, 2]);
+});
+
+test('reading older messages does not count as reading the chat, and the parameters are checked', async () => {
+  fill(60);
+  await chatPage(4, '?before=40');
+  assert.equal(readStore.filter((r) => r.MemberID === 4 && r.AppID === 0).length, 0);
+  for (const bad of ['?after=abc', '?before=-1', '?before=1.5', '?after=1&before=9', '?after=']) {
+    assert.equal((await chatPage(4, bad)).status, 400, bad);
+  }
+  assert.equal((await call('GET', '/api/officer/chat?before=5', { headers: asUser(1) })).status, 403);
+});
+
+test('a refresh asks only for what is new, and saves nothing when there is nothing new', async () => {
+  fill(5);
+  const first = await chatPage(4);
+  const marker = readStore.find((r) => r.MemberID === 4 && r.AppID === 0);
+  const savedAt = new Date(marker.ReadAt).getTime();
+  await pause();
+  const empty = await chatPage(4, `?after=5&since=${encodeURIComponent(first.json.now)}`);
+  assert.deepEqual([empty.json.messages.length, empty.json.hidden], [0, []]);
+  assert.equal(new Date(marker.ReadAt).getTime(), savedAt);
+  await chat(3, { text: 'something new' });
+  await pause();
+  const fresh = await chatPage(4, '?after=5');
+  assert.deepEqual(fresh.json.messages.map((m) => m.Text), ['something new']);
+  assert.ok(new Date(marker.ReadAt).getTime() > savedAt);
+  assert.equal(fresh.json.hasMore, false);
+});
+
+test('the badge counts come from a light call that does not mark anything as read', async () => {
+  await chat(3, { text: 'hello @Carl Committee', mentions: [4] });
+  await pause();
+  const counts = await call('GET', '/api/officer/chat/unread', { headers: asUser(4) });
+  assert.deepEqual([counts.json.chatUnread, counts.json.chatMentions], [1, 1]);
+  assert.equal((await call('GET', '/api/officer/chat/unread', { headers: asUser(4) })).json.chatUnread, 1);
+  assert.equal((await call('GET', '/api/officer/chat/unread', { headers: asUser(1) })).status, 403);
+  assert.equal((await call('GET', '/api/officer/chat/unread')).status, 401);
+});
+
+test('staff can report a message from someone else, and only an Administrator sees the reports', async () => {
+  fill(2, (i) => (i === 2 ? { ByMemberID: 5, ByName: 'Tara Trustee', ByRole: 'Trustee' } : {}));
+  assert.equal((await report(4, 2)).status, 200);
+  assert.equal((await report(4, 2)).status, 200);
+  assert.equal((await report(3, 2)).status, 200);
+  assert.deepEqual(teamStore[1].ReportedBy, [4, 3]);
+  assert.equal((await report(5, 2)).status, 400);
+  assert.equal((await report(4, 99)).status, 404);
+  assert.equal((await report(4, 'x')).status, 400);
+  for (const user of [1, 2, 7]) assert.equal((await report(user, 2)).status, 403);
+  assert.equal((await call('POST', '/api/officer/chat/2/report', { headers: { 'Content-Type': 'application/json' }, body: {} })).status, 401);
+  const asAdmin = (await chatPage(6)).json.messages.find((m) => m.MessageID === 2);
+  assert.equal(asAdmin.Reports, 2);
+  const asReporter = (await chatPage(4)).json.messages.find((m) => m.MessageID === 2);
+  assert.deepEqual([asReporter.ReportedByMe, 'Reports' in asReporter], [true, false]);
+  assert.equal((await chatPage(5)).json.messages.find((m) => m.MessageID === 2).ReportedByMe, false);
+  assert.equal(auditStore.filter((e) => e.Action === 'team message reported').length, 3);
+});
+
+test('only an Administrator hides a message, and then nobody is sent its text', async () => {
+  allApps.find((a) => a.AppID === 12).AppUID = 'APP-26-0012';
+  fill(3, (i) => (i === 2 ? { Text: 'family income is 5 lakh #APP-26-0012', ByMemberID: 5, ByName: 'Tara Trustee', ByRole: 'Trustee' } : {}));
+  await report(4, 2);
+  for (const user of [3, 4, 5, 1]) assert.equal((await hide(user, 2)).status, 403);
+  assert.equal(teamStore[1].HiddenAt, undefined);
+  assert.equal((await hide(6, 99)).status, 404);
+  assert.equal((await hide(6, 2)).status, 200);
+  assert.equal((await hide(6, 2)).status, 200);
+  assert.equal(auditStore.filter((e) => e.Action === 'team message hidden').length, 1);
+  assert.ok(!JSON.stringify(auditStore).includes('5 lakh'));
+  for (const user of [3, 4, 5, 6]) {
+    const page = await chatPage(user);
+    const gone = page.json.messages.find((m) => m.MessageID === 2);
+    assert.deepEqual([gone.Hidden, gone.Text], [true, '']);
+    assert.ok(!JSON.stringify(page.json).includes('5 lakh'));
+    assert.deepEqual(page.json.cases, {});
+    assert.ok(!JSON.stringify((await chatPage(user, '?before=3')).json).includes('5 lakh'));
+  }
+  assert.equal((await report(3, 2)).status, 409);
+});
+
+test('a refresh tells everyone about messages hidden since their last one', async () => {
+  fill(3);
+  const first = await chatPage(4);
+  await pause();
+  await hide(6, 2);
+  const poll = await chatPage(4, `?after=3&since=${encodeURIComponent(first.json.now)}`);
+  assert.deepEqual(poll.json.hidden, [2]);
+  assert.equal((await chatPage(4, '?after=3')).json.hidden, undefined);
+});
+
+test('a mentioned colleague gets an email that says who mentioned them but not what was said', async () => {
+  assert.equal((await chat(3, { text: 'The income for #APP-26-0001 is 90000 @Carl Committee', mentions: [4] })).status, 200);
+  assert.equal(sentMail.length, 1);
+  assert.equal(sentMail[0].to, 'carl@example.com');
+  assert.match(sentMail[0].subject, /Vera Verifier mentioned you in the Team chat/);
+  assert.match(sentMail[0].text, /\/team/);
+  assert.ok(!JSON.stringify(sentMail).includes('90000'));
+  // nobody else is emailed, and a message with no mention sends nothing
+  await chat(3, { text: 'no one in particular' });
+  assert.equal(sentMail.length, 1);
+});
+
+test('a person is emailed about mentions at most once every 15 minutes, and only if they have an email', async () => {
+  await chat(3, { text: '@Carl Committee one', mentions: [4] });
+  await pause();
+  await chat(5, { text: '@Carl Committee two', mentions: [4] });
+  assert.equal(sentMail.length, 1);
+  MEMBERS.find((m) => m.MemberID === 4).ChatEmailedAt = new Date(Date.now() - 16 * 60 * 1000);
+  await chat(5, { text: '@Carl Committee three', mentions: [4] });
+  assert.equal(sentMail.length, 2);
+  const tara = MEMBERS.find((m) => m.MemberID === 5);
+  const email = tara.Email;
+  tara.Email = '';
+  try {
+    await chat(3, { text: '@Tara Trustee hello', mentions: [5] });
+    assert.equal(sentMail.length, 2);
+  } finally { tara.Email = email; }
+});
+
+test('a failed email never stops the message from being sent', async () => {
+  mock.method(mailer, 'sendMail', async () => { throw new Error('mail server down'); });
+  assert.equal((await chat(3, { text: '@Carl Committee hi', mentions: [4] })).status, 200);
+  assert.equal(teamStore.length, 1);
 });

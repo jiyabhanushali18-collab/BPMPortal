@@ -6,8 +6,9 @@ import { ROLE_LABELS } from '../../utils/roles';
 import { chatTime } from '../../utils/chat';
 
 // Your messages sit on the right, everyone else's on the left. A message that asks something of you is warm-tinted.
+// menu: a small control beside the bubble (the Team chat uses it to report a message). meta: a short note before the time.
 // tone: 'mention' (asks something of you) or anything else.  followsOn: the same person wrote the message above, so the name and avatar are left out.
-export function ChatMessage({ name, role, at, mine = false, tone = 'other', label, followsOn = false, children }) {
+export function ChatMessage({ name, role, at, mine = false, tone = 'other', label, followsOn = false, menu = null, meta = null, children }) {
   const asksYou = tone === 'mention';
   const bubble = mine
     ? 'bg-brand-600 text-on-brand rounded-br-md'
@@ -16,7 +17,7 @@ export function ChatMessage({ name, role, at, mine = false, tone = 'other', labe
       : 'bg-slate-800/80 border border-slate-700/60 text-slate-100 rounded-bl-md';
 
   return (
-    <li className={`relative flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''} ${followsOn ? '-mt-2.5' : ''}`}>
+    <li className={`group relative flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''} ${followsOn ? '-mt-2.5' : ''}`}>
       {!mine && (
         followsOn ? (
           <span className="w-8 flex-shrink-0" aria-hidden="true" />
@@ -41,9 +42,10 @@ export function ChatMessage({ name, role, at, mine = false, tone = 'other', labe
             </p>
           )}
           {children}
-          <span className={`mt-1 block text-right text-xs leading-none ${mine ? 'text-on-brand opacity-80' : 'text-slate-400'}`}>{chatTime(at)}</span>
+          <span className={`mt-1 block text-right text-xs leading-none ${mine ? 'text-on-brand opacity-80' : 'text-slate-400'}`}>{meta && <>{meta} · </>}{chatTime(at)}</span>
         </div>
       </div>
+      {menu && <div className="self-end mb-1 flex-shrink-0">{menu}</div>}
     </li>
   );
 }

@@ -9,7 +9,7 @@
 // so the count is fresh after a decision. It is null for people who are not staff.
 
 import { useState, useEffect } from 'react';
-import { fetchSummary } from '../services/staffService';
+import { fetchSummary, fetchChatUnread } from '../services/staffService';
 import { isStaffRole } from '../utils/roles';
 
 export function useReviewSummary(user, refreshKey) {
@@ -29,6 +29,19 @@ export function useReviewSummary(user, refreshKey) {
     }, 60000);
     return () => { ignore = true; clearInterval(timer); };
   }, [staff, refreshKey]);
+
+  // The Team tab's badge needs to be quicker than the rest, and its count is a light call
+  useEffect(() => {
+    if (!staff) return undefined;
+    let ignore = false;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      fetchChatUnread()
+        .then((c) => { if (!ignore) setSummary((prev) => ({ ...prev, chatUnread: c.chatUnread, chatMentions: c.chatMentions })); })
+        .catch(() => {});
+    }, 15000);
+    return () => { ignore = true; clearInterval(timer); };
+  }, [staff]);
 
   return staff ? summary : null;
 }

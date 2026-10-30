@@ -1,10 +1,10 @@
-// src/pages/TeamChatPage.jsx — The chat shared by all staff (spec R62–R65). Staff only; families never see it.
+// src/pages/TeamChatPage.jsx — The chat shared by all staff (spec R62–R67). Staff only; families never see it.
 
-import { Fragment, useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, Send, Users, LockKeyhole, ArrowDown, AlertTriangle, AtSign } from 'lucide-react';
+import { Lock, Send, Users, LockKeyhole, ArrowDown, ChevronUp, AlertTriangle, AtSign, Hash, Flag, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchTeam, fetchChat, sendChat } from '../services/staffService';
+import { fetchTeam, fetchChat, sendChat, fetchQueue, reportChatMessage, hideChatMessage } from '../services/staffService';
 import { ChatMessage } from '../components/review/ChatMessage';
 import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Alert';
@@ -22,8 +22,9 @@ const ROLE_ORDER = ['Trustee', 'Committee', 'Verifier', 'Admin'];
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// The text typed after an "@", for the name picker. Names may have spaces and accents.
+// The text typed after an "@" (names may have spaces and accents) or a "#" (an application number), for the pickers
 const MENTION_TAIL = /@([\p{L} .'-]*)$/u;
+const APP_TAIL = /#([A-Za-z0-9-]*)$/;
 
 // A message with its @mentions and #application links picked out
 function Rich({ text, team, cases, meName, mine }) {
@@ -112,11 +113,101 @@ function TeamList({ team, meName, onMention }) {
   );
 }
 
+// Beside a message: anyone can report private details in someone else's message; an Administrator can remove a message for everyone (spec R66).
+// The button shows when the pointer is over the message or a key reaches it, and is always there on a touch screen.
+function MessageMenu({ m, isAdmin, onReport, onHide }) {
+  const [open, setOpen] = useState(false);
+  const [down, setDown] = useState(false); // open the menu downwards when the message is near the top of the list
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const wrap = useRef(null);
+  const canReport = !m.Mine && !m.ReportedByMe;
+
+  const close = () => { setOpen(false); setConfirm(false); setProblem(null); };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (e) => { if (!wrap.current?.contains(e.target)) close(); };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open]);
+
+  if (!canReport && !isAdmin) return null;
+
+  const toggle = () => {
+    if (!open) {
+      const list = wrap.current?.closest('[role="log"]');
+      if (list && wrap.current) setDown(wrap.current.getBoundingClientRect().top - list.getBoundingClientRect().top < 190);
+    }
+    setOpen(!open);
+    setConfirm(false);
+    setProblem(null);
+  };
+
+  const run = async (action) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await action(m.MessageID);
+      close();
+    } catch (err) {
+      setProblem(err.message || 'That did not work. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reveal = open ? '' : '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100';
+  const item = 'w-full min-h-11 px-3 rounded-lg flex items-center gap-2 text-sm text-left text-slate-100 hover:bg-slate-800 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
+
+  return (
+    <div ref={wrap} className="relative" onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); close(); } }}>
+      <button
+        type="button"
+        aria-label="More for this message"
+        aria-haspopup="true"
+        aria-expanded={open}
+        onClick={toggle}
+        className={`w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${reveal}`}
+      >
+        <MoreHorizontal className="w-5 h-5" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className={`absolute z-20 w-64 p-1 rounded-xl border border-slate-700 bg-slate-900 shadow-card ${down ? 'top-full mt-1' : 'bottom-full mb-1'} ${m.Mine ? 'left-0' : 'right-0'}`}>
+          {!confirm && canReport && (
+            <button type="button" className={item} disabled={busy} onClick={() => run(onReport)}>
+              <Flag className="w-4 h-4 flex-shrink-0 text-warning-300" aria-hidden="true" />Report private details
+            </button>
+          )}
+          {!confirm && isAdmin && (
+            <button type="button" className={item} onClick={() => setConfirm(true)}>
+              <Trash2 className="w-4 h-4 flex-shrink-0 text-danger-300" aria-hidden="true" />Remove for everyone…
+            </button>
+          )}
+          {confirm && (
+            <div className="p-2">
+              <p className="text-sm text-slate-100">Remove this message for everyone? Its text will not be shown to anyone again.</p>
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" variant="danger" className="min-h-11" isLoading={busy} onClick={() => run(onHide)}>Remove</Button>
+                <Button size="sm" variant="outline" className="min-h-11" onClick={() => setConfirm(false)}>Cancel</Button>
+              </div>
+            </div>
+          )}
+          {problem && <p role="alert" className="px-3 py-2 text-xs text-danger-300">{problem}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TeamChatPage() {
   const { user } = useAuth();
   const meName = user?.Name || '';
+  const isAdmin = user?.Role === 'Admin';
   const [team, setTeam] = useState([]);
   const [data, setData] = useState(null);
+  const [apps, setApps] = useState(null); // the applications this person can point to with #, loaded the first time they are needed
   const [error, setError] = useState(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -125,21 +216,42 @@ export function TeamChatPage() {
   const [picked, setPicked] = useState(0);
   const [pickerOff, setPickerOff] = useState(false);
   const [behind, setBehind] = useState(false); // new messages arrived while the reader was further up
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderProblem, setOlderProblem] = useState(null);
   const [navH, setNavH] = useState(65); // height of the top bar, which varies with the screen
   const box = useRef(null);
   const log = useRef(null);
   const stick = useRef(true); // keep the newest message in view unless the reader scrolled up
   const openedWith = useRef(null); // what was already read when this page opened, so unread ones can be marked
+  const started = useRef(false); // the first load has finished
+  const newest = useRef(0); // the newest message held, so a refresh asks only for what is newer
+  const polledAt = useRef(null); // the server's time at the last refresh, so messages hidden since can be picked up
+  const keepPlace = useRef(null); // where the list was scrolled, to keep it still when older messages are added above
+  const loadingApps = useRef(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetchChat();
+      const first = !started.current;
+      const res = await fetchChat(first ? {} : { after: newest.current, ...(polledAt.current ? { since: polledAt.current } : {}) });
       if (!res?.success) throw new Error(res?.message || 'The chat could not be loaded.');
-      if (openedWith.current === null) openedWith.current = res.lastReadAt ? new Date(res.lastReadAt).getTime() : 0;
-      // Keep the same data when nothing is new, so the list is not redrawn every refresh
-      setData((prev) => (
-        prev && prev.messages?.length === res.messages?.length && prev.messages?.at(-1)?.MessageID === res.messages?.at(-1)?.MessageID ? prev : res
-      ));
+      polledAt.current = res.now;
+      if (first) {
+        started.current = true;
+        openedWith.current = res.lastReadAt ? new Date(res.lastReadAt).getTime() : 0;
+        newest.current = res.messages.at(-1)?.MessageID || 0;
+        setData(res);
+      } else {
+        const hidden = res.hidden || [];
+        // Nothing new: leave the list alone, so it is not redrawn on every refresh
+        if (res.messages.length > 0 || hidden.length > 0) {
+          if (res.messages.length > 0) newest.current = res.messages.at(-1).MessageID;
+          setData((prev) => ({
+            ...prev,
+            cases: { ...prev.cases, ...res.cases },
+            messages: [...prev.messages.map((m) => (hidden.includes(m.MessageID) ? { ...m, Text: '', Hidden: true } : m)), ...res.messages],
+          }));
+        }
+      }
       setError(null);
     } catch (err) {
       setError(err.message || 'The chat could not be loaded.');
@@ -166,8 +278,16 @@ export function TeamChatPage() {
 
   const messages = useMemo(() => data?.messages || [], [data]);
   const count = messages.length;
+
+  // After older messages are added above, keep the reader looking at the same message
+  useLayoutEffect(() => {
+    const keep = keepPlace.current;
+    if (keep && log.current) log.current.scrollTop = log.current.scrollHeight - keep.height + keep.top;
+  }, [messages]);
+
   useEffect(() => {
     if (!log.current) return;
+    if (keepPlace.current) { keepPlace.current = null; return; }
     if (stick.current) log.current.scrollTop = log.current.scrollHeight;
     else setBehind(true);
   }, [count]);
@@ -178,13 +298,49 @@ export function TeamChatPage() {
     setBehind(false);
   };
 
-  // Typing "@" and a few letters offers the team
-  const query = text.match(MENTION_TAIL);
-  const options = !pickerOff && query ? team.filter((t) => t.Name !== meName && t.Name.toLowerCase().includes(query[1].toLowerCase())).slice(0, 5) : [];
+  const loadEarlier = async () => {
+    const oldest = messages[0];
+    if (!oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    setOlderProblem(null);
+    try {
+      const res = await fetchChat({ before: oldest.MessageID });
+      if (!res?.success) throw new Error(res?.message || 'Earlier messages could not be loaded.');
+      const el = log.current;
+      keepPlace.current = el ? { height: el.scrollHeight, top: el.scrollTop } : null;
+      setData((prev) => ({ ...prev, hasMore: res.hasMore, cases: { ...res.cases, ...prev.cases }, messages: [...res.messages, ...prev.messages] }));
+    } catch (err) {
+      setOlderProblem(err.message || 'Earlier messages could not be loaded.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  // The applications a person can point to are the ones in their own queue; they are fetched only when # is first used
+  const ensureApps = () => {
+    if (apps !== null || loadingApps.current) return;
+    loadingApps.current = true;
+    fetchQueue().then(setApps).catch(() => setApps([]));
+  };
+
+  // Typing "@" or "#" and a few letters offers the team or the applications
+  const mentionQuery = pickerOff ? null : text.match(MENTION_TAIL);
+  const appQuery = pickerOff || mentionQuery ? null : text.match(APP_TAIL);
+  const options = mentionQuery
+    ? team
+      .filter((t) => t.Name !== meName && t.Name.toLowerCase().includes(mentionQuery[1].toLowerCase()))
+      .slice(0, 5)
+      .map((t) => ({ id: t.MemberID, label: t.Name, hint: ROLE_LABELS[t.Role] || t.Role, insert: `@${t.Name}`, tail: MENTION_TAIL }))
+    : appQuery
+      ? (apps || [])
+        .filter((a) => `${a.AppUID} ${a.ApplicantName}`.toLowerCase().includes(appQuery[1].toLowerCase()))
+        .slice(0, 5)
+        .map((a) => ({ id: a.AppID, label: `${a.AppUID} · ${a.ApplicantName}`, hint: a.Category, insert: `#${a.AppUID}`, tail: APP_TAIL }))
+      : [];
   const open = options.length > 0;
 
-  const choose = (t) => {
-    setText((prev) => `${prev.replace(MENTION_TAIL, '')}@${t.Name} `);
+  const choose = (o) => {
+    setText((prev) => `${prev.replace(o.tail, '')}${o.insert} `);
     setPicked(0);
     box.current?.focus();
   };
@@ -193,6 +349,15 @@ export function TeamChatPage() {
   const mention = (t) => {
     setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}@${t.Name} `);
     setShowTeam(false);
+    box.current?.focus();
+  };
+
+  // The @ and # buttons are for touch screens, where those keys are a symbol keyboard away
+  const addSymbol = (symbol) => {
+    setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}${symbol}`);
+    if (symbol === '#') ensureApps();
+    setPickerOff(false);
+    setPicked(0);
     box.current?.focus();
   };
 
@@ -218,6 +383,20 @@ export function TeamChatPage() {
     }
   };
 
+  const changeMessage = (id, patch) => setData((prev) => ({ ...prev, messages: prev.messages.map((m) => (m.MessageID === id ? { ...m, ...patch } : m)) }));
+
+  const report = async (id) => {
+    const res = await reportChatMessage(id);
+    if (!res?.success) throw new Error(res?.message || 'The report could not be sent. Please try again.');
+    changeMessage(id, { ReportedByMe: true });
+  };
+
+  const hide = async (id) => {
+    const res = await hideChatMessage(id);
+    if (!res?.success) throw new Error(res?.message || 'The message could not be removed. Please try again.');
+    changeMessage(id, { Hidden: true, Text: '', Reports: 0 });
+  };
+
   const onKeyDown = (e) => {
     if (open) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setPicked((picked + 1) % options.length); return; }
@@ -231,7 +410,8 @@ export function TeamChatPage() {
   const readUpTo = openedWith.current || 0;
   const isUnread = (m) => !m.Mine && new Date(m.At).getTime() > readUpTo;
   const firstUnread = messages.findIndex(isUnread);
-  const mentionCount = messages.filter((m) => m.MentionsMe && isUnread(m)).length;
+  const mentionCount = messages.filter((m) => m.MentionsMe && !m.Hidden && isUnread(m)).length;
+  const reportedCount = isAdmin ? messages.filter((m) => !m.Hidden && m.Reports > 0).length : 0;
 
   // A day heading each time the date changes
   let lastDay = '';
@@ -249,7 +429,13 @@ export function TeamChatPage() {
                   Only staff can see this. Families never do.
                 </p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {reportedCount > 0 && (
+                  <p className="flex items-center gap-1.5 text-sm font-medium text-warning-300">
+                    <Flag className="w-4 h-4" aria-hidden="true" />
+                    {reportedCount} reported {reportedCount === 1 ? 'message' : 'messages'}
+                  </p>
+                )}
                 {mentionCount > 0 && (
                   <p className="flex items-center gap-1.5 text-sm font-medium text-warning-300">
                     <AtSign className="w-4 h-4" aria-hidden="true" />
@@ -304,6 +490,14 @@ export function TeamChatPage() {
                   }}
                   className="absolute inset-0 bg-slate-950/30 px-4 sm:px-6 py-5 flex flex-col gap-3 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400"
                 >
+                  {data.hasMore && (
+                    <li className="flex flex-col items-center gap-1">
+                      <Button variant="outline" size="sm" icon={ChevronUp} isLoading={loadingOlder} className="min-h-11" onClick={loadEarlier}>
+                        Load earlier messages
+                      </Button>
+                      {olderProblem && <span role="alert" className="text-xs text-danger-300">{olderProblem}</span>}
+                    </li>
+                  )}
                   {messages.length === 0 && (
                     <li className="m-auto max-w-sm text-center text-sm text-slate-300">
                       <span className="block font-medium text-white">No messages yet</span>
@@ -334,11 +528,17 @@ export function TeamChatPage() {
                           role={m.ByRole}
                           at={m.At}
                           mine={m.Mine}
-                          tone={m.MentionsMe ? 'mention' : m.Mine ? 'mine' : 'other'}
-                          label={m.MentionsMe ? 'Mentions you' : undefined}
+                          tone={m.MentionsMe && !m.Hidden ? 'mention' : m.Mine ? 'mine' : 'other'}
+                          label={m.MentionsMe && !m.Hidden ? 'Mentions you' : undefined}
                           followsOn={joined}
+                          menu={m.Hidden ? null : <MessageMenu m={m} isAdmin={isAdmin} onReport={report} onHide={hide} />}
+                          meta={m.Hidden ? null : isAdmin && m.Reports > 0
+                            ? <span className="font-semibold text-warning-300">{m.Reports} reported</span>
+                            : m.ReportedByMe ? 'You reported this' : null}
                         >
-                          <Rich text={m.Text} team={team} cases={data.cases || {}} meName={meName} mine={m.Mine} />
+                          {m.Hidden
+                            ? <span className="italic">Removed by an administrator because it contained private details.</span>
+                            : <Rich text={m.Text} team={team} cases={data.cases || {}} meName={meName} mine={m.Mine} />}
                         </ChatMessage>
                       </Fragment>
                     );
@@ -366,16 +566,24 @@ export function TeamChatPage() {
                   {text.length >= MAX - 200 && <span className="ml-1 tabular-nums">{text.length} / {MAX}</span>}
                 </span>
               </p>
-              <p className="sr-only" role="status">{open ? `${options.length} ${options.length === 1 ? 'person matches' : 'people match'}` : ''}</p>
+              <p className="sr-only" role="status">{open ? `${options.length} ${options.length === 1 ? 'match' : 'matches'}` : ''}</p>
               <div className="relative">
-                <div className="flex items-end gap-2 rounded-2xl border border-slate-700 bg-slate-900 p-1.5 pl-3 transition-colors focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/40">
+                <div className="flex items-end gap-0.5 rounded-2xl border border-slate-700 bg-slate-900 p-1.5 pl-3 transition-colors focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/40">
                   <button
                     type="button"
                     aria-label="Mention someone"
-                    onClick={() => { setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}@`); setPickerOff(false); setPicked(0); box.current?.focus(); }}
-                    className="lg:hidden flex-shrink-0 w-11 h-11 -ml-1.5 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                    onClick={() => addSymbol('@')}
+                    className="lg:hidden flex-shrink-0 w-10 h-11 -ml-1.5 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                   >
                     <AtSign className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Point to an application"
+                    onClick={() => addSymbol('#')}
+                    className="lg:hidden flex-shrink-0 w-10 h-11 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                  >
+                    <Hash className="w-5 h-5" aria-hidden="true" />
                   </button>
                   <textarea
                     ref={box}
@@ -384,35 +592,40 @@ export function TeamChatPage() {
                     style={{ fieldSizing: 'content' }}
                     value={text}
                     maxLength={MAX}
-                    onChange={(e) => { setText(e.target.value); setPickerOff(false); setPicked(0); }}
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      setPickerOff(false);
+                      setPicked(0);
+                      if (APP_TAIL.test(e.target.value)) ensureApps();
+                    }}
                     onKeyDown={onKeyDown}
                     role="combobox"
                     aria-haspopup="listbox"
                     aria-expanded={open}
                     aria-controls={open ? 'team-people' : undefined}
                     aria-autocomplete="list"
-                    aria-activedescendant={open ? `team-person-${options[picked].MemberID}` : undefined}
+                    aria-activedescendant={open ? `team-option-${options[picked].id}` : undefined}
                     aria-describedby="team-hint"
-                    placeholder="Message the team"
-                    className="flex-1 min-w-0 min-h-11 max-h-40 py-2.5 resize-none bg-transparent text-base sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                    placeholder="Write a message"
+                    className="flex-1 min-w-0 min-h-11 max-h-40 py-2.5 pl-0.5 resize-none bg-transparent text-base sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
                   />
                   <Button type="submit" icon={Send} isLoading={busy} disabled={!text.trim() || !data} className="flex-shrink-0 !rounded-xl min-h-11" aria-label="Send message">
                     <span className="hidden sm:inline">Send</span>
                   </Button>
                 </div>
                 {open && (
-                  <ul id="team-people" role="listbox" aria-label="People to mention" className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-80 mb-1 rounded-xl border border-slate-700 bg-slate-900 shadow-card overflow-hidden z-20">
-                    {options.map((t, i) => (
+                  <ul id="team-people" role="listbox" aria-label={appQuery ? 'Applications' : 'People to mention'} className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-96 mb-1 rounded-xl border border-slate-700 bg-slate-900 shadow-card overflow-hidden z-20">
+                    {options.map((o, i) => (
                       <li
-                        key={t.MemberID}
-                        id={`team-person-${t.MemberID}`}
+                        key={o.id}
+                        id={`team-option-${o.id}`}
                         role="option"
                         aria-selected={i === picked}
-                        onMouseDown={(e) => { e.preventDefault(); choose(t); }}
+                        onMouseDown={(e) => { e.preventDefault(); choose(o); }}
                         className={`px-3 min-h-11 flex items-center justify-between gap-3 text-sm cursor-pointer ${i === picked ? 'bg-brand-950 text-white' : 'text-slate-200 hover:bg-slate-800'}`}
                       >
-                        <span>{t.Name}</span>
-                        <span className="text-xs text-slate-400">{ROLE_LABELS[t.Role] || t.Role}</span>
+                        <span className="truncate">{o.label}</span>
+                        <span className="text-xs text-slate-400 flex-shrink-0">{o.hint}</span>
                       </li>
                     ))}
                   </ul>

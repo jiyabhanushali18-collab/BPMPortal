@@ -39,6 +39,7 @@ const MemberSchema = new mongoose.Schema({
   BPMMemberSince: { type: String, default: '' },
   // What the person is called in the Mandal, for example "Vice President, Education Committee". Set by an Administrator.
   Designation: { type: String, default: '', trim: true, maxlength: 100 },
+  ChatEmailedAt: { type: Date }, // when this person was last emailed about a Team chat mention (at most one every 15 minutes)
   // Test accounts made by `npm run seed:demo`. Only these can be used with the test sign-in (see routes/auth.js).
   IsDemo: { type: Boolean, default: false },
   DemoNote: { type: String, default: '' },
@@ -189,6 +190,9 @@ const TeamMessageSchema = new mongoose.Schema({
   ByRole: { type: String, required: true }, // the role when it was written
   Text: { type: String, required: true },
   Mentions: { type: [Number], default: [] }, // MemberIDs of staff mentioned with @
+  ReportedBy: { type: [Number], default: [] }, // staff who reported it for private details (spec R66)
+  HiddenAt: { type: Date }, // set when an Administrator hid it; the text is then never sent to anyone
+  HiddenByName: { type: String, default: '' },
   At: { type: Date, default: Date.now, index: true },
 });
 

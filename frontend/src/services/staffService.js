@@ -61,9 +61,26 @@ export async function fetchTeam() {
   return data.team || [];
 }
 
-// Reading the chat marks it as read for the signed-in staff member
-export async function fetchChat() {
-  return apiRequest('/api/officer/chat');
+// Reading the chat marks it as read for the signed-in staff member.
+// No parameters: the latest messages. { after }: only what is newer (with { since } to learn what was hidden meanwhile).
+// { before }: an older set, for "Load earlier messages".
+export async function fetchChat(params = {}) {
+  const query = new URLSearchParams(params).toString();
+  return apiRequest(`/api/officer/chat${query ? `?${query}` : ''}`);
+}
+
+// Just the two counts for the badge on the Team tab
+export async function fetchChatUnread() {
+  return apiRequest('/api/officer/chat/unread');
+}
+
+// Report a message for private details; an Administrator can then remove it
+export async function reportChatMessage(messageId) {
+  return apiRequest(`/api/officer/chat/${messageId}/report`, { method: 'POST', body: JSON.stringify({}) });
+}
+
+export async function hideChatMessage(messageId) {
+  return apiRequest(`/api/officer/chat/${messageId}/hide`, { method: 'POST', body: JSON.stringify({}) });
 }
 
 // body: { text, mentions } — mentions are the MemberIDs of the staff mentioned with @

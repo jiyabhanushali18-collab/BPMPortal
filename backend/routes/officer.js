@@ -9,6 +9,7 @@ const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
 const { STAFF_ROLES } = require('../middleware/auth');
+const mailer = require('../mailer');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -291,7 +292,9 @@ router.post('/applications/:id/notes', async (req, res) => {
 // ── Team chat for all staff (spec R62–R65) ─────────────────────
 // The team list shows name, role and designation only: never phone, email, address or photo.
 const CHAT_MAX = 1000;
-const CHAT_SHOWN = 200;
+const CHAT_SHOWN = 100; // the latest messages when the chat is opened
+const CHAT_MORE = 50; // each time older ones are asked for
+const EMAIL_GAP_MS = 15 * 60 * 1000; // at most one mention email to a person in this time
 const ROLE_ORDER = { Verifier: 0, Committee: 1, Trustee: 2, Admin: 3 };
 const CASE_TAG = /#(APP-\d{2}-\d{4})/g;
 
@@ -314,34 +317,94 @@ const stageOf = (app) => {
   return STEP_NAMES[(app.CurrentStep || 1) - 1] || app.Status;
 };
 
+// One message as a staff member sees it. A hidden message never carries its text.
+const chatView = (m, user) => {
+  const reported = m.ReportedBy || [];
+  return {
+    MessageID: m.MessageID, ByName: m.ByName, ByRole: m.ByRole, At: m.At,
+    Text: m.HiddenAt ? '' : m.Text,
+    Hidden: !!m.HiddenAt,
+    Mine: m.ByMemberID === user.memberID,
+    MentionsMe: (m.Mentions || []).includes(user.memberID),
+    ReportedByMe: reported.includes(user.memberID),
+    // Only an Administrator sees how many have reported it
+    ...(user.role === 'Admin' ? { Reports: reported.length } : {}),
+  };
+};
+
+// An application in a message is shown by name and stage, and only if this staff member may open it
+async function chatCases(messages, user) {
+  const tags = [...new Set(messages.filter((m) => !m.HiddenAt).flatMap((m) => [...m.Text.matchAll(CASE_TAG)].map((x) => x[1])))];
+  if (tags.length === 0) return {};
+  const found = await Application.find({ AppUID: { $in: tags } });
+  const cases = {};
+  for (const app of found) {
+    if (app.FamilyID === user.familyId) continue;
+    cases[app.AppUID] = { AppID: app.AppID, ApplicantName: app.ApplicantName, Stage: stageOf(app) };
+  }
+  return cases;
+}
+
+const idParam = (v) => (v === undefined ? undefined : /^\d{1,12}$/.test(String(v)) ? parseInt(v, 10) : NaN);
+
+// No parameter: the latest messages (and marks the chat as read). ?after=ID: only what is newer, plus anything hidden since ?since=.
+// ?before=ID: an older set, for "Load earlier messages". Opening an older set does not count as reading.
 router.get('/chat', async (req, res) => {
   try {
-    const [latest, read] = await Promise.all([
-      TeamMessage.find({}).sort({ MessageID: -1 }).limit(CHAT_SHOWN),
-      NoteRead.findOne({ MemberID: req.user.memberID, AppID: 0 }),
-    ]);
-    const messages = [...latest].reverse();
-    // An application in a message is shown by name and stage, and only if this staff member may open it
-    const tags = [...new Set(messages.flatMap((m) => [...m.Text.matchAll(CASE_TAG)].map((x) => x[1])))];
-    const found = tags.length > 0 ? await Application.find({ AppUID: { $in: tags } }) : [];
-    const cases = {};
-    for (const app of found) {
-      if (app.FamilyID === req.user.familyId) continue;
-      cases[app.AppUID] = { AppID: app.AppID, ApplicantName: app.ApplicantName, Stage: stageOf(app) };
+    const after = idParam(req.query.after);
+    const before = idParam(req.query.before);
+    if (Number.isNaN(after) || Number.isNaN(before) || (after !== undefined && before !== undefined)) {
+      return res.status(400).json({ success: false, message: 'Invalid request' });
     }
-    await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: 0 }, { $set: { ReadAt: new Date() } }, { upsert: true });
-    res.json({
-      success: true,
-      messages: messages.map((m) => ({
-        MessageID: m.MessageID, ByName: m.ByName, ByRole: m.ByRole, Text: m.Text, At: m.At,
-        Mine: m.ByMemberID === req.user.memberID,
-        MentionsMe: (m.Mentions || []).includes(req.user.memberID),
-      })),
-      cases,
-      lastReadAt: read ? read.ReadAt : null,
-    });
+    let rows;
+    let hasMore = false;
+    if (after !== undefined) {
+      rows = await TeamMessage.find({ MessageID: { $gt: after } }).sort({ MessageID: 1 }).limit(CHAT_SHOWN);
+    } else {
+      const size = before !== undefined ? CHAT_MORE : CHAT_SHOWN;
+      const got = await TeamMessage.find(before !== undefined ? { MessageID: { $lt: before } } : {}).sort({ MessageID: -1 }).limit(size + 1);
+      hasMore = got.length > size;
+      rows = got.slice(0, size).reverse();
+    }
+    const out = { success: true, messages: rows.map((m) => chatView(m, req.user)), cases: await chatCases(rows, req.user), hasMore, now: new Date().toISOString() };
+    if (after === undefined && before === undefined) {
+      const read = await NoteRead.findOne({ MemberID: req.user.memberID, AppID: 0 });
+      out.lastReadAt = read ? read.ReadAt : null;
+    }
+    if (after !== undefined && req.query.since && !Number.isNaN(Date.parse(req.query.since))) {
+      const hidden = await TeamMessage.find({ HiddenAt: { $gt: new Date(req.query.since) } });
+      out.hidden = hidden.map((m) => m.MessageID);
+    }
+    // Reading counts only when there is something new to see; nothing is saved on an empty refresh
+    if (before === undefined && (after === undefined || rows.length > 0)) {
+      await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: 0 }, { $set: { ReadAt: new Date() } }, { upsert: true });
+    }
+    res.json(out);
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
+
+// Just the two counts for the badge on the Team tab: cheap enough to ask every few seconds
+router.get('/chat/unread', async (req, res) => {
+  try {
+    res.json({ success: true, ...(await chatCounts(req.user)) });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// Tell mentioned colleagues by email that someone mentioned them (never the message itself), at most once in 15 minutes each (spec R67)
+function alertMentioned(people, by) {
+  const link = `${process.env.FRONTEND_URL || 'https://bpmportal-frontend.vercel.app'}/team`;
+  for (const person of people) {
+    if (!person.Email) continue;
+    if (person.ChatEmailedAt && Date.now() - new Date(person.ChatEmailedAt).getTime() < EMAIL_GAP_MS) continue;
+    mailer.sendMail({
+      to: person.Email,
+      subject: `${by.name} mentioned you in the Team chat`,
+      text: `Hello ${person.Name},\n\n${by.name} mentioned you in the Team chat on Bharapar SETU. Sign in and open the Team tab to read it:\n${link}\n\nThe message itself is not included in this email.`,
+    })
+      .then(() => Member.updateOne({ MemberID: person.MemberID }, { $set: { ChatEmailedAt: new Date() } }))
+      .catch((e) => console.error('Team chat email failed:', e.message));
+  }
+}
 
 router.post('/chat', async (req, res) => {
   try {
@@ -354,9 +417,10 @@ router.post('/chat', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Those people cannot be mentioned.' });
     }
     const ids = [...new Set(asked)].filter((id) => id !== req.user.memberID);
+    let mentioned = [];
     if (ids.length > 0) {
-      const staff = await Member.find({ MemberID: { $in: ids }, Role: { $in: STAFF_ROLES } });
-      if (staff.length !== ids.length) return res.status(400).json({ success: false, message: 'You can only mention staff.' });
+      mentioned = await Member.find({ MemberID: { $in: ids }, Role: { $in: STAFF_ROLES } });
+      if (mentioned.length !== ids.length) return res.status(400).json({ success: false, message: 'You can only mention staff.' });
     }
     const message = await TeamMessage.create({
       MessageID: await getNextSequence('TeamMessage'),
@@ -368,7 +432,39 @@ router.post('/chat', async (req, res) => {
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message', Target: 'team chat',
       Detail: { messageId: message.MessageID, mentions: ids.length },
     });
+    alertMentioned(mentioned, req.user);
     res.json({ success: true, message: 'Message sent.' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// Report a message from someone else because it has private details in it (spec R66). Only an Administrator sees the reports.
+router.post('/chat/:id/report', async (req, res) => {
+  try {
+    const id = idParam(req.params.id);
+    if (id === undefined || Number.isNaN(id)) return res.status(400).json({ success: false, message: 'Invalid message' });
+    const message = await TeamMessage.findOne({ MessageID: id });
+    if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
+    if (message.ByMemberID === req.user.memberID) return res.status(400).json({ success: false, message: 'You wrote this message.' });
+    if (message.HiddenAt) return res.status(409).json({ success: false, message: 'This message has already been removed.' });
+    await TeamMessage.updateOne({ MessageID: id }, { $addToSet: { ReportedBy: req.user.memberID } });
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message reported', Target: 'team chat', Detail: { messageId: id } });
+    res.json({ success: true, message: 'Thank you. An administrator will look at it.' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// An Administrator hides a message. Its text is then never sent to anyone; the original is kept for the record.
+router.post('/chat/:id/hide', async (req, res) => {
+  try {
+    if (req.user.role !== 'Admin') return res.status(403).json({ success: false, message: 'Only an administrator can remove a message.' });
+    const id = idParam(req.params.id);
+    if (id === undefined || Number.isNaN(id)) return res.status(400).json({ success: false, message: 'Invalid message' });
+    const message = await TeamMessage.findOne({ MessageID: id });
+    if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
+    if (!message.HiddenAt) {
+      await TeamMessage.updateOne({ MessageID: id }, { $set: { HiddenAt: new Date(), HiddenByName: req.user.name } });
+      await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message hidden', Target: 'team chat', Detail: { messageId: id, reports: (message.ReportedBy || []).length } });
+    }
+    res.json({ success: true, message: 'The message was removed for everyone.' });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
