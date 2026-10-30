@@ -5,16 +5,24 @@ import { Button } from '../common/Button';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { isStaffRole } from '../../utils/roles';
 import { useReviewSummary } from '../../hooks/useReviewSummary';
+import { TAB_PATHS } from '../../utils/routes';
 import {
   LogOut,
   User as UserIcon,
 } from 'lucide-react';
 
 // `limited`: the household is not accepted yet, so the family can only use the Family Hub
-export function Navbar({ activeTab = 'home', onTabChange, limited = false, className = '' }) {
+export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = false, className = '' }) {
   const { user, logout } = useAuth();
   // How many applications are waiting for this reviewer; refreshed whenever they move between tabs
-  const summary = useReviewSummary(user, activeTab);
+  const summary = useReviewSummary(user, refreshKey ?? activeTab);
+
+  // A tab is a real link, so it can be opened in a new tab; an ordinary click moves within the app
+  const goTo = (e, id) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onTabChange?.(id);
+  };
 
   const waitingTotal = (summary?.waiting || 0) + (summary?.householdsWaiting || 0);
 
@@ -35,8 +43,9 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-auto sm:min-h-16 py-3 sm:py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         {/* Brand */}
-        <button
-          onClick={() => onTabChange && onTabChange('home')}
+        <a
+          href={TAB_PATHS.home}
+          onClick={(e) => goTo(e, 'home')}
           aria-label="Go to dashboard — Bharapar SETU home"
           className="flex items-center gap-2.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300 rounded-lg"
         >
@@ -53,7 +62,7 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
           <span className="font-bold font-display text-on-brand text-lg tracking-tight">
             Bharapar <span className="text-ink-accent-400">SETU</span>
           </span>
-        </button>
+        </a>
 
         {/* Navigation links */}
         <div
@@ -63,10 +72,11 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
-              <button
+              <a
                 key={item.id}
                 role="listitem"
-                onClick={() => onTabChange && onTabChange(item.id)}
+                href={TAB_PATHS[item.id]}
+                onClick={(e) => goTo(e, item.id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={`px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer
                   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300
@@ -87,7 +97,7 @@ export function Navbar({ activeTab = 'home', onTabChange, limited = false, class
                     <span className="sr-only"> ({waitingTotal} waiting for you)</span>
                   </>
                 )}
-              </button>
+              </a>
             );
           })}
         </div>

@@ -1,0 +1,31 @@
+// src/utils/routes.js — The address of each tab, and which tab an address belongs to
+
+export const TAB_PATHS = {
+  home: '/',
+  family: '/family',
+  applications: '/applications',
+  review: '/review',
+  overview: '/overview',
+  admin: '/admin',
+};
+
+// '/applications/7/edit' belongs to the Applications tab, '/family/members/3' to the Family Hub, and so on
+export function tabOfPath(pathname) {
+  const first = (pathname || '/').split('/')[1] || '';
+  return first && TAB_PATHS[first] ? first : 'home';
+}
+
+const TITLES = {
+  home: 'Dashboard',
+  family: 'Family Hub',
+  applications: 'Applications',
+  review: 'Review',
+  overview: 'Overview',
+  admin: 'Admin',
+};
+
+export const titleOfPath = (pathname) => `${TITLES[tabOfPath(pathname)]} · Bharapar SETU`;
+
+export const applicationPath = (appId) => `/applications/${appId}`;
+export const reviewPath = (appId) => `/review/${appId}`;
+export const memberPath = (memberId) => `/family/members/${memberId}`;

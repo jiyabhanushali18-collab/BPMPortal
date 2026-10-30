@@ -84,9 +84,12 @@ The demo has applications at every stage: waiting at Document check, with the co
 - **Remove it:** `npm run seed:demo -- --remove`. This removes only the demo data.
 - **Safe by design:** the test sign-in only works when `DEV_LOGIN=true`, is always refused when `NODE_ENV=production` (the server will not even start), and can only sign in as the demo accounts, never a real person. The seed script also refuses to run in production or against a database that is not on your computer.
 
+## Screens and their addresses
+Every screen has its own address, so the Back button, Refresh and shared links work. For example `/family`, `/family/members/7`, `/applications`, `/applications/12`, `/applications/12/edit`, `/review`, `/review/12`, `/overview` and `/admin`. The list is at the top of `frontend/src/App.jsx`. An address holds only a record number: the server still checks that the signed-in person may see that record. Someone who is signed out is asked to sign in and then lands on the same address.
+
 ## Changing colours
 Edit **only** `frontend/src/index.css`. The whole portal, the browser theme colour and the app manifest follow it.
 
 ## Deploying
 - Backend on Render: start command `npm start`, with the same settings as `.env` added as environment variables. Set `CORS_ORIGINS` to the real frontend address.
-- Frontend on Vercel: root folder `frontend`, with `VITE_GOOGLE_CLIENT_ID` and `VITE_API_BASE_URL` set.
+- Frontend on Vercel: root folder `frontend`, with `VITE_GOOGLE_CLIENT_ID` and `VITE_API_BASE_URL` set. `frontend/vercel.json` sends every address to the app, so opening a link such as `/applications/12` directly works.
