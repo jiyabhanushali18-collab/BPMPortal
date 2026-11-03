@@ -4,6 +4,8 @@
   "description": "Bharapar Community Welfare Portal \u2014 Education, Tracking & Upliftment",
   "start_url": "/",
   "display": "standalone",
+  "background_color": "#0f4c81",
+  "theme_color": "#0f4c81",
   "orientation": "portrait-primary",
   "icons": [
     {

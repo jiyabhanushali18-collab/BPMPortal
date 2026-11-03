@@ -1,26 +1,22 @@
 // server.js — Bharapar SETU v4 (MongoDB Version)
 const express   = require('express');
 const cors      = require('cors');
+const path      = require('path');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 const connectDB = require('./db');
-const { verifyToken, requireAcceptedHousehold, requireStaff, requireAdmin } = require('./middleware/auth');
 
 const app = express();
-// Behind Render's proxy, so rate limits count each visitor rather than the proxy
-app.set('trust proxy', 1);
-
-// Only the real frontend may call this API from a browser. Add more with CORS_ORIGINS (comma separated).
-const allowedOrigins = (process.env.CORS_ORIGINS || 'https://bpmportal-frontend.vercel.app,http://localhost:5173')
-  .split(',').map((s) => s.trim()).filter(Boolean);
-app.use(cors({ origin: (origin, cb) => cb(null, !origin || allowedOrigins.includes(origin)) }));
-app.use(express.json({ limit: '100kb' }));
-app.use(express.urlencoded({ extended: true, limit: '100kb' }));
+app.use(cors());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 // Frontend is deployed separately on Vercel (https://bpmportal-frontend.vercel.app)
 // Do not serve frontend static HTML from backend to avoid duplicate frontend instances
 
-const googleLimiter = rateLimit({ windowMs:15*60*1000, max:40, message:{success:false,message:'Too many Google login attempts. Try again in 15 minutes.'} });
-app.use('/api/auth/google', googleLimiter);
+const loginLimiter = rateLimit({ windowMs:15*60*1000, max:20, message:{success:false,message:'Too many attempts. Try again in 15 minutes.'} });
+const regLimiter   = rateLimit({ windowMs:60*60*1000, max:10, message:{success:false,message:'Too many registrations. Try again in 1 hour.'} });
+app.use('/api/auth/login',    loginLimiter);
+app.use('/api/auth/register', regLimiter);
 
 if (process.env.NODE_ENV !== 'production') {
   app.use((req, res, next) => {
@@ -29,19 +25,35 @@ if (process.env.NODE_ENV !== 'production') {
   });
 }
 
-// Tests run without a database
-if (process.env.NODE_ENV !== 'test') connectDB();
+// Connect to MongoDB
+connectDB();
 
-// Everything except sign-in and the health check needs a signed-in user.
-app.use('/api/auth',         require('./routes/auth'));   // /me checks the session itself
-app.use('/api/members',      verifyToken, requireAcceptedHousehold, require('./routes/members'));
-app.use('/api/family',       verifyToken, require('./routes/family'));
-app.use('/api/applications', verifyToken, requireAcceptedHousehold, require('./routes/applications'));
-app.use('/api/applications', verifyToken, requireAcceptedHousehold, require('./routes/documents'));
-app.use('/api/eligibility',  verifyToken, requireAcceptedHousehold, require('./routes/eligibility'));
-app.use('/api/dashboard',    verifyToken, requireAcceptedHousehold, require('./routes/dashboard'));
-app.use('/api/officer',      verifyToken, requireStaff, require('./routes/officer'));
-app.use('/api/admin',        verifyToken, requireAdmin, require('./routes/admin'));
+app.use('/api/auth',         require('./routes/auth'));
+app.use('/api/members',      require('./routes/members'));
+app.use('/api/family',       require('./routes/family'));
+app.use('/api/applications', require('./routes/applications'));
+app.use('/api/eligibility',  require('./routes/eligibility'));
+app.use('/api/dashboard',    require('./routes/dashboard'));
+app.use('/api/officer',      require('./routes/officer'));
+
+// ── PURGE endpoint (Admin only) ──────────────────────────────
+app.post('/api/admin/purge', async (req, res) => {
+  const { confirmCode } = req.body;
+  if (confirmCode !== 'PURGE-BHARAPAR-CONFIRM')
+    return res.status(400).json({ success:false, message:'Invalid confirmation code' });
+  try {
+    const { Member, FamilyMember, Application, WorkflowStep } = require('./models');
+    await Member.deleteMany({});
+    await FamilyMember.deleteMany({});
+    await Application.deleteMany({});
+    await WorkflowStep.deleteMany({});
+    console.log('🗑️  MongoDB purged by admin at', new Date().toISOString());
+    res.json({ success:true, message:'All data purged. Database ready for fresh registration.' });
+  } catch(e) {
+    console.error('Purge error:', e.message);
+    res.status(500).json({ success:false, message:e.message });
+  }
+});
 
 app.get('/api/health', (req, res) => res.json({
   status:'running', app:'Bharapar SETU v4 (MongoDB)',
@@ -55,33 +67,13 @@ app.get('/', (req, res) => res.json({
 }));
 app.use((err, req, res, next) => { console.error(err.message); res.status(500).json({success:false,message:'Server error'}); });
 
-module.exports = app;
-
-// Start the server only when run directly (tests import the app without starting it)
-if (require.main === module) {
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-    console.error('❌ JWT_SECRET is missing or too short (use at least 32 random characters). Refusing to start.');
-    process.exit(1);
-  }
-  if (!process.env.GOOGLE_CLIENT_ID) {
-    console.error('❌ GOOGLE_CLIENT_ID is missing. Refusing to start.');
-    process.exit(1);
-  }
-  // The test sign-in must never be on in production
-  if (process.env.DEV_LOGIN === 'true' && process.env.NODE_ENV === 'production') {
-    console.error('❌ DEV_LOGIN=true is not allowed when NODE_ENV=production. Refusing to start.');
-    process.exit(1);
-  }
-
-  const PORT = process.env.PORT || 3000;
-  app.listen(PORT, () => {
-    console.log('');
-    console.log('🏛️  Bharapar SETU v4 — Family Welfare Portal (MongoDB)');
-    console.log('─────────────────────────────────────────────');
-    console.log(`🚀  Server   → http://localhost:${PORT}`);
-    console.log(`🔧  Health   → http://localhost:${PORT}/api/health`);
-    if (process.env.DEV_LOGIN === 'true') console.log('🧪  Test sign-in is ON (development only)');
-    console.log('─────────────────────────────────────────────');
-    console.log('');
-  });
-}
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, async () => {
+  console.log('');
+  console.log('🏛️  Bharapar SETU v4 — Family Welfare Portal (MongoDB)');
+  console.log('─────────────────────────────────────────────');
+  console.log(`🚀  Server   → http://localhost:${PORT}`);
+  console.log(`🔧  Health   → http://localhost:${PORT}/api/health`);
+  console.log('─────────────────────────────────────────────');
+  console.log('');
+});

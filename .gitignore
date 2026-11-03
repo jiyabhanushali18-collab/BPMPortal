@@ -57,18 +57,3 @@ desktop.ini
 .idea/
 *.suo
 *.user
-
-# Uploaded documents (local development storage)
-backend/uploads/
-
-# Working copies of Word documents kept next to the project (not part of the code)
-/MASTER_SPEC.docx
-/docs/PRODUCTION_ARCHITECTURE_AND_COSTS.docx
-
-# Word lock and temp files, which appear while a document is open
-~$*
-~WRL*.tmp
-
-# Impeccable design-review output: its cache and the dated review reports (a shared ignore list, if one is added later, stays tracked)
-.impeccable/hook.cache.json
-.impeccable/critique/20*.md
