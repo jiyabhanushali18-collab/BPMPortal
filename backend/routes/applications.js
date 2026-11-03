@@ -1,60 +1,402 @@
 // routes/applications.js — MongoDB / Mongoose Version
+// The applicant and family always come from the signed-in session, never from the request body.
 const express = require('express');
 const router  = express.Router();
-const { Application, WorkflowStep, getNextSequence } = require('../models');
+const multer = require('multer');
+const { Application, ApplicationDocument, FamilyMember, Member, WorkflowStep, Payment, getNextSequence } = require('../models');
+const storage = require('../storage');
+const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
+const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
+const { isStaff } = require('../middleware/auth');
 
-router.get('/member/:memberId', async (req, res) => {
+// Every application of the signed-in person's household, so a spouse sees what the other spouse sent in
+router.get('/', async (req, res) => {
   try {
-    const memberId = parseInt(req.params.memberId);
-    const applications = await Application.find({ MemberID: memberId }).sort({ AppID: -1 });
-    res.json({ success: true, applications });
+    const found = await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 });
+    const uploaded = await ApplicationDocument.find({ AppID: { $in: found.map((a) => a.AppID) } }).select('AppID DocType');
+    res.json({ success: true, applications: found.map((a) => forFamily(withDocumentCounts(a, uploaded))) });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
-router.post('/submit', async (req, res) => {
+// Documents the family has to upload: everything on the list except what is handed in at the office
+function requiredDocuments(app) {
+  const handIn = app.Details?.handIn || [];
+  return (app.Details?.result?.documents || []).filter((name) => !isInPerson(name) && !handIn.includes(name));
+}
+
+// Add how many of the required documents have been uploaded (a document counts once, however many files it has)
+function withDocumentCounts(app, uploaded) {
+  const plain = typeof app.toObject === 'function' ? app.toObject() : app;
+  const types = new Set(uploaded.filter((d) => d.AppID === plain.AppID).map((d) => d.DocType));
+  const required = requiredDocuments(plain);
+  return { ...plain, DocsRequired: required.length, DocsUploaded: required.filter((name) => types.has(name)).length };
+}
+
+// Academic year runs June to May, e.g. "2026-27"
+function currentAcademicYear(now = new Date()) {
+  const start = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+}
+
+// What the family may see of an application's history: what happened, when, and who decided (name and role, so the
+// family can open their profile). The reason is shown when it was sent back, not approved or withdrawn; the notes
+// staff make when approving stay inside the office.
+const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
+const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn'];
+// The figure is the family's only once the application is approved. Until then they are not shown what has been approved
+// at any stage, or what the policy allows or how it was worked out (those are for the committee and the Trustee).
+const FIGURE_SHOWN = ['Approved', 'Paid'];
+function forFamily(app) {
+  const plain = typeof app.toObject === 'function' ? app.toObject() : app;
+  const decided = FIGURE_SHOWN.includes(plain.Status);
+  const result = plain.Details?.result || {};
+  return {
+    ...plain,
+    ApprovedAmount: decided ? plain.ApprovedAmount : 0,
+    // The answers (to correct them) and the document list stay; the policy result is cut down to what the family may know
+    Details: plain.Details && {
+      answers: plain.Details.answers,
+      handIn: plain.Details.handIn,
+      result: { documents: result.documents, documentItems: result.documentItems, eligible: result.eligible, loanOnly: result.loanOnly, errors: result.errors, warnings: result.warnings },
+    },
+    History: (plain.History || []).map((h) => {
+      const family = h.ByRole === 'Family';
+      return {
+        At: h.At,
+        By: family ? 'You' : h.By,
+        ByMemberID: family ? undefined : h.ByMemberID, // lets the family open the profile of staff, never of themselves
+        ByRole: h.ByRole,
+        RoleTitle: ROLE_TITLE[h.ByRole] || 'Office',
+        Stage: h.Stage,
+        Action: h.Action,
+        From: h.From,
+        To: h.To,
+        Amount: decided ? h.Amount : undefined,
+        Comment: REASON_ACTIONS.includes(h.Action) ? h.Comment : '',
+      };
+    }),
+  };
+}
+
+const text = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+const STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
+
+// Checks the student and works out the result and the amount, on the server, from the answers given.
+// Used when an application is sent in and when a returned application is corrected.
+async function computeApplication(body, familyId) {
+  const { studentId, category, answers, requestedAmount } = body;
+
+  // The student must be someone in the caller's own household
+  const student = await FamilyMember.findOne({ FamilyMemberID: parseInt(studentId), FamilyID: familyId });
+  if (!student) return { error: { status: 400, message: 'Please choose a student from your family.' } };
+
+  // Work out the result on the server, so it never depends on what the browser says it is
+  const input = { ...cleanInput(answers), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
+  if (!(input.totalExpenses > 0)) return { error: { status: 400, message: 'Please enter the total yearly costs.' } };
+  // The family says how much it needs. The policy amount is the committee's to weigh, so it is not used here;
+  // the only limit is what the family's own costs still need (costs, less what it pays and other scholarships, plus any hostel allowance).
+  const asked = Math.round(Math.max(parseFloat(requestedAmount) || 0, 0));
+  if (!(asked > 0)) return { error: { status: 400, message: 'Please enter the amount you need.' } };
+  const probe = checkPolicy({ ...input, requestedAmount: 0 });
+  const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
+  if (asked > stillNeeded) {
+    return { error: { status: 400, message: `The amount cannot be more than the costs still to be covered (₹${stillNeeded.toLocaleString('en-IN')}).` } };
+  }
+  const amount = asked;
+  const result = checkPolicy({ ...input, requestedAmount: amount });
+  // Post-graduation is loan only, whatever was chosen
+  const isLoan = result.loanOnly || input.appType === 'Loan';
+  return { student, input, amount, result, isLoan };
+}
+
+// The application and its documents are sent together, in one request, and are locked from then on.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_BYTES, files: MAX_PER_APPLICATION, fields: 4 } });
+const readSubmission = (req, res, next) => {
+  upload.array('files', MAX_PER_APPLICATION)(req, res, (err) => {
+    if (!err) return next();
+    const message = err.code === 'LIMIT_FILE_SIZE' ? 'One of the files is larger than 5 MB.' : 'We could not read the files.';
+    res.status(400).json({ success: false, message });
+  });
+};
+
+router.post('/submit', readSubmission, async (req, res) => {
+  const savedKeys = [];
+  let appId = null;
   try {
-    const { memberId, familyId, applicantName, category, subCategory, academicYear, courseName, institutionName, marksPercent, amountRequested, remarks } = req.body;
-    if (!memberId || !applicantName || !category || !amountRequested) {
-      return res.status(400).json({ success: false, message: 'Required fields missing' });
+    let body;
+    try { body = JSON.parse(req.body.payload); } catch { body = null; }
+    if (!body || typeof body !== 'object') return res.status(400).json({ success: false, message: 'Invalid request' });
+    // Only an accepted household gets this far; it must also say again that everyone is listed (spec R55)
+    if (body.allListed !== true) {
+      return res.status(400).json({ success: false, message: 'Please tick the box to say everyone who lives in your home is listed.' });
+    }
+    const { courseName, institutionName, remarks } = body;
+    const files = req.files || [];
+    const docTypes = Array.isArray(body.docTypes) ? body.docTypes : [];
+
+    const worked = await computeApplication(body, req.user.familyId);
+    if (worked.error) return res.status(worked.error.status).json({ success: false, message: worked.error.message });
+    const { student, input, amount, result, isLoan } = worked;
+
+    // Documents: every one on the list must be uploaded, or marked to be handed in at the office
+    const uploadable = result.documents.filter((name) => !isInPerson(name));
+    const handIn = [...new Set(Array.isArray(body.handIn) ? body.handIn : [])].filter((name) => uploadable.includes(name));
+    if (docTypes.length !== files.length || docTypes.some((t) => !uploadable.includes(t))) {
+      return res.status(400).json({ success: false, message: 'Some documents are not on the list for this application.' });
+    }
+    const missing = uploadable.filter((name) => !docTypes.includes(name) && !handIn.includes(name));
+    if (missing.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Please add every document, or choose to hand it in at the office. Still missing: ${missing.join(', ')}.`,
+      });
+    }
+    const types = files.map((file) => sniffType(file.buffer));
+    if (types.some((t) => !t)) {
+      return res.status(400).json({ success: false, message: 'Please upload PDF, JPG or PNG files only.' });
+    }
+    if (uploadable.some((name) => docTypes.filter((t) => t === name).length > MAX_PER_TYPE)) {
+      return res.status(400).json({ success: false, message: `You can add up to ${MAX_PER_TYPE} files for each document.` });
+    }
+    if (files.length > 0 && !storage.isConfigured()) {
+      return res.status(503).json({ success: false, message: 'Document upload is not set up yet. Please try again later.' });
     }
 
-    const appId = await getNextSequence('appId');
-    const appUid = 'APP-24-' + String(appId).padStart(4, '0');
+    appId = await getNextSequence('appId');
+    const appUid = 'APP-' + String(new Date().getFullYear()).slice(2) + '-' + String(appId).padStart(4, '0');
+
+    // Save the files first; if anything fails below, they are removed again
+    const stored = [];
+    for (let i = 0; i < files.length; i += 1) {
+      const key = storage.newKey(appId, types[i].ext);
+      await storage.save(key, files[i].buffer);
+      savedKeys.push(key);
+      stored.push({ key, type: types[i], file: files[i], docType: docTypes[i] });
+    }
 
     const app = await Application.create({
       AppID: appId,
       AppUID: appUid,
-      MemberID: memberId,
-      FamilyID: familyId || 'FAM-DEFAULT',
-      ApplicantName: applicantName,
-      Category: category,
-      SubCategory: subCategory || '',
-      AcademicYear: academicYear || '2023-24',
-      CourseName: courseName || '',
-      InstitutionName: institutionName || '',
-      MarksPercent: parseFloat(marksPercent) || 0,
-      AmountRequested: parseFloat(amountRequested),
+      MemberID: req.user.memberID,
+      FamilyID: req.user.familyId,
+      StudentID: student.FamilyMemberID,
+      ApplicantName: student.Name,
+      Category: isLoan ? 'Education Loan' : 'Scholarship',
+      AcademicYear: currentAcademicYear(),
+      CourseName: text(courseName),
+      InstitutionName: text(institutionName),
+      MarksPercent: input.lastResultPct,
+      AmountRequested: amount,
       ApprovedAmount: 0,
       Status: 'Submitted',
       CurrentStep: 1,
-      Remarks: remarks || ''
+      Remarks: text(remarks, 500),
+      Details: { answers: input, result, handIn },
+      History: [{ At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Submitted', Action: 'submitted', From: '', To: 'Submitted' }]
     });
 
-    const steps = [
-      { AppID: appId, StepNumber: 1, StepName: 'Document & Initial Review', Status: 'In Progress' },
-      { AppID: appId, StepNumber: 2, StepName: 'Committee Evaluation', Status: 'Pending' },
-      { AppID: appId, StepNumber: 3, StepName: 'Financial Approval', Status: 'Pending' },
-      { AppID: appId, StepNumber: 4, StepName: 'Disbursement', Status: 'Pending' }
-    ];
-    await WorkflowStep.insertMany(steps);
+    for (const item of stored) {
+      await ApplicationDocument.create({
+        DocID: await getNextSequence('documentId'),
+        AppID: appId,
+        FamilyID: req.user.familyId,
+        DocType: item.docType,
+        FileName: String(item.file.originalname || 'document').slice(0, 120),
+        StorageKey: item.key,
+        MimeType: item.type.mime,
+        Size: item.file.size,
+        UploadedBy: req.user.memberID,
+      });
+    }
 
-    res.json({ success: true, application: app, message: `Application ${appUid} submitted successfully!` });
+    await WorkflowStep.insertMany(STEPS.map((name, i) => ({
+      AppID: appId, StepNumber: i + 1, StepName: name, Status: i === 0 ? 'In Progress' : 'Pending',
+    })));
+
+    res.json({ success: true, application: forFamily(app), message: `Application ${appUid} submitted successfully!` });
+  } catch(e) {
+    // Leave nothing half-made behind
+    await Promise.all(savedKeys.map((key) => storage.remove(key).catch(() => {})));
+    if (appId !== null) {
+      await Application.deleteOne({ AppID: appId }).catch(() => {});
+      await ApplicationDocument.deleteMany({ AppID: appId }).catch(() => {});
+      await WorkflowStep.deleteMany({ AppID: appId }).catch(() => {});
+    }
+    res.status(500).json({ success: false, message: e.message });
+  }
+});
+
+// After the office sends an application back, the family fixes it and sends it in again
+router.post('/:id/resubmit', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id);
+    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID !== req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+    if (app.Status !== 'Returned for corrections') {
+      return res.status(409).json({ success: false, message: 'This application has not been sent back to you.' });
+    }
+    const uploaded = await ApplicationDocument.find({ AppID: appId }).select('AppID DocType');
+    const have = new Set(uploaded.map((d) => d.DocType));
+    const missing = requiredDocuments(app).filter((name) => !have.has(name));
+    if (missing.length > 0) {
+      return res.status(400).json({ success: false, message: `Please add every document first. Still missing: ${missing.join(', ')}.` });
+    }
+
+    // It goes back to the start, to Document check
+    const from = app.Status;
+    app.Status = 'Submitted';
+    app.CurrentStep = 1;
+    app.History = [...(app.History || []), { At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Submitted', Action: 'sent in again', From: from, To: 'Submitted' }];
+    app.UpdatedAt = new Date();
+    await app.save();
+    await WorkflowStep.updateMany({ AppID: appId, StepNumber: { $gt: 1 } }, { Status: 'Pending' });
+    await WorkflowStep.updateOne({ AppID: appId, StepNumber: 1 }, { Status: 'In Progress', Comments: '' });
+
+    res.json({ success: true, application: forFamily(app), message: 'Application sent in again.' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// The family can withdraw an application that has not been decided yet. It cannot be reopened; a new one is made instead.
+const WITHDRAWABLE = ['Submitted', 'In Review', 'Returned for corrections'];
+router.post('/:id/withdraw', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id);
+    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID !== req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+    if (!WITHDRAWABLE.includes(app.Status)) {
+      return res.status(409).json({ success: false, message: 'This application has been decided or closed, so it cannot be withdrawn.' });
+    }
+
+    const reason = text(req.body?.reason, 300);
+    const from = app.Status;
+    app.Status = 'Withdrawn';
+    app.History = [...(app.History || []), { At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: STEPS[app.CurrentStep - 1] || '', Action: 'withdrawn', From: from, To: 'Withdrawn', Comment: reason }];
+    app.UpdatedAt = new Date();
+    await app.save();
+    await WorkflowStep.updateOne({ AppID: appId, StepNumber: app.CurrentStep }, { Status: 'Withdrawn', Comments: reason });
+
+    res.json({ success: true, application: forFamily(app), message: 'Application withdrawn.' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// While the office has sent an application back, the family can correct the answers as well as the documents.
+// The student cannot be changed. The result, the amount and the document list are worked out again.
+router.put('/:id/answers', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id);
+    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID !== req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+    if (app.Status !== 'Returned for corrections') {
+      return res.status(409).json({ success: false, message: 'This application has been sent to the office, so it cannot be changed.' });
+    }
+
+    const worked = await computeApplication({ ...req.body, studentId: app.StudentID }, req.user.familyId);
+    if (worked.error) return res.status(worked.error.status).json({ success: false, message: worked.error.message });
+    const { input, amount, result, isLoan } = worked;
+
+    // Documents the family chose to hand in stay that way only if they are still on the list
+    const uploadable = result.documents.filter((name) => !isInPerson(name));
+    const handIn = (app.Details?.handIn || []).filter((name) => uploadable.includes(name));
+
+    app.Category = isLoan ? 'Education Loan' : 'Scholarship';
+    app.CourseName = text(req.body.courseName);
+    app.InstitutionName = text(req.body.institutionName);
+    app.MarksPercent = input.lastResultPct;
+    app.AmountRequested = amount;
+    app.Details = { answers: input, result, handIn };
+    app.markModified?.('Details');
+    app.UpdatedAt = new Date();
+    await app.save();
+
+    res.json({ success: true, application: forFamily(app), message: 'Your changes are saved.' });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// The profile of someone who decided on this family's applications: who they are, and what they decided for this family.
+// A family can open only the profile of a person who acted on one of its own applications. There is no staff directory,
+// and no personal contact details: questions go to the Mandal office.
+router.get('/:id/people/:memberId', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id);
+    const memberId = parseInt(req.params.memberId);
+    if (Number.isNaN(appId) || Number.isNaN(memberId)) return res.status(400).json({ success: false, message: 'Invalid request' });
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID !== req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
+    const family = await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 });
+    const decisions = [];
+    for (const a of family) {
+      for (const h of a.History || []) {
+        if (h.ByMemberID === memberId && h.ByRole !== 'Family') {
+          decisions.push({
+            AppID: a.AppID, AppUID: a.AppUID, ApplicantName: a.ApplicantName, Category: a.Category,
+            Stage: h.Stage, Action: h.Action, At: h.At, Amount: h.Amount,
+            Comment: REASON_ACTIONS.includes(h.Action) ? h.Comment : '',
+          });
+        }
+      }
+    }
+    if (decisions.length === 0) return res.status(404).json({ success: false, message: 'Person not found' });
+    decisions.sort((x, y) => new Date(y.At) - new Date(x.At));
+
+    const latest = (family.flatMap((a) => a.History || []).filter((h) => h.ByMemberID === memberId).pop()) || {};
+    const person = await Member.findOne({ MemberID: memberId }).select('Name Designation');
+    res.json({
+      success: true,
+      person: {
+        MemberID: memberId,
+        Name: (person && person.Name) || latest.By || 'Mandal office',
+        RoleTitle: ROLE_TITLE[latest.ByRole] || 'Office',
+        Designation: (person && person.Designation) || '',
+      },
+      decisions,
+    });
+  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// One application, for its own page
+router.get('/:id', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id);
+    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    // Only the family's own. Staff see an application through the review page, which shows them less (never the income).
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID !== req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+    const uploaded = await ApplicationDocument.find({ AppID: appId }).select('AppID DocType');
+    // The family sees each payment made on its own application
+    const paid = await Payment.find({ AppID: appId, FamilyID: req.user.familyId }).sort({ PaymentID: 1 });
+    res.json({
+      success: true,
+      application: forFamily(withDocumentCounts(app, uploaded)),
+      payments: paid.map((p) => ({ PaymentID: p.PaymentID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, PaidTo: p.PaidTo, Reference: p.Reference })),
+    });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
 router.get('/:id/workflow', async (req, res) => {
   try {
     const appId = parseInt(req.params.id);
+    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || (app.FamilyID !== req.user.familyId && !isStaff(req.user.role))) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
     const steps = await WorkflowStep.find({ AppID: appId }).sort({ StepNumber: 1 });
     res.json({ success: true, steps });
   } catch(e) { res.status(500).json({ success: false, message: e.message }); }

@@ -1,0 +1,119 @@
+// src/pages/OverviewPage.jsx — Totals for the Trustee / Treasurer and the Administrator: households, people, applications and money.
+// Totals only. Nothing here shows one family's details.
+
+import { useState, useEffect } from 'react';
+import { useAuth } from '../hooks/useAuth';
+import { fetchOverview, fetchPayments } from '../services/staffService';
+import { Spinner } from '../components/common/Spinner';
+import { Alert } from '../components/common/Alert';
+import { formatAmount, formatDate, statusLabel } from '../utils/applications';
+import { ROLE_LABELS } from '../utils/roles';
+
+function Stat({ value, label, note }) {
+  return (
+    <div className="rounded-lg bg-slate-900/60 border border-slate-800 px-4 py-3">
+      <p className="text-2xl font-semibold text-white tabular-nums">{value}</p>
+      <p className="mt-0.5 text-sm text-slate-300">{label}</p>
+      {note && <p className="mt-0.5 text-xs text-slate-500">{note}</p>}
+    </div>
+  );
+}
+
+const STATUS_ORDER = ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'];
+
+export function OverviewPage() {
+  const { user } = useAuth();
+  const [data, setData] = useState(null);
+  const [payments, setPayments] = useState([]);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let ignore = false;
+    Promise.all([fetchOverview(), fetchPayments()])
+      .then(([overview, list]) => { if (!ignore) { setData(overview); setPayments(list); } })
+      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the overview.'); });
+    return () => { ignore = true; };
+  }, []);
+
+  return (
+    <div className="w-full animate-fade-in">
+      <section className="bg-brand-950 border-b border-brand-900">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+          <p className="text-sm font-medium text-brand-300">{ROLE_LABELS[user?.Role]}</p>
+          <h2 className="mt-1 text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">Overview</h2>
+          <p className="mt-2 text-sm text-slate-400 max-w-xl">Totals for the community, the applications and the money.</p>
+        </div>
+      </section>
+
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+        {error && <Alert type="error">{error}</Alert>}
+        {!data && !error && (
+          <div className="py-16 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>
+        )}
+
+        {data && (
+          <>
+            <section className="rounded-xl glass-panel p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-white">Community</h3>
+              <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+                Counted only from households the Mandal has accepted. This is <strong className="text-slate-200">at least</strong> this many
+                people, not the whole village: families who have not registered yet are not in it.
+              </p>
+              <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <Stat value={data.households.accepted} label={data.households.accepted === 1 ? 'verified household' : 'verified households'} />
+                <Stat value={data.people.confirmed} label="people in them" note="at least" />
+                <Stat value={data.people.adults} label={data.people.adults === 1 ? 'adult' : 'adults'} note="18 and over" />
+                <Stat value={data.people.children} label={data.people.children === 1 ? 'child' : 'children'} note="under 18" />
+              </div>
+              <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <Stat value={data.people.students} label={data.people.students === 1 ? 'student' : 'students'} />
+                <Stat value={data.households.waiting} label="waiting to be verified" note={`${data.people.waiting} ${data.people.waiting === 1 ? 'person' : 'people'}`} />
+                <Stat value={data.households.notAccepted} label="not accepted yet" />
+                <Stat value={data.households.notSent} label="started, not sent" />
+              </div>
+            </section>
+
+            <section className="rounded-xl glass-panel p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-white">Money</h3>
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Stat value={formatAmount(data.money.committed) || '₹0'} label="approved, not yet paid" />
+                <Stat value={formatAmount(data.money.paid) || '₹0'} label="paid" />
+              </div>
+            </section>
+
+            <section className="rounded-xl glass-panel p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-white">Applications ({data.applications.total})</h3>
+              <ul className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {STATUS_ORDER.filter((s) => data.applications.byStatus[s]).map((s) => (
+                  <li key={s}>
+                    <Stat value={data.applications.byStatus[s]} label={statusLabel(s)} />
+                  </li>
+                ))}
+                {data.applications.total === 0 && <li className="text-sm text-slate-400 col-span-full">No applications yet.</li>}
+              </ul>
+            </section>
+
+            <section className="rounded-xl glass-panel p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-white">Payments made</h3>
+              {payments.length === 0 ? (
+                <p className="mt-2 text-sm text-slate-400">No payment has been recorded yet.</p>
+              ) : (
+                <ul className="mt-4 divide-y divide-slate-800">
+                  {payments.map((p) => (
+                    <li key={p.PaymentID} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm">
+                      <span className="font-medium text-white tabular-nums">{formatAmount(p.Amount)}</span>
+                      <span className="text-slate-300">{p.ApplicantName} · {p.AppUID}</span>
+                      <span className="basis-full text-xs text-slate-500">
+                        {formatDate(p.PaidOn)} · {p.Method} · paid to {p.PaidTo} · reference {p.Reference} · recorded by {p.RecordedByName}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
