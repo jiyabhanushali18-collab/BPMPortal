@@ -60,3 +60,7 @@ desktop.ini
 
 # Uploaded documents (local development storage)
 backend/uploads/
+
+# Working copies of Word documents kept next to the project (not part of the code)
+/MASTER_SPEC.docx
+/docs/PRODUCTION_ARCHITECTURE_AND_COSTS.docx
