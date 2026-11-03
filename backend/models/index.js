@@ -12,7 +12,7 @@ async function getNextSequence(name) {
   const ret = await Counter.findByIdAndUpdate(
     name,
     { $inc: { seq: 1 } },
-    { new: true, upsert: true }
+    { returnDocument: 'after', upsert: true }
   );
   return ret.seq;
 }
@@ -21,9 +21,13 @@ async function getNextSequence(name) {
 const MemberSchema = new mongoose.Schema({
   MemberID: { type: Number, unique: true },
   Name: { type: String, required: true, trim: true },
-  Mobile: { type: String, required: true, unique: true, trim: true },
-  PasswordHash: { type: String, required: true },
-  Role: { type: String, default: 'Member', enum: ['Member', 'Approver', 'Admin'] },
+  Email: { type: String, default: '', trim: true, lowercase: true, index: true },
+  GoogleId: { type: String, default: '', index: true },
+  Avatar: { type: String, default: '' },
+  Mobile: { type: String, default: undefined, trim: true, sparse: true, unique: true },
+  PasswordHash: { type: String, default: '' },
+  // Family members are 'Member'. Staff roles are given only by an Administrator.
+  Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'] },
   FamilyID: { type: String, required: true },
   Gender: { type: String, default: '' },
   Occupation: { type: String, default: '' },
@@ -33,6 +37,12 @@ const MemberSchema = new mongoose.Schema({
   BPMDept: { type: String, default: '' },
   BPMPosition: { type: String, default: '' },
   BPMMemberSince: { type: String, default: '' },
+  // What the person is called in the Mandal, for example "Vice President, Education Committee". Set by an Administrator.
+  Designation: { type: String, default: '', trim: true, maxlength: 100 },
+  ChatEmailedAt: { type: Date }, // when this person was last emailed about a Team chat mention (at most one every 15 minutes)
+  // Test accounts made by `npm run seed:demo`. Only these can be used with the test sign-in (see routes/auth.js).
+  IsDemo: { type: Boolean, default: false },
+  DemoNote: { type: String, default: '' },
   CreatedAt: { type: Date, default: Date.now }
 });
 
@@ -45,6 +55,8 @@ const FamilyMemberSchema = new mongoose.Schema({
   DOB: { type: String, default: '' },
   Gender: { type: String, default: 'Male' },
   BloodGroup: { type: String, default: '' },
+  // Highest education level, from a fixed list (see routes/family.js). `Education` is what a student is studying now.
+  EducationLevel: { type: String, default: '' },
   Education: { type: String, default: '' },
   SchoolCollege: { type: String, default: '' },
   IsMarried: { type: Boolean, default: false },
@@ -53,6 +65,18 @@ const FamilyMemberSchema = new mongoose.Schema({
   MedInsuranceDetails: { type: String, default: '' },
   Occupation: { type: String, default: '' },
   AnnualIncome: { type: Number, default: 0 },
+  // Asked for everyone 18 and over; children use the household's number (spec §4.2)
+  Mobile: { type: String, default: '', trim: true },
+  MobileShared: { type: Boolean, default: false }, // the number is another family member's
+  // Lives at the household's address, unless the family says otherwise and gives their own
+  SameAddress: { type: Boolean, default: true },
+  Address: {
+    House: { type: String, default: '' },
+    Street: { type: String, default: '' },
+    Area: { type: String, default: '' },
+    Landmark: { type: String, default: '' },
+    Pincode: { type: String, default: '' },
+  },
   CreatedAt: { type: Date, default: Date.now }
 });
 
@@ -62,6 +86,7 @@ const ApplicationSchema = new mongoose.Schema({
   AppUID: { type: String, required: true, unique: true },
   MemberID: { type: Number, required: true, index: true },
   FamilyID: { type: String, required: true },
+  StudentID: { type: Number, index: true }, // FamilyMemberID of the student the application is for
   ApplicantName: { type: String, required: true },
   Category: { type: String, required: true }, // Education Loan, Scholarship, Medical, Welfare
   SubCategory: { type: String, default: '' },
@@ -71,11 +96,15 @@ const ApplicationSchema = new mongoose.Schema({
   MarksPercent: { type: Number, default: 0 },
   AmountRequested: { type: Number, required: true },
   ApprovedAmount: { type: Number, default: 0 },
+  PaidAmount: { type: Number, default: 0 }, // total of the payments recorded so far
   ExtraGrantAmt: { type: Number, default: 0 },
   ExtraGrantReason: { type: String, default: '' },
-  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Approved', 'Rejected'] },
+  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'] },
   CurrentStep: { type: Number, default: 1 },
   Remarks: { type: String, default: '' },
+  Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers, the eligibility result and the documents to hand in, as submitted
+  // Who did what to the application, and when: submitted, sent back, approved and so on
+  History: { type: [mongoose.Schema.Types.Mixed], default: [] },
   SubmittedDate: { type: Date, default: Date.now },
   UpdatedAt: { type: Date, default: Date.now }
 });
@@ -91,15 +120,147 @@ const WorkflowStepSchema = new mongoose.Schema({
   Comments: { type: String, default: '' }
 });
 
+// ── Application Document Schema ────────────────────────────────
+// One row per uploaded file. The file itself lives in storage (see storage.js).
+const ApplicationDocumentSchema = new mongoose.Schema({
+  DocID: { type: Number, unique: true },
+  AppID: { type: Number, required: true, index: true },
+  FamilyID: { type: String, required: true },
+  DocType: { type: String, required: true }, // an item from the application's document checklist
+  FileName: { type: String, required: true },
+  StorageKey: { type: String, required: true },
+  MimeType: { type: String, required: true },
+  Size: { type: Number, required: true },
+  UploadedBy: { type: Number, required: true }, // MemberID
+  Status: { type: String, default: 'Uploaded', enum: ['Uploaded', 'Accepted', 'Needs another look'] },
+  Note: { type: String, default: '' },
+  // Who last checked it, and when, so the queue can show where someone left off
+  CheckedBy: { type: Number },
+  CheckedByName: { type: String, default: '' },
+  CheckedAt: { type: Date },
+  UploadedAt: { type: Date, default: Date.now }
+});
+
+// ── Payment Schema ─────────────────────────────────────────────
+// One row for each payment the Trustee / Treasurer records. An application can be paid in more than one part (spec R52).
+const PaymentSchema = new mongoose.Schema({
+  PaymentID: { type: Number, unique: true },
+  AppID: { type: Number, required: true, index: true },
+  FamilyID: { type: String, required: true },
+  Amount: { type: Number, required: true },
+  PaidOn: { type: Date, required: true },
+  Method: { type: String, required: true, enum: ['Bank transfer', 'Cheque'] },
+  Reference: { type: String, required: true }, // transfer or cheque number
+  PaidTo: { type: String, required: true }, // free text until the Mandal decides who may be paid (spec R51)
+  RecordedBy: { type: Number, required: true }, // MemberID
+  RecordedByName: { type: String, default: '' },
+  RecordedAt: { type: Date, default: Date.now },
+});
+
+// ── Staff discussion (spec R57–R61) ────────────────────────────
+// One message in the staff thread of an application. Never shown to a family. Only ever added, never edited or deleted;
+// the only field that changes later is the answered marker.
+const StaffNoteSchema = new mongoose.Schema({
+  NoteID: { type: Number, unique: true },
+  AppID: { type: Number, required: true, index: true },
+  ByMemberID: { type: Number, required: true },
+  ByName: { type: String, default: '' },
+  ByRole: { type: String, required: true }, // the role when it was written
+  Text: { type: String, required: true },
+  AskRole: { type: String, default: '', enum: ['', 'Verifier', 'Committee', 'Trustee'] }, // the role asked to answer
+  AnsweredAt: { type: Date },
+  AnsweredByName: { type: String, default: '' },
+  At: { type: Date, default: Date.now },
+});
+// When each staff member last opened an application's thread, so unread messages can be counted
+const NoteReadSchema = new mongoose.Schema({
+  MemberID: { type: Number, required: true },
+  AppID: { type: Number, required: true },
+  ReadAt: { type: Date, default: Date.now },
+});
+NoteReadSchema.index({ MemberID: 1, AppID: 1 }, { unique: true });
+
+// ── Team chat (spec R62–R65) ───────────────────────────────────
+// One message in the chat shared by all staff. Never shown to a family. Only ever added, never edited or deleted.
+// The "read up to" time for each staff member is a NoteRead row with AppID 0.
+const TeamMessageSchema = new mongoose.Schema({
+  MessageID: { type: Number, unique: true },
+  ByMemberID: { type: Number, required: true },
+  ByName: { type: String, default: '' },
+  ByRole: { type: String, required: true }, // the role when it was written
+  Text: { type: String, required: true },
+  Mentions: { type: [Number], default: [] }, // MemberIDs of staff mentioned with @
+  ReportedBy: { type: [Number], default: [] }, // staff who reported it for private details (spec R66)
+  HiddenAt: { type: Date }, // set when an Administrator hid it; the text is then never sent to anyone
+  HiddenByName: { type: String, default: '' },
+  At: { type: Date, default: Date.now, index: true },
+});
+
+// ── Settings and audit log ─────────────────────────────────────
+// Settings the Administrator can change, for example the approval threshold
+const SettingSchema = new mongoose.Schema({
+  Key: { type: String, required: true, unique: true },
+  Value: { type: mongoose.Schema.Types.Mixed, default: null },
+});
+// Who changed what: role changes and settings changes. Entries are only ever added.
+const AuditLogSchema = new mongoose.Schema({
+  At: { type: Date, default: Date.now },
+  ByMemberID: { type: Number, required: true },
+  ByName: { type: String, default: '' },
+  Action: { type: String, required: true },
+  Target: { type: String, default: '' },
+  Detail: { type: mongoose.Schema.Types.Mixed, default: {} },
+});
+
+// A household that has finished registering: everyone who lives in the home is listed (spec R55).
+// A household with no row here has not registered yet. Until the office accepts it, the family can see nothing else.
+// Only a Verifier decides (see routes/officer.js).
+const HouseholdSchema = new mongoose.Schema({
+  FamilyID: { type: String, required: true, unique: true },
+  RegisteredAt: { type: Date, default: Date.now },
+  RegisteredBy: { type: Number }, // MemberID of the person who ticked "everyone is listed"
+  RegisteredByName: { type: String, default: '' },
+  // Draft: only the home address is saved so far; the family has not registered yet
+  Status: { type: String, default: 'Draft', enum: ['Draft', 'Pending', 'Accepted', 'Not accepted'] },
+  // One home address for the whole household (spec §4.2)
+  Address: {
+    House: { type: String, default: '' },
+    Street: { type: String, default: '' },
+    Area: { type: String, default: '' },
+    Landmark: { type: String, default: '' },
+    Pincode: { type: String, default: '' },
+  },
+  Reason: { type: String, default: '' }, // shown to the family when not accepted
+  DecidedBy: { type: Number },
+  DecidedByName: { type: String, default: '' },
+  DecidedAt: { type: Date },
+});
+
 const Member = mongoose.model('Member', MemberSchema);
+const Household = mongoose.model('Household', HouseholdSchema);
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
+const Payment = mongoose.model('Payment', PaymentSchema);
 const WorkflowStep = mongoose.model('WorkflowStep', WorkflowStepSchema);
+const ApplicationDocument = mongoose.model('ApplicationDocument', ApplicationDocumentSchema);
+const Setting = mongoose.model('Setting', SettingSchema);
+const AuditLog = mongoose.model('AuditLog', AuditLogSchema);
+const StaffNote = mongoose.model('StaffNote', StaffNoteSchema);
+const NoteRead = mongoose.model('NoteRead', NoteReadSchema);
+const TeamMessage = mongoose.model('TeamMessage', TeamMessageSchema);
 
 module.exports = {
+  TeamMessage,
+  StaffNote,
+  NoteRead,
   Member,
+  Household,
+  Payment,
   FamilyMember,
   Application,
   WorkflowStep,
+  ApplicationDocument,
+  Setting,
+  AuditLog,
   getNextSequence
 };

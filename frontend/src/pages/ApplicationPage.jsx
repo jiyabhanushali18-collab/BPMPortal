@@ -1,0 +1,428 @@
+// src/pages/ApplicationPage.jsx — One application: progress, documents and details
+
+import { useState, useEffect, useCallback } from 'react';
+import { FormPage } from '../components/layout/FormPage';
+import { ApplicationProgress } from '../components/applications/ApplicationProgress';
+import { DocumentChecklist } from '../components/applications/DocumentChecklist';
+import { Badge } from '../components/common/Badge';
+import { Button } from '../components/common/Button';
+import { Alert } from '../components/common/Alert';
+import { Spinner } from '../components/common/Spinner';
+import { useDocumentViewer } from '../hooks/useDocumentViewer';
+import {
+  fetchApplication,
+  fetchDocuments,
+  uploadDocument,
+  deleteDocument,
+  fetchDocumentFile,
+  resubmitApplication,
+  withdrawApplication,
+} from '../services/applicationService';
+import {
+  normalizeStatus,
+  statusVariant,
+  statusLabel,
+  progressMessage,
+  formatAmount,
+  formatDate,
+  amountOf,
+  canWithdraw,
+  eventPhrase,
+} from '../utils/applications';
+import { getInitials } from '../utils/family';
+import { prepareFile } from '../utils/files';
+import { Trash2 } from 'lucide-react';
+
+// The documents of an application, kept on the server.
+// They can be changed only while the office has sent the application back (canChange).
+function ServerDocuments({ appId, checklist, documents, canChange, onChanged }) {
+  const { open: openViewer, viewer } = useDocumentViewer();
+  const [busy, setBusy] = useState(null);
+  const [errors, setErrors] = useState({});
+
+  const fail = (name, message) => setErrors((prev) => ({ ...prev, [name]: message }));
+
+  const items = checklist.map(({ name, inPerson, handIn }) => ({
+    name,
+    inPerson,
+    handIn,
+    busy: busy === name,
+    error: errors[name],
+    files: documents
+      .filter((d) => d.DocType === name)
+      .map((d) => ({ id: d.DocID, name: d.FileName, size: d.Size, status: d.Status, note: d.Note })),
+  }));
+
+  const handleAdd = async (name, fileList) => {
+    const chosen = Array.from(fileList || []);
+    if (chosen.length === 0) return;
+    fail(name, null);
+    setBusy(name);
+    try {
+      for (const original of chosen) {
+        const file = await prepareFile(original);
+        const res = await uploadDocument(appId, name, file);
+        onChanged((prev) => [...prev, res.document]);
+      }
+    } catch (err) {
+      fail(name, err.message || 'We could not upload this file. Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRemove = async (name, file) => {
+    fail(name, null);
+    try {
+      await deleteDocument(appId, file.id);
+      onChanged((prev) => prev.filter((d) => d.DocID !== file.id));
+    } catch (err) {
+      fail(name, err.message || 'We could not remove this file.');
+    }
+  };
+
+  const handleView = async (name, file) => {
+    fail(name, null);
+    openViewer(file.name, () => fetchDocumentFile(appId, file.id));
+  };
+
+  return (
+    <>
+      {viewer}
+      <DocumentChecklist
+      items={items}
+      canChange={canChange}
+      addedLabel="Added"
+      intro={
+        canChange
+          ? 'The office asked for changes. Fix the documents below, then send the application in again.'
+          : 'These documents were sent with your application and cannot be changed.'
+      }
+      emptyMessage="This application was made before documents were collected with it, so it has no document list."
+      onAdd={handleAdd}
+      onRemove={handleRemove}
+      onView={handleView}
+      />
+    </>
+  );
+}
+
+// A staff member's name, which opens their profile. The family's own steps just say "You".
+function Actor({ h, onOpenPerson }) {
+  if (!h.ByMemberID) return <span className="font-medium text-white">You</span>;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => onOpenPerson(h.ByMemberID)}
+        className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+      >
+        {h.By}
+      </button>
+      <span className="text-slate-500"> ({h.RoleTitle})</span>
+    </>
+  );
+}
+
+export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPerson }) {
+  const [app, setApp] = useState(null);
+  const [docs, setDocs] = useState({ checklist: [], documents: [], canChange: false });
+  const [error, setError] = useState(null);
+  const [resending, setResending] = useState(false);
+  const [resendError, setResendError] = useState(null);
+  const [resent, setResent] = useState(false);
+  const [confirmingWithdraw, setConfirmingWithdraw] = useState(false);
+  const [withdrawReason, setWithdrawReason] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState(null);
+  const [withdrawn, setWithdrawn] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [application, documentData] = await Promise.all([fetchApplication(appId), fetchDocuments(appId)]);
+      setApp(application);
+      setDocs(documentData);
+    } catch (err) {
+      setError(err.message || 'We could not load this application.');
+    }
+  }, [appId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (error || !app) {
+    return (
+      <FormPage backLabel="Back to applications" onBack={onBack} title="Application">
+        {error ? (
+          <Alert type="error">{error}</Alert>
+        ) : (
+          <div className="py-16 flex flex-col items-center gap-3">
+            <Spinner size="lg" className="text-brand-400" />
+            <p className="text-sm text-slate-400">Loading your application…</p>
+          </div>
+        )}
+      </FormPage>
+    );
+  }
+
+  const status = normalizeStatus(app.Status);
+  const returned = status === 'returned';
+  const withOffice = status === 'submitted' || status === 'review';
+  const docsComplete = docs.checklist.every(
+    (c) => c.inPerson || c.handIn || docs.documents.some((d) => d.DocType === c.name)
+  );
+
+  const handleResubmit = async () => {
+    setResending(true);
+    setResendError(null);
+    try {
+      await resubmitApplication(app.AppID);
+      setResent(true);
+      await load();
+    } catch (err) {
+      setResendError(err.message || 'We could not send the application in again.');
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleWithdraw = async () => {
+    setWithdrawing(true);
+    setWithdrawError(null);
+    try {
+      await withdrawApplication(app.AppID, withdrawReason);
+      setConfirmingWithdraw(false);
+      setWithdrawn(true);
+      await load();
+    } catch (err) {
+      setWithdrawError(err.message || 'We could not withdraw the application.');
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
+  const amount = amountOf(app);
+
+  // The people who have acted on this application, each with the last thing they did
+  const deciders = [];
+  [...(app.History || [])].reverse().forEach((h) => {
+    if (h.ByMemberID && !deciders.some((d) => d.ByMemberID === h.ByMemberID)) deciders.push(h);
+  });
+  // Who made the decision, once there is one
+  const finalDecision = [...(app.History || [])].reverse().find((h) => h.ByMemberID && ['approved', 'not approved'].includes(h.Action) && (status === 'approved' || status === 'paid' || status === 'rejected'));
+
+  const details = [
+    ['Student', app.ApplicantName],
+    ['Institution', app.InstitutionName],
+    ['Course', app.CourseName],
+    ['Academic year', app.AcademicYear],
+    ['Filed on', formatDate(app.SubmittedDate)],
+    (status === 'approved' || status === 'paid') && app.ApprovedAmount ? ['Amount approved', formatAmount(app.ApprovedAmount)] : null,
+    Number(app.PaidAmount) > 0 ? ['Paid so far', formatAmount(app.PaidAmount)] : null,
+  ].filter(Boolean).filter(([, value]) => value);
+
+  return (
+    <FormPage
+      backLabel="Back to applications"
+      onBack={onBack}
+      title={`${app.Category}${app.CourseName ? ` — ${app.CourseName}` : ''}`}
+      subtitle={`For ${app.ApplicantName} · ${app.AppUID}`}
+      headerExtra={
+        <div className="mt-4 flex items-center gap-3">
+          <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status)}</Badge>
+          {amount.main && (
+            <span className="text-xl font-semibold text-white tabular-nums">
+              {amount.main} <span className="text-sm font-normal text-slate-400">{amount.note}</span>
+            </span>
+          )}
+          {finalDecision && (
+            <span className="text-sm text-slate-300">
+              {finalDecision.Action === 'approved' ? 'Approved by' : 'Decided by'}{' '}
+              <button
+                type="button"
+                onClick={() => onOpenPerson(finalDecision.ByMemberID)}
+                className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              >
+                {finalDecision.By}
+              </button>
+            </span>
+          )}
+        </div>
+      }
+    >
+      {notice && <Alert type="success">{notice}</Alert>}
+      {resent && <Alert type="success">Your application has been sent in again. The office will check it.</Alert>}
+      {withdrawn && <Alert type="success">The application was withdrawn.</Alert>}
+
+      {returned && (
+        <section className="rounded-xl border border-warning-900 bg-warning-950/40 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">The office sent this back to you</h3>
+          {app.Remarks && <p className="mt-2 text-sm text-slate-200">“{app.Remarks}”</p>}
+          <p className="mt-3 text-sm text-slate-300">
+            Fix what is asked, in your answers or in the documents below, then send the application in again.
+          </p>
+          {resendError && <p role="alert" className="mt-3 text-sm text-danger-400">{resendError}</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button variant="secondary" onClick={() => onEditAnswers?.(app)}>
+              Change my answers
+            </Button>
+            <Button variant="primary" onClick={handleResubmit} isLoading={resending} disabled={!docsComplete}>
+              Send the application in again
+            </Button>
+            {!docsComplete && <span className="text-sm text-slate-400">Add every document first.</span>}
+          </div>
+        </section>
+      )}
+
+      {withOffice && (
+        <section className="rounded-xl border border-brand-900 bg-brand-950/40 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Sent to the office</h3>
+          <p className="mt-1.5 text-sm text-slate-300">
+            This application cannot be changed now. If the office needs something fixed, it will send the
+            application back to you here.
+          </p>
+        </section>
+      )}
+
+      {status === 'rejected' && (
+        <section className="rounded-xl border border-danger-900 bg-danger-950/40 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">This application was not approved</h3>
+          {app.Remarks && <p className="mt-2 text-sm text-slate-200">Reason: “{app.Remarks}”</p>}
+          <p className="mt-2 text-sm text-slate-300">If your situation changes, you can start a new application.</p>
+        </section>
+      )}
+
+      {status === 'withdrawn' && (
+        <section className="rounded-xl border border-slate-800 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">You withdrew this application</h3>
+          <p className="mt-1.5 text-sm text-slate-300">It cannot be reopened. To apply again, start a new application.</p>
+        </section>
+      )}
+
+      <section className="rounded-xl glass-panel p-5 sm:p-6">
+        <h3 className="text-base font-semibold text-white mb-5">Progress</h3>
+        <ApplicationProgress app={app} />
+        <p className="mt-5 text-sm text-slate-300">{progressMessage(app)}</p>
+      </section>
+
+      {(app.Payments || []).length > 0 && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Payments</h3>
+          <ul className="mt-4 divide-y divide-slate-800">
+            {app.Payments.map((p) => (
+              <li key={p.PaymentID} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+                <span className="text-lg font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
+                <span className="text-slate-300">
+                  {formatDate(p.PaidOn)} · {p.Method} · paid to {p.PaidTo}
+                </span>
+                <span className="basis-full text-xs text-slate-500">Reference {p.Reference}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {deciders.length > 0 && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Who looked at this application</h3>
+          <p className="mt-1 text-sm text-slate-400">Open a profile to see who they are and what they decided for your family.</p>
+          <ul className="mt-4 divide-y divide-slate-800">
+            {deciders.map((h) => (
+              <li key={h.ByMemberID} className="py-3 first:pt-0 last:pb-0 flex items-center gap-3">
+                <span className="w-10 h-10 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-sm font-semibold" aria-hidden="true">
+                  {getInitials(h.By)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-white truncate">{h.By}</p>
+                  <p className="text-xs text-slate-400">
+                    {h.RoleTitle} · {eventPhrase(h)} · {formatDate(h.At)}
+                  </p>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => onOpenPerson(h.ByMemberID)}>View profile</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {(app.History || []).length > 0 && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white mb-4">What has happened</h3>
+          <ol className="flex flex-col gap-3 text-sm">
+            {[...app.History].reverse().map((h, i) => (
+              <li key={`${h.At}-${i}`} className="grid grid-cols-[6.5rem_1fr] gap-3">
+                <span className="text-slate-500">{formatDate(h.At)}</span>
+                <span className="text-slate-200">
+                  <Actor h={h} onOpenPerson={onOpenPerson} /> {eventPhrase(h)}
+                  {h.Comment && <span className="block text-slate-400">“{h.Comment}”</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <ServerDocuments
+        appId={app.AppID}
+        checklist={docs.checklist}
+        documents={docs.documents}
+        canChange={docs.canChange}
+        onChanged={(update) => setDocs((prev) => ({ ...prev, documents: update(prev.documents) }))}
+      />
+
+      <section className="rounded-xl glass-panel p-5 sm:p-6">
+        <h3 className="text-base font-semibold text-white mb-4">Details</h3>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
+          {details.map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-xs text-slate-500">{label}</dt>
+              <dd className="text-slate-200 break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      {canWithdraw(app) && (
+        <section className="rounded-xl border border-slate-800 p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Withdraw this application</h3>
+          <p className="mt-1 text-sm text-slate-400 max-w-xl">
+            Do this if it was made by mistake or you no longer need it. It cannot be reopened afterwards, but you can always start a new one.
+          </p>
+          <div className="mt-4">
+            <Button variant="secondary" icon={Trash2} onClick={() => { setWithdrawError(null); setConfirmingWithdraw(true); }}>
+              Withdraw application
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {confirmingWithdraw && (
+        <div role="alertdialog" aria-modal="true" aria-labelledby="withdraw-title" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fade-in">
+          <div className="glass-panel rounded-xl p-6 max-w-sm w-full flex flex-col gap-4 shadow-raised">
+            <h3 id="withdraw-title" className="text-base font-semibold text-white">Withdraw this application?</h3>
+            <p className="text-sm text-slate-300">The office will stop working on it. This cannot be undone.</p>
+            <div>
+              <label htmlFor="withdraw-reason" className="block text-sm font-medium text-slate-200 mb-1.5">
+                Why? <span className="font-normal text-slate-500">(optional)</span>
+              </label>
+              <textarea
+                id="withdraw-reason"
+                rows={2}
+                maxLength={300}
+                value={withdrawReason}
+                onChange={(e) => setWithdrawReason(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+              />
+            </div>
+            {withdrawError && <p role="alert" className="text-sm text-danger-400">{withdrawError}</p>}
+            <div className="flex items-center justify-end gap-3">
+              <Button autoFocus variant="secondary" size="sm" onClick={() => setConfirmingWithdraw(false)} disabled={withdrawing}>Keep it</Button>
+              <Button variant="danger" size="sm" onClick={handleWithdraw} isLoading={withdrawing}>Withdraw</Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </FormPage>
+  );
+}

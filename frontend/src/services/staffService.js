@@ -1,0 +1,122 @@
+// src/services/staffService.js — The staff side and the Administrator screens
+
+import { apiRequest } from './api';
+
+// How many applications are waiting for the signed-in role
+export async function fetchSummary() {
+  return apiRequest('/api/officer/summary');
+}
+
+// New households waiting to be accepted
+export async function fetchHouseholds() {
+  const data = await apiRequest('/api/officer/households');
+  return { households: data.households || [], canDecide: !!data.canDecide };
+}
+
+export async function decideHousehold(familyId, decision, reason = '') {
+  return apiRequest(`/api/officer/households/${encodeURIComponent(familyId)}/decision`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, reason }),
+  });
+}
+
+// Record a payment on an approved application (Trustee / Treasurer only)
+export async function recordPayment(appId, body) {
+  return apiRequest(`/api/officer/applications/${appId}/payments`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function fetchPayments() {
+  const data = await apiRequest('/api/officer/payments');
+  return data.payments || [];
+}
+
+// Totals only: households, people, applications and money
+export async function fetchOverview() {
+  return apiRequest('/api/officer/overview');
+}
+
+export async function fetchQueue() {
+  const data = await apiRequest('/api/officer/queue');
+  return data.applications || [];
+}
+
+// One application as the signed-in staff member may see it
+export async function fetchStaffApplication(appId) {
+  return apiRequest(`/api/officer/applications/${appId}`);
+}
+
+// The staff discussion on one application. Reading it marks it as read for the signed-in staff member.
+export async function fetchNotes(appId) {
+  return apiRequest(`/api/officer/applications/${appId}/notes`);
+}
+
+// body: { text, askRole } — askRole is optional
+export async function sendNote(appId, body) {
+  return apiRequest(`/api/officer/applications/${appId}/notes`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+// The team chat for all staff: the people in it, the messages, and sending one
+export async function fetchTeam() {
+  const data = await apiRequest('/api/officer/team');
+  return data.team || [];
+}
+
+// Reading the chat marks it as read for the signed-in staff member.
+// No parameters: the latest messages. { after }: only what is newer (with { since } to learn what was hidden meanwhile).
+// { before }: an older set, for "Load earlier messages".
+export async function fetchChat(params = {}) {
+  const query = new URLSearchParams(params).toString();
+  return apiRequest(`/api/officer/chat${query ? `?${query}` : ''}`);
+}
+
+// Just the two counts for the badge on the Team tab
+export async function fetchChatUnread() {
+  return apiRequest('/api/officer/chat/unread');
+}
+
+// Report a message for private details; an Administrator can then remove it
+export async function reportChatMessage(messageId) {
+  return apiRequest(`/api/officer/chat/${messageId}/report`, { method: 'POST', body: JSON.stringify({}) });
+}
+
+export async function hideChatMessage(messageId) {
+  return apiRequest(`/api/officer/chat/${messageId}/hide`, { method: 'POST', body: JSON.stringify({}) });
+}
+
+// body: { text, mentions } — mentions are the MemberIDs of the staff mentioned with @
+export async function sendChat(body) {
+  return apiRequest('/api/officer/chat', { method: 'POST', body: JSON.stringify(body) });
+}
+
+// action: 'approve', 'return' or 'reject'
+export async function reviewApplication(appId, body) {
+  return apiRequest(`/api/officer/applications/${appId}/review`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+// status: 'Accepted' or 'Needs another look' (with a note)
+export async function checkDocument(appId, docId, body) {
+  return apiRequest(`/api/applications/${appId}/documents/${docId}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export async function fetchPeople(query = '') {
+  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}`);
+  return data.members || [];
+}
+
+export async function changeRole(memberId, role) {
+  return apiRequest(`/api/admin/members/${memberId}/role`, { method: 'PUT', body: JSON.stringify({ role }) });
+}
+
+// What a staff member is called in the Mandal; families see it on their profile
+export async function saveDesignation(memberId, designation) {
+  return apiRequest(`/api/admin/members/${memberId}/designation`, { method: 'PUT', body: JSON.stringify({ designation }) });
+}
+
+export async function fetchSettings() {
+  const data = await apiRequest('/api/admin/settings');
+  return data.settings;
+}
+
+export async function saveSettings(settings) {
+  return apiRequest('/api/admin/settings', { method: 'PUT', body: JSON.stringify(settings) });
+}
