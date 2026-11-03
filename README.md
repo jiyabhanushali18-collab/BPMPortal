@@ -1,2 +1,95 @@
-# BPMPortal
-BPMPortal
+# Bharapar SETU
+
+Online office for Shree Bharapar Pragati Mandal. Families register their household and apply for education scholarships and loans; the trust reviews, decides and pays.
+
+- What to build: [MASTER_SPEC.md](MASTER_SPEC.md)
+- What to do next: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
+- Rules for Claude Code: [CLAUDE.md](CLAUDE.md)
+
+## What it is made of
+| Part | Technology | Hosted on |
+|---|---|---|
+| Frontend (`frontend/`) | React, Vite, Tailwind CSS | Vercel |
+| Backend (`backend/`) | Node.js, Express, MongoDB (Mongoose) | Render |
+| Sign-in | Google account, then a session token | — |
+
+## Run it on your computer
+You need Node.js 18 or newer, a MongoDB database (a free MongoDB Atlas database or a local one), and a Google OAuth client ID.
+
+### 1. Backend
+```
+cd backend
+npm install
+copy .env.example .env      (macOS/Linux: cp .env.example .env)
+```
+Fill in `backend/.env`:
+
+| Setting | What to put |
+|---|---|
+| `MONGODB_URI` | Your MongoDB connection string |
+| `JWT_SECRET` | A long random text, **at least 32 characters**. The server will not start without it |
+| `GOOGLE_CLIENT_ID` | From Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web). Add `http://localhost:5173` as an authorised origin |
+| `CORS_ORIGINS` | Websites allowed to call the API, comma separated. Include `http://localhost:5173` for local work and your Vercel address for production |
+| `PORT`, `NODE_ENV` | Optional. Defaults to 3000 |
+| `STORAGE_DRIVER` | `local` keeps uploaded documents in a folder on this machine (fine for development). **In production leave it unset: uploads are refused until a real file store is set up**, because Render wipes its disk on every restart |
+| `SMTP_*`, `FROM_EMAIL` | Only needed once email is used |
+
+Then start it:
+```
+npm run dev
+```
+Check `http://localhost:3000/api/health` shows "running".
+
+### 2. Frontend
+```
+cd frontend
+npm install
+copy .env.example .env
+```
+Fill in `frontend/.env`:
+
+| Setting | What to put |
+|---|---|
+| `VITE_GOOGLE_CLIENT_ID` | The same Google client ID |
+| `VITE_API_BASE_URL` | Leave empty locally (Vite forwards `/api` to port 3000). Set to the Render address in production |
+
+Then start it:
+```
+npm run dev
+```
+Open `http://localhost:5173` and sign in with Google.
+
+## Checks
+- Backend tests: `cd backend && npm test` (no database needed)
+- Frontend: `cd frontend && npm run lint` and `npm run build`
+
+## Staff roles
+There are four staff roles: **Verifier** (checks documents), **Committee**, **Trustee / Treasurer** and **Administrator**. Everyone else is a family member.
+
+- **The first Administrator:** the person signs in to the portal once, then run
+  `cd backend && node scripts/make-admin.js their-google-email@example.com`
+- **Everyone else:** an Administrator opens the **Admin** tab and picks a role for each person. Every change is recorded.
+- **The approval limit** (Admin tab): the amount up to which the committee can approve on its own. Above it, the Trustee / Treasurer also approves. Leave it empty until the Mandal decides: every amount then goes to the Trustee / Treasurer.
+
+## Trying the portal with demo data
+You can try every screen and every role without Google accounts.
+
+1. In `backend/.env`, set `DEV_LOGIN=true`, then restart the backend.
+2. Fill the database with made-up data: `cd backend && npm run seed:demo`
+3. Open the sign-in page. A **Test accounts** box lists four families and four staff, each with a note about what to try. Click one to sign in.
+
+The demo has applications at every stage: waiting at Document check, with the committee, waiting for the Trustee, approved and waiting for payment, sent back for corrections, and not approved. The sample documents are small real PDFs, so **View** works.
+
+- **Start over:** `npm run seed:demo` again. It removes the earlier demo data first.
+- **Remove it:** `npm run seed:demo -- --remove`. This removes only the demo data.
+- **Safe by design:** the test sign-in only works when `DEV_LOGIN=true`, is always refused when `NODE_ENV=production` (the server will not even start), and can only sign in as the demo accounts, never a real person. The seed script also refuses to run in production or against a database that is not on your computer.
+
+## Screens and their addresses
+Every screen has its own address, so the Back button, Refresh and shared links work. For example `/family`, `/family/members/7`, `/applications`, `/applications/12`, `/applications/12/edit`, `/review`, `/review/12`, `/team`, `/overview` and `/admin`. The list is at the top of `frontend/src/App.jsx`. An address holds only a record number: the server still checks that the signed-in person may see that record. Someone who is signed out is asked to sign in and then lands on the same address.
+
+## Changing colours
+Edit **only** `frontend/src/index.css`. The whole portal, the browser theme colour and the app manifest follow it.
+
+## Deploying
+- Backend on Render: start command `npm start`, with the same settings as `.env` added as environment variables. Set `CORS_ORIGINS` to the real frontend address.
+- Frontend on Vercel: root folder `frontend`, with `VITE_GOOGLE_CLIENT_ID` and `VITE_API_BASE_URL` set. `frontend/vercel.json` sends every address to the app, so opening a link such as `/applications/12` directly works.
