@@ -1,6 +1,6 @@
 // src/utils/applications.js — Application status helpers
 
-export const WORKFLOW_STEPS = ['Papers checked', 'Committee decides', 'Final approval', 'Money sent'];
+export const WORKFLOW_STEPS = ['Papers checked', 'Committee decides', 'Final approval', 'Payment'];
 
 const STEP_MESSAGES = [
   'Documents are being checked',
