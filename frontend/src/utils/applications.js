@@ -76,9 +76,9 @@ export function filterOf(app) {
   return 'progress';
 }
 
-/** Needs attention first, then the newest. */
+/** Needs attention first, then the ones still moving, then the finished ones; the newest first within each. */
 export function sortApplications(applications) {
-  const rank = (a) => (filterOf(a) === 'attention' ? 0 : 1);
+  const rank = (a) => ({ attention: 0, closed: 2 }[filterOf(a)] ?? 1);
   return [...applications].sort(
     (a, b) => rank(a) - rank(b) || new Date(b.SubmittedDate || 0) - new Date(a.SubmittedDate || 0)
   );

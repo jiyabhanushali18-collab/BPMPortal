@@ -1,6 +1,6 @@
 // src/pages/ApplicationsHubPage.jsx — The household's loan and scholarship applications
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchApplications } from '../services/applicationService';
 import { Card, CardBody } from '../components/common/Card';
@@ -25,18 +25,64 @@ import { getInitials } from '../utils/family';
 import { timeAgo } from '../utils/queue';
 import { SelectBox } from '../components/common/FormControls';
 
-const LOOK = {
-  submitted: { Icon: Clock, box: 'border-slate-800 bg-slate-950/40', tone: 'text-brand-300' },
-  review: { Icon: Clock, box: 'border-info-800 bg-info-950/40', tone: 'text-info-300' },
-  returned: { Icon: AlertTriangle, box: 'border-warning-800 bg-warning-950/40', tone: 'text-warning-300' },
-  rejected: { Icon: XCircle, box: 'border-danger-800 bg-danger-950/40', tone: 'text-danger-300' },
-  approved: { Icon: CheckCircle2, box: 'border-success-800 bg-success-950/40', tone: 'text-success-300' },
-  paid: { Icon: CheckCircle2, box: 'border-success-800 bg-success-950/40', tone: 'text-success-300' },
-  withdrawn: { Icon: MinusCircle, box: 'border-slate-800 bg-slate-950/40', tone: 'text-slate-400' },
-};
+// The icon beside each status. Colour belongs to the status badge, and to the one box that asks the family to act.
+const ICON = { submitted: Clock, review: Clock, returned: AlertTriangle, rejected: XCircle, approved: CheckCircle2, paid: CheckCircle2, withdrawn: MinusCircle };
 
 // The reason the office gave, when it sent the application back or did not approve it
 const reasonOf = (app) => app.Remarks || [...(app.History || [])].reverse().find((h) => h.Comment)?.Comment || '';
+
+// A finished application (paid, not approved or withdrawn) needs no progress bar, so it takes one slim row.
+// A "Not approved" row always shows the reason.
+function FinishedRow({ app, onOpen }) {
+  const status = normalizeStatus(app.Status);
+  const Icon = ICON[status] || Clock;
+  const amount = amountOf(app);
+  const filed = formatDate(app.SubmittedDate);
+  const updated = app.UpdatedAt && new Date(app.UpdatedAt) > new Date(app.SubmittedDate) ? timeAgo(app.UpdatedAt) : null;
+  const reason = status === 'rejected' ? (reasonOf(app) || progressMessage(app)) : '';
+  return (
+    <article className="relative rounded-xl glass-panel px-4 sm:px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4 transition-colors hover:border-brand-700 focus-within:ring-2 focus-within:ring-brand-400">
+      <div className="flex items-start gap-3 min-w-0 flex-1">
+        <span className="w-9 h-9 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-xs font-semibold" aria-hidden="true">
+          {getInitials(app.ApplicantName)}
+        </span>
+        <div className="min-w-0">
+          <h3 className="text-base font-semibold">
+            <button
+              type="button"
+              onClick={() => onOpen?.(app)}
+              className="text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl"
+            >
+              {app.Category} for {app.ApplicantName}
+            </button>
+          </h3>
+          {(app.CourseName || app.InstitutionName) && (
+            <p className="text-sm text-slate-300">{[app.CourseName, app.InstitutionName].filter(Boolean).join(' · ')}</p>
+          )}
+          {reason && (
+            <p className="mt-1 text-sm text-slate-200">
+              <span className="text-slate-400">Reason: </span>{reasonOf(app) ? `“${reason}”` : reason}
+            </p>
+          )}
+          <p className="mt-0.5 text-xs text-slate-400">{[app.AppUID, filed && `Sent ${filed}`, updated && `Updated ${updated}`].filter(Boolean).join(' · ')}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:flex-shrink-0 pl-12 sm:pl-0">
+        <Badge variant={statusVariant(app.Status)} size="sm">
+          <Icon className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+          {statusLabel(app.Status)}
+        </Badge>
+        {amount.main && (
+          <p className="sm:text-right">
+            <span className="text-base font-semibold text-white tabular-nums">{amount.main}</span>
+            <span className="ml-1.5 sm:ml-0 sm:block text-xs text-slate-400">{amount.note}</span>
+          </p>
+        )}
+        <Button size="sm" variant="secondary" onClick={() => onOpen?.(app)} className="relative z-10 min-h-11">View details</Button>
+      </div>
+    </article>
+  );
+}
 
 export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, onNoticeShown }) {
   const { user } = useAuth();
@@ -202,14 +248,27 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
             </CardBody>
           </Card>
         ) : (
-          shown.map((app) => {
+          shown.map((app, index) => {
             const amount = amountOf(app);
             const filed = formatDate(app.SubmittedDate);
             const status = normalizeStatus(app.Status);
             const attention = status === 'returned';
-            const look = LOOK[status] || LOOK.submitted;
-            const reason = status === 'returned' || status === 'rejected' ? reasonOf(app) : '';
+            const Icon = ICON[status] || Clock;
+            const reason = status === 'returned' ? reasonOf(app) : '';
             const updated = app.UpdatedAt && new Date(app.UpdatedAt) > new Date(app.SubmittedDate) ? timeAgo(app.UpdatedAt) : null;
+            const finished = filterOf(app) === 'closed';
+            const firstFinished = finished && index > 0 && filterOf(shown[index - 1]) !== 'closed';
+            // The box says something new only when the family has to act, or when there is an amount to show;
+            // anywhere else it would repeat the badge and the step line above it
+            const hasNote = attention || amount.main;
+            if (finished) {
+              return (
+                <Fragment key={app.AppID || app.AppUID}>
+                  {firstFinished && <h3 className="mt-4 text-sm font-medium text-slate-300">Finished</h3>}
+                  <FinishedRow app={app} onOpen={onOpenApplication} />
+                </Fragment>
+              );
+            }
             return (
               <article
                 key={app.AppID || app.AppUID}
@@ -240,29 +299,31 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
                       </div>
                     </div>
                     <Badge variant={statusVariant(app.Status)} size="sm" className="flex-shrink-0">
-                      <look.Icon className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                      <Icon className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
                       {statusLabel(app.Status)}
                     </Badge>
                   </div>
 
                   <ApplicationStepBar app={app} />
 
-                  <div className={`rounded-lg border px-4 py-3 flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4 ${look.box}`}>
-                    <div className="min-w-0 text-sm">
-                      <p className={`font-medium ${look.tone}`}>{progressMessage(app)}</p>
-                      {reason && (
-                        <p className="mt-1 text-slate-200">
-                          <span className="text-slate-400">{status === 'rejected' ? 'Reason: ' : 'The office says: '}</span>“{reason}”
-                        </p>
+                  {hasNote && (
+                    <div className={`rounded-lg border px-4 py-3 flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4 ${attention ? 'border-warning-800 bg-warning-950/40' : 'border-slate-800 bg-slate-950/40'}`}>
+                      <div className="min-w-0 text-sm">
+                        <p className={attention ? 'font-medium text-warning-300' : 'text-slate-300'}>{progressMessage(app)}</p>
+                        {reason && (
+                          <p className="mt-1 text-slate-200">
+                            <span className="text-slate-400">The office says: </span>“{reason}”
+                          </p>
+                        )}
+                      </div>
+                      {amount.main && (
+                        <div className="flex-shrink-0 sm:text-right">
+                          <p className="text-xl font-semibold text-white tabular-nums">{amount.main}</p>
+                          <p className="text-xs text-slate-400">{amount.note}</p>
+                        </div>
                       )}
                     </div>
-                    {amount.main && (
-                      <div className="flex-shrink-0 sm:text-right">
-                        <p className="text-xl font-semibold text-white tabular-nums">{amount.main}</p>
-                        <p className="text-xs text-slate-400">{amount.note}</p>
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
 
                 <div className="px-5 sm:px-6 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
