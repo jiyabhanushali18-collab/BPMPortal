@@ -11,6 +11,7 @@ import { Spinner } from '../components/common/Spinner';
 import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { fetchDocuments, fetchDocumentFile } from '../services/applicationService';
 import { fetchStaffApplication, reviewApplication, checkDocument } from '../services/staffService';
+import { HoldPanel } from '../components/review/HoldPanel';
 import { statusVariant, statusLabel, formatAmount, formatDate } from '../utils/applications';
 import { formatSize } from '../utils/files';
 import { ROLE_LABELS } from '../utils/roles';
@@ -377,7 +378,9 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const payments = detail.payments || [];
   const role = user?.Role;
   const withOffice = app.Status === 'Submitted' || app.Status === 'In Review';
-  const canCheck = ['Verifier', 'Committee', 'Trustee'].includes(role) && withOffice;
+  // Only the person working on it checks documents (spec §7.1.2)
+  const hold = detail.hold || {};
+  const canCheck = ['Verifier', 'Committee', 'Trustee'].includes(role) && withOffice && hold.HeldByMe;
   const decidesAmount = canAct && (app.CurrentStep === 2 || app.CurrentStep === 3);
   const lowerThanAsked = decidesAmount && Number(amount) > 0 && Number(amount) < app.AmountRequested;
 
@@ -432,7 +435,8 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const committeeDecision = [...history].reverse().find((h) => h.Action === 'approved' && h.Stage === 'Committee review');
   const isVerifier = role === 'Verifier';
   const showPayment = (canAct && app.CurrentStep === 4) || payments.length > 0 || app.Status === 'Paid';
-  const showSide = showDecision || showPayment;
+  const showHold = detail.canTake || hold.HeldByMe || detail.canReassign;
+  const showSide = showDecision || showPayment || showHold;
   const counts = docCounts(docs.checklist, docs.documents);
   const onDocumentChanged = (updated) => {
     setDocs((prev) => ({ ...prev, documents: prev.documents.map((d) => (d.DocID === updated.DocID ? { ...d, ...updated } : d)) }));
@@ -543,7 +547,12 @@ export function ReviewPage({ appId, onBack, onDone }) {
         {/* What has happened, and the documents */}
         <div className="flex flex-col gap-6 min-w-0 lg:col-start-1 lg:row-start-2">
           {paidMessage && <Alert type="success" onDismiss={() => setPaidMessage(null)}>{paidMessage}</Alert>}
-          {!canAct && waitingFor && (
+          {!canAct && waitingFor === role && hold.HeldByName && !hold.HeldByMe && (
+            <Alert type="info">
+              {hold.HeldByName} is working on this application. You can read it and write in the staff discussion below, but only they can act on it.
+            </Alert>
+          )}
+          {!canAct && waitingFor && waitingFor !== role && (
             <Alert type="info">
               This application is waiting for the {ROLE_LABELS[waitingFor]}. You can look at it, but the decision is theirs.
             </Alert>
@@ -582,6 +591,16 @@ export function ReviewPage({ appId, onBack, onDone }) {
         {/* What you do: pay, or decide. Beside the rest on a wide screen so it stays in view */}
         {showSide && (
           <div className="flex flex-col gap-6 min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:sticky lg:top-4">
+            {showHold && (
+              <HoldPanel
+                appId={app.AppID}
+                hold={hold}
+                canTake={detail.canTake}
+                canReassign={detail.canReassign}
+                colleagues={detail.colleagues || []}
+                onChanged={(message) => { setPaidMessage(message); load(); }}
+              />
+            )}
             {showPayment && (
               <PaymentPanel
                 key={`${app.PaidAmount}-${payments.length}`}

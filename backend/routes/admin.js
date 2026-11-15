@@ -2,8 +2,9 @@
 // Staff roles can be given only here, and every change is written to the audit log.
 const express = require('express');
 const router  = express.Router();
-const { Member, AuditLog } = require('../models');
-const { getSetting, setSetting, APPROVAL_THRESHOLD } = require('../settings');
+const { Member, Application, AuditLog } = require('../models');
+const { getSetting, setSetting, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS } = require('../settings');
+const { FREE } = require('../holds');
 const { serverError } = require('../serverError');
 
 const ROLES = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
@@ -44,6 +45,8 @@ router.put('/members/:id/role', async (req, res) => {
       Target: `${member.Name} (${member.MemberID})`,
       Detail: { from: before, to: role },
     });
+    // What they were working on goes back to the shared list, since their new role may not act on it
+    if (before !== role) await Application.updateMany({ HeldBy: member.MemberID }, { $set: FREE, $inc: { __v: 1 } });
     res.json({ success: true, member: describe(member) });
   } catch(e) { serverError(res, e); }
 });
@@ -74,29 +77,53 @@ router.put('/members/:id/designation', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+const currentSettings = async () => ({
+  approvalThreshold: await getSetting(APPROVAL_THRESHOLD, null),
+  holdQuietDays: await getSetting(HOLD_QUIET_DAYS, HOLD_DEFAULTS[HOLD_QUIET_DAYS]),
+  holdMax: await getSetting(HOLD_MAX, HOLD_DEFAULTS[HOLD_MAX]),
+});
+
 router.get('/settings', async (req, res) => {
   try {
-    res.json({ success: true, settings: { approvalThreshold: await getSetting(APPROVAL_THRESHOLD, null) } });
+    res.json({ success: true, settings: await currentSettings() });
   } catch(e) { serverError(res, e); }
 });
 
+// Whole numbers within sensible limits for the two "who works on it" settings (spec R72)
+const HOLD_LIMITS = { [HOLD_QUIET_DAYS]: [1, 30, 'quiet days'], [HOLD_MAX]: [1, 50, 'applications one person may hold'] };
+
+// Only the settings sent are changed; each change is written to the audit log
 router.put('/settings', async (req, res) => {
   try {
-    const raw = req.body.approvalThreshold;
-    const value = raw === null || raw === '' ? null : Number(raw);
-    if (value !== null && !(Number.isFinite(value) && value >= 0 && value <= 1e9)) {
-      return res.status(400).json({ success: false, message: 'Please enter an amount of 0 or more, or leave it empty.' });
+    const changes = [];
+    if ('approvalThreshold' in req.body) {
+      const raw = req.body.approvalThreshold;
+      const value = raw === null || raw === '' ? null : Number(raw);
+      if (value !== null && !(Number.isFinite(value) && value >= 0 && value <= 1e9)) {
+        return res.status(400).json({ success: false, message: 'Please enter an amount of 0 or more, or leave it empty.' });
+      }
+      changes.push([APPROVAL_THRESHOLD, value, null]);
     }
-    const before = await getSetting(APPROVAL_THRESHOLD, null);
-    await setSetting(APPROVAL_THRESHOLD, value);
-    await AuditLog.create({
-      ByMemberID: req.user.memberID,
-      ByName: req.user.name,
-      Action: 'setting changed',
-      Target: APPROVAL_THRESHOLD,
-      Detail: { from: before, to: value },
-    });
-    res.json({ success: true, settings: { approvalThreshold: value } });
+    for (const [key, [min, max, words]] of Object.entries(HOLD_LIMITS)) {
+      if (!(key in req.body)) continue;
+      const value = Number(req.body[key]);
+      if (!Number.isInteger(value) || value < min || value > max) {
+        return res.status(400).json({ success: false, message: `Please enter ${min} to ${max} for the ${words}.` });
+      }
+      changes.push([key, value, HOLD_DEFAULTS[key]]);
+    }
+    for (const [key, value, fallback] of changes) {
+      const before = await getSetting(key, fallback);
+      await setSetting(key, value);
+      await AuditLog.create({
+        ByMemberID: req.user.memberID,
+        ByName: req.user.name,
+        Action: 'setting changed',
+        Target: key,
+        Detail: { from: before, to: value },
+      });
+    }
+    res.json({ success: true, settings: await currentSettings() });
   } catch(e) { serverError(res, e); }
 });
 

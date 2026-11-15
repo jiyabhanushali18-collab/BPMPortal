@@ -322,7 +322,7 @@ export function TeamChatPage() {
   const ensureApps = () => {
     if (apps !== null || loadingApps.current) return;
     loadingApps.current = true;
-    fetchQueue().then(setApps).catch(() => setApps([]));
+    fetchQueue().then((q) => setApps(q.applications)).catch(() => setApps([]));
   };
 
   // Typing "@" or "#" and a few letters offers the team or the applications

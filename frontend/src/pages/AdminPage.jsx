@@ -97,6 +97,82 @@ function RoleRow({ person, isYou, onChanged }) {
   );
 }
 
+// How work is shared out (spec R72): days before a quiet application goes back to the shared list, and how many one person holds
+const WORK_FIELDS = [
+  { key: 'holdQuietDays', label: 'Quiet days before it goes back', unit: 'days', max: 30 },
+  { key: 'holdMax', label: 'Most one person can hold', unit: 'applications', max: 50 },
+];
+
+function WorkSettings({ onSaved }) {
+  const [values, setValues] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let ignore = false;
+    fetchSettings()
+      .then((s) => {
+        if (ignore) return;
+        const start = { holdQuietDays: String(s.holdQuietDays), holdMax: String(s.holdMax) };
+        setValues(start);
+        setSaved(start);
+      })
+      .catch(() => {});
+    return () => { ignore = true; };
+  }, []);
+
+  if (!values) return null;
+  const changed = WORK_FIELDS.some((f) => values[f.key] !== saved[f.key]);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveSettings({ holdQuietDays: Number(values.holdQuietDays), holdMax: Number(values.holdMax) });
+      const now = { holdQuietDays: String(res.settings.holdQuietDays), holdMax: String(res.settings.holdMax) };
+      setValues(now);
+      setSaved(now);
+      onSaved(`Saved. Applications go back to the shared list after ${now.holdQuietDays} quiet days, and one person can hold ${now.holdMax}.`);
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl glass-panel p-5 sm:p-6">
+      <h3 className="text-base font-semibold text-white">Sharing out the work</h3>
+      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+        One person works on an application at a time. If nobody works on it for the quiet days, it goes back to the shared list,
+        and the person holding it gets an email the day before. These are starting values until the Mandal decides.
+      </p>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        {WORK_FIELDS.map((f) => (
+          <div key={f.key}>
+            <label htmlFor={f.key} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
+            <div className="flex items-center gap-2">
+              <input
+                id={f.key}
+                type="text"
+                inputMode="numeric"
+                value={values[f.key]}
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 2) }))}
+                aria-describedby={`${f.key}-unit`}
+                className={`${fieldCls} w-20 tabular-nums`}
+              />
+              <span id={`${f.key}-unit`} className="text-sm text-slate-400">{f.unit} (1 to {f.max})</span>
+            </div>
+          </div>
+        ))}
+        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed}>Save</Button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+    </section>
+  );
+}
+
 export function AdminPage() {
   const { user } = useAuth();
   const [query, setQuery] = useState('');
@@ -151,7 +227,7 @@ export function AdminPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
           <p className="text-sm font-medium text-brand-300">{ROLE_LABELS[user?.Role]}</p>
           <h2 className="mt-1 text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">Admin</h2>
-          <p className="mt-2 text-sm text-slate-400 max-w-xl">Choose who works on applications, and set the approval limit.</p>
+          <p className="mt-2 text-sm text-slate-400 max-w-xl">Choose who works on applications, set the approval limit, and how work is shared out.</p>
         </div>
       </section>
 
@@ -186,6 +262,8 @@ export function AdminPage() {
           </div>
           {limitError && <p role="alert" className="mt-2 text-sm text-danger-400">{limitError}</p>}
         </section>
+
+        <WorkSettings onSaved={setMessage} />
 
         <section className="rounded-xl glass-panel p-5 sm:p-6">
           <h3 className="text-base font-semibold text-white">People and roles</h3>

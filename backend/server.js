@@ -93,6 +93,10 @@ if (require.main === module) {
     process.exit(1);
   }
 
+  // Every hour: put quiet applications back on the shared list, and remind holders the day before (spec R69)
+  const { sweep } = require('./holds');
+  setInterval(() => sweep().catch((e) => console.error('Hold check failed:', e.code || e.name)), 60 * 60 * 1000).unref();
+
   const PORT = process.env.PORT || 3000;
   app.listen(PORT, () => {
     console.log('');

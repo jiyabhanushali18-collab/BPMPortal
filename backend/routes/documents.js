@@ -10,6 +10,7 @@ const storage = require('../storage');
 const { isInPerson } = require('./eligibility');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { serverError } = require('../serverError');
+const { holds, touch } = require('../holds');
 
 // A submitted application is locked. Its documents can change only while the office has sent it back for corrections.
 const EDITABLE_STATUS = 'Returned for corrections';
@@ -186,6 +187,10 @@ router.patch('/:id/documents/:docId', async (req, res) => {
     if (!['Submitted', 'In Review'].includes(found.app.Status)) {
       return res.status(409).json({ success: false, message: 'This application is not with the office right now.' });
     }
+    // Only the person working on it checks its documents (spec R68)
+    if (!holds(found.app, req.user)) {
+      return res.status(409).json({ success: false, message: found.app.HeldBy != null ? `${found.app.HeldByName || 'A colleague'} is working on this application.` : 'Please take this application first.' });
+    }
     const { status } = req.body;
     const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
     if (!['Accepted', 'Needs another look'].includes(status)) {
@@ -199,6 +204,7 @@ router.patch('/:id/documents/:docId', async (req, res) => {
 
     const saved = { Status: status, Note: status === 'Accepted' ? '' : note };
     await ApplicationDocument.updateOne({ DocID: doc.DocID }, { ...saved, CheckedBy: req.user.memberID, CheckedByName: req.user.name, CheckedAt: new Date() });
+    await touch(found.app, req.user);
     res.json({ success: true, document: { ...describe(doc), ...saved } });
   } catch (e) { serverError(res, e); }
 });

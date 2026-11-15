@@ -12,6 +12,7 @@ const { STAFF_ROLES } = require('../middleware/auth');
 const mailer = require('../mailer');
 const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
+const H = require('../holds');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -182,6 +183,8 @@ router.get('/queue', async (req, res) => {
   try {
     const filter = QUEUE_FILTER[req.user.role];
     if (!filter) return res.json({ success: true, applications: [] });
+    await H.sweep();
+    const { quietDays, maxHeld } = await H.holdSettings();
     // Applications from the staff member's own household never appear
     const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
     const progress = await documentProgress(apps, req.user.memberID);
@@ -192,9 +195,153 @@ router.get('/queue', async (req, res) => {
       PaidAmount: app.PaidAmount || 0,
       WaitingDays: daysSince(app.SubmittedDate),
       WaitingFor: roleWaitedFor(app),
+      Hold: holdView(app, req.user, quietDays),
       ...progress[i],
     }));
-    res.json({ success: true, applications });
+    const held = apps.filter((a) => H.holds(a, req.user)).length;
+    res.json({ success: true, applications, held, maxHeld, quietDays });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Who works on an application (spec §7.1.2, R68–R72) ─────────
+// Who holds it. The holder and the Administrator also see when it goes back to the list.
+function holdView(app, user, quietDays) {
+  const held = app.HeldBy != null;
+  const mine = H.holds(app, user);
+  return {
+    HeldByName: held ? app.HeldByName || '' : '',
+    HeldByMe: mine,
+    HeldSince: held ? app.HeldSince || null : null,
+    ReleasesOn: held && (mine || user.role === 'Admin') ? H.releasesOn(app, quietDays) : null,
+  };
+}
+
+const me = (user) => ({ MemberID: user.memberID, Name: user.name });
+const notYours = (app) => (app.HeldBy != null ? `${app.HeldByName || 'A colleague'} is working on this application.` : 'Please take this application first.');
+const changedMeanwhile = 'This application changed just now. Please refresh the page.';
+
+// Refused if the person already holds as many as they may
+async function overLimit(memberId, name = null) {
+  const { maxHeld } = await H.holdSettings();
+  if ((await H.heldCount(memberId)) < maxHeld) return null;
+  return name
+    ? `${name} already has ${maxHeld} applications. Please choose someone else.`
+    : `You already have ${maxHeld} applications. Finish one or hand one back first.`;
+}
+
+// Staff who could hold this application at its stage: the right role, and not from the family's own household
+async function possibleHolders(app) {
+  const role = roleWaitedFor(app);
+  if (!role) return [];
+  const people = await Member.find({ Role: { $in: [role] } });
+  return people.filter((m) => m.FamilyID !== app.FamilyID);
+}
+
+// Tell someone an application was given to them. Only its number is in the email.
+function tellNewHolder(person, app, byName) {
+  if (!person.Email) return;
+  const link = `${process.env.FRONTEND_URL || 'https://bpmportal-frontend.vercel.app'}/review/${app.AppID}`;
+  mailer.sendMail({
+    to: person.Email,
+    subject: `${byName} gave you application ${app.AppUID}`,
+    text: `Hello ${person.Name},\n\n${byName} gave you application ${app.AppUID} to work on in Bharapar SETU. Open it here:\n${link}`,
+  }).catch((e) => console.error('Hold email failed:', e.code || e.name));
+}
+
+const memberIdParam = (v) => (Number.isInteger(v) && v > 0 ? v : null);
+
+// Take one application from the shared list
+router.post('/applications/:id/take', async (req, res) => {
+  try {
+    await H.sweep();
+    const app = await discussedApplication(req, res);
+    if (!app) return;
+    if (roleWaitedFor(app) !== req.user.role) return res.status(409).json({ success: false, message: 'This application is not waiting for you.' });
+    if (app.HeldBy != null) {
+      return res.status(409).json({ success: false, message: H.holds(app, req.user) ? 'This application is already yours.' : notYours(app) });
+    }
+    const full = await overLimit(req.user.memberID);
+    if (full) return res.status(409).json({ success: false, message: full });
+    if (!(await H.changeHolder(app, H.heldBy(me(req.user))))) {
+      return res.status(409).json({ success: false, message: 'A colleague took this application just now.' });
+    }
+    await H.record(req.user, 'application taken', app);
+    res.json({ success: true, message: 'This application is now yours.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// Take the oldest application nobody holds (oldest first, spec §7.1)
+router.post('/queue/next', async (req, res) => {
+  try {
+    const filter = QUEUE_FILTER[req.user.role];
+    if (!filter || req.user.role === 'Admin') return res.status(403).json({ success: false, message: 'Only the Verifier, Committee and Trustee take applications.' });
+    await H.sweep();
+    const full = await overLimit(req.user.memberID);
+    if (full) return res.status(409).json({ success: false, message: full });
+    const free = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId }, HeldBy: null }).sort({ SubmittedDate: 1 });
+    for (const app of free) {
+      // If a colleague takes this one at the same moment, try the next
+      if (!(await H.changeHolder(app, H.heldBy(me(req.user))))) continue;
+      await H.record(req.user, 'application taken', app);
+      return res.json({ success: true, application: { AppID: app.AppID, AppUID: app.AppUID }, message: 'This application is now yours.' });
+    }
+    res.json({ success: true, application: null, message: 'Nothing is waiting on the shared list right now.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// The holder hands it back to the shared list
+router.post('/applications/:id/release', async (req, res) => {
+  try {
+    const app = await discussedApplication(req, res);
+    if (!app) return;
+    if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: 'This application is not yours to hand back.' });
+    if (!(await H.changeHolder(app, H.FREE))) return res.status(409).json({ success: false, message: changedMeanwhile });
+    await H.record(req.user, 'application handed back', app);
+    res.json({ success: true, message: 'Handed back. It is on the shared list again.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// The holder passes it to a named colleague of the same role
+router.post('/applications/:id/pass', async (req, res) => {
+  try {
+    const app = await discussedApplication(req, res);
+    if (!app) return;
+    if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: 'This application is not yours to pass on.' });
+    const id = memberIdParam(req.body.memberId);
+    const target = id && id !== req.user.memberID ? (await possibleHolders(app)).find((m) => m.MemberID === id) : null;
+    if (!target) return res.status(400).json({ success: false, message: 'Please choose a colleague with the same role.' });
+    const full = await overLimit(target.MemberID, target.Name);
+    if (full) return res.status(409).json({ success: false, message: full });
+    if (!(await H.changeHolder(app, H.heldBy(target)))) return res.status(409).json({ success: false, message: changedMeanwhile });
+    await H.record(req.user, 'application passed', app, { to: target.MemberID });
+    tellNewHolder(target, app, req.user.name);
+    res.json({ success: true, message: `Passed to ${target.Name}.` });
+  } catch(e) { serverError(res, e); }
+});
+
+// The Administrator gives it to someone else, or puts it back on the list, with a reason. The limit does not apply.
+router.post('/applications/:id/assign', async (req, res) => {
+  try {
+    if (req.user.role !== 'Admin') return res.status(403).json({ success: false, message: 'Only an Administrator can reassign an application.' });
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+    if (!reason) return res.status(400).json({ success: false, message: 'Please give a reason.' });
+    const app = await discussedApplication(req, res);
+    if (!app) return;
+    if (!roleWaitedFor(app)) return res.status(409).json({ success: false, message: 'This application is not waiting for the office.' });
+    let target = null;
+    if (req.body.memberId !== null) {
+      const id = memberIdParam(req.body.memberId);
+      target = id ? (await possibleHolders(app)).find((m) => m.MemberID === id) : null;
+      if (!target) return res.status(400).json({ success: false, message: 'Please choose someone with the role this stage needs.' });
+      if (target.MemberID === app.HeldBy) return res.status(400).json({ success: false, message: `${target.Name} already has it.` });
+    } else if (app.HeldBy == null) {
+      return res.status(400).json({ success: false, message: 'It is already on the shared list.' });
+    }
+    const from = app.HeldBy ?? null;
+    if (!(await H.changeHolder(app, target ? H.heldBy(target) : H.FREE))) return res.status(409).json({ success: false, message: changedMeanwhile });
+    await H.record(req.user, 'application reassigned', app, { from, to: target ? target.MemberID : null, reason });
+    if (target) tellNewHolder(target, app, req.user.name);
+    res.json({ success: true, message: target ? `Given to ${target.Name}.` : 'Put back on the shared list.' });
   } catch(e) { serverError(res, e); }
 });
 
@@ -202,6 +349,7 @@ router.get('/applications/:id', async (req, res) => {
   try {
     const appId = parseInt(req.params.id);
     if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    await H.sweep();
     const app = await Application.findOne({ AppID: appId });
     if (!app || app.FamilyID === req.user.familyId) {
       return res.status(404).json({ success: false, message: 'Application not found' });
@@ -211,13 +359,25 @@ router.get('/applications/:id', async (req, res) => {
     // Payments are for the Trustee / Treasurer to record and for the Administrator to see
     const canSeePayments = req.user.role === 'Trustee' || req.user.role === 'Admin';
     const payments = canSeePayments ? await Payment.find({ AppID: appId }).sort({ PaymentID: 1 }) : [];
+    const { quietDays } = await H.holdSettings();
+    const mine = H.holds(app, req.user);
+    const canReassign = req.user.role === 'Admin' && waitingFor !== null;
+    // Whom it can go to: the holder picks a colleague; the Administrator picks anyone with the stage's role
+    const colleagues = mine || canReassign
+      ? (await possibleHolders(app)).filter((m) => m.MemberID !== app.HeldBy).map((m) => ({ MemberID: m.MemberID, Name: m.Name }))
+      : [];
     res.json({
       success: true,
       application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), PaidAmount: app.PaidAmount || 0, ...progress },
       history: app.History || [],
       payments,
       waitingFor,
-      canAct: waitingFor !== null && waitingFor === req.user.role,
+      // Only the person holding it acts on it (spec R68)
+      canAct: waitingFor !== null && waitingFor === req.user.role && mine,
+      canTake: waitingFor !== null && waitingFor === req.user.role && app.HeldBy == null,
+      canReassign,
+      hold: holdView(app, req.user, quietDays),
+      colleagues,
     });
   } catch(e) { serverError(res, e); }
 });
@@ -283,6 +443,8 @@ router.post('/applications/:id/notes', async (req, res) => {
       ByMemberID: req.user.memberID, ByName: req.user.name, ByRole: req.user.role, Text: text, AskRole: askRole,
     });
     await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: app.AppID }, { $set: { ReadAt: new Date() } }, { upsert: true });
+    // The holder writing here is working on it
+    if (H.holds(app, req.user)) await H.touch(app, req.user);
     // The text itself is not copied into the audit log
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'staff message', Target: app.AppUID,
@@ -533,6 +695,7 @@ router.post('/applications/:id/review', async (req, res) => {
     if (req.user.role !== needed) {
       return res.status(403).json({ success: false, message: `This application is waiting for the ${needed}.` });
     }
+    if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: notYours(app) });
 
     const step = app.CurrentStep;
     const stepName = STEP_NAMES[step - 1];
@@ -609,6 +772,9 @@ router.post('/applications/:id/review', async (req, res) => {
       },
     ];
     app.UpdatedAt = new Date();
+    // The holder keeps it only while it still waits for their role (the Trustee approves, then pays); otherwise nobody holds it
+    if (roleWaitedFor(app) === req.user.role) Object.assign(app, { HeldActiveAt: new Date(), ReleaseWarnedAt: null });
+    else Object.assign(app, H.FREE);
     // Refused if someone else saved this application since it was read; then nothing below happens
     await app.save();
     for (const [number, update] of steps) await WorkflowStep.updateOne({ AppID: appId, StepNumber: number }, update);
@@ -644,6 +810,7 @@ router.post('/applications/:id/payments', async (req, res) => {
     if (app.Category === 'Education Loan') {
       return res.status(409).json({ success: false, message: 'Loan payments wait for the loan offer step, which is not built yet.' });
     }
+    if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: notYours(app) });
 
     const approved = app.ApprovedAmount || 0;
     const remaining = approved - (app.PaidAmount || 0);
@@ -691,6 +858,8 @@ router.post('/applications/:id/payments', async (req, res) => {
       },
     ];
     app.UpdatedAt = new Date();
+    // Paid in full: nobody holds it any more. Part paid: the holder keeps it, and the quiet days start again.
+    Object.assign(app, settled ? H.FREE : { HeldActiveAt: new Date(), ReleaseWarnedAt: null });
     // If another payment was recorded a moment earlier, this save is refused and this payment is taken back,
     // so the same money can never be recorded twice or go over what was approved
     try {

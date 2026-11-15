@@ -51,8 +51,10 @@ function forFamily(app) {
   const plain = typeof app.toObject === 'function' ? app.toObject() : app;
   const decided = FIGURE_SHOWN.includes(plain.Status);
   const result = plain.Details?.result || {};
+  // Which staff member is working on it stays inside the office
+  const { HeldBy, HeldByName, HeldSince, HeldActiveAt, ReleaseWarnedAt, ...rest } = plain;
   return {
-    ...plain,
+    ...rest,
     ApprovedAmount: decided ? plain.ApprovedAmount : 0,
     // The answers (to correct them) and the document list stay; the policy result is cut down to what the family may know
     Details: plain.Details && {

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchQueue, fetchHouseholds } from '../services/staffService';
+import { fetchQueue, fetchHouseholds, takeNext } from '../services/staffService';
 import { HouseholdRequests } from '../components/review/HouseholdRequests';
 import { Card, CardBody } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
@@ -13,7 +13,8 @@ import { fieldCls } from '../utils/formFields';
 import { formatAmount, formatDate } from '../utils/applications';
 import { documentState, filtersFor, sortsFor, sortApplications, timeAgo } from '../utils/queue';
 import { ROLE_LABELS, ROLE_JOBS } from '../utils/roles';
-import { Inbox, MessageSquare, Clock, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, History } from 'lucide-react';
+import { Inbox, MessageSquare, Clock, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, History, UserCheck, User } from 'lucide-react';
+import { Button } from '../components/common/Button';
 
 const SORT_KEY = 'ks_queue_sort';
 const readSort = () => { try { return localStorage.getItem(SORT_KEY) || 'oldest'; } catch { return 'oldest'; } };
@@ -105,12 +106,16 @@ function QueueCard({ app, role, onOpen }) {
           {subline && <p className="mt-0.5 text-sm text-slate-300 truncate">{subline}</p>}
           <p className="mt-0.5 text-xs text-slate-500">{app.AppUID} · sent {formatDate(app.SubmittedDate)}</p>
 
-          {priority && (
+          {(priority || app.Hold?.HeldByName) && (
             <p className="mt-3 flex flex-wrap items-center gap-2">
-              <Badge variant={priority.variant} size="sm">
+              {app.Hold?.HeldByMe && <Badge variant="brand" size="sm"><UserCheck className="w-3.5 h-3.5 mr-1" aria-hidden="true" />Yours</Badge>}
+              {app.Hold?.HeldByName && !app.Hold.HeldByMe && (
+                <Badge variant="default" size="sm"><User className="w-3.5 h-3.5 mr-1" aria-hidden="true" />With {app.Hold.HeldByName}</Badge>
+              )}
+              {priority && <Badge variant={priority.variant} size="sm">
                 <priority.Icon className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
                 {priority.label}
-              </Badge>
+              </Badge>}
               {app.Eligibility?.specialCase && <Badge variant="info" size="sm">Special case</Badge>}
             </p>
           )}
@@ -171,7 +176,7 @@ function QueueCard({ app, role, onOpen }) {
           ) : null}
         </span>
         <span className="font-medium text-brand-300 inline-flex items-center gap-1 flex-shrink-0" aria-hidden="true">
-          {app.CheckedByMe && documentState(app) !== 'ready' ? 'Continue' : 'Open'}
+          {app.Hold?.HeldByMe ? 'Continue' : 'Open'}
           <ChevronRight className="w-4 h-4" />
         </span>
       </div>
@@ -183,6 +188,8 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const { user } = useAuth();
   const role = user?.Role;
   const [applications, setApplications] = useState(null);
+  const [limits, setLimits] = useState({ held: 0, maxHeld: 0 });
+  const [taking, setTaking] = useState(false);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
   // New households waiting to be accepted: only the Verifier decides, and an Administrator can look
@@ -195,7 +202,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   useEffect(() => {
     let ignore = false;
     fetchQueue()
-      .then((list) => { if (!ignore) setApplications(list); })
+      .then((q) => { if (!ignore) { setApplications(q.applications); setLimits({ held: q.held, maxHeld: q.maxHeld }); } })
       .catch((err) => { if (!ignore) setError(err.message || 'We could not load the queue.'); });
     return () => { ignore = true; };
   }, []);
@@ -231,14 +238,25 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const shown = useMemo(() => sortApplications(list.filter(filter.test), sortId), [list, filter, sortId]);
   const sortValue = sorts.some((s) => s.id === sortId) ? sortId : 'oldest';
 
-  // What this person has started on and not finished
-  const continuing = useMemo(
-    () => list
-      .filter((a) => a.CheckedByMe && documentState(a) !== 'ready')
-      .sort((a, b) => new Date(b.LastCheckedAt) - new Date(a.LastCheckedAt))
-      .slice(0, 3),
-    [list]
-  );
+  // What this person is working on (spec §7.1.2), and whether there is anything left for them to take
+  const yours = useMemo(() => list.filter((a) => a.Hold?.HeldByMe), [list]);
+  const freeCount = list.filter((a) => !a.Hold?.HeldByName).length;
+  const takesWork = role === 'Verifier' || role === 'Committee' || role === 'Trustee';
+  const atLimit = limits.maxHeld > 0 && limits.held >= limits.maxHeld;
+
+  const takeOne = async () => {
+    setTaking(true);
+    setError(null);
+    try {
+      const res = await takeNext();
+      if (res.application) onOpen(res.application);
+      else setMessage(res.message);
+    } catch (err) {
+      setError(err.message || 'We could not give you an application.');
+    } finally {
+      setTaking(false);
+    }
+  };
 
   const oldest = list.length > 0 ? Math.max(...list.map((a) => a.WaitingDays || 0)) : 0;
   const ready = list.filter((a) => documentState(a) === 'ready').length;
@@ -285,26 +303,45 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
           }}
         />
 
-        {continuing.length > 0 && (
-          <section className="rounded-xl border border-brand-900 bg-brand-950/40 p-5 sm:p-6" aria-label="Pick up where you left off">
-            <h3 className="text-base font-semibold text-white">Pick up where you left off</h3>
-            <ul className="mt-3 divide-y divide-brand-900">
-              {continuing.map((app) => (
-                <li key={app.AppID} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  <span className="min-w-0 text-sm">
-                    <span className="font-medium text-white">{app.ApplicantName}</span>
-                    <span className="text-slate-400"> · {app.DocsAccepted || 0} of {app.DocsRequired || 0} accepted · last checked {timeAgo(app.LastCheckedAt)}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpen(app)}
-                    className="px-3 h-9 rounded-lg border border-brand-700 text-sm font-medium text-brand-200 hover:bg-brand-900/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                  >
-                    Continue
-                  </button>
-                </li>
-              ))}
-            </ul>
+        {applications && takesWork && (yours.length > 0 || freeCount > 0) && (
+          <section className="rounded-xl border border-brand-900 bg-brand-950/40 p-5 sm:p-6" aria-labelledby="yours-title">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 id="yours-title" className="text-base font-semibold text-white">
+                  Yours <span className="text-sm font-normal text-slate-400 tabular-nums">{limits.held} of {limits.maxHeld}</span>
+                </h3>
+                <p className="mt-0.5 text-sm text-slate-400">
+                  {yours.length === 0 ? 'Take one to start. Nobody else can act on it while it is yours.' : 'Only you can act on these. Colleagues can still read them and write in the discussion.'}
+                </p>
+              </div>
+              {freeCount > 0 && (
+                <Button variant="primary" onClick={takeOne} isLoading={taking} disabled={atLimit}>
+                  Take the next one
+                </Button>
+              )}
+            </div>
+            {atLimit && freeCount > 0 && (
+              <p className="mt-2 text-sm text-warning-300">You have as many as you can hold. Finish one or hand one back to take another.</p>
+            )}
+            {yours.length > 0 && (
+              <ul className="mt-3 divide-y divide-brand-900">
+                {yours.map((app) => (
+                  <li key={app.AppID} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <span className="min-w-0 text-sm">
+                      <span className="font-medium text-white">{app.ApplicantName}</span>
+                      <span className="text-slate-400"> · {app.AppUID}{app.Hold.ReleasesOn ? ` · goes back to the list on ${formatDate(app.Hold.ReleasesOn)} if not worked on` : ''}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpen(app)}
+                      className="px-3 h-9 rounded-lg border border-brand-700 text-sm font-medium text-brand-200 hover:bg-brand-900/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                    >
+                      Continue
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         )}
 

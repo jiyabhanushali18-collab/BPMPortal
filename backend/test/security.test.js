@@ -190,6 +190,12 @@ beforeEach(() => {
   const aApp = { AppID: 4, FamilyID: 'FAM-A', MemberID: 1, StudentID: 10, Status: 'Returned for corrections', Details: { result: { documents: checklist } }, save: async () => {} };
   const lockedApp = { AppID: 7, FamilyID: 'FAM-A', MemberID: 1, Status: 'Submitted', Details: { result: { documents: checklist } }, save: async () => {} };
   allApps = [aApp, bApp, sApp, lockedApp, stage2, stage3, stage4];
+  // Each waiting application starts out held by the test person of its stage's role (spec R68); tests about taking clear this
+  const holder = (app, person) => Object.assign(app, { HeldBy: person.MemberID, HeldByName: person.Name, HeldSince: new Date(), HeldActiveAt: new Date(), ReleaseWarnedAt: null });
+  holder(bApp, MEMBERS[2]);
+  holder(stage2, MEMBERS[3]);
+  holder(stage3, MEMBERS[4]);
+  holder(stage4, MEMBERS[4]);
   mock.method(Application, 'findOne', async (q) => allApps.find((a) => a.AppID === q.AppID) || null);
   mock.method(Application, 'deleteOne', async () => ({}));
   mock.method(ApplicationDocument, 'deleteMany', async () => ({}));
@@ -203,14 +209,34 @@ beforeEach(() => {
   mock.method(ApplicationDocument, 'deleteOne', async (q) => { docStore = docStore.filter((d) => d.DocID !== q.DocID); return {}; });
   mock.method(ApplicationDocument, 'updateOne', async (q, doc) => { Object.assign(docStore.find((d) => d.DocID === q.DocID), doc); return {}; });
   // Enough of a database query to answer the member's list and the staff queues
+  // Like the database, a missing field matches null
+  const same = (have, want) => (want === null ? have == null : want instanceof Date ? have instanceof Date && have.getTime() === want.getTime() : have === want);
   const matches = (a, q) => Object.entries(q).every(([key, want]) => {
     if (key === '$or') return want.some((sub) => matches(a, sub));
-    if (want && typeof want === 'object' && '$ne' in want) return a[key] !== want.$ne;
+    if (want && typeof want === 'object' && '$ne' in want) return !same(a[key], want.$ne);
     if (want && typeof want === 'object' && '$in' in want) return want.$in.includes(a[key]);
-    return a[key] === want;
+    if (want && typeof want === 'object' && '$lt' in want) return a[key] != null && a[key] < want.$lt;
+    return same(a[key], want);
   });
   const applicationsFor = (q) => [...allApps, ...createdApps].filter((a) => matches(a, q)).sort((x, y) => new Date(x.SubmittedDate || 0) - new Date(y.SubmittedDate || 0));
   mock.method(Application, 'find', (q) => ({ sort: async () => applicationsFor(q), then: (ok, fail) => Promise.resolve(applicationsFor(q)).then(ok, fail) }));
+  // Conditional updates, as the holder changes use them: applied only when the conditions hold
+  const applyUpdate = (a, update) => {
+    if (update.$set) Object.assign(a, update.$set);
+    for (const [key, n] of Object.entries(update.$inc || {})) a[key] = (a[key] || 0) + n;
+  };
+  mock.method(Application, 'updateOne', async (q, update) => {
+    const a = applicationsFor(q)[0];
+    if (!a) return { modifiedCount: 0 };
+    applyUpdate(a, update);
+    return { modifiedCount: 1 };
+  });
+  mock.method(Application, 'updateMany', async (q, update) => {
+    const rows = applicationsFor(q);
+    rows.forEach((a) => applyUpdate(a, update));
+    return { modifiedCount: rows.length };
+  });
+  mock.method(Application, 'countDocuments', async (q) => applicationsFor(q).length);
   mock.method(Application, 'create', async (doc) => { createdApps.push(doc); return doc; });
   mock.method(WorkflowStep, 'find', () => ({ sort: async () => [] }));
   mock.method(WorkflowStep, 'insertMany', async () => []);
@@ -2306,4 +2332,192 @@ test('sending files is limited to 20 in 10 minutes, each counted once', async ()
   const blocked = await send();
   assert.equal(blocked.status, 429);
   assert.match(blocked.json.message, /a lot of files/);
+});
+
+// ── Who works on an application (spec §7.1.2, R68–R72) ─────────
+// A second Verifier, for the length of one test
+async function withColleague(over, fn) {
+  const person = { MemberID: 8, Name: 'Vik Verifier', FamilyID: 'FAM-V', Role: 'Verifier', Email: 'vik@example.com', IsDemo: false, save: async () => {}, ...over };
+  MEMBERS.push(person);
+  try { await fn(person); } finally { MEMBERS.splice(MEMBERS.indexOf(person), 1); }
+}
+const appById = (id) => allApps.find((a) => a.AppID === id);
+const free = (app) => Object.assign(app, { HeldBy: null, HeldByName: '', HeldSince: null, HeldActiveAt: null, ReleaseWarnedAt: null });
+
+test('only the person holding an application acts on it; colleagues can read it and write in its discussion', async () => {
+  await withColleague({}, async () => {
+    const detail = await call('GET', '/api/officer/applications/5', { headers: asUser(8) });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.json.canAct, false);
+    assert.equal(detail.json.canTake, false);
+    assert.equal(detail.json.hold.HeldByName, 'Vera Verifier');
+    assert.equal(detail.json.hold.ReleasesOn, null, 'only the holder and the Administrator see when it goes back');
+    for (const [method, path, body] of [
+      ['POST', '/api/officer/applications/5/review', { action: 'return', remarks: 'Please add the certificate.' }],
+      ['PATCH', '/api/applications/5/documents/1', { status: 'Accepted' }],
+      ['POST', '/api/officer/applications/5/take', {}],
+      ['POST', '/api/officer/applications/5/release', {}],
+      ['POST', '/api/officer/applications/5/pass', { memberId: 8 }],
+    ]) {
+      const r = await call(method, path, { headers: asUser(8), body });
+      assert.equal(r.status, 409, `${method} ${path}`);
+    }
+    assert.equal(appById(5).HeldBy, 3);
+    assert.equal(appById(5).Status, 'Submitted');
+    assert.equal((await call('POST', '/api/officer/applications/5/notes', { headers: asUser(8), body: { text: 'I know this family, the papers look fine.' } })).status, 200);
+    const mine = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
+    assert.equal(mine.json.canAct, true);
+    assert.ok(mine.json.hold.ReleasesOn);
+    assert.deepEqual(mine.json.colleagues.map((c) => c.Name), ['Vik Verifier']);
+  });
+});
+
+test('take one, hand it back, and "take the next one" gives the oldest nobody holds', async () => {
+  free(appById(5));
+  const take = await call('POST', '/api/officer/applications/5/take', { headers: asUser(3) });
+  assert.equal(take.status, 200);
+  assert.equal(appById(5).HeldBy, 3);
+  assert.ok(auditStore.some((a) => a.Action === 'application taken' && a.ByMemberID === 3));
+  assert.equal((await call('POST', '/api/officer/applications/5/take', { headers: asUser(3) })).status, 409);
+  // The queue says who holds each one
+  const queue = await call('GET', '/api/officer/queue', { headers: asUser(3) });
+  assert.equal(queue.json.held, 1);
+  assert.equal(queue.json.applications.find((a) => a.AppID === 5).Hold.HeldByMe, true);
+
+  assert.equal((await call('POST', '/api/officer/applications/5/release', { headers: asUser(3) })).status, 200);
+  assert.equal(appById(5).HeldBy, null);
+  assert.ok(auditStore.some((a) => a.Action === 'application handed back'));
+
+  const next = await call('POST', '/api/officer/queue/next', { headers: asUser(3) });
+  assert.equal(next.status, 200);
+  assert.equal(next.json.application.AppID, 5, "the Verifier's own household (6) is never given");
+  const none = await call('POST', '/api/officer/queue/next', { headers: asUser(3) });
+  assert.equal(none.json.application, null);
+  // An Administrator does not take work
+  assert.equal((await call('POST', '/api/officer/queue/next', { headers: asUser(6) })).status, 403);
+});
+
+test('a staff member never takes an application from their own household, or one for another role', async () => {
+  assert.equal((await call('POST', '/api/officer/applications/6/take', { headers: asUser(3) })).status, 404);
+  free(appById(12));
+  assert.equal((await call('POST', '/api/officer/applications/12/take', { headers: asUser(3) })).status, 409);
+  assert.equal(appById(12).HeldBy, null);
+});
+
+test('one person holds no more than the limit, which the Administrator sets', async () => {
+  settingsStore.holdMax = 1;
+  free(appById(5));
+  createdApps.push({ ...appById(5), AppID: 50, AppUID: 'APP-26-0050', HeldBy: null });
+  allApps.push(createdApps[createdApps.length - 1]);
+  assert.equal((await call('POST', '/api/officer/applications/5/take', { headers: asUser(3) })).status, 200);
+  const second = await call('POST', '/api/officer/applications/50/take', { headers: asUser(3) });
+  assert.equal(second.status, 409);
+  assert.match(second.json.message, /already have 1/);
+  assert.equal((await call('POST', '/api/officer/queue/next', { headers: asUser(3) })).status, 409);
+});
+
+test('the holder can pass an application only to a colleague with the same role, who is told by email', async () => {
+  await withColleague({}, async () => {
+    assert.equal((await call('POST', '/api/officer/applications/5/pass', { headers: asUser(3), body: { memberId: 4 } })).status, 400, 'the Committee does not check documents');
+    assert.equal((await call('POST', '/api/officer/applications/5/pass', { headers: asUser(3), body: { memberId: 3 } })).status, 400, 'not to yourself');
+    const r = await call('POST', '/api/officer/applications/5/pass', { headers: asUser(3), body: { memberId: 8 } });
+    assert.equal(r.status, 200);
+    assert.equal(appById(5).HeldBy, 8);
+    await pause();
+    assert.ok(sentMail.some((m) => m.to === 'vik@example.com' && !m.text.includes('Child B')), 'the email names the application number, not the family');
+    assert.equal((await call('POST', '/api/officer/applications/5/review', { headers: asUser(3), body: { action: 'return', remarks: 'x' } })).status, 409);
+  });
+});
+
+test('nobody is given an application from their own household', async () => {
+  await withColleague({ FamilyID: 'FAM-B' }, async () => {
+    assert.equal((await call('POST', '/api/officer/applications/5/pass', { headers: asUser(3), body: { memberId: 8 } })).status, 400);
+    assert.equal((await call('POST', '/api/officer/applications/5/assign', { headers: asUser(6), body: { memberId: 8, reason: 'Vera is away' } })).status, 400);
+    const detail = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
+    assert.deepEqual(detail.json.colleagues, []);
+  });
+});
+
+test('after the quiet days the holder is reminded once, then the application goes back to the shared list', async () => {
+  const day = 86400000;
+  appById(5).HeldActiveAt = new Date(Date.now() - 2.5 * day);
+  await call('GET', '/api/officer/queue', { headers: asUser(3) });
+  await pause();
+  assert.equal(sentMail.filter((m) => m.to === 'vera@example.com').length, 1);
+  assert.match(sentMail[0].subject, /goes back to the shared list tomorrow/);
+  assert.equal(appById(5).HeldBy, 3, 'still held until the day itself');
+  await call('GET', '/api/officer/queue', { headers: asUser(3) });
+  await pause();
+  assert.equal(sentMail.length, 1, 'reminded only once');
+
+  // Working on it starts the days again
+  await call('POST', '/api/officer/applications/5/notes', { headers: asUser(3), body: { text: 'Waiting for the family to call back.' } });
+  assert.ok(Date.now() - appById(5).HeldActiveAt < 5000);
+  assert.equal(appById(5).ReleaseWarnedAt, null);
+
+  appById(5).HeldActiveAt = new Date(Date.now() - 3.5 * day);
+  await call('GET', '/api/officer/queue', { headers: asUser(4) });
+  assert.equal(appById(5).HeldBy, null);
+  assert.ok(auditStore.some((a) => a.Action === 'application back on the list (quiet)' && a.Target === appById(5).AppUID));
+});
+
+test('only the Administrator reassigns, always with a reason, and it is recorded', async () => {
+  await withColleague({}, async () => {
+    assert.equal((await call('POST', '/api/officer/applications/5/assign', { headers: asUser(4), body: { memberId: 4, reason: 'mine now' } })).status, 403);
+    assert.equal((await call('POST', '/api/officer/applications/5/assign', { headers: asUser(6), body: { memberId: 8 } })).status, 400, 'a reason is needed');
+    assert.equal((await call('POST', '/api/officer/applications/5/assign', { headers: asUser(6), body: { memberId: 4, reason: 'Vera is away' } })).status, 400, 'the stage needs a Verifier');
+    const r = await call('POST', '/api/officer/applications/5/assign', { headers: asUser(6), body: { memberId: 8, reason: 'Vera is away this week' } });
+    assert.equal(r.status, 200);
+    assert.equal(appById(5).HeldBy, 8);
+    const entry = auditStore.find((a) => a.Action === 'application reassigned');
+    assert.deepEqual([entry.Detail.from, entry.Detail.to, entry.Detail.reason], [3, 8, 'Vera is away this week']);
+    const back = await call('POST', '/api/officer/applications/5/assign', { headers: asUser(6), body: { memberId: null, reason: 'Anyone can pick it up' } });
+    assert.equal(back.status, 200);
+    assert.equal(appById(5).HeldBy, null);
+  });
+});
+
+test('a decision that moves an application to another role frees it; the Trustee keeps it from approval to payment', async () => {
+  const committee = await call('POST', '/api/officer/applications/12/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 40000 } });
+  assert.equal(committee.status, 200);
+  assert.equal(appById(12).CurrentStep, 3);
+  assert.equal(appById(12).HeldBy, null);
+  const trustee = await call('POST', '/api/officer/applications/13/review', { headers: asUser(5), body: { action: 'approve', approvedAmount: 40000 } });
+  assert.equal(trustee.status, 200);
+  assert.equal(appById(13).CurrentStep, 4);
+  assert.equal(appById(13).HeldBy, 5);
+  // Sent back to the family: nobody holds it
+  assert.equal((await call('POST', '/api/officer/applications/5/review', { headers: asUser(3), body: { action: 'return', remarks: 'Please add the certificate.' } })).status, 200);
+  assert.equal(appById(5).HeldBy, null);
+});
+
+test('the family never sees which staff member holds its application', async () => {
+  const r = await call('GET', '/api/applications/5', { headers: asUser(2) });
+  assert.equal(r.status, 200);
+  for (const key of ['HeldBy', 'HeldByName', 'HeldSince', 'HeldActiveAt', 'ReleaseWarnedAt']) assert.equal(key in r.json.application, false, key);
+  const list = await call('GET', '/api/applications', { headers: asUser(2) });
+  assert.equal(JSON.stringify(list.json).includes('Vera'), false);
+});
+
+test("when someone's role changes, what they held goes back to the shared list", async () => {
+  const vera = MEMBERS[2];
+  try {
+    assert.equal((await call('PUT', '/api/admin/members/3/role', { headers: asUser(6), body: { role: 'Committee' } })).status, 200);
+    assert.equal(appById(5).HeldBy, null);
+    assert.equal(appById(12).HeldBy, 4, 'others keep theirs');
+  } finally { vera.Role = 'Verifier'; }
+});
+
+test('the quiet days and the limit are settings only an Administrator changes, within sensible numbers', async () => {
+  const get = await call('GET', '/api/admin/settings', { headers: asUser(6) });
+  assert.deepEqual([get.json.settings.holdQuietDays, get.json.settings.holdMax], [3, 5]);
+  assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(4), body: { holdMax: 9 } })).status, 403);
+  for (const body of [{ holdQuietDays: 0 }, { holdQuietDays: 2.5 }, { holdMax: 'lots' }, { holdMax: 51 }]) {
+    assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(6), body })).status, 400, JSON.stringify(body));
+  }
+  const set = await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { holdQuietDays: 5 } });
+  assert.equal(set.status, 200);
+  assert.deepEqual([set.json.settings.holdQuietDays, set.json.settings.holdMax], [5, 5]);
+  assert.ok(auditStore.some((a) => a.Action === 'setting changed' && a.Target === 'holdQuietDays' && a.Detail.to === 5));
+  assert.equal('approvalThreshold' in settingsStore, false, 'settings not sent are left alone');
 });

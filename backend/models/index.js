@@ -106,7 +106,13 @@ const ApplicationSchema = new mongoose.Schema({
   // Who did what to the application, and when: submitted, sent back, approved and so on
   History: { type: [mongoose.Schema.Types.Mixed], default: [] },
   SubmittedDate: { type: Date, default: Date.now },
-  UpdatedAt: { type: Date, default: Date.now }
+  UpdatedAt: { type: Date, default: Date.now },
+  // The one staff member working on it at its current stage (spec §7.1.2). Empty while it is on the shared list.
+  HeldBy: { type: Number, default: null, index: true }, // MemberID
+  HeldByName: { type: String, default: '' },
+  HeldSince: { type: Date, default: null },
+  HeldActiveAt: { type: Date, default: null }, // last time the holder worked on it; it goes back to the list after the quiet days
+  ReleaseWarnedAt: { type: Date, default: null }, // when the holder was emailed that it goes back tomorrow
 // Two people saving the same application at once: the second save is refused instead of overwriting the first
 // (for example a payment recorded twice, or two staff deciding at the same moment)
 }, { optimisticConcurrency: true });

@@ -101,7 +101,7 @@ Bharapar SETU is an online office for the Mandal's family welfare work. Families
 ### 2.2 Trustee / Treasurer [CONFIRMED]
 The Trustee and the Treasurer are **the same person**, so they are **one role: Trustee / Treasurer**.
 - In this document, "trustee" means this role at the **approval** stage, and "treasurer" means this role at the **payment** stage.
-- If more than one person holds the role, any of them may act. The audit log records who did.
+- If more than one person holds the role, one of them takes each application and only that person acts on it (§7.1.2). The audit log records who did.
 - Because one role both approves large amounts and releases payment, there is no built-in second person between those two steps. The checks that remain are the committee's earlier decision, the audit log (§13.3), and the conflict-of-interest rule (R25). If the Mandal wants more, it could require a second trustee for very large amounts (§8).
 
 ### 2.3 How roles are granted [PROPOSED]
@@ -358,6 +358,15 @@ The table below is a **starting suggestion** for the Mandal to adjust:
 | Verifier | Student, category, level, amount requested, date submitted, days waiting, document checklist, membership status | Uploaded documents (including Aadhaar and income certificate) | Bank details |
 | Committee | Student, course, institution, last result %, amount requested, eligibility result (limit, special case yes/no), verifier's note | Marksheets, fee documents, income certificate | Aadhaar numbers, bank details, blood group, medical insurance |
 | Trustee / Treasurer | **At approval:** student, category, amount requested and recommended, committee note, exception flag, budget remaining. **At payment:** payee name, approved amount, payment method, bank details, reference | The full application, read-only | At the payment stage: income, marks, notes, household details |
+
+### 7.1.2 Who works on an application [CONFIRMED by the owner, 15 Nov 2026]
+Staff are busy volunteers, and two people must never work on the same application at the same time. So each application is **held by one person at a time** at its stage.
+- **R68 [CONFIRMED]** **Take it, then it's yours.** A staff member of the stage's role takes an application from the shared list ("Take this one", or "Take the next one", which gives the oldest one nobody holds). Only the holder can check its documents, decide, or record a payment. Everyone else on the staff can still read it and write in its staff discussion (R57), which is how a second opinion is asked for. The holder keeps the application.
+- **R69 [CONFIRMED]** **Nobody takes an application from someone else.** It leaves its holder only when: (a) the holder hands it back to the shared list, or passes it to a named colleague of the same role; (b) it goes back to the list on its own after a number of quiet days, and the holder gets an email the day before; or (c) the Administrator reassigns it, for example when someone is away, with a written reason.
+- **R70 [CONFIRMED]** When an application moves to another stage, is sent back to the family, or is closed, nobody holds it any more. If the next stage is for the same role (Trustee approval, then payment), the same person keeps it.
+- **R71 [CONFIRMED]** The server enforces all of this. Staff never take or receive an application from their own household (R25). Every take, hand-back, pass, automatic release and reassignment is recorded in the audit log.
+- **R72 [PROPOSED, a setting]** **Quiet days before release:** 3. **Most one person may hold at once:** 5. Both are settings the Administrator can change (Q27, Q28). Working on an application (checking a document, deciding, recording a payment, or writing in its discussion) resets the quiet days. The Administrator may reassign past the limit.
+- **Still to decide [UNDECIDED]:** whether the Committee decides as one member or needs more than one to agree (Q29). Until then, one Committee member decides, as today.
 
 ### 7.2 Actions per stage [PROPOSED]
 
@@ -758,6 +767,9 @@ These block any use with real families' data:
 | Q24 | How are relations recorded when the family head can change? | §4.2 | **Resolved**: recorded once, relative to the person who created the household, and never recomputed. The head label is shown separately |
 | Q25 | What are the details of the remaining stages (§6.3)? | §6.3 | To confirm later |
 | Q26 | Is the household verification approach (§4.5) acceptable to the office? | §4.5 | Open |
+| Q27 | How many quiet days before a held application goes back to the shared list? | R72 | Open (setting, starts at 3) |
+| Q28 | How many applications may one person hold at once? | R72 | Open (setting, starts at 5) |
+| Q29 | Does the Committee decide as one member, or must more than one agree? | §7.1.2 | Open (one member decides for now) |
 
 ---
 
@@ -786,6 +798,7 @@ These block any use with real families' data:
 
 **v0.4.1** (2026-11-15):
 - Owner decided: no private one-to-one messages in the Team chat for now (R65).
+- Owner decided: one person holds each application at a time; no staff takeovers (§7.1.2, R68–R72). §2.2 updated to match. Open questions Q27–Q29 added.
 
 **v0.4** (2026-10-30):
 - Added the staff Team chat with mentions, a team list and case links (§7.2.2, R62–R65).

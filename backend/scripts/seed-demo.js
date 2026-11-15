@@ -196,6 +196,11 @@ async function addApplication(spec, people) {
     Remarks: spec.remarks || '',
     SubmittedDate: daysAgo(spec.daysAgo),
     Details: { answers: input, result, handIn },
+    // Who is working on it (spec §7.1.2): `heldBy` is a staff member, `heldDaysAgo` when they last worked on it
+    ...(spec.heldBy ? {
+      HeldBy: spec.heldBy.MemberID, HeldByName: spec.heldBy.Name,
+      HeldSince: daysAgo(spec.heldDaysAgo ?? 0), HeldActiveAt: daysAgo(spec.heldDaysAgo ?? 0),
+    } : {}),
     History: [
       { At: daysAgo(spec.daysAgo), By: spec.login.Name, ByMemberID: spec.login.MemberID, ByRole: 'Family', Stage: 'Submitted', Action: 'submitted', From: '', To: 'Submitted' },
       ...historyFor,
@@ -238,7 +243,12 @@ async function createDemo() {
   staff.verifier = await makeLogin({ name: 'Vera Verifier', role: 'Verifier', designation: 'Office volunteer, document checks', familyId: 'DEMO-S1', note: 'Checks documents. Has applications waiting at Document check.' });
   staff.committee = await makeLogin({ name: 'Carl Committee', role: 'Committee', designation: 'Vice President, Education Committee', familyId: 'DEMO-S2', note: 'Reviews applications and sets amounts. His own family has an application that does not appear in his queue.' });
   staff.trustee = await makeLogin({ name: 'Tara Trustee', role: 'Trustee', designation: 'Trustee and Treasurer', familyId: 'DEMO-S3', note: 'Final approval above the limit, and payments. Has applications at Financial approval and approved ones waiting for payment.' });
-  staff.admin = await makeLogin({ name: 'Ada Admin', role: 'Admin', designation: 'Portal administrator', familyId: 'DEMO-S4', note: 'Gives roles and sets the approval limit. Sees everything that is open.' });
+  staff.admin = await makeLogin({ name: 'Ada Admin', role: 'Admin', designation: 'Portal administrator', familyId: 'DEMO-S4', note: 'Gives roles and sets the approval limit. Sees everything that is open, and can reassign who works on what.' });
+  // A second person for each role, so sharing the work can be tried: taking, passing and seeing who has what
+  staff.verifier2 = await makeLogin({ name: 'Vikram Verifier', role: 'Verifier', designation: 'Office volunteer, document checks', familyId: 'DEMO-S5', note: 'A second Verifier. Holds one application he has not touched for a few days, so it is about to go back to the shared list.' });
+  staff.committee2 = await makeLogin({ name: 'Chitra Committee', role: 'Committee', designation: 'Member, Education Committee', familyId: 'DEMO-S6', note: 'A second Committee member. Holds Riya Patel\'s application, so Carl sees it as "With Chitra".' });
+  staff.trustee2 = await makeLogin({ name: 'Tushar Trustee', role: 'Trustee', designation: 'Trustee', familyId: 'DEMO-S7', note: 'A second Trustee / Treasurer. Nothing held yet: try "Take the next one".' });
+  staff.verifier3 = await makeLogin({ name: 'Vanita Verifier', role: 'Verifier', designation: 'Office volunteer, document checks', familyId: 'DEMO-S8', note: 'A third Verifier, with nothing held. Good for trying "Pass it to a colleague".' });
 
   // Family 1: Patel
   const ramesh = await makeLogin({ name: 'Ramesh Patel', familyId: 'DEMO-F1', note: 'Two applications: one waiting at Document check, one with the committee. Good for trying the apply flow.' });
@@ -291,6 +301,8 @@ async function createDemo() {
     login: ramesh, student: yash, category: 'Scholarship', course: 'B.Tech (2nd year)', institution: 'Government Engineering College, Bhuj',
     answers: { eduLevel: 'graduation', stream: 'science', totalExpenses: 120000, parentContrib: 30000, fatherMonthlyIncome: 45000 },
     status: 'Submitted', step: 1, daysAgo: 2,
+    // Vikram took it and has not worked on it since, so it goes back to the shared list soon
+    heldBy: staff.verifier2, heldDaysAgo: 2.5,
   }, people);
 
   // 2. With the committee, a special case with 85% results
@@ -298,6 +310,7 @@ async function createDemo() {
     login: ramesh, student: riya, category: 'Scholarship', course: 'Class 11 Science', institution: 'Shree Bharapar Vidyalaya',
     answers: { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 40000, fatherMonthlyIncome: 30000 },
     status: 'In Review', step: 2, daysAgo: 6, accepted: 'all', history: [verifierApproved(4)],
+    heldBy: staff.committee2, heldDaysAgo: 1,
   }, people);
 
   // 3. A loan waiting for the Trustee / Treasurer (above the approval limit)
@@ -309,6 +322,7 @@ async function createDemo() {
       verifierApproved(9),
       { by: 'committee', daysAgo: 6, stage: 'Committee review', action: 'approved', from: 'In Review', to: 'In Review', amount: 150000, comment: 'Above the approval limit, so it goes to the Trustee.' },
     ],
+    heldBy: staff.trustee, heldDaysAgo: 1,
   }, people);
 
   // 4. Approved, waiting for payment (within the limit, so the committee's approval was final)
@@ -327,6 +341,19 @@ async function createDemo() {
     login: sunita, student: aarav, category: 'Scholarship', course: 'Class 8 tuition', institution: 'Shree Bharapar Vidyalaya',
     answers: { eduLevel: 'std1to8', currentStd: 8, totalExpenses: 9000, fatherMonthlyIncome: 35000 },
     status: 'Submitted', step: 1, daysAgo: 1, accepted: 2,
+    heldBy: staff.verifier, heldDaysAgo: 0,
+  }, people);
+
+  // 5a, 5b. Two at Document check that nobody has taken yet, so "Take the next one" has something to give (the older one first)
+  await addApplication({
+    login: ramesh, student: yash, category: 'Scholarship', course: 'B.Tech hostel fees', institution: 'Government Engineering College, Bhuj',
+    answers: { eduLevel: 'graduation', stream: 'science', totalExpenses: 60000, parentContrib: 20000, fatherMonthlyIncome: 45000 },
+    status: 'Submitted', step: 1, daysAgo: 5,
+  }, people);
+  await addApplication({
+    login: ramesh, student: riya, category: 'Scholarship', course: 'Class 11 books and coaching', institution: 'Shree Bharapar Vidyalaya',
+    answers: { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 15000, fatherMonthlyIncome: 30000 },
+    status: 'Submitted', step: 1, daysAgo: 3, accepted: 1,
   }, people);
 
   // 6. Sent back by the office, with a document that needs another look
