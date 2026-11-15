@@ -8,6 +8,7 @@ const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
 const { isStaff } = require('../middleware/auth');
+const { serverError } = require('../serverError');
 
 // Every application of the signed-in person's household, so a spouse sees what the other spouse sent in
 router.get('/', async (req, res) => {
@@ -15,7 +16,7 @@ router.get('/', async (req, res) => {
     const found = await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 });
     const uploaded = await ApplicationDocument.find({ AppID: { $in: found.map((a) => a.AppID) } }).select('AppID DocType');
     res.json({ success: true, applications: found.map((a) => forFamily(withDocumentCounts(a, uploaded))) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Documents the family has to upload: everything on the list except what is handed in at the office
@@ -223,7 +224,7 @@ router.post('/submit', readSubmission, async (req, res) => {
       await ApplicationDocument.deleteMany({ AppID: appId }).catch(() => {});
       await WorkflowStep.deleteMany({ AppID: appId }).catch(() => {});
     }
-    res.status(500).json({ success: false, message: e.message });
+    serverError(res, e);
   }
 });
 
@@ -257,7 +258,7 @@ router.post('/:id/resubmit', async (req, res) => {
     await WorkflowStep.updateOne({ AppID: appId, StepNumber: 1 }, { Status: 'In Progress', Comments: '' });
 
     res.json({ success: true, application: forFamily(app), message: 'Application sent in again.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // The family can withdraw an application that has not been decided yet. It cannot be reopened; a new one is made instead.
@@ -283,7 +284,7 @@ router.post('/:id/withdraw', async (req, res) => {
     await WorkflowStep.updateOne({ AppID: appId, StepNumber: app.CurrentStep }, { Status: 'Withdrawn', Comments: reason });
 
     res.json({ success: true, application: forFamily(app), message: 'Application withdrawn.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // While the office has sent an application back, the family can correct the answers as well as the documents.
@@ -319,7 +320,7 @@ router.put('/:id/answers', async (req, res) => {
     await app.save();
 
     res.json({ success: true, application: forFamily(app), message: 'Your changes are saved.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // The profile of someone who decided on this family's applications: who they are, and what they decided for this family.
@@ -363,7 +364,7 @@ router.get('/:id/people/:memberId', async (req, res) => {
       },
       decisions,
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // One application, for its own page
@@ -384,7 +385,7 @@ router.get('/:id', async (req, res) => {
       application: forFamily(withDocumentCounts(app, uploaded)),
       payments: paid.map((p) => ({ PaymentID: p.PaymentID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, PaidTo: p.PaidTo, Reference: p.Reference })),
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/:id/workflow', async (req, res) => {
@@ -399,7 +400,7 @@ router.get('/:id/workflow', async (req, res) => {
 
     const steps = await WorkflowStep.find({ AppID: appId }).sort({ StepNumber: 1 });
     res.json({ success: true, steps });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 module.exports = router;

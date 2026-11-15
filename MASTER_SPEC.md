@@ -382,7 +382,7 @@ A place where all staff (Verifier, Committee, Trustee and Administrator) talk to
 - **R62 [CONFIRMED]** There is one **Team** chat for all staff, in its own **Team** tab. It has a list of the team: name, role and designation (set by an Administrator). The list never shows personal phone, email, address or photo. Families never see the chat or the list.
 - **R63 [CONFIRMED]** A message can **mention** colleagues (`@Name`). A mentioned person sees a highlighted message and a badge on the Team tab. Only staff can be mentioned.
 - **R64 [CONFIRMED]** A message can point to an application (`#APP-26-0008`). Only the applicant's name and the stage are shown, and only to a staff member who may open that application (never their own household's). Opening it follows the normal rules. Do not paste family details into the chat.
-- **R65 [PROPOSED]** All staff including the Administrator can write. There are no private one-to-one messages yet, so everything stays on the record. Messages are plain text up to 1,000 characters, no attachments, cannot be edited or deleted, and are kept. The same income warning as R60 is shown. Posting is recorded in the audit log without the text. Mandal to confirm, especially private messages and how long messages are kept.
+- **R65 [PROPOSED]** All staff including the Administrator can write. **No private one-to-one messages for now** (owner decided, 15 Nov 2026), so everything stays on the record. Messages are plain text up to 1,000 characters, no attachments, cannot be edited or deleted, and are kept. The same income warning as R60 is shown. Posting is recorded in the audit log without the text. Mandal to confirm, especially private messages and how long messages are kept.
 
 - **R66 [PROPOSED]** **Reporting a message.** Any staff member can report a message written by someone else because it contains private details. Only an Administrator sees how many reports a message has, and can **hide** it. A hidden message shows "Removed by an administrator because it contained private details" and its text is no longer sent to anyone. The original is kept for the record, not shown. Reporting and hiding are recorded in the audit log without the text. This is the only exception to R65 (messages cannot be deleted). Mandal to confirm.
 - **R67 [PROPOSED]** **Alerts for a mention.** A staff member who is mentioned in the Team chat gets an email saying who mentioned them and that they should open the Team tab. The email never contains the message. At most one such email is sent to a person every 15 minutes. If their account has no email, or email is not set up, only the badge is shown. Phone (push) alerts are not built; they come with the notification phase (§12).
@@ -783,6 +783,9 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**v0.4.1** (2026-11-15):
+- Owner decided: no private one-to-one messages in the Team chat for now (R65).
 
 **v0.4** (2026-10-30):
 - Added the staff Team chat with mentions, a team list and case links (§7.2.2, R62–R65).

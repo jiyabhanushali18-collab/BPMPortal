@@ -1,6 +1,7 @@
 // routes/eligibility.js — FIXED: Correct Bharapar Policy 2023-24 calculations
 const express = require('express');
 const router  = express.Router();
+const { serverError } = require('../serverError');
 
 const POLICY = {
   std1to8:   { maxGrant: 20000 },
@@ -311,7 +312,7 @@ function familyPreview(result) {
 router.post('/check-policy', (req, res) => {
   try {
     res.json(familyPreview(checkPolicy(req.body || {})));
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 // Keep backward-compatible aliases

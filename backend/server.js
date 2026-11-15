@@ -5,10 +5,27 @@ const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 const connectDB = require('./db');
 const { verifyToken, requireAcceptedHousehold, requireStaff, requireAdmin } = require('./middleware/auth');
+const { serverError } = require('./serverError');
+const { perUser, perAddress } = require('./middleware/limits');
 
 const app = express();
 // Behind Render's proxy, so rate limits count each visitor rather than the proxy
 app.set('trust proxy', 1);
+app.disable('x-powered-by'); // don't advertise what the server runs on
+
+// Safety headers on every answer. The API only ever sends data and files, never pages, so nothing may run,
+// nothing may be shown inside another site's frame, and browsers must not guess file types.
+app.use((req, res, next) => {
+  res.set({
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  });
+  // Only over HTTPS from now on (the live server always is)
+  if (process.env.NODE_ENV === 'production') res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
 
 // Only the real frontend may call this API from a browser. Add more with CORS_ORIGINS (comma separated).
 const allowedOrigins = (process.env.CORS_ORIGINS || 'https://bpmportal-frontend.vercel.app,http://localhost:5173')
@@ -29,19 +46,22 @@ if (process.env.NODE_ENV !== 'production') {
   });
 }
 
+// A high ceiling per internet address on everything, then per-person limits once signed in (middleware/limits.js)
+app.use('/api', perAddress);
+
 // Tests run without a database
 if (process.env.NODE_ENV !== 'test') connectDB();
 
 // Everything except sign-in and the health check needs a signed-in user.
 app.use('/api/auth',         require('./routes/auth'));   // /me checks the session itself
-app.use('/api/members',      verifyToken, requireAcceptedHousehold, require('./routes/members'));
-app.use('/api/family',       verifyToken, require('./routes/family'));
-app.use('/api/applications', verifyToken, requireAcceptedHousehold, require('./routes/applications'));
-app.use('/api/applications', verifyToken, requireAcceptedHousehold, require('./routes/documents'));
-app.use('/api/eligibility',  verifyToken, requireAcceptedHousehold, require('./routes/eligibility'));
-app.use('/api/dashboard',    verifyToken, requireAcceptedHousehold, require('./routes/dashboard'));
-app.use('/api/officer',      verifyToken, requireStaff, require('./routes/officer'));
-app.use('/api/admin',        verifyToken, requireAdmin, require('./routes/admin'));
+app.use('/api/members',      verifyToken, perUser, requireAcceptedHousehold, require('./routes/members'));
+app.use('/api/family',       verifyToken, perUser, require('./routes/family'));
+app.use('/api/applications', verifyToken, perUser, requireAcceptedHousehold, require('./routes/applications'));
+app.use('/api/applications', verifyToken, perUser, requireAcceptedHousehold, require('./routes/documents'));
+app.use('/api/eligibility',  verifyToken, perUser, requireAcceptedHousehold, require('./routes/eligibility'));
+app.use('/api/dashboard',    verifyToken, perUser, requireAcceptedHousehold, require('./routes/dashboard'));
+app.use('/api/officer',      verifyToken, perUser, requireStaff, require('./routes/officer'));
+app.use('/api/admin',        verifyToken, perUser, requireAdmin, require('./routes/admin'));
 
 app.get('/api/health', (req, res) => res.json({
   status:'running', app:'Bharapar SETU v4 (MongoDB)',
@@ -53,7 +73,7 @@ app.get('/', (req, res) => res.json({
   frontendURL: 'https://bpmportal-frontend.vercel.app',
   healthCheck: '/api/health'
 }));
-app.use((err, req, res, next) => { console.error(err.message); res.status(500).json({success:false,message:'Server error'}); });
+app.use((err, req, res, next) => serverError(res, err));
 
 module.exports = app;
 

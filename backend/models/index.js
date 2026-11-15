@@ -107,7 +107,9 @@ const ApplicationSchema = new mongoose.Schema({
   History: { type: [mongoose.Schema.Types.Mixed], default: [] },
   SubmittedDate: { type: Date, default: Date.now },
   UpdatedAt: { type: Date, default: Date.now }
-});
+// Two people saving the same application at once: the second save is refused instead of overwriting the first
+// (for example a payment recorded twice, or two staff deciding at the same moment)
+}, { optimisticConcurrency: true });
 
 // ── Workflow Step Schema ───────────────────────────────────────
 const WorkflowStepSchema = new mongoose.Schema({

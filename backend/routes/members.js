@@ -3,6 +3,7 @@
 const express = require('express');
 const router  = express.Router();
 const { Member } = require('../models');
+const { serverError } = require('../serverError');
 
 router.get('/:id', async (req, res) => {
   try {
@@ -13,7 +14,7 @@ router.get('/:id', async (req, res) => {
     const member = await Member.findOne({ MemberID: memberID }).select('-PasswordHash');
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
     res.json({ success: true, member });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 module.exports = router;

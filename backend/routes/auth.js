@@ -4,6 +4,7 @@ const jwt     = require('jsonwebtoken');
 const { OAuth2Client } = require('google-auth-library');
 const { Member, getNextSequence } = require('../models');
 const { verifyToken } = require('../middleware/auth');
+const { serverError } = require('../serverError');
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -49,6 +50,10 @@ router.post('/google', async (req, res) => {
 
     if (!payload || !payload.email) {
       return res.status(400).json({ success: false, message: 'Invalid Google token: email not found' });
+    }
+    // An existing account is found by its email, so only an email Google has confirmed belongs to this person is trusted
+    if (payload.email_verified !== true) {
+      return res.status(401).json({ success: false, message: 'Please use a Google account whose email address has been verified.' });
     }
 
     const email = payload.email.toLowerCase();
@@ -116,7 +121,7 @@ router.get('/dev-accounts', async (req, res) => {
       success: true,
       accounts: members.map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role || 'Member', FamilyID: m.FamilyID, Note: m.DemoNote || '' })),
     });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 router.post('/dev-login', async (req, res) => {
@@ -126,7 +131,7 @@ router.post('/dev-login', async (req, res) => {
     if (!member) return res.status(404).json({ success: false, message: 'That is not a test account.' });
     const token = jwt.sign({ memberID: member.MemberID }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRY || '7d' });
     res.json({ success: true, token, user: userPayload(member), message: `Signed in as ${member.Name} (test account)` });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 // ── Current Authenticated User ────────────────────────────────
@@ -136,7 +141,7 @@ router.get('/me', verifyToken, async (req, res) => {
     if (!member) return res.status(404).json({ success: false, message: 'User not found' });
     res.json({ success: true, user: userPayload(member) });
   } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
+    serverError(res, e);
   }
 });
 

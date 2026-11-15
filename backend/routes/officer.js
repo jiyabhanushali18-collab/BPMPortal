@@ -10,6 +10,8 @@ const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow
 const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
 const { STAFF_ROLES } = require('../middleware/auth');
 const mailer = require('../mailer');
+const limits = require('../middleware/limits');
+const { serverError } = require('../serverError');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -65,13 +67,14 @@ async function noteCounts(appIds, user) {
   return counts;
 }
 
-// Team chat messages from others since this staff member last opened the chat, and how many of them mention them
+// Team chat messages from others since this staff member last opened the chat, and how many of them mention them.
+// A message an Administrator removed has nothing left to read, so it is not counted.
 async function chatCounts(user) {
   const read = await NoteRead.findOne({ MemberID: user.memberID, AppID: 0 });
   const since = read ? new Date(read.ReadAt) : new Date(0);
   const [chatUnread, chatMentions] = await Promise.all([
-    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID } }),
-    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID }, Mentions: user.memberID }),
+    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID }, HiddenAt: null }),
+    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID }, HiddenAt: null, Mentions: user.memberID }),
   ]);
   return { chatUnread, chatMentions };
 }
@@ -99,7 +102,7 @@ router.get('/summary', async (req, res) => {
       // The Trustee / Treasurer has two kinds of work: approving, and payments for what is approved
       forPayment: req.user.role === 'Trustee' ? apps.filter((a) => a.Status === 'Approved').length : undefined,
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // New households waiting to be accepted. A Verifier decides; an Administrator can only see the list.
@@ -140,7 +143,7 @@ router.get('/households', async (req, res) => {
       });
     }
     res.json({ success: true, households, canDecide: req.user.role === 'Verifier' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.post('/households/:familyId/decision', async (req, res) => {
@@ -172,7 +175,7 @@ router.post('/households/:familyId/decision', async (req, res) => {
       },
     });
     res.json({ success: true, message: decision === 'accept' ? 'The household was accepted.' : 'The household was sent back with your reason.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/queue', async (req, res) => {
@@ -192,7 +195,7 @@ router.get('/queue', async (req, res) => {
       ...progress[i],
     }));
     res.json({ success: true, applications });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/applications/:id', async (req, res) => {
@@ -216,7 +219,7 @@ router.get('/applications/:id', async (req, res) => {
       waitingFor,
       canAct: waitingFor !== null && waitingFor === req.user.role,
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // ── Staff discussion on one application (spec R57–R61) ─────────
@@ -254,7 +257,7 @@ router.get('/applications/:id/notes', async (req, res) => {
       closed: CLOSED_STATUSES.includes(app.Status),
       canWrite: req.user.role !== 'Admin' && !CLOSED_STATUSES.includes(app.Status),
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.post('/applications/:id/notes', async (req, res) => {
@@ -286,7 +289,7 @@ router.post('/applications/:id/notes', async (req, res) => {
       Detail: { noteId: note.NoteID, askRole },
     });
     res.json({ success: true, message: 'Message sent.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // ── Team chat for all staff (spec R62–R65) ─────────────────────
@@ -305,7 +308,7 @@ router.get('/team', async (req, res) => {
       .map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role, Designation: m.Designation || '' }))
       .sort((a, b) => ROLE_ORDER[a.Role] - ROLE_ORDER[b.Role] || a.Name.localeCompare(b.Name));
     res.json({ success: true, team });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Where an application is, in a few words, for a link in a message
@@ -380,14 +383,14 @@ router.get('/chat', async (req, res) => {
       await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: 0 }, { $set: { ReadAt: new Date() } }, { upsert: true });
     }
     res.json(out);
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Just the two counts for the badge on the Team tab: cheap enough to ask every few seconds
 router.get('/chat/unread', async (req, res) => {
   try {
     res.json({ success: true, ...(await chatCounts(req.user)) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Tell mentioned colleagues by email that someone mentioned them (never the message itself), at most once in 15 minutes each (spec R67)
@@ -395,18 +398,45 @@ function alertMentioned(people, by) {
   const link = `${process.env.FRONTEND_URL || 'https://bpmportal-frontend.vercel.app'}/team`;
   for (const person of people) {
     if (!person.Email) continue;
-    if (person.ChatEmailedAt && Date.now() - new Date(person.ChatEmailedAt).getTime() < EMAIL_GAP_MS) continue;
-    mailer.sendMail({
-      to: person.Email,
-      subject: `${by.name} mentioned you in the Team chat`,
-      text: `Hello ${person.Name},\n\n${by.name} mentioned you in the Team chat on Bharapar SETU. Sign in and open the Team tab to read it:\n${link}\n\nThe message itself is not included in this email.`,
-    })
-      .then(() => Member.updateOne({ MemberID: person.MemberID }, { $set: { ChatEmailedAt: new Date() } }))
-      .catch((e) => console.error('Team chat email failed:', e.message));
+    // Mail errors often quote the address, so only the kind of error is logged
+    alertOne(person, by, link).catch((e) => console.error('Team chat email failed:', e.code || e.name));
   }
 }
 
-router.post('/chat', async (req, res) => {
+// The time is claimed in one step before sending, so two mentions a moment apart cannot both send an email.
+// If the email fails, the claim is given back so the next mention can try again.
+async function alertOne(person, by, link) {
+  const now = new Date();
+  const claimed = await Member.updateOne(
+    { MemberID: person.MemberID, $or: [{ ChatEmailedAt: null }, { ChatEmailedAt: { $lt: new Date(now.getTime() - EMAIL_GAP_MS) } }] },
+    { $set: { ChatEmailedAt: now } },
+  );
+  if (claimed.modifiedCount !== 1) return;
+  try {
+    await mailer.sendMail({
+      to: person.Email,
+      subject: `${by.name} mentioned you in the Team chat`,
+      text: `Hello ${person.Name},\n\n${by.name} mentioned you in the Team chat on Bharapar SETU. Sign in and open the Team tab to read it:\n${link}\n\nThe message itself is not included in this email.`,
+    });
+  } catch (e) {
+    await Member.updateOne({ MemberID: person.MemberID, ChatEmailedAt: now }, { $unset: { ChatEmailedAt: 1 } });
+    throw e;
+  }
+}
+
+// The colleagues whose @Name is really in the text. Names are tried longest first and must end where the word ends,
+// so "@Ravi Kumar" names Ravi Kumar only, not also a colleague called "Ravi".
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function namedIn(text, staff) {
+  const names = [...new Set(staff.map((m) => m.Name).filter(Boolean))].sort((a, b) => b.length - a.length).map(escapeRegex);
+  if (names.length === 0) return new Set();
+  return new Set([...text.matchAll(new RegExp(`@(${names.join('|')})(?![\\p{L}\\p{N}])`, 'gu'))].map((x) => x[1]));
+}
+
+// Each staff member may post or report a limited number of times a minute, so one account cannot flood the chat
+const chatLimiter = limits.chat;
+
+router.post('/chat', chatLimiter, async (req, res) => {
   try {
     const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
     if (!text) return res.status(400).json({ success: false, message: 'Please write a message.' });
@@ -416,11 +446,16 @@ router.post('/chat', async (req, res) => {
     if (asked.length > 20 || !asked.every((id) => Number.isInteger(id))) {
       return res.status(400).json({ success: false, message: 'Those people cannot be mentioned.' });
     }
-    const ids = [...new Set(asked)].filter((id) => id !== req.user.memberID);
+    let ids = [...new Set(asked)].filter((id) => id !== req.user.memberID);
     let mentioned = [];
     if (ids.length > 0) {
-      mentioned = await Member.find({ MemberID: { $in: ids }, Role: { $in: STAFF_ROLES } });
+      const staff = await Member.find({ Role: { $in: STAFF_ROLES } });
+      mentioned = staff.filter((m) => ids.includes(m.MemberID));
       if (mentioned.length !== ids.length) return res.status(400).json({ success: false, message: 'You can only mention staff.' });
+      // Only people actually named in the message are told, so nobody can be notified without it showing
+      const named = namedIn(text, staff);
+      mentioned = mentioned.filter((m) => named.has(m.Name));
+      ids = mentioned.map((m) => m.MemberID);
     }
     const message = await TeamMessage.create({
       MessageID: await getNextSequence('TeamMessage'),
@@ -434,11 +469,11 @@ router.post('/chat', async (req, res) => {
     });
     alertMentioned(mentioned, req.user);
     res.json({ success: true, message: 'Message sent.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Report a message from someone else because it has private details in it (spec R66). Only an Administrator sees the reports.
-router.post('/chat/:id/report', async (req, res) => {
+router.post('/chat/:id/report', chatLimiter, async (req, res) => {
   try {
     const id = idParam(req.params.id);
     if (id === undefined || Number.isNaN(id)) return res.status(400).json({ success: false, message: 'Invalid message' });
@@ -446,10 +481,12 @@ router.post('/chat/:id/report', async (req, res) => {
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
     if (message.ByMemberID === req.user.memberID) return res.status(400).json({ success: false, message: 'You wrote this message.' });
     if (message.HiddenAt) return res.status(409).json({ success: false, message: 'This message has already been removed.' });
+    // Reporting again changes nothing, so it is not logged again either
+    if ((message.ReportedBy || []).includes(req.user.memberID)) return res.json({ success: true, message: 'Thank you. An administrator will look at it.' });
     await TeamMessage.updateOne({ MessageID: id }, { $addToSet: { ReportedBy: req.user.memberID } });
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message reported', Target: 'team chat', Detail: { messageId: id } });
     res.json({ success: true, message: 'Thank you. An administrator will look at it.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // An Administrator hides a message. Its text is then never sent to anyone; the original is kept for the record.
@@ -465,7 +502,7 @@ router.post('/chat/:id/hide', async (req, res) => {
       await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message hidden', Target: 'team chat', Detail: { messageId: id, reports: (message.ReportedBy || []).length } });
     }
     res.json({ success: true, message: 'The message was removed for everyone.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.post('/applications/:id/review', async (req, res) => {
@@ -501,6 +538,7 @@ router.post('/applications/:id/review', async (req, res) => {
     const stepName = STEP_NAMES[step - 1];
     const from = app.Status;
     let outcome;
+    const steps = []; // the stage trail to update, written only once the application itself is saved
 
     if (action === 'approve') {
       if (step === 4) {
@@ -537,29 +575,20 @@ router.post('/applications/:id/review', async (req, res) => {
       app.Status = next.Status;
       outcome = 'approved';
 
-      await WorkflowStep.updateOne(
-        { AppID: appId, StepNumber: step },
-        { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }
-      );
+      steps.push([step, { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
       if (next.CurrentStep > step + 1) {
         // The committee decided on its own, so the Financial approval stage is skipped
-        await WorkflowStep.updateOne({ AppID: appId, StepNumber: step + 1 }, { Status: 'Skipped' });
+        steps.push([step + 1, { Status: 'Skipped' }]);
       }
-      await WorkflowStep.updateOne({ AppID: appId, StepNumber: next.CurrentStep }, { Status: 'In Progress' });
+      steps.push([next.CurrentStep, { Status: 'In Progress' }]);
     } else if (action === 'return') {
       app.Status = RETURNED;
       outcome = 'sent back';
-      await WorkflowStep.updateOne(
-        { AppID: appId, StepNumber: step },
-        { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }
-      );
+      steps.push([step, { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     } else {
       app.Status = 'Rejected';
       outcome = 'not approved';
-      await WorkflowStep.updateOne(
-        { AppID: appId, StepNumber: step },
-        { Status: 'Rejected', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }
-      );
+      steps.push([step, { Status: 'Rejected', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     }
 
     // Always the reason the family sees, whether the application was sent back or not approved
@@ -580,7 +609,9 @@ router.post('/applications/:id/review', async (req, res) => {
       },
     ];
     app.UpdatedAt = new Date();
+    // Refused if someone else saved this application since it was read; then nothing below happens
     await app.save();
+    for (const [number, update] of steps) await WorkflowStep.updateOne({ AppID: appId, StepNumber: number }, update);
 
     // Say where it went next
     let message;
@@ -591,7 +622,7 @@ router.post('/applications/:id/review', async (req, res) => {
     else message = 'Approved. It now goes to the Trustee / Treasurer for final approval.';
 
     res.json({ success: true, application: app, message });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Record a payment (spec R50 to R52). Only the Trustee / Treasurer, only for an approved application waiting for payment,
@@ -651,13 +682,7 @@ router.post('/applications/:id/payments', async (req, res) => {
     const from = app.Status;
     app.PaidAmount = (app.PaidAmount || 0) + amount;
     const settled = app.PaidAmount >= approved;
-    if (settled) {
-      app.Status = 'Paid';
-      await WorkflowStep.updateOne(
-        { AppID: appId, StepNumber: 4 },
-        { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: 'Paid in full' }
-      );
-    }
+    if (settled) app.Status = 'Paid';
     app.History = [
       ...(app.History || []),
       {
@@ -666,7 +691,20 @@ router.post('/applications/:id/payments', async (req, res) => {
       },
     ];
     app.UpdatedAt = new Date();
-    await app.save();
+    // If another payment was recorded a moment earlier, this save is refused and this payment is taken back,
+    // so the same money can never be recorded twice or go over what was approved
+    try {
+      await app.save();
+    } catch (err) {
+      await Payment.deleteOne({ PaymentID: payment.PaymentID });
+      throw err;
+    }
+    if (settled) {
+      await WorkflowStep.updateOne(
+        { AppID: appId, StepNumber: 4 },
+        { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: 'Paid in full' }
+      );
+    }
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'payment recorded', Target: app.AppUID,
       Detail: { paymentId: payment.PaymentID, amount, method: req.body.method, reference, paidTo, paidInFull: settled },
@@ -678,7 +716,7 @@ router.post('/applications/:id/payments', async (req, res) => {
       application: app,
       message: settled ? 'Payment recorded. The application is now paid in full.' : `Payment recorded. ₹${(approved - app.PaidAmount).toLocaleString('en-IN')} is still to be paid.`,
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Every payment made, newest first. For the Trustee / Treasurer; an Administrator can look.
@@ -698,7 +736,7 @@ router.get('/payments', async (req, res) => {
         RecordedByName: p.RecordedByName,
       })),
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Totals only, for the Trustee / Treasurer and the Administrator (spec 14.3). People are counted from accepted households,
@@ -739,7 +777,7 @@ router.get('/overview', async (req, res) => {
       applications: { total: applications.length, byStatus },
       money: { committed, paid },
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/stats', async (req, res) => {
@@ -749,7 +787,7 @@ router.get('/stats', async (req, res) => {
     const pending = await Application.countDocuments({ Status: { $in: ['Submitted', 'In Review'] } });
     const rejected = await Application.countDocuments({ Status: 'Rejected' });
     res.json({ success: true, stats: { totalApps, approved, pending, rejected } });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 module.exports = router;

@@ -5,6 +5,7 @@ const express = require('express');
 const router  = express.Router();
 const { FamilyMember, Application, Household, Member, getNextSequence } = require('../models');
 const { isAdult } = require('../people');
+const { serverError } = require('../serverError');
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -160,7 +161,7 @@ router.get('/registration/status', async (req, res) => {
       decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,
       decidedAt: household && ['Accepted', 'Not accepted'].includes(household.Status) ? household.DecidedAt || null : null,
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // The profile of the person who decided on this household: what they decided for this family, and nothing else about them.
@@ -192,7 +193,7 @@ router.get('/people/:memberId', async (req, res) => {
     }
     decisions.sort((x, y) => new Date(y.At) - new Date(x.At));
     res.json({ success: true, person: await deciderOf(household), decisions });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // The household's one home address. Any member can read and change it; it is asked once, with the first person added.
@@ -235,7 +236,7 @@ function addressChoice(body, details) {
 router.get('/address', async (req, res) => {
   try {
     res.json({ success: true, address: addressOf(await Household.findOne({ FamilyID: req.user.familyId })) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.put('/address', async (req, res) => {
@@ -245,7 +246,7 @@ router.put('/address', async (req, res) => {
     const set = Object.fromEntries(Object.entries(cleaned.value).map(([field, value]) => [`Address.${field}`, value]));
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: set }, { upsert: true });
     res.json({ success: true, message: 'The home address was saved.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // The family says everyone who lives in the home is listed, and sends the household to the office to be accepted.
@@ -284,7 +285,7 @@ router.post('/register', async (req, res) => {
       { upsert: true }
     );
     res.json({ success: true, status: 'Pending', message: 'Your household was sent to the Mandal. You can use the portal once it is accepted.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/:familyId', async (req, res) => {
@@ -295,7 +296,7 @@ router.get('/:familyId', async (req, res) => {
     }
     const members = await FamilyMember.find({ FamilyID: familyId }).sort({ FamilyMemberID: 1 });
     res.json({ success: true, members });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // One person: their details, the applications made for them, and whether they can be removed
@@ -318,7 +319,7 @@ router.get('/member/:id', async (req, res) => {
       })),
       removal: { allowed: reason === null, reason },
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.post('/add', async (req, res) => {
@@ -348,7 +349,7 @@ router.post('/add', async (req, res) => {
       ...details,
     });
     res.json({ success: true, member: newMember, message: 'Family member added successfully' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.put('/:id', async (req, res) => {
@@ -386,7 +387,7 @@ router.put('/:id', async (req, res) => {
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
 
     res.json({ success: true, member, message: 'Family member updated' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.delete('/:id', async (req, res) => {
@@ -405,7 +406,7 @@ router.delete('/:id', async (req, res) => {
     const result = await FamilyMember.deleteOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!result.deletedCount) return res.status(404).json({ success: false, message: 'Member not found' });
     res.json({ success: true, message: 'Member deleted' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 module.exports = router;

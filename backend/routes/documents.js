@@ -4,11 +4,12 @@
 const express = require('express');
 const multer = require('multer');
 const router = express.Router();
-const { Application, ApplicationDocument, getNextSequence } = require('../models');
+const { Application, ApplicationDocument, AuditLog, getNextSequence } = require('../models');
 const { isStaff } = require('../middleware/auth');
 const storage = require('../storage');
 const { isInPerson } = require('./eligibility');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
+const { serverError } = require('../serverError');
 
 // A submitted application is locked. Its documents can change only while the office has sent it back for corrections.
 const EDITABLE_STATUS = 'Returned for corrections';
@@ -59,7 +60,7 @@ router.get('/:id/documents', async (req, res) => {
       documents: documents.map(describe),
       canChange: found.own && found.app.Status === EDITABLE_STATUS,
     });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 const readFile = (req, res, next) => {
@@ -119,7 +120,7 @@ router.post('/:id/documents', readFile, async (req, res) => {
       await storage.remove(key); // don't leave a file with no record
       throw err;
     }
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 router.get('/:id/documents/:docId/file', async (req, res) => {
@@ -128,6 +129,16 @@ router.get('/:id/documents/:docId/file', async (req, res) => {
     if (!found) return;
     const doc = await ApplicationDocument.findOne({ DocID: parseInt(req.params.docId), AppID: found.app.AppID });
     if (!doc) return res.status(404).json({ success: false, message: 'Document not found' });
+
+    // Staff opening a family's document is always recorded, before it is shown (spec R27, P4).
+    // If the record cannot be saved, the document is not shown. The family opening its own is not recorded.
+    if (!found.own) {
+      await AuditLog.create({
+        ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'document opened',
+        Target: found.app.AppUID || String(found.app.AppID),
+        Detail: { appId: found.app.AppID, docId: doc.DocID, docType: doc.DocType, role: req.user.role },
+      });
+    }
 
     const stream = storage.open(doc.StorageKey);
     stream.on('error', () => {
@@ -141,7 +152,7 @@ router.get('/:id/documents/:docId/file', async (req, res) => {
       'Cache-Control': 'private, no-store',
     });
     stream.pipe(res);
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 router.delete('/:id/documents/:docId', async (req, res) => {
@@ -160,7 +171,7 @@ router.delete('/:id/documents/:docId', async (req, res) => {
     await storage.remove(doc.StorageKey);
     await ApplicationDocument.deleteOne({ DocID: doc.DocID });
     res.json({ success: true });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 // The office checks each document: accepted, or "Needs another look" with a note the family can read.
@@ -189,7 +200,7 @@ router.patch('/:id/documents/:docId', async (req, res) => {
     const saved = { Status: status, Note: status === 'Accepted' ? '' : note };
     await ApplicationDocument.updateOne({ DocID: doc.DocID }, { ...saved, CheckedBy: req.user.memberID, CheckedByName: req.user.name, CheckedAt: new Date() });
     res.json({ success: true, document: { ...describe(doc), ...saved } });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 module.exports = router;

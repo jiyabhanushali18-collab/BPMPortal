@@ -17,6 +17,7 @@ const mongoose = require('mongoose');
 const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
 const mailer = require('../mailer');
 const app = require('../server');
+const { resetLimits } = require('../middleware/limits');
 
 const MEMBERS = [
   { MemberID: 1, Name: 'Asha A', FamilyID: 'FAM-A', Role: 'Member' },
@@ -50,6 +51,7 @@ after(() => {
 
 beforeEach(() => {
   mock.restoreAll();
+  resetLimits();
   familyStore = [
     { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son', EducationLevel: 'Std 5 to 7', Occupation: 'Student' },
     { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Child B', Relation: 'Son' },
@@ -94,8 +96,18 @@ beforeEach(() => {
   sentMail = [];
   MEMBERS.forEach((m) => { delete m.ChatEmailedAt; });
   mock.method(mailer, 'sendMail', async (mail) => { sentMail.push(mail); return {}; });
-  mock.method(Member, 'updateOne', async (q, update) => { Object.assign(MEMBERS.find((m) => m.MemberID === q.MemberID), update.$set); return {}; });
-  mock.method(TeamMessage, 'countDocuments', async (q) => teamStore.filter((m) => m.At > q.At.$gt && m.ByMemberID !== q.ByMemberID.$ne && (q.Mentions === undefined || m.Mentions.includes(q.Mentions))).length);
+  // Like the database: the update applies only when the conditions on ChatEmailedAt hold, and says whether it did
+  mock.method(Member, 'updateOne', async (q, update) => {
+    const row = MEMBERS.find((m) => m.MemberID === q.MemberID);
+    const free = !q.$or || !row.ChatEmailedAt || row.ChatEmailedAt < q.$or[1].ChatEmailedAt.$lt;
+    const same = q.ChatEmailedAt === undefined || row.ChatEmailedAt === q.ChatEmailedAt;
+    if (!row || !free || !same) return { modifiedCount: 0 };
+    if (update.$set) Object.assign(row, update.$set);
+    for (const key of Object.keys(update.$unset || {})) delete row[key];
+    return { modifiedCount: 1 };
+  });
+  mock.method(TeamMessage, 'countDocuments', async (q) => teamStore.filter((m) => m.At > q.At.$gt && m.ByMemberID !== q.ByMemberID.$ne
+    && (q.HiddenAt === undefined || !m.HiddenAt) && (q.Mentions === undefined || m.Mentions.includes(q.Mentions))).length);
   noteStore = [];
   readStore = [];
   mock.method(StaffNote, 'create', async (doc) => { const row = { At: new Date(), ...doc }; noteStore.push(row); return row; });
@@ -116,6 +128,7 @@ beforeEach(() => {
   });
   paymentStore = [];
   mock.method(Payment, 'create', async (doc) => { paymentStore.push(doc); return doc; });
+  mock.method(Payment, 'deleteOne', async (q) => { paymentStore = paymentStore.filter((p) => p.PaymentID !== q.PaymentID); return {}; });
   mock.method(Payment, 'find', (q) => {
     const rows = () => paymentStore.filter((p) => (q.AppID === undefined || p.AppID === q.AppID) && (q.FamilyID === undefined || p.FamilyID === q.FamilyID));
     return { sort: async () => rows(), then: (ok, fail) => Promise.resolve(rows()).then(ok, fail) };
@@ -625,6 +638,28 @@ test('documents: staff can read another family\'s documents but not add or remov
   assert.equal(file.status, 200);
   assert.equal((await uploadFile(4, 3, 'Aadhaar Card (Student)', PDF)).status, 403);
   assert.equal((await call('DELETE', `/api/applications/4/documents/${id}`, { headers: asUser(3) })).status, 403);
+});
+
+test('documents: every time staff open a family\'s document it is recorded, and the family opening its own is not', async () => {
+  const up = await uploadFile(4, 1, 'Income Certificate', PDF);
+  const id = up.json.document.DocID;
+  const opened = () => auditStore.filter((e) => e.Action === 'document opened');
+  await (await fetch(`${base}/api/applications/4/documents/${id}/file`, { headers: asUser(1) })).arrayBuffer();
+  assert.equal(opened().length, 0);
+  await (await fetch(`${base}/api/applications/4/documents/${id}/file`, { headers: asUser(3) })).arrayBuffer();
+  await (await fetch(`${base}/api/applications/4/documents/${id}/file`, { headers: asUser(4) })).arrayBuffer();
+  assert.deepEqual(opened().map((e) => [e.ByMemberID, e.Detail.docType, e.Detail.role]), [[3, 'Income Certificate', 'Verifier'], [4, 'Income Certificate', 'Committee']]);
+  // a document that is not found is not recorded as opened
+  await call('GET', '/api/applications/4/documents/99999/file', { headers: asUser(3) });
+  assert.equal(opened().length, 2);
+});
+
+test('documents: if the record of opening cannot be saved, the document is not shown', async () => {
+  const up = await uploadFile(4, 1, 'Income Certificate', PDF);
+  AuditLog.create.mock.mockImplementation(async () => { throw new Error('database down'); });
+  const r = await fetch(`${base}/api/applications/4/documents/${up.json.document.DocID}/file`, { headers: asUser(3) });
+  assert.equal(r.status, 500);
+  assert.ok(!(await r.text()).includes('%PDF'));
 });
 
 test("documents: a submitted application is locked even for the staff member's own family, and read only for others'", async () => {
@@ -1581,6 +1616,35 @@ test('a payment needs a real amount, method, date, reference and payee, and neve
   await bad({ paidTo: '' }, 'nobody paid');
 });
 
+// What the database says when someone else saved the same application a moment earlier
+const savedMeanwhile = () => { const e = new Error('No matching document found'); e.name = 'VersionError'; throw e; };
+
+test('two saves of one application at once: the second is refused instead of overwriting the first', () => {
+  assert.equal(Application.schema.options.optimisticConcurrency, true);
+});
+
+test('a payment recorded twice at the same moment is taken back, so nothing is paid twice', async () => {
+  const app = allApps.find((a) => a.AppID === 14);
+  app.save = async () => savedMeanwhile();
+  const steps = [];
+  WorkflowStep.updateOne.mock.mockImplementation(async (q, u) => { steps.push([q, u]); return {}; });
+  const r = await pay(5, 14, { ...goodPayment, amount: 40000 });
+  assert.equal(r.status, 409);
+  assert.match(r.json.message, /Someone else changed this application/);
+  assert.equal(paymentStore.length, 0);
+  assert.equal(steps.length, 0);
+  assert.equal(auditStore.filter((e) => e.Action === 'payment recorded').length, 0);
+});
+
+test('two staff deciding at the same moment: the second is refused and leaves the stage trail alone', async () => {
+  allApps.find((a) => a.AppID === 12).save = async () => savedMeanwhile();
+  const steps = [];
+  WorkflowStep.updateOne.mock.mockImplementation(async (q, u) => { steps.push([q, u]); return {}; });
+  const r = await review(4, 12, { action: 'approve', approvedAmount: 40000 });
+  assert.equal(r.status, 409);
+  assert.equal(steps.length, 0);
+});
+
 test('a payment can be made in parts; the application is Paid only when the whole amount is paid', async () => {
   const app = allApps.find((a) => a.AppID === 14); // approved for 40,000, waiting for payment
   const first = await pay(5, 14, goodPayment);
@@ -1954,6 +2018,7 @@ test('a team message needs text, has a length limit, and can mention only staff'
 
 test('unread and mention counts show on the summary and clear when the chat is opened', async () => {
   await chat(3, { text: 'Anyone about? @Carl Committee', mentions: [4] });
+  await pause(); // so the next message is not in the same millisecond as when Vera last read
   await chat(5, { text: 'Hello all' });
   await pause();
   assert.deepEqual([(await summaryOf(4)).chatUnread, (await summaryOf(4)).chatMentions], [2, 1]);
@@ -1987,7 +2052,7 @@ test('an application in a message shows its applicant and stage, but not to staf
 });
 
 test('posting to the team chat is recorded without its text', async () => {
-  await chat(6, { text: 'private remark', mentions: [3, 4] });
+  await chat(6, { text: 'private remark for @Vera Verifier and @Carl Committee', mentions: [3, 4] });
   const entry = auditStore.find((e) => e.Action === 'team message');
   assert.equal(entry.ByMemberID, 6);
   assert.equal(entry.Detail.mentions, 2);
@@ -2070,7 +2135,8 @@ test('staff can report a message from someone else, and only an Administrator se
   const asReporter = (await chatPage(4)).json.messages.find((m) => m.MessageID === 2);
   assert.deepEqual([asReporter.ReportedByMe, 'Reports' in asReporter], [true, false]);
   assert.equal((await chatPage(5)).json.messages.find((m) => m.MessageID === 2).ReportedByMe, false);
-  assert.equal(auditStore.filter((e) => e.Action === 'team message reported').length, 3);
+  // reporting the same message twice is recorded once
+  assert.equal(auditStore.filter((e) => e.Action === 'team message reported').length, 2);
 });
 
 test('only an Administrator hides a message, and then nobody is sent its text', async () => {
@@ -2138,4 +2204,106 @@ test('a failed email never stops the message from being sent', async () => {
   mock.method(mailer, 'sendMail', async () => { throw new Error('mail server down'); });
   assert.equal((await chat(3, { text: '@Carl Committee hi', mentions: [4] })).status, 200);
   assert.equal(teamStore.length, 1);
+  // the 15 minutes start only when an email actually went, so the next mention tries again
+  await pause();
+  assert.equal(MEMBERS.find((m) => m.MemberID === 4).ChatEmailedAt, undefined);
+});
+
+test('two mentions a moment apart send only one email', async () => {
+  await Promise.all([
+    chat(3, { text: '@Carl Committee one', mentions: [4] }),
+    chat(5, { text: '@Carl Committee two', mentions: [4] }),
+  ]);
+  await pause();
+  assert.equal(sentMail.length, 1);
+});
+
+test('a message an Administrator removed no longer counts in the Team tab badge', async () => {
+  await chat(3, { text: 'hello @Carl Committee', mentions: [4] });
+  await chat(3, { text: 'and another' });
+  await pause();
+  await hide(6, teamStore[0].MessageID);
+  const counts = await call('GET', '/api/officer/chat/unread', { headers: asUser(4) });
+  assert.deepEqual([counts.json.chatUnread, counts.json.chatMentions], [1, 0]);
+});
+
+test('only colleagues really named in the message are told, so nobody can be notified without it showing', async () => {
+  assert.equal((await chat(3, { text: 'no names here', mentions: [4, 5] })).status, 200);
+  assert.deepEqual(teamStore.at(-1).Mentions, []);
+  assert.equal(sentMail.length, 0);
+  // a longer name is not mistaken for a shorter one inside it
+  const tara = MEMBERS.find((m) => m.MemberID === 5);
+  const name = tara.Name;
+  tara.Name = 'Carl';
+  try {
+    await chat(3, { text: 'over to @Carl Committee', mentions: [4, 5] });
+    assert.deepEqual(teamStore.at(-1).Mentions, [4]);
+  } finally { tara.Name = name; }
+});
+
+test('when something breaks on the server, the browser is not told the technical details', async () => {
+  mock.method(TeamMessage, 'create', async () => { throw new Error('E11000 duplicate key: vera@example.com'); });
+  const r = await chat(3, { text: 'hello' });
+  assert.equal(r.status, 500);
+  assert.equal(r.json.message, 'Something went wrong. Please try again.');
+  assert.ok(!JSON.stringify(r.json).includes('example.com'));
+});
+
+test('one staff member cannot flood the chat', async () => {
+  for (let i = 0; i < 30; i += 1) assert.equal((await chat(6, { text: `note ${i}` })).status, 200);
+  const r = await chat(6, { text: 'one too many' });
+  assert.equal(r.status, 429);
+  assert.match(r.json.message, /too quickly/);
+  assert.ok(!teamStore.some((m) => m.Text === 'one too many'));
+  // other people can still write
+  assert.equal((await chat(4, { text: 'still fine' })).status, 200);
+});
+
+// ── Google sign-in ─────────────────────────────────────────────
+test('Google sign-in is refused when Google has not verified the email, so nobody can take over an account by its address', async () => {
+  const { OAuth2Client } = require('google-auth-library');
+  const google = (payload) => mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => ({ getPayload: () => payload }));
+  mock.method(Member, 'findOne', async () => MEMBERS.find((m) => m.MemberID === 3));
+  const signIn = () => call('POST', '/api/auth/google', { headers: { 'Content-Type': 'application/json' }, body: { credential: 'x' } });
+  for (const verified of [false, undefined, 'true']) {
+    google({ email: 'vera@example.com', sub: 'someone-else', name: 'Not Vera', email_verified: verified });
+    const r = await signIn();
+    assert.equal(r.status, 401, `email_verified ${verified}`);
+    assert.equal(r.json.token, undefined);
+  }
+  google({ email: 'vera@example.com', sub: 'g-3', name: 'Vera Verifier', email_verified: true });
+  const ok = await signIn();
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.user.MemberID, 3);
+});
+
+test('every answer carries the safety headers, so the API cannot be framed by another site or run as a page', async () => {
+  const r = await fetch(`${base}/api/health`);
+  assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal(r.headers.get('x-powered-by'), null);
+  // refused requests carry them too
+  const refused = await fetch(`${base}/api/officer/chat`);
+  assert.equal(refused.status, 401);
+  assert.equal(refused.headers.get('x-frame-options'), 'DENY');
+});
+
+test('one person cannot flood the portal with changes, and others on the same internet address are not held back', async () => {
+  const add = (user) => call('POST', '/api/family/add', { headers: asUser(user), body: {} });
+  for (let i = 0; i < 30; i += 1) assert.notEqual((await add(1)).status, 429, `change ${i + 1}`);
+  const blocked = await add(1);
+  assert.equal(blocked.status, 429);
+  assert.match(blocked.json.message, /too quickly/);
+  // reading is counted separately, and a family member signed in on the same connection can still work
+  assert.equal((await call('GET', '/api/family/address', { headers: asUser(1) })).status, 200);
+  assert.notEqual((await add(7)).status, 429);
+});
+
+test('sending files is limited to 20 in 10 minutes, each counted once', async () => {
+  const send = () => call('POST', '/api/applications/4/documents', { headers: asUser(1), body: {} });
+  for (let i = 0; i < 20; i += 1) assert.notEqual((await send()).status, 429, `file ${i + 1}`);
+  const blocked = await send();
+  assert.equal(blocked.status, 429);
+  assert.match(blocked.json.message, /a lot of files/);
 });

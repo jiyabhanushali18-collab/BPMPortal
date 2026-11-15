@@ -4,6 +4,7 @@ const express = require('express');
 const router  = express.Router();
 const { Member, AuditLog } = require('../models');
 const { getSetting, setSetting, APPROVAL_THRESHOLD } = require('../settings');
+const { serverError } = require('../serverError');
 
 const ROLES = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -16,7 +17,7 @@ router.get('/members', async (req, res) => {
     const filter = q ? { $or: [{ Name: { $regex: escapeRegex(q), $options: 'i' } }, { Email: { $regex: escapeRegex(q), $options: 'i' } }] } : {};
     const members = await Member.find(filter).sort({ MemberID: 1 }).limit(50);
     res.json({ success: true, members: members.map(describe) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.put('/members/:id/role', async (req, res) => {
@@ -44,7 +45,7 @@ router.put('/members/:id/role', async (req, res) => {
       Detail: { from: before, to: role },
     });
     res.json({ success: true, member: describe(member) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // What a staff member is called in the Mandal. Families see it on the profile of whoever decided on their application.
@@ -70,13 +71,13 @@ router.put('/members/:id/designation', async (req, res) => {
       Detail: { from: before, to: designation },
     });
     res.json({ success: true, member: describe(member) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/settings', async (req, res) => {
   try {
     res.json({ success: true, settings: { approvalThreshold: await getSetting(APPROVAL_THRESHOLD, null) } });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.put('/settings', async (req, res) => {
@@ -96,7 +97,7 @@ router.put('/settings', async (req, res) => {
       Detail: { from: before, to: value },
     });
     res.json({ success: true, settings: { approvalThreshold: value } });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 module.exports = router;

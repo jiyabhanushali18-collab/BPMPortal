@@ -3,6 +3,7 @@
 const express = require('express');
 const router  = express.Router();
 const { Member, FamilyMember, Application } = require('../models');
+const { serverError } = require('../serverError');
 
 router.get('/:memberId', async (req, res) => {
   try {
@@ -26,7 +27,7 @@ router.get('/:memberId', async (req, res) => {
       },
       member
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 module.exports = router;
