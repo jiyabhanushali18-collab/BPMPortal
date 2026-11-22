@@ -6,6 +6,7 @@ Online office for Shree Bharapar Pragati Mandal: families register their househo
 1. `MASTER_SPEC.md` is the source of truth for **what** to build. Read it before any feature work.
 2. `docs/IMPLEMENTATION_PLAN.md` says what to do next and when a phase is done.
 3. `docs/DATA_MODEL.md` describes the target data structure.
+4. `docs/COMPLIANCE.md` tracks the data protection and legal checklist (DPDP Act and Rules, Aadhaar, CERT-In and others). Update it in the same change whenever privacy, security or what the portal collects changes.
 
 Every requirement is tagged **CONFIRMED**, **PROPOSED**, **UNDECIDED** or **ON HOLD**.
 - Never invent a business rule. If something is missing or marked UNDECIDED or ON HOLD, do not build logic for it. Ask, or make it a setting and list it as an open question.
