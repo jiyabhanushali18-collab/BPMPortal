@@ -18,7 +18,7 @@ This maps each legal requirement to what the portal does today. It is a technica
 | 5(1) | A notice saying what data is collected and why, before collecting it | ❌ | Privacy notice page not built yet | — |
 | 6(1), 6(3) | Consent that is free, specific, informed, clear and in plain language | ❌ | An unticked box at registration and a line on each application, recorded with the date and notice version: not built yet | — |
 | 8(2) | Service providers that hold the data only under a contract | 📋 | Signed data agreements needed with MongoDB Atlas, Render, Vercel, Google and the email service | — |
-| 8(3) | Data used for decisions is complete, accurate and consistent | 🟡 | Done: the Verifier phones every family; documents are checked one by one; applications lock and are sent back for fixing; families can ask for corrections. Missing: a "check your details are correct" step before sending, and flagging details more than a year old | §4.5, R42, P11 |
+| 8(3) | Data used for decisions is complete, accurate and consistent | 🟡 | Done: the family says how many people it has and cannot register until the list matches; the Verifier phones every family; documents are checked one by one; applications lock and are sent back for fixing; families can ask for corrections. Missing: a "check your details are correct" step before sending, and flagging details more than a year old | §4.5, R42, R55a, P11 |
 | 8(5) | Reasonable security safeguards | 🟡 | Done: sign-in on every route, role-based access checked on the server, 30-minute sign-out (browser and server), sign out everywhere, website security policy, HTTPS, database encrypted at rest by Atlas, no Aadhaar numbers stored. Missing: **uploaded documents may be on the server's own disk, unencrypted** (check `STORAGE_DRIVER` on Render); backups | P15–P20 |
 | 8(6) | Tell the Board and the people affected after a data breach | ❌ | A written breach plan and a way to email the affected families: not built yet | — |
 | 8(7) | Delete data when consent is withdrawn or it is no longer needed, unless the law requires keeping it | 🟡 | Done: deletion on request, decided by an Administrator; paid records kept as financial records. Missing: automatic deletion of old refused and withdrawn applications after a period the Mandal chooses | P12 |
@@ -108,4 +108,5 @@ These are not in the original checklist. Each needs a lawyer's or accountant's c
 
 ## Change log
 
+- **22 Nov 2026:** the family's stated number of people must match the people listed before registering, with a reminder on the Family Hub (R55a; helps Act 8(3)).
 - **22 Nov 2026:** first version. Built today: no Aadhaar numbers anywhere; masked Aadhaar note; data download, requests and deletion; privacy contact; staff access logging and activity log; sign out everywhere; document roles setting; website security policy; server-side 30-minute sign-out; parent or guardian consent for children.

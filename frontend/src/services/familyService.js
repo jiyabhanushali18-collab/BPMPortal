@@ -68,6 +68,11 @@ export async function deleteFamilyMember(familyMemberId) {
   return data;
 }
 
+// How many people are in the family, including anyone studying or working away (spec R55a)
+export async function saveMemberCount(memberCount) {
+  return apiRequest('/api/family/member-count', { method: 'PUT', body: JSON.stringify({ memberCount }) });
+}
+
 // Everything the portal holds about the family, as one file (spec P10)
 export async function fetchMyData() {
   const data = await apiRequest('/api/family/my-data');

@@ -291,7 +291,7 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     else if (needsMobile && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) found.email = 'Please enter a correct email address.';
     if (showAddress && !familyDetails.businessType) found.businessType = 'Please choose the nature of business.';
     if (showAddress && !familyDetails.rationCard) found.rationCard = 'Please choose the colour of the ration card.';
-    if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please choose how many people are in the family.';
+    if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please choose how many people are in your family.';
     if (isStudent && formData.lastResultPct !== '' && !(Number(formData.lastResultPct) >= 0 && Number(formData.lastResultPct) <= 100)) found.lastResultPct = 'Please enter a number from 0 to 100.';
     if (earns && formData.annualIncome === '') found.annualIncome = 'Please enter the yearly income.';
     if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose a blood group from the list, or choose Not known.';
@@ -597,7 +597,7 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
             <Field id="businessAddress" label="Business address" optional wide>
               <input id="businessAddress" type="text" name="businessAddress" maxLength={300} value={familyDetails.businessAddress} onChange={(e) => setFamilyField('businessAddress', e.target.value)} className={fieldCls} />
             </Field>
-            <Field id="memberCount" label="Number of family members" error={errors.memberCount}>
+            <Field id="memberCount" label="How many people are in your family?" error={errors.memberCount} hint="Count everyone, including anyone studying or working away from home.">
               <SelectBox id="memberCount" name="memberCount" aria-invalid={Boolean(errors.memberCount)} value={familyDetails.memberCount} onChange={(e) => setFamilyField('memberCount', e.target.value)} className={`${fieldCls}${errors.memberCount ? errorCls : ''}`}>
                 <option value="">Choose one</option>
                 {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}

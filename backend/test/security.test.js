@@ -1352,6 +1352,7 @@ test('registering needs the tick, the person themselves, a mobile number for eac
   assert.equal(households['FAM-A'].Status, 'Draft'); // the address alone does not send it to the office
 
   familyStore.find((m) => m.FamilyMemberID === 11).Mobile = '9876543210';
+  households['FAM-A'].MemberCount = 2; // the two people listed (spec R55a)
   const ok = await register(1, { allListed: true, familyId: 'FAM-B', status: 'Accepted' });
   assert.equal(ok.status, 200);
   assert.equal(households['FAM-A'].Status, 'Pending'); // waiting for the office, never accepted by the family itself
@@ -1366,6 +1367,7 @@ test('a family cannot accept itself again after it was decided', async () => {
   households['FAM-A'].Address = { House: '1', Street: 'S', Area: 'A', Landmark: 'L', City: 'C', State: 'Gujarat', Pincode: '370165' };
   assert.equal((await standing(1)).json.reason, 'Names do not match.');
   familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210', Email: 'asha@example.com', EducationLevel: 'Graduation', Occupation: 'Homemaker' });
+  households['FAM-A'].MemberCount = 2;
   assert.equal((await register(1)).json.status, 'Pending'); // sent again, the reason is cleared
   assert.equal(households['FAM-A'].Reason, '');
 });
@@ -1566,6 +1568,7 @@ test('a household cannot be sent to the office while someone is missing their ed
   assert.match(blocked.json.message, /Asha A/);
   familyStore.find((m) => m.FamilyMemberID === 11).EducationLevel = 'Graduation';
   familyStore.find((m) => m.FamilyMemberID === 11).Occupation = 'Homemaker';
+  households['FAM-A'].MemberCount = 2;
   assert.equal((await register(1)).status, 200);
 });
 
@@ -3033,4 +3036,39 @@ test('a family is sent to the office only when the person marked Self is 18 or o
   const r = await register(1);
   assert.equal(r.status, 400);
   assert.match(r.json.message, /18 or over/);
+});
+
+// ── The family's stated size and the people listed (spec R55a) ──
+test('a family is sent to the office only when the number it gave matches the people listed', async () => {
+  delete households['FAM-A'];
+  familyStore.push({ FamilyMemberID: 91, FamilyID: 'FAM-A', Name: 'Count Self', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500091', Email: 'count@example.com', EducationLevel: 'Graduation', Occupation: 'Business' });
+  await call('PUT', '/api/family/address', { headers: asUser(1), body: HOME });
+
+  const notSaid = await register(1);
+  assert.equal(notSaid.status, 400);
+  assert.match(notSaid.json.message, /how many people/);
+
+  households['FAM-A'].MemberCount = 4; // two are listed: Child A and Count Self
+  const missing = await register(1);
+  assert.equal(missing.status, 400);
+  assert.match(missing.json.message, /said 4 .* 2 are listed/);
+  assert.equal(households['FAM-A'].Status, 'Draft');
+
+  households['FAM-A'].MemberCount = 1;
+  const extra = await register(1);
+  assert.equal(extra.status, 400);
+  assert.match(extra.json.message, /listed 2 people, but said 1/);
+
+  assert.equal((await call('PUT', '/api/family/member-count', { headers: asUser(1), body: { memberCount: 2 } })).status, 200);
+  assert.equal((await register(1)).status, 200);
+});
+
+test('the number is checked, saved only for your own family, and sent back with the family status', async () => {
+  const put = (user, body) => call('PUT', '/api/family/member-count', { headers: asUser(user), body });
+  for (const bad of [0, -1, 31, 'five', 2.5]) assert.equal((await put(1, { memberCount: bad })).status, 400, String(bad));
+  assert.equal((await put(1, { memberCount: 5, familyId: 'FAM-B' })).status, 200);
+  assert.equal(households['FAM-A'].MemberCount, 5); // from the sign-in, never the browser
+  assert.notEqual(households['FAM-B'].MemberCount, 5);
+  assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(1) })).json.memberCount, 5);
+  assert.equal((await call('PUT', '/api/family/member-count', { body: { memberCount: 3 } })).status, 401);
 });

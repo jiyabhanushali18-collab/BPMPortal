@@ -1089,7 +1089,10 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                     />
                     <span>
                       Everyone who lives in my home is listed.
-                      <span className="block text-xs text-slate-400">Check the Family Hub if you are not sure. You can add anyone who is missing before you send this.</span>
+                      <span className="block text-xs text-slate-400">
+                        Your family has <span className="text-slate-200 tabular-nums">{familyMembers.length} {familyMembers.length === 1 ? 'person' : 'people'}</span> listed.
+                        Check the Family Hub if you are not sure. You can add anyone who is missing before you send this.
+                      </span>
                     </span>
                   </label>
                   {errors.allListed && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.allListed}</p>}

@@ -272,6 +272,8 @@ router.get('/registration/status', async (req, res) => {
       // Who decided, and when, once it has been decided
       decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,
       decidedAt: household && ['Accepted', 'Not accepted'].includes(household.Status) ? household.DecidedAt || null : null,
+      // How many people the family says are in it, to compare with the people listed (spec R55a). 0 = not said yet.
+      memberCount: household?.MemberCount || 0,
     });
   } catch(e) { serverError(res, e); }
 });
@@ -398,6 +400,19 @@ router.put('/address', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+// How many people are in the family, including anyone studying or working away (spec R55a). Anyone in the family can
+// correct it; it is compared with the people listed before the family is sent to the office.
+router.put('/member-count', async (req, res) => {
+  try {
+    const count = Number(req.body.memberCount);
+    if (!Number.isInteger(count) || count < 1 || count > 30) {
+      return res.status(400).json({ success: false, message: 'Please choose the number of people in your family.' });
+    }
+    await Household.updateOne({ FamilyID: req.user.familyId }, { $set: { MemberCount: count } }, { upsert: true });
+    res.json({ success: true, memberCount: count, message: `Saved: ${count} ${count === 1 ? 'person' : 'people'} in your family.` });
+  } catch(e) { serverError(res, e); }
+});
+
 // The family says everyone who lives in the home is listed, and sends the household to the office to be accepted.
 // Anyone in the household can do this. After a "Not accepted" it is sent again the same way.
 router.post('/register', async (req, res) => {
@@ -439,6 +454,19 @@ router.post('/register', async (req, res) => {
     const noConsent = people.filter((m) => !isAdult(m.DOB, m.Relation) && !m.GuardianConsent?.At);
     if (noConsent.length > 0) {
       return res.status(400).json({ success: false, message: `Please open ${noConsent.map((m) => m.Name).join(', ')} and confirm you are their parent or guardian.` });
+    }
+    // The number the family gave and the people listed must agree, so nobody is left out by mistake (spec R55a)
+    const said = existing?.MemberCount || 0;
+    if (!said) {
+      return res.status(400).json({ success: false, message: 'Please say how many people are in your family, including anyone studying or working away.' });
+    }
+    if (said !== people.length) {
+      return res.status(400).json({
+        success: false,
+        message: said > people.length
+          ? `You said ${said} people are in your family, but ${people.length} ${people.length === 1 ? 'is' : 'are'} listed. Please add the missing ${said - people.length === 1 ? 'person' : 'people'}, or change the number.`
+          : `You listed ${people.length} people, but said ${said} are in your family. Please change the number, or remove anyone listed by mistake.`,
+      });
     }
     await Household.updateOne(
       { FamilyID: familyId },

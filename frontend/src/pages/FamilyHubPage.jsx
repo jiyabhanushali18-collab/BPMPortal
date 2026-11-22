@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest } from '../services/familyService';
+import { fetchFamilyMembers, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, saveMemberCount } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
 import { signOutEverywhere } from '../services/authService';
 import { Badge } from '../components/common/Badge';
@@ -14,8 +14,74 @@ import { Card, CardBody } from '../components/common/Card';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
-import { Users, UserPlus, ShieldCheck, Download } from 'lucide-react';
+import { Users, UserPlus, ShieldCheck, Download, AlertTriangle } from 'lucide-react';
 import { formatDate } from '../utils/applications';
+
+// ── How many people are in the family, against the people listed (spec R55a) ──
+// Shown whenever the two differ, or before registering if the number was never given. It stops nothing after the
+// family is accepted; before that, the server will not send the family to the office until they agree.
+function MemberCountReminder({ said, listed, onAdd, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(said ? String(said) : '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const save = async () => {
+    if (!value) { setError('Please choose a number.'); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveMemberCount(Number(value));
+      setEditing(false);
+      onSaved(res.message);
+    } catch (err) {
+      setError(err.message || 'We could not save this. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const missing = said - listed;
+  const title = !said
+    ? 'How many people are in your family?'
+    : missing > 0
+      ? `You said ${said} people are in your family, but ${listed === 1 ? 'only 1 is' : `only ${listed} are`} listed`
+      : `You listed ${listed} people, but said ${said} ${said === 1 ? 'is' : 'are'} in your family`;
+  const help = !said
+    ? 'Count everyone, including anyone studying or working away from home. We check it against the people you list.'
+    : missing > 0
+      ? `Add the missing ${missing === 1 ? 'person' : `${missing} people`}, or change the number if it was wrong.`
+      : 'Change the number, or remove anyone who was listed by mistake.';
+
+  return (
+    <div className="rounded-xl border border-warning-900 bg-warning-950/40 px-4 sm:px-5 py-4">
+      <p className="flex items-start gap-2 text-sm font-medium text-warning-200">
+        <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning-400" aria-hidden="true" />
+        {title}
+      </p>
+      <p className="mt-1 pl-6 text-sm text-slate-300">{help}</p>
+      {editing || !said ? (
+        <div className="mt-3 pl-6 flex flex-wrap items-end gap-2">
+          <div>
+            <label htmlFor="member-count" className="block text-xs text-slate-400 mb-1">People in your family</label>
+            <SelectBox id="member-count" value={value} onChange={(e) => { setValue(e.target.value); setError(null); }} className={`${fieldCls} w-28`}>
+              <option value="">Choose</option>
+              {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+            </SelectBox>
+          </div>
+          <Button variant="primary" onClick={save} isLoading={busy}>Save</Button>
+          {said > 0 && <Button variant="ghost" onClick={() => { setEditing(false); setValue(String(said)); setError(null); }} disabled={busy}>Cancel</Button>}
+        </div>
+      ) : (
+        <div className="mt-3 pl-6 flex flex-wrap gap-2">
+          {missing > 0 && <Button variant="primary" icon={UserPlus} onClick={onAdd}>Add family member</Button>}
+          <Button variant="secondary" onClick={() => setEditing(true)}>Change the number</Button>
+        </div>
+      )}
+      {error && <p role="alert" className="mt-2 pl-6 text-sm text-danger-400">{error}</p>}
+    </div>
+  );
+}
 
 // ── Your data and privacy (spec §13.4) ─────────────────────────
 const REQUEST_KINDS = [
@@ -209,6 +275,11 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
     loadMembers();
   }, [loadMembers]);
 
+  // The family's status and stated size may have changed on another screen (for example the first person's form)
+  useEffect(() => {
+    onRegistrationChange?.();
+  }, [onRegistrationChange]);
+
   // A message from another page (for example "Riya was added to your family."), shown once
   useEffect(() => {
     if (!notice) return undefined;
@@ -243,8 +314,11 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
   const ordered = sortMembers(members);
   const studentCount = members.filter(isStudentMember).length;
   const needDetails = members.filter((m) => missingDetails(m).length > 0).length;
+  const said = registration?.memberCount || 0;
   const summary = [
-    { label: members.length === 1 ? 'member' : 'members', value: members.length },
+    said > 0
+      ? { label: said === 1 ? 'member' : 'members', value: `${members.length} of ${said}` }
+      : { label: members.length === 1 ? 'member' : 'members', value: members.length },
     { label: studentCount === 1 ? 'student' : 'students', value: studentCount },
   ];
 
@@ -296,6 +370,16 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
             {error}{' '}
             <button type="button" onClick={loadMembers} className="underline cursor-pointer font-medium">Try again</button>
           </Alert>
+        )}
+
+        {familyId && !isLoading && members.length > 0 && (said > 0 ? said !== members.length : status === 'None' || status === 'Not accepted') && (
+          <MemberCountReminder
+            key={said}
+            said={said}
+            listed={members.length}
+            onAdd={() => onOpenMemberForm?.(null)}
+            onSaved={(text) => { setMessage(text); onRegistrationChange?.(); }}
+          />
         )}
 
         {familyId && !isLoading && status === 'Accepted' && registration.decidedBy && (
