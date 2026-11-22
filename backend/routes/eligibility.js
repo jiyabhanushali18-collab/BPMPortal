@@ -57,7 +57,7 @@ function cleanInput(raw = {}) {
   return {
     board: oneOf(raw.board, BOARDS),
     // From the original form, all optional. Mandal membership years are only recorded: Rule 1 is on hold, so nothing checks them.
-    aadhaarNumber: /^\d{12}$/.test(String(raw.aadhaarNumber || '').replace(/\s+/g, '')) ? String(raw.aadhaarNumber).replace(/\s+/g, '') : '',
+    // The Aadhaar number is never asked: families upload the Aadhaar card instead (owner, 22 Nov 2026).
     studentMobile: /^[6-9]\d{9}$/.test(String(raw.studentMobile || '')) ? String(raw.studentMobile) : '',
     resultStatus: oneOf(raw.resultStatus, ['known', 'awaited', 'first']),
     streamDetail: words(raw.streamDetail, 100),

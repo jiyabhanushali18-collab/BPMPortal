@@ -595,7 +595,7 @@ Staff never act on their own household (R25).
 - **P6** Data retention: [UNDECIDED] (how long applications, documents and closed loans are kept).
 - **P7** Regular automatic backups. [PROPOSED: daily]
 - **P8** Dangerous admin operations (bulk delete, purge) do not exist in the live portal. The one exception is erasing a single family at its own request (P12), decided by an Administrator and recorded.
-- **P9 [CONFIRMED by the owner, 22 Nov 2026]** The family form never asks for an Aadhaar number or the name as on the Aadhaar card. The Verifier checks the uploaded Aadhaar card instead.
+- **P9 [CONFIRMED by the owner, 22 Nov 2026]** The portal never asks for, or stores, an Aadhaar number or the name as on the Aadhaar card: not on the family form and not on the application. Families upload the Aadhaar card as a document, and the Verifier checks it.
 
 ### 13.4 Family data rights [CONFIRMED by the owner, 22 Nov 2026; DPDP Act sections 8(9), 8(10), 11 to 13, Rule 9]
 These follow the legal checklist the owner shared. A lawyer still has to confirm what applies to the Mandal.

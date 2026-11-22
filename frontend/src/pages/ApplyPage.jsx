@@ -62,7 +62,6 @@ const emptyAnswers = {
   reason: '',
   dependents: '',
   siblingsInCollege: '',
-  aadhaarNumber: '',
   studentMobile: '',
   resultStatus: '', // known, awaited or first (year)
   streamDetail: '',
@@ -97,7 +96,6 @@ function withStudent(base, members, studentId) {
     helpType: guess.level === 'pg' ? 'loan' : base.helpType,
     board: BOARDS.includes(member.Board) ? member.Board : base.board,
     // What the Family Hub already has for the student
-    aadhaarNumber: member.AadhaarNumber || '',
     studentMobile: member.MobileShared ? '' : member.Mobile || '',
     streamDetail: STREAMS.includes(member.Stream) ? member.Stream : '',
   };
@@ -403,7 +401,6 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
       if (school && !a.currentStd) e.currentStd = 'Please choose the class.';
       if (!a.institution.trim()) e.institution = 'Please enter the school or college name.';
       if (a.lastResultPct !== '' && !between(a.lastResultPct, 0, 100)) e.lastResultPct = 'Please enter a number from 0 to 100.';
-      if (a.aadhaarNumber && !/^\d{12}$/.test(a.aadhaarNumber)) e.aadhaarNumber = 'Please enter all 12 digits, or leave it empty.';
       if (a.studentMobile && !/^[6-9]\d{9}$/.test(a.studentMobile)) e.studentMobile = 'Please enter a 10-digit mobile number, or leave it empty.';
     }
     if (step === 2) {
@@ -610,20 +607,6 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
 
             {a.studentId && (
               <>
-                <Field id="aadhaarNumber" label="Student’s Aadhaar number" optional error={errors.aadhaarNumber} hint="12 digits.">
-                  <input
-                    id="aadhaarNumber"
-                    name="aadhaarNumber"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    maxLength={14}
-                    aria-invalid={Boolean(errors.aadhaarNumber)}
-                    value={a.aadhaarNumber.replace(/(\d{4})(?=\d)/g, '$1 ')}
-                    onChange={(e) => set('aadhaarNumber', e.target.value.replace(/\D/g, '').slice(0, 12))}
-                    className={`${fieldCls} tabular-nums${errors.aadhaarNumber ? errorCls : ''}`}
-                  />
-                </Field>
                 <Field id="studentMobile" label="Student’s mobile number" optional error={errors.studentMobile}>
                   <input
                     id="studentMobile"

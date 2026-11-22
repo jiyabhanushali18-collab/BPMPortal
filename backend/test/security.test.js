@@ -395,16 +395,16 @@ test('a loan does not need the reason, and made-up list answers are dropped', as
   assert.equal(saved.dependents, 4);
 });
 
-test('the student\'s Aadhaar and mobile, the result status and membership years are kept only when they are right', async () => {
+test('the student\'s mobile, the result status and membership years are kept only when right, and an Aadhaar number never is', async () => {
   const good = { aadhaarNumber: '123456789012', studentMobile: '9876543210', resultStatus: 'awaited', streamDetail: 'Commerce (Std 11 to 12, B.Com)', bpmYears: 3 };
   assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...good }, requestedAmount: 20000 })).status, 200);
   let saved = createdApps[createdApps.length - 1].Details.answers;
-  assert.equal(saved.aadhaarNumber, '123456789012');
+  assert.equal(saved.aadhaarNumber, undefined); // only the uploaded card (owner, 22 Nov 2026)
+  assert.equal(JSON.stringify(createdApps[createdApps.length - 1]).includes('123456789012'), false);
   assert.equal(saved.resultStatus, 'awaited');
   assert.equal(saved.bpmYears, 3);
   assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, aadhaarNumber: '12', studentMobile: '123', resultStatus: 'maybe', bpmYears: 0 }, requestedAmount: 20000 })).status, 200);
   saved = createdApps[createdApps.length - 1].Details.answers;
-  assert.equal(saved.aadhaarNumber, '');
   assert.equal(saved.studentMobile, '');
   assert.equal(saved.resultStatus, '');
   // Membership years are only recorded; Rule 1 is on hold, so they never decide the result
