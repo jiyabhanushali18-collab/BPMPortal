@@ -10,7 +10,7 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const mongoose = require('mongoose');
 const {
-  Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, getNextSequence,
+  Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, PrivacyRequest, getNextSequence,
 } = require('../models');
 const storage = require('../storage');
 const { checkPolicy, cleanInput, isInPerson } = require('../routes/eligibility');
@@ -73,6 +73,7 @@ async function removeDemo() {
   await Application.deleteMany({ FamilyID: DEMO_FAMILY });
   await FamilyMember.deleteMany({ FamilyID: DEMO_FAMILY });
   await Household.deleteMany({ FamilyID: DEMO_FAMILY });
+  await PrivacyRequest.deleteMany({ FamilyID: DEMO_FAMILY });
   await Member.deleteMany({ IsDemo: true });
   return { applications: ids.length, documents: docs.length };
 }
@@ -137,6 +138,8 @@ async function addPerson(familyId, p) {
     Mobile: isAdultDob(p.dob) ? String(++phoneSeq) : '',
     Email: isAdultDob(p.dob) ? `${p.name.split(' ')[0].toLowerCase()}.${phoneSeq}@example.com` : '', // made up, like the numbers
     UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
+    // Anything else from the form (spec §4.2), and overrides like a shared or missing number, own or temporary address
+    ...(p.set || {}),
   });
 }
 
@@ -239,6 +242,9 @@ async function addApplication(spec, people) {
 // ── The demo ──────────────────────────────────────────────────
 async function createDemo() {
   await Setting.updateOne({ Key: 'approvalThreshold' }, { Key: 'approvalThreshold', Value: DEMO_APPROVAL_LIMIT }, { upsert: true });
+  if (!(await Setting.findOne({ Key: 'privacyContact' }))?.Value) {
+    await Setting.updateOne({ Key: 'privacyContact' }, { Key: 'privacyContact', Value: { name: 'Mandal office (demo)', contact: 'privacy@demo.test' } }, { upsert: true });
+  }
 
   // Staff, each in a household of their own
   const staff = {};
@@ -254,10 +260,20 @@ async function createDemo() {
 
   // Family 1: Patel
   const ramesh = await makeLogin({ name: 'Ramesh Patel', familyId: 'DEMO-F1', note: 'Two applications: one waiting at Document check, one with the committee. Good for trying the apply flow.' });
-  await addPerson('DEMO-F1', { name: 'Ramesh Patel', relation: 'Self', dob: '1974-03-12', occupation: 'Shop owner', education: 'B.Com', income: 540000, blood: 'B+' });
+  const rameshPerson = await addPerson('DEMO-F1', { name: 'Ramesh Patel', relation: 'Self', dob: '1974-03-12', occupation: 'Shop owner', education: 'B.Com', income: 540000, blood: 'B+', married: true, set: {
+    LifeStatus: 'Earning', LifeInsuranceAmount: 1000000, MedInsurance: true, MedInsuranceType: 'Private policy', MedInsuranceDetails: 'Star Health family floater', MedInsuranceAmount: 500000,
+    Hobby: 'Cricket', Suggestions: 'A small library in the Mandal hall',
+  } });
   await addPerson('DEMO-F1', { name: 'Kanta Patel', relation: 'Spouse (Husband / Wife)', dob: '1978-07-02', gender: 'Female', occupation: 'Homemaker', education: 'HSC', blood: 'O+' });
-  const yash = await addPerson('DEMO-F1', { name: 'Yash Patel', relation: 'Son', dob: '2005-11-20', education: 'B.Tech (2nd year)', school: 'Government Engineering College, Bhuj', occupation: 'Student', blood: 'B+' });
-  const riya = await addPerson('DEMO-F1', { name: 'Riya Patel', relation: 'Daughter', dob: '2009-04-15', gender: 'Female', education: 'Class 11 Science', school: 'Shree Bharapar Vidyalaya', occupation: 'Student', blood: 'A+' });
+  const yash = await addPerson('DEMO-F1', { name: 'Yash Patel', relation: 'Son', dob: '2005-11-20', education: 'B.Tech (2nd year)', school: 'Government Engineering College, Bhuj', occupation: 'Student', blood: 'B+', set: {
+    Board: 'GTU', CurrentClass: 'Second year', Stream: 'Engineering (B.Tech, B.E.)', ResultStatus: 'Result known', LastResultPct: 81.5, InHostel: true, LifeStatus: 'Studying',
+    Hobby: 'Robotics', Ambition: 'Civil engineer',
+    HasTempAddress: true, TempAddress: { House: 'Room 214, Boys Hostel', Street: 'College Road', Area: 'Mirzapar', Landmark: 'Opposite the college gate', City: 'Bhuj', State: 'Gujarat', Pincode: '370001' },
+  } });
+  const riya = await addPerson('DEMO-F1', { name: 'Riya Patel', relation: 'Daughter', dob: '2009-04-15', gender: 'Female', education: 'Class 11 Science', school: 'Shree Bharapar Vidyalaya', occupation: 'Student', blood: 'A+', set: {
+    Board: 'GSEB (Gujarat State Board)', CurrentClass: 'Std 11', Stream: 'Science (PCB: Physics, Chemistry, Biology)', ResultStatus: 'Result known', LastResultPct: 85, LifeStatus: 'Studying',
+    Hobby: 'Drawing', Ambition: 'Doctor',
+  } });
   await addPerson('DEMO-F1', { name: 'Devji Patel', relation: 'Father', dob: '1948-01-05', occupation: 'Retired', blood: 'AB+' });
 
   // Family 2: Shah
@@ -275,10 +291,16 @@ async function createDemo() {
   const jiya = await addPerson('DEMO-F3', { name: 'Jiya Gami', relation: 'Daughter', dob: '2008-05-14', gender: 'Female', education: 'Class 12 Commerce', school: 'Shree Bharapar Vidyalaya', occupation: 'Student' });
 
   // Families 1 to 3 have finished registering. Family 4 has not, so the first-time screen can be tried.
+  const familyDetails = {
+    'DEMO-F1': { BusinessType: 'Retail shop or kirana', BusinessAddress: 'Patel General Store, Main Bazaar, Bharapar', RationCard: 'Yellow (APL)', MemberCount: 5 },
+    'DEMO-F2': { BusinessType: 'Private job', RationCard: 'White', MemberCount: 4 },
+    'DEMO-F3': { BusinessType: 'Self-employed', BusinessAddress: 'Gami Construction, Station Road, Bhuj', RationCard: 'White', MemberCount: 4 },
+  };
   for (const [familyId, login] of [['DEMO-F1', ramesh], ['DEMO-F2', sunita], ['DEMO-F3', mahesh]]) {
     await Household.create({
       FamilyID: familyId, RegisteredBy: login.MemberID, RegisteredByName: login.Name,
       Address: DEMO_ADDRESS, Status: 'Accepted', DecidedBy: staff.verifier.MemberID, DecidedByName: staff.verifier.Name, DecidedAt: daysAgo(30),
+      ...familyDetails[familyId],
     });
   }
 
@@ -286,7 +308,38 @@ async function createDemo() {
   const kavita = await makeLogin({ name: 'Kavita Joshi', familyId: 'DEMO-F5', note: 'Registered and waiting to be accepted. Sign in as Vera (Verifier) to accept or not accept it; this family sees nothing until then.' });
   await addPerson('DEMO-F5', { name: 'Kavita Joshi', relation: 'Self', dob: '1985-05-05', gender: 'Female', occupation: 'Tailor', education: 'HSC' });
   await addPerson('DEMO-F5', { name: 'Hiren Joshi', relation: 'Son', dob: '2011-09-09', education: 'Class 7', school: 'Shree Bharapar Vidyalaya', occupation: 'Student' });
-  await Household.create({ FamilyID: 'DEMO-F5', Status: 'Pending', RegisteredBy: kavita.MemberID, RegisteredByName: kavita.Name, RegisteredAt: daysAgo(2), Address: DEMO_ADDRESS });
+  await Household.create({ FamilyID: 'DEMO-F5', Status: 'Pending', RegisteredBy: kavita.MemberID, RegisteredByName: kavita.Name, RegisteredAt: daysAgo(2), Address: DEMO_ADDRESS,
+    BusinessType: 'Self-employed', RationCard: 'Green (BPL)', MemberCount: 2 });
+
+  // Family 6: says 5 people live in the home but lists 4; a son studies away from home
+  const bhavesh = await makeLogin({ name: 'Bhavesh Mange', familyId: 'DEMO-F6', note: 'Waiting to be accepted. Said 5 people live in the home but listed 4, so the Verifier review flags it. A son lives at a hostel.' });
+  await addPerson('DEMO-F6', { name: 'Bhavesh Mange', relation: 'Self', dob: '1976-08-14', occupation: 'Shop owner', education: 'HSC', income: 360000, married: true });
+  await addPerson('DEMO-F6', { name: 'Jyoti Mange', relation: 'Spouse (Husband / Wife)', dob: '1980-03-03', gender: 'Female', occupation: 'Homemaker', education: 'Class 10', married: true });
+  await addPerson('DEMO-F6', { name: 'Ravi Mange', relation: 'Son', dob: '2006-12-01', education: 'B.Com (1st year)', school: 'Lalan College, Bhuj', occupation: 'Student', set: {
+    SameAddress: false, Address: { House: 'Room 7, Shanti Boys Hostel', Street: 'Hospital Road', Area: 'Bhuj', Landmark: 'Near Lalan College', City: 'Bhuj', State: 'Gujarat', Pincode: '370001' },
+  } });
+  await addPerson('DEMO-F6', { name: 'Nisha Mange', relation: 'Daughter', dob: '2012-02-20', gender: 'Female', education: 'Class 9', school: 'Shree Bharapar Vidyalaya', occupation: 'Student' });
+  await Household.create({ FamilyID: 'DEMO-F6', Status: 'Pending', RegisteredBy: bhavesh.MemberID, RegisteredByName: bhavesh.Name, RegisteredAt: daysAgo(4), Address: DEMO_ADDRESS,
+    BusinessType: 'Retail shop or kirana', RationCard: 'Yellow (APL)', MemberCount: 5 });
+
+  // Family 7: several things to check: an older address with no city or state, an adult with no number,
+  // a number that is also in the Patel family, and a grandmother who uses her son's number
+  const lalji = await makeLogin({ name: 'Lalji Kataria', familyId: 'DEMO-F7', note: 'Waiting to be accepted, with several things to check: incomplete address, an adult with no number, and a number also used by another family. Try sending it back with a reason.' });
+  const laljiPerson = await addPerson('DEMO-F7', { name: 'Lalji Kataria', relation: 'Self', dob: '1968-06-21', occupation: 'Business', education: 'Class 10', income: 300000, married: true });
+  await addPerson('DEMO-F7', { name: 'Savita Kataria', relation: 'Spouse (Husband / Wife)', dob: '1972-01-11', gender: 'Female', occupation: 'Homemaker', married: true, set: { Mobile: '', Email: '' } });
+  await addPerson('DEMO-F7', { name: 'Manish Kataria', relation: 'Son', dob: '1996-04-30', occupation: 'Business', education: 'B.Com', income: 240000, set: { Mobile: rameshPerson.Mobile } });
+  await addPerson('DEMO-F7', { name: 'Valbai Kataria', relation: 'Mother', dob: '1945-09-15', gender: 'Female', occupation: 'Retired', set: { Mobile: laljiPerson.Mobile, MobileShared: true } });
+  await Household.create({ FamilyID: 'DEMO-F7', Status: 'Pending', RegisteredBy: lalji.MemberID, RegisteredByName: lalji.Name, RegisteredAt: daysAgo(6),
+    Address: { House: '4, Kataria Vas', Street: 'Darbar Road', Area: 'Bharapar', Landmark: 'Behind the school', Pincode: '370165' }, // saved before city and state were asked
+    BusinessType: 'Wholesale trading', RationCard: 'White', MemberCount: 4 });
+
+  // Family 8: nothing to flag, but waiting the longest
+  const meena = await makeLogin({ name: 'Meena Hurbada', familyId: 'DEMO-F8', note: 'Waiting to be accepted for 9 days, with nothing to flag. A clean family to accept.' });
+  await addPerson('DEMO-F8', { name: 'Meena Hurbada', relation: 'Self', dob: '1984-11-02', gender: 'Female', occupation: 'Daily wage worker', education: 'Class 8', set: { Occupation: 'Daily wage or labour', AnnualIncome: 96000, MaritalStatus: 'Widowed', LifeStatus: 'Earning', MedInsurance: true, MedInsuranceType: 'Ayushman Bharat (government)', MedInsuranceDetails: 'Ayushman Bharat card' } });
+  await addPerson('DEMO-F8', { name: 'Pooja Hurbada', relation: 'Daughter', dob: '2010-07-07', gender: 'Female', education: 'Class 10', school: 'Shree Bharapar Vidyalaya', occupation: 'Student' });
+  await addPerson('DEMO-F8', { name: 'Raju Hurbada', relation: 'Son', dob: '2015-01-19', education: 'Class 5', school: 'Shree Bharapar Primary School', occupation: 'Student' });
+  await Household.create({ FamilyID: 'DEMO-F8', Status: 'Pending', RegisteredBy: meena.MemberID, RegisteredByName: meena.Name, RegisteredAt: daysAgo(9), Address: DEMO_ADDRESS,
+    BusinessType: 'Other', RationCard: 'Green (BPL)', MemberCount: 3 });
 
   // Family 4: Desai, brand new
   await makeLogin({ name: 'Nirali Desai', familyId: 'DEMO-F4', note: 'A brand new family that has not registered. Good for trying registration, then "Add family member", from the start.' });
@@ -301,7 +354,10 @@ async function createDemo() {
   // 1. Waiting for the Verifier, nothing checked yet
   await addApplication({
     login: ramesh, student: yash, category: 'Scholarship', course: 'B.Tech (2nd year)', institution: 'Government Engineering College, Bhuj',
-    answers: { eduLevel: 'graduation', stream: 'science', totalExpenses: 120000, parentContrib: 30000, fatherMonthlyIncome: 45000 },
+    answers: { eduLevel: 'graduation', stream: 'science', totalExpenses: 120000, parentContrib: 30000, fatherMonthlyIncome: 45000,
+      board: 'GTU', streamDetail: 'Engineering (B.Tech, B.E.)', courseYears: 4, resultStatus: 'known', lastResultPct: 81.5, tuitionFees: 85000,
+      reason: 'The college fees went up this year and the shop income has not.', fatherOccupation: 'Retail shop or kirana', motherOccupation: 'Homemaker',
+      studyingRemote: true, hostelMonths: 10, bpmYears: 6 },
     status: 'Submitted', step: 1, daysAgo: 2,
     // Vikram took it and has not worked on it since, so it goes back to the shared list soon
     heldBy: staff.verifier2, heldDaysAgo: 2.5,
@@ -310,7 +366,10 @@ async function createDemo() {
   // 2. With the committee, a special case with 85% results
   await addApplication({
     login: ramesh, student: riya, category: 'Scholarship', course: 'Class 11 Science', institution: 'Shree Bharapar Vidyalaya',
-    answers: { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 40000, fatherMonthlyIncome: 30000 },
+    answers: { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 40000, fatherMonthlyIncome: 30000,
+      board: 'GSEB (Gujarat State Board)', streamDetail: 'Science (PCB: Physics, Chemistry, Biology)', resultStatus: 'known', tuitionFees: 22000,
+      achievements: 'First in the district science olympiad, Class 10', reason: 'Riya wants to study medicine. The coaching and books for Class 11 Science cost more than we can pay alone.',
+      fatherOccupation: 'Retail shop or kirana', motherOccupation: 'Homemaker', bpmYears: 6 },
     status: 'In Review', step: 2, daysAgo: 6, accepted: 'all', history: [verifierApproved(4)],
     heldBy: staff.committee2, heldDaysAgo: 1,
   }, people);
@@ -318,7 +377,9 @@ async function createDemo() {
   // 3. A loan waiting for the Trustee / Treasurer (above the approval limit)
   await addApplication({
     login: sunita, student: priya, category: 'Loan', requested: 150000, course: 'MBA (1st year)', institution: 'Institute of Management, Ahmedabad',
-    answers: { eduLevel: 'pg', lastResultPct: 72, totalExpenses: 300000, fatherMonthlyIncome: 60000 },
+    answers: { eduLevel: 'pg', lastResultPct: 72, totalExpenses: 300000, fatherMonthlyIncome: 25000, motherMonthlyIncome: 35000,
+      board: 'Gujarat University', streamDetail: 'MBA or PGDM', courseYears: 2, resultStatus: 'known', tuitionFees: 240000,
+      fatherOccupation: 'Salaried job', motherOccupation: 'Teacher or professor', dependents: 4, siblingsInCollege: 1, studentMobile: '9876500099', bpmYears: 3 },
     status: 'In Review', step: 3, daysAgo: 11, accepted: 'all', approved: 150000,
     history: [
       verifierApproved(9),
@@ -379,6 +440,19 @@ async function createDemo() {
       { by: 'committee', daysAgo: 14, stage: 'Committee review', action: 'not approved', from: 'In Review', to: 'Rejected', comment: 'The family income is above the limit for a scholarship (Rule 15). You may apply for a loan instead.' },
     ],
   }, people);
+
+  // Requests about data: one of each kind waiting, one answered, and one from Ada's own family (she cannot decide it)
+  const request = async (login, kind, text, extra = {}) => PrivacyRequest.create({
+    RequestID: await getNextSequence('privacyRequestId'), FamilyID: login.FamilyID, ByMemberID: login.MemberID, ByName: login.Name, Kind: kind, Text: text, ...extra,
+  });
+  await request(ramesh, 'complaint', 'Why can the committee see how many people live in our home? Please explain who sees our details.', { At: daysAgo(1) });
+  const priyaLoan = await Application.findOne({ FamilyID: 'DEMO-F2', Category: 'Education Loan' });
+  await request(sunita, 'correction', 'Priya\'s course fees were written as 3,00,000 but the college letter says 2,80,000. Please correct it.', { AppID: priyaLoan ? priyaLoan.AppID : null, At: daysAgo(2) });
+  await request(mahesh, 'erasure', 'We do not want to use the portal any more. Please delete our family\'s data.', { At: daysAgo(3) });
+  await request(sunita, 'complaint', 'I could not download our data on my phone.', {
+    At: daysAgo(10), Status: 'Done', Reply: 'Fixed. Please try "Download our data" again on the Family Hub.', DecidedBy: staff.admin.MemberID, DecidedByName: staff.admin.Name, DecidedAt: daysAgo(8),
+  });
+  await request(staff.admin, 'complaint', 'Test request from the Administrator\'s own family.', { At: daysAgo(1) });
 
   // 8. Carl's own family's application: at the committee, but not in Carl's queue
   await addApplication({
