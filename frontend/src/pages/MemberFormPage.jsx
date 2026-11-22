@@ -10,6 +10,7 @@ import { EMPTY_ADDRESS, addressComplete, addressProblems, addressFromSaved, addr
 import { isChildRelation, isAdultPerson } from '../utils/family';
 import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
+import { formatDate } from '../utils/applications';
 import {
   EDUCATION_LEVELS, OCCUPATIONS, isEarner, isStudentOccupation,
   SURNAMES, MARITAL_STATUSES, INSURANCE_TYPES, BOARDS, CLASSES, STREAMS,
@@ -217,6 +218,10 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
 
   // A mobile number is asked for adults only. Children use the household's number.
   const needsMobile = isAdultPerson(formData.dob, formData.relation);
+  // A child under 18 needs a parent's or guardian's consent, given once (spec P21). Once given, it is shown, not asked again.
+  const consentGiven = member?.GuardianConsent?.At ? member.GuardianConsent : null;
+  const needsConsent = !needsMobile && formData.relation !== 'Self' && !consentGiven;
+  const [guardianConsent, setGuardianConsent] = useState(false);
   // Numbers an adult with no phone can use: the family's own, each listed once
   const familyNumbers = [...new Map(family.filter((m) => m.Mobile && !m.MobileShared).map((m) => [m.Mobile, m])).values()];
   // The person marked Self gives (and can change) the household's address; it is also asked while it is still missing.
@@ -302,9 +307,10 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     if (hasTemp) {
       for (const [name, text] of Object.entries(addressProblems(tempAddress))) found[`temp-${name}`] = text;
     }
+    if (needsConsent && !guardianConsent) found.guardianConsent = 'Please confirm that you are this child’s parent or guardian.';
     setErrors(found);
     const parts = ['house', 'street', 'area', 'landmark', 'city', 'state', 'pincode'];
-    const first = ['firstName', 'middleName', 'surnamePick', 'lastName', 'dob', 'mobile', 'email', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome', 'medInsuranceType', 'medInsuranceDetails', ...parts.map((n) => `address-${n}`), 'businessType', 'rationCard', 'memberCount', ...parts.map((n) => `own-${n}`), ...parts.map((n) => `temp-${n}`)].find((k) => found[k]);
+    const first = ['firstName', 'middleName', 'surnamePick', 'lastName', 'dob', 'mobile', 'email', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', ...parts.map((n) => `address-${n}`), 'businessType', 'rationCard', 'memberCount', ...parts.map((n) => `own-${n}`), ...parts.map((n) => `temp-${n}`)].find((k) => found[k]);
     if (first) {
       document.getElementById(first)?.focus();
       return;
@@ -348,6 +354,7 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         hobby: formData.hobby,
         ambition: formData.ambition,
         suggestions: formData.suggestions,
+        guardianConsent: needsConsent ? guardianConsent : undefined,
         mobile: needsMobile ? formData.mobile : '',
         mobileShared: needsMobile && formData.mobileShared,
         sameAddress: showAddress ? true : formData.sameAddress,
@@ -781,6 +788,37 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
             </Field>
           )}
         </FormSection>
+
+        {!needsMobile && formData.relation !== 'Self' && (
+          <FormSection title="Parent or guardian consent">
+            {consentGiven ? (
+              <p className="sm:col-span-2 text-sm text-slate-300">
+                Given by <span className="text-white">{consentGiven.ByName}</span> on {formatDate(consentGiven.At)}.
+              </p>
+            ) : (
+              <div className="sm:col-span-2">
+                <label className="flex items-start gap-3 text-sm text-slate-200 cursor-pointer select-none">
+                  <input
+                    id="guardianConsent"
+                    type="checkbox"
+                    checked={guardianConsent}
+                    onChange={(e) => { setGuardianConsent(e.target.checked); setErrors((prev) => ({ ...prev, guardianConsent: undefined })); }}
+                    aria-invalid={Boolean(errors.guardianConsent)}
+                    aria-describedby="guardianConsent-hint"
+                    className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer"
+                  />
+                  <span>
+                    I am {formData.firstName.trim() || 'this child'}’s parent or guardian. I agree to the Mandal keeping these details and using them to register our family and to decide any application for {formData.firstName.trim() || 'them'}.
+                  </span>
+                </label>
+                <p id="guardianConsent-hint" className="mt-1.5 ml-7 text-xs text-slate-400">
+                  Needed for everyone under 18. It is recorded with your name and today’s date.
+                </p>
+                {errors.guardianConsent && <p role="alert" className="mt-1.5 ml-7 text-sm text-danger-400">{errors.guardianConsent}</p>}
+              </div>
+            )}
+          </FormSection>
+        )}
 
         <FormSection title="Interests" description="All optional.">
           <Field id="hobby" label="Hobby or interest" optional>

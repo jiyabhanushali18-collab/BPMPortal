@@ -21,6 +21,7 @@
 - **Adults only:** `Mobile` (or another family member's, `MobileShared`), `Email` (required), `MaritalStatus` (`IsMarried` is kept in step for older screens).
 - **Students only:** `SchoolCollege`, `Education` (studying now), and optional `Board`, `CurrentClass`, `Stream`, `ResultStatus`, `LastResultPct` (empty stays empty), `InHostel`.
 - **Earners only:** `AnnualIncome`.
+- **Children under 18 only:** `GuardianConsent` (`ByMemberID`, `ByName`, `At`, `Version`): who agreed, as parent or guardian, and when (spec P21). Set once, never changed.
 - **Addresses:** `SameAddress`, or their own `Address`; an optional `TempAddress` (`HasTempAddress`). Every address has house, street, area, landmark, city, state and PIN code.
 - **Never stored:** an Aadhaar number or the name as on the Aadhaar card (spec P9). Families upload the Aadhaar card as a document instead.
 
@@ -33,7 +34,7 @@ Staff see the answers through `viewFor` in `backend/workflow.js`: never the inco
 | Needed for | Change |
 |---|---|
 | Invite by email | Add a small invitation record (email, family, expiry) |
-| Consent (Step 5 of `IMPLEMENTATION_PLAN.md`, not built) | Record who agreed, when, and which version of the notice, at registration and for each child under 18 |
+| Consent (Step 5 of `IMPLEMENTATION_PLAN.md`, not built) | Record who agreed, when, and which version of the notice, at registration and on each application. (Children's consent is built: `GuardianConsent`.) |
 | Deleting old records after a set time (not built) | An Administrator setting for how long refused and withdrawn applications are kept |
 
 ## Later, only if needed

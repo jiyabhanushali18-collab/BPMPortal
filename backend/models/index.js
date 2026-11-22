@@ -93,6 +93,11 @@ const FamilyMemberSchema = new mongoose.Schema({
   Stream: { type: String, default: '' },
   LastResultPct: { type: Number, default: null },
   InHostel: { type: Boolean, default: false },
+  // A child under 18: who agreed, as the child's parent or guardian, to the Mandal using these details (spec P21; DPDP s.9, Rule 10)
+  GuardianConsent: {
+    type: { ByMemberID: Number, ByName: String, At: Date, Version: String },
+    default: null,
+  },
   // Anyone, all optional
   Hobby: { type: String, default: '' },
   Ambition: { type: String, default: '' },

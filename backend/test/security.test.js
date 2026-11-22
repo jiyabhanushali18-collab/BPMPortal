@@ -53,8 +53,8 @@ beforeEach(() => {
   mock.restoreAll();
   resetLimits();
   familyStore = [
-    { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son', EducationLevel: 'Std 5 to 7', Occupation: 'Student' },
-    { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Child B', Relation: 'Son' },
+    { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son', EducationLevel: 'Std 5 to 7', Occupation: 'Student', GuardianConsent: { ByMemberID: 1, ByName: 'Asha A', At: new Date('2026-10-01'), Version: '2026-11-22' } },
+    { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Child B', Relation: 'Son', GuardianConsent: { ByMemberID: 2, ByName: 'Bharat B', At: new Date('2026-10-01'), Version: '2026-11-22' } },
   ];
   createdApps = [];
   // Households that have finished registering; the others cannot apply
@@ -301,7 +301,7 @@ test('family A cannot delete a member of family B', async () => {
 });
 
 test('a new family member always goes into the signed-in user\'s own family', async () => {
-  const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { ...{ educationLevel: 'Std 5 to 7', occupation: 'Not working' }, familyId: 'FAM-B', name: 'Sneaky', relation: 'Son' } });
+  const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { ...{ educationLevel: 'Std 5 to 7', occupation: 'Not working' }, familyId: 'FAM-B', name: 'Sneaky', relation: 'Son', guardianConsent: true } });
   assert.equal(r.status, 200);
   const added = familyStore.find((m) => m.Name === 'Sneaky');
   assert.equal(added.FamilyID, 'FAM-A');
@@ -1081,7 +1081,7 @@ test('the reviewer is told how many applications are waiting, and for how long',
 // ── Family members: viewing one, removing one safely, and checking what is entered ──
 
 // Everyone needs a highest education level and an occupation; tests that do not care about them get these
-const BASICS = { educationLevel: 'Std 5 to 7', occupation: 'Not working', email: 'family@example.com' }; // email: adults must give one
+const BASICS = { educationLevel: 'Std 5 to 7', occupation: 'Not working', email: 'family@example.com', guardianConsent: true }; // email: adults must give one; consent: for a child
 const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body: { ...BASICS, ...body } });
 
 test('a person can be viewed with the applications made for them, and only by their own family', async () => {
@@ -2980,4 +2980,57 @@ test('a reply must answer a message that is still there, and a removed message i
   assert.equal(seen.ReplyTo.Hidden, true);
   assert.equal(seen.ReplyTo.Text, '');
   assert.equal(JSON.stringify(seen).includes('Private detail'), false);
+});
+
+// ── Parent or guardian consent for children (spec P21) ─────────
+test('a child is saved only with a parent or guardian consent, recorded from the sign-in and kept on later edits', async () => {
+  const child = { name: 'Little A', relation: 'Daughter', dob: '2016-03-03', gender: 'Female' };
+  const without = await addMember(1, { ...child, guardianConsent: false });
+  assert.equal(without.status, 400);
+  assert.match(without.json.message, /parent or guardian/);
+  assert.equal((await addMember(1, { ...child, guardianConsent: 'yes' })).status, 400); // only a real tick counts
+
+  const ok = await addMember(1, { ...child, guardianConsent: true, GuardianConsent: { ByMemberID: 99, ByName: 'Someone Else' } });
+  assert.equal(ok.status, 200);
+  const saved = familyStore.find((m) => m.Name === 'Little A');
+  assert.equal(saved.GuardianConsent.ByMemberID, 1); // from the sign-in, never the browser
+  assert.equal(saved.GuardianConsent.ByName, 'Asha A');
+  assert.ok(saved.GuardianConsent.At instanceof Date);
+  assert.ok(saved.GuardianConsent.Version);
+  const given = saved.GuardianConsent.At;
+
+  // Editing later does not ask again, and does not change who agreed or when
+  const edit = await call('PUT', `/api/family/${saved.FamilyMemberID}`, { headers: asUser(7), body: { ...BASICS, ...child, name: 'Little A', guardianConsent: false } });
+  assert.equal(edit.status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Little A').GuardianConsent.At, given);
+
+  // An adult is never asked, and Self must be an adult
+  assert.equal((await addMember(1, { name: 'Grown A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500070', guardianConsent: false })).status, 200);
+  const young = await addMember(4, { name: 'Young Self', relation: 'Self', dob: '2012-01-01' });
+  assert.equal(young.status, 400);
+  assert.match(young.json.message, /18 or over/);
+});
+
+test('an older child record without consent holds up registering and applying until it is given', async () => {
+  delete households['FAM-A'];
+  familyStore.push({ FamilyMemberID: 81, FamilyID: 'FAM-A', Name: 'Self A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500081', Email: 'self@example.com', EducationLevel: 'Graduation', Occupation: 'Business' });
+  familyStore.push({ FamilyMemberID: 82, FamilyID: 'FAM-A', Name: 'Old Child', Relation: 'Son', DOB: '2014-01-01', EducationLevel: 'Std 5 to 7', Occupation: 'Student' });
+  await call('PUT', '/api/family/address', { headers: asUser(1), body: HOME });
+  const blocked = await register(1);
+  assert.equal(blocked.status, 400);
+  assert.match(blocked.json.message, /Old Child/);
+
+  households['FAM-A'] = { FamilyID: 'FAM-A', Status: 'Accepted' };
+  const apply = await submitApp(1, { studentId: 82, category: 'Scholarship', answers, requestedAmount: 10000 });
+  assert.equal(apply.status, 400);
+  assert.match(apply.json.message, /parent or guardian/);
+});
+
+test('a family is sent to the office only when the person marked Self is 18 or over', async () => {
+  delete households['FAM-A'];
+  familyStore.push({ FamilyMemberID: 83, FamilyID: 'FAM-A', Name: 'Teen Self', Relation: 'Self', DOB: '2012-01-01', EducationLevel: 'Std 9 to 10', Occupation: 'Student' }); // an older record
+  await call('PUT', '/api/family/address', { headers: asUser(1), body: HOME });
+  const r = await register(1);
+  assert.equal(r.status, 400);
+  assert.match(r.json.message, /18 or over/);
 });

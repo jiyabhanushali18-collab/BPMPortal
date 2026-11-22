@@ -137,6 +137,8 @@ async function addPerson(familyId, p) {
     MaritalStatus: isAdultDob(p.dob) ? (p.married ? 'Married' : 'Unmarried') : '',
     Mobile: isAdultDob(p.dob) ? String(++phoneSeq) : '',
     Email: isAdultDob(p.dob) ? `${p.name.split(' ')[0].toLowerCase()}.${phoneSeq}@example.com` : '', // made up, like the numbers
+    // A child's parent or guardian consent (spec P21), as if the family's Self gave it when adding them
+    GuardianConsent: isAdultDob(p.dob) ? null : { ByMemberID: 0, ByName: 'The family (demo)', At: daysAgo(40), Version: '2026-11-22' },
     UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
     // Anything else from the form (spec §4.2), and overrides like a shared or missing number, own or temporary address
     ...(p.set || {}),

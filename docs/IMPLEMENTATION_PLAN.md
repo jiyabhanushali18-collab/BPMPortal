@@ -58,7 +58,8 @@ From the legal checklist the owner shared. A lawyer still has to confirm what ap
 - ☑ An Administrator setting for which staff roles may open documents (the real rule, §7.1.1, is still undecided).
 - ☑ Full Content-Security-Policy on the website, allowing only the live API. Needs a check after deploy.
 - ☑ Signed out after 30 minutes without use, in the browser and on the server; no "Remember me".
-- ☐ A privacy notice page, consent at registration (with the notice version), parent or guardian consent for each child under 18, and a consent line on each application.
+- ☑ Parent or guardian consent for each child under 18, recorded once; registering and applying wait for it; the person marked Self must be an adult.
+- ☐ A privacy notice page, consent at registration (with the notice version), and a consent line on each application.
 - ☐ Only what is needed: the owner reviews the new fields; a "check your details" step before sending; deleting old refused and withdrawn applications after a set time.
 - ☐ A written breach plan, and a way to email the families affected.
 - ☐ Emails when a privacy request arrives (to Administrators) and when it is answered (to the family).

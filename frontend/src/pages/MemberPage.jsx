@@ -170,6 +170,9 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
             ? ['Yes', member.MedInsuranceType, member.MedInsuranceDetails, member.MedInsuranceAmount > 0 && `covers ${formatAmount(member.MedInsuranceAmount)}`].filter(Boolean).join(', ')
             : 'No'],
           ['Life insurance', member.LifeInsuranceAmount > 0 ? formatAmount(member.LifeInsuranceAmount) : ''],
+          ...(!isAdultPerson(member.DOB, member.Relation) ? [['Parent or guardian consent', member.GuardianConsent?.At
+            ? `Given by ${member.GuardianConsent.ByName} on ${formatDate(member.GuardianConsent.At)}`
+            : '']] : []),
         ]}
       />
 

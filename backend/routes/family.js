@@ -213,6 +213,18 @@ async function mobileFor(body, details, familyId, selfId = null) {
   return { value: { Mobile: mobile, MobileShared: false } };
 }
 
+// Parent or guardian consent for a child under 18 (spec P21; DPDP Act s.9, Rule 10). Asked once per child and kept;
+// who agreed and when come from the sign-in, never from the browser. That an adult is responsible is checked when the
+// family is sent to the office: the person marked Self must be 18 or over (see /register).
+const GUARDIAN_CONSENT_VERSION = '2026-11-22';
+async function guardianConsentFor(body, details, familyId, user, existing = null) {
+  if (isAdult(details.DOB, details.Relation)) return { value: {} };
+  if (isSelf(details.Relation)) return { error: 'The person marked Self registers the family, so they must be 18 or over.' };
+  if (existing?.GuardianConsent?.At) return { value: {} }; // already given; it stays as it was
+  if (body.guardianConsent !== true) return { error: 'Please confirm that you are this child\u2019s parent or guardian.' };
+  return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION } } };
+}
+
 const sameName = (familyId, name) => ({
   FamilyID: familyId,
   Name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' },
@@ -420,6 +432,14 @@ router.post('/register', async (req, res) => {
     if (noEmail.length > 0) {
       return res.status(400).json({ success: false, message: `Please add an email address for ${noEmail.map((m) => m.Name).join(', ')}.` });
     }
+    const self = people.find((m) => isSelf(m.Relation));
+    if (!isAdult(self.DOB, self.Relation)) {
+      return res.status(400).json({ success: false, message: 'The person marked Self registers the family, so they must be 18 or over.' });
+    }
+    const noConsent = people.filter((m) => !isAdult(m.DOB, m.Relation) && !m.GuardianConsent?.At);
+    if (noConsent.length > 0) {
+      return res.status(400).json({ success: false, message: `Please open ${noConsent.map((m) => m.Name).join(', ')} and confirm you are their parent or guardian.` });
+    }
     await Household.updateOne(
       { FamilyID: familyId },
       { $set: { Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name } },
@@ -566,6 +586,9 @@ router.post('/add', async (req, res) => {
     const temp = tempAddressChoice(req.body);
     if (temp.error) return res.status(400).json({ success: false, message: temp.error });
     Object.assign(details, temp.value);
+    const consent = await guardianConsentFor(req.body, details, familyId, req.user);
+    if (consent.error) return res.status(400).json({ success: false, message: consent.error });
+    Object.assign(details, consent.value);
 
     if (await FamilyMember.findOne(sameName(familyId, details.Name))) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
@@ -605,6 +628,9 @@ router.put('/:id', async (req, res) => {
     const temp = tempAddressChoice(req.body);
     if (temp.error) return res.status(400).json({ success: false, message: temp.error });
     Object.assign(details, temp.value);
+    const consent = await guardianConsentFor(req.body, details, familyId, req.user, existing);
+    if (consent.error) return res.status(400).json({ success: false, message: consent.error });
+    Object.assign(details, consent.value);
 
     if (await FamilyMember.findOne({ ...sameName(familyId, details.Name), FamilyMemberID: { $ne: id } })) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });

@@ -8,6 +8,7 @@ const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
 const { isStaff } = require('../middleware/auth');
+const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
 
 // Every application of the signed-in person's household, so a spouse sees what the other spouse sent in
@@ -93,6 +94,10 @@ async function computeApplication(body, familyId) {
   // The student must be someone in the caller's own household
   const student = await FamilyMember.findOne({ FamilyMemberID: parseInt(studentId), FamilyID: familyId });
   if (!student) return { error: { status: 400, message: 'Please choose a student from your family.' } };
+  // A child's details are used only with a parent's or guardian's consent (spec P21)
+  if (!isAdult(student.DOB, student.Relation) && !student.GuardianConsent?.At) {
+    return { error: { status: 400, message: `Please open ${student.Name} in the Family Hub and confirm you are their parent or guardian first.` } };
+  }
 
   // Work out the result on the server, so it never depends on what the browser says it is
   const input = { ...cleanInput(answers), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
