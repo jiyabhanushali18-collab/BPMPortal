@@ -75,6 +75,13 @@ export async function checkServerHealth() {
   }
 }
 
+/** Swap the sign-in pass for a fresh one while the person is using the portal (spec A4) */
+export async function refreshSession() {
+  const data = await apiRequest('/api/auth/refresh', { method: 'POST' });
+  if (data.success && data.token) setStoredToken(data.token);
+  return data.token;
+}
+
 /** End every sign-in of this account, on every device (spec P17). The caller then signs out here too. */
 export async function signOutEverywhere() {
   return apiRequest('/api/auth/sign-out-everywhere', { method: 'POST' });

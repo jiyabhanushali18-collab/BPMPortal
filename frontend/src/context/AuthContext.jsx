@@ -13,7 +13,8 @@ import {
   loginWithGoogle as apiLoginWithGoogle, 
   loginAsDemo as apiLoginAsDemo,
   fetchCurrentUser, 
-  logout as apiLogout 
+  logout as apiLogout,
+  refreshSession
 } from '../services/authService';
 
 export { AuthContext };
@@ -22,6 +23,8 @@ export { AuthContext };
 const IDLE_LIMIT_MS = 30 * 60 * 1000;
 const IDLE_CHECK_MS = 30 * 1000;
 const ACTIVITY_SAVE_MS = 15 * 1000;
+// The server's pass lasts 32 minutes; while the person is active it is swapped for a fresh one at most this often
+const REFRESH_EVERY_MS = 2 * 60 * 1000;
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove'];
 const IDLE_NOTICE = 'You were signed out because the portal was not used for 30 minutes. Please sign in again.';
 
@@ -161,11 +164,17 @@ export function AuthProvider({ children }) {
     if (!isAuthenticated) return undefined;
 
     let lastSaved = 0;
+    let lastRefresh = Date.now();
     const markActive = () => {
       const now = Date.now();
       if (now - lastSaved < ACTIVITY_SAVE_MS) return;
       lastSaved = now;
       setLastActive(now);
+      // Using the portal keeps the server's pass fresh; a failed swap is left to the next activity or the idle check
+      if (now - lastRefresh >= REFRESH_EVERY_MS) {
+        lastRefresh = now;
+        refreshSession().then((fresh) => { if (fresh) setToken(fresh); }).catch(() => {});
+      }
     };
     const checkIdle = () => {
       if (!idleTooLong()) return;

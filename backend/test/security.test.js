@@ -2879,3 +2879,28 @@ test('an Administrator chooses which staff roles may open documents; others are 
   const allowed = await call('GET', '/api/applications/5/documents/900/file', { headers: asUser(4) });
   assert.notEqual(allowed.status, 403); // the Committee may (the test file itself is not there)
 });
+
+// ── The server's own 30-minute limit (spec A4) ─────────────────
+test('a sign-in pass lasts about 30 minutes, is renewed only while it still works, and an expired one is refused', async () => {
+  const fresh = await call('POST', '/api/auth/refresh', { headers: asUser(1) });
+  assert.equal(fresh.status, 200);
+  const { exp, iat, memberID } = jwt.decode(fresh.json.token);
+  assert.equal(memberID, 1);
+  assert.ok(exp - iat <= 32 * 60 && exp - iat >= 30 * 60); // never the old 7 or 30 days
+
+  assert.equal((await call('POST', '/api/auth/refresh')).status, 401); // needs a sign-in
+  const expired = jwt.sign({ memberID: 1, tv: 0, exp: Math.floor(Date.now() / 1000) - 60 }, process.env.JWT_SECRET);
+  assert.equal((await call('POST', '/api/auth/refresh', { headers: { Authorization: `Bearer ${expired}` } })).status, 401);
+  assert.equal((await call('GET', '/api/auth/me', { headers: { Authorization: `Bearer ${expired}` } })).status, 401);
+
+  // The test sign-in gives the same short pass
+  process.env.DEV_LOGIN = 'true';
+  try {
+    const demo = await call('POST', '/api/auth/dev-login', { body: { memberId: 1 }, headers: { 'Content-Type': 'application/json' } });
+    assert.equal(demo.status, 200);
+    const t = jwt.decode(demo.json.token);
+    assert.ok(t.exp - t.iat <= 32 * 60);
+  } finally {
+    process.env.DEV_LOGIN = 'false';
+  }
+});

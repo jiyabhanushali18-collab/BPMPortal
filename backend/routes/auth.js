@@ -8,6 +8,11 @@ const { serverError } = require('../serverError');
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
+// A sign-in pass lasts 32 minutes. While the person is using the portal, the browser swaps it for a fresh one
+// every couple of minutes (POST /refresh), so a device left alone stops working about 30 minutes later (spec A4).
+const SESSION_LENGTH = '32m';
+const sessionFor = (member) => jwt.sign({ memberID: member.MemberID, tv: member.TokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: SESSION_LENGTH });
+
 async function verifyGoogleCredential(credential) {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId) throw new Error('Google sign-in is not configured');
@@ -35,7 +40,7 @@ function userPayload(member, avatar = '') {
 // ── Google OAuth Sign-In ──────────────────────────────────────
 router.post('/google', async (req, res) => {
   try {
-    const { credential, rememberMe } = req.body;
+    const { credential } = req.body;
     if (!credential || typeof credential !== 'string') {
       return res.status(400).json({ success: false, message: 'Google credential is required' });
     }
@@ -92,8 +97,7 @@ router.post('/google', async (req, res) => {
     }
 
     // The role always comes from the database; it is never worked out from profile fields.
-    const expiry = rememberMe ? (process.env.JWT_EXPIRY_REMEMBER || '30d') : (process.env.JWT_EXPIRY || '7d');
-    const token = jwt.sign({ memberID: member.MemberID, tv: member.TokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: expiry });
+    const token = sessionFor(member);
 
     res.json({
       success: true,
@@ -129,9 +133,21 @@ router.post('/dev-login', async (req, res) => {
   try {
     const member = await Member.findOne({ MemberID: parseInt(req.body.memberId), IsDemo: true });
     if (!member) return res.status(404).json({ success: false, message: 'That is not a test account.' });
-    const token = jwt.sign({ memberID: member.MemberID, tv: member.TokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRY || '7d' });
+    const token = sessionFor(member);
     res.json({ success: true, token, user: userPayload(member), message: `Signed in as ${member.Name} (test account)` });
   } catch (e) { serverError(res, e); }
+});
+
+// ── A fresh pass while the person is using the portal (spec A4) ─
+// Only a pass that still works can be swapped, so after 30 minutes away the person has to sign in again.
+router.post('/refresh', verifyToken, async (req, res) => {
+  try {
+    const member = await Member.findOne({ MemberID: req.user.memberID });
+    if (!member) return res.status(401).json({ success: false, message: 'Please sign in again.' });
+    res.json({ success: true, token: sessionFor(member) });
+  } catch (e) {
+    serverError(res, e);
+  }
 });
 
 // ── Sign out everywhere (spec P17) ─────────────────────────────

@@ -118,7 +118,7 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 - **A1 [CONFIRMED]** Sign-in is with a Google account.
 - **A2 [CONFIRMED]** "Remember me" keeps the user signed in on that device. Otherwise the session ends when the browser closes.
 - **A3 [PROPOSED]** On first sign-in, a new user either creates a new household or joins an existing one (§4.1).
-- **A4 [CONFIRMED]** A user who has not used the portal for 30 minutes is signed out, with or without "remember me". Coming back to an old tab after that also asks them to sign in again, with a short note saying why.
+- **A4 [CONFIRMED]** A user who has not used the portal for 30 minutes is signed out, with or without "remember me". Coming back to an old tab after that also asks them to sign in again, with a short note saying why. The server enforces it too [CONFIRMED by the owner, 22 Nov 2026]: a sign-in pass lasts 32 minutes and is renewed only while the person is using the portal, so a copied or forgotten pass stops working about 30 minutes after the last use. Because of this, "remember me" (A2) no longer keeps anyone signed in for longer; whether to remove the tick box is open (Q-A1).
 - **A5 [PROPOSED]** Account recovery is handled by Google. The portal stores no passwords.
 - **A6 [CONFIRMED]** Sign-in by mobile number with OTP is a **next-phase** feature. Not built now.
 - **A7 [PROPOSED]** A user can sign out from every page.
@@ -497,6 +497,7 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 From the original form [CONFIRMED]: **bank account details** (student or parent) are also needed for Std 1–8, Std 9–12 and PG, which have no bank statement on the list; and a **hostel receipt** is needed whenever the hostel allowance applies.
 
 - **R42 [CONFIRMED]** Documents are part of the application: one guided flow (details, money, documents, review, submit). Every document on the list must be added before the application is sent, or marked "I'll hand this in at the office". The application and its documents are sent together and are then **locked** (R5). Items that are always handed over physically (post-dated cheques, passport photos) are listed as "Hand this in at the office" and are not uploaded.
+- **R42a [CONFIRMED by the owner, 22 Nov 2026]** Each Aadhaar card on the list says that a masked Aadhaar card (only the last 4 digits shown) is fine.
 - **R43 [PROPOSED]** Accepted file types are PDF, JPG and PNG, up to 5 MB each, and up to 5 files for each document. The type is checked from the file itself, not its name. Phone photos are made smaller automatically before upload. Documents are private: only the family and staff in other households can open them.
 - DigiLocker sharing is a **next-phase** feature (§1.5). First release is upload only.
 
