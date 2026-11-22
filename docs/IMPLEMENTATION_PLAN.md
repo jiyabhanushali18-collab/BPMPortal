@@ -2,7 +2,7 @@
 
 Rules for this plan: build on what already exists, keep the current structure, change only what a step needs, and leave messy areas alone unless a step forces a fix. Requirements are in `MASTER_SPEC.md`. One step at a time; stop for review after each.
 
-## Step 1 — Basic safety ☑ (done, 13 tests pass; run `cd backend && npm test`)
+## Step 1 — Basic safety ☑ (done; run `cd backend && npm test`)
 Only what is needed to stop real harm. No new tables, no redesign.
 - Require sign-in on every route (except health check and sign-in itself).
 - Take the user's identity from the login token, not from what the browser sends.
@@ -18,8 +18,8 @@ Using the existing family and application data.
 - ☑ Anyone in a household can add, edit and remove members.
 - ☑ Date of birth for adults; the "head" label shown by age.
 - ☑ Stage names match everywhere (Document check, Committee review, Financial approval, Disbursement).
-- ☑ The guided application form (3 steps, pre-filled, live estimate), using the eligibility rules in the backend. ☑ Document upload, as step 3 of the apply flow (sent together with the application); local folder storage for now, R2 later. Server-side drafts still to do.
-- ☑ Submitted applications are locked (including their documents); staff can return one with a reason, and the family fixes the documents and sends it in again. Editing the other answers while returned is still to do.
+- ☑ The guided application form (4 steps, pre-filled, live estimate), using the eligibility rules in the backend. ☑ Document upload, as step 3 of the apply flow (sent together with the application); local folder storage for now, R2 later. Server-side drafts still to do.
+- ☑ Submitted applications are locked (including their documents); staff can return one with a reason, and the family fixes the answers and the documents and sends it in again.
 - Applications show the right stages and status names (frontend and backend currently disagree).
 - Invite by email, when you're ready for it.
 
@@ -38,8 +38,36 @@ Using the existing application and workflow data.
 
 Done when: an application goes from submitted to paid.
 
+## Step 4 — The original forms' fields ☑ (22 Nov 2026)
+The fields of the first v4 package (commit `bab23fc`) brought back, at the owner's request. The owner will decide which stay (spec §4.2, §5.3).
+- ☑ Family member form: surname list, longer relation, occupation, education and stream lists, email (required for adults), marital status, age, status, insurance details, student details, school suggestions, interests, city and state in every address, a temporary address. With the home address: nature of business, ration card colour, number of family members.
+- ☑ Application form: board, stream or faculty, course length, result status, achievements, tuition fees, separate incomes and the parents' occupations, the reason (scholarship), dependents and siblings (loan), the student's mobile, membership years (recorded only).
+- ☑ Documents: bank account details, a hostel receipt when the hostel allowance applies, and a note that a masked Aadhaar card is fine.
+- ☑ The committee sees the new answers on the review page; the family sees the new details on the person's page and its own application page.
+- ☑ No Aadhaar number anywhere: only the uploaded card (spec P9).
+
+Done when: the owner has said which fields stay (still to do).
+
+## Step 5 — Privacy and security (DPDP Act and Rules; spec §13.4, §13.5)
+From the legal checklist the owner shared. A lawyer still has to confirm what applies to the Mandal.
+- ☑ Families download all their data and see who it is shared with.
+- ☑ Requests to correct, delete (withdraw consent) or complain, answered by an Administrator, never for their own family. Deleting is refused while an application is going or after a loan is paid out; paid records are kept (lawyer to confirm, Q-P1).
+- ☑ A privacy contact the Administrator sets, shown to families.
+- ☑ Staff opening an application, a document or the new-families list is recorded; the Administrator reads the activity log.
+- ☑ Sign out everywhere (yourself, or an Administrator for anyone).
+- ☑ An Administrator setting for which staff roles may open documents (the real rule, §7.1.1, is still undecided).
+- ☑ Full Content-Security-Policy on the website, allowing only the live API. Needs a check after deploy.
+- ☑ Signed out after 30 minutes without use, in the browser and on the server; no "Remember me".
+- ☐ A privacy notice page, consent at registration (with the notice version), parent or guardian consent for each child under 18, and a consent line on each application.
+- ☐ Only what is needed: the owner reviews the new fields; a "check your details" step before sending; deleting old refused and withdrawn applications after a set time.
+- ☐ A written breach plan, and a way to email the families affected.
+- ☐ Emails when a privacy request arrives (to Administrators) and when it is answered (to the family).
+- ☐ Backups and a restore test on the hosting service (not code).
+
+Done when: the unticked items are built, and the trustees have the supplier agreements, a named privacy contact and the lawyer's answers.
+
 ## Later, only when needed
-Audit history screens, policy settings screen, notifications and emails, letters, dashboards, document upload, DigiLocker, WhatsApp, mobile OTP.
+Policy settings screen, notifications and emails, letters, dashboards, DigiLocker, WhatsApp, mobile OTP.
 
 ## On hold
 Mandal membership, loan offers.

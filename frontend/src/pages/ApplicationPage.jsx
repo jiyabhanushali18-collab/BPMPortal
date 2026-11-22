@@ -30,6 +30,7 @@ import {
   eventPhrase,
 } from '../utils/applications';
 import { getInitials } from '../utils/family';
+import { LEVELS } from '../utils/apply';
 import { prepareFile } from '../utils/files';
 import { Trash2 } from 'lucide-react';
 
@@ -108,6 +109,42 @@ function ServerDocuments({ appId, checklist, documents, canChange, onChanged }) 
 }
 
 // A staff member's name, which opens their profile. The family's own steps just say "You".
+// Everything the family answered, in plain words. It is the family's own data, so the income is shown to them.
+const RESULT_WORDS = { known: 'Result known', awaited: 'Result awaited', first: 'First year, no earlier result' };
+function answerRows(x) {
+  if (!x) return [];
+  const money = (v) => (Number(v) > 0 ? formatAmount(v) : '');
+  const yes = (v) => (v ? 'Yes' : 'No');
+  const school = x.eduLevel === 'std1to8' || x.eduLevel === 'std9to12';
+  return [
+    ['Studying', LEVELS.find((l) => l.value === x.eduLevel)?.label || ''],
+    ['Class', school && x.currentStd ? `Std ${x.currentStd}` : ''],
+    ['Type of course', x.eduLevel === 'graduation' ? (x.stream === 'science' ? 'Science, Engineering, Medical' : 'Commerce, Arts, Law, Management') : ''],
+    ['Stream or faculty', x.streamDetail],
+    ['Education board', x.board],
+    ['Course length', x.courseYears ? `${x.courseYears} ${x.courseYears === 1 ? 'year' : 'years'}` : ''],
+    ['Last result', [RESULT_WORDS[x.resultStatus], Number(x.lastResultPct) > 0 && `${x.lastResultPct}%`].filter(Boolean).join(', ')],
+    ['Promoted with pending subjects (ATKT)', x.promoted_atkt ? 'Yes' : ''],
+    ['Special achievements or awards', x.achievements],
+    ['Total costs for the year', money(x.totalExpenses)],
+    ['Tuition fees', money(x.tuitionFees)],
+    ['Other scholarships', money(x.otherScholarship)],
+    ['Family’s own contribution', money(x.parentContrib)],
+    ['Lives away from home', x.studyingRemote ? `Yes, ${x.hostelMonths} ${x.hostelMonths === 1 ? 'month' : 'months'}` : ''],
+    ['Father’s monthly income', x.fatherMonthlyIncome !== undefined ? formatAmount(x.fatherMonthlyIncome) || '₹0' : ''],
+    ['Father’s occupation', x.fatherOccupation],
+    ['Mother’s monthly income', money(x.motherMonthlyIncome)],
+    ['Mother’s occupation', x.motherOccupation],
+    ['Other monthly income', money(x.otherMonthlyIncome)],
+    ['Lives in a big city', x.isMetroCity ? 'Yes' : ''],
+    ['Owns a house or a four-wheeler', x.ownsProperty ? yes(x.ownsProperty) : ''],
+    ['People depending on the income', x.dependents ? String(x.dependents) : ''],
+    ['Brothers or sisters in college', x.siblingsInCollege ? String(x.siblingsInCollege) : ''],
+    ['Student’s mobile number', x.studentMobile],
+    ['Years as a Mandal member', x.bpmYears ? String(x.bpmYears) : ''],
+  ].filter(([, value]) => value);
+}
+
 function Actor({ h, onOpenPerson }) {
   if (!h.ByMemberID) return <span className="font-medium text-white">You</span>;
   return (
@@ -382,6 +419,27 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
           ))}
         </dl>
       </section>
+
+      {(answerRows(app.Details?.answers).length > 0 || app.Details?.answers?.reason) && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Your answers</h3>
+          <p className="mt-1 text-sm text-slate-400">What you sent with this application. The office does not see your income.</p>
+          <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
+            {answerRows(app.Details?.answers).map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs text-slate-500">{label}</dt>
+                <dd className="text-slate-200 break-words">{value}</dd>
+              </div>
+            ))}
+            {app.Details?.answers?.reason && (
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-slate-500">How this scholarship will help</dt>
+                <dd className="text-slate-200 whitespace-pre-line break-words">{app.Details.answers.reason}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
+      )}
 
       {canWithdraw(app) && (
         <section className="rounded-xl border border-slate-800 p-5 sm:p-6">

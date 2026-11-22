@@ -226,10 +226,15 @@ function Summary({ a, student, docs }) {
     ['Applying for', a.level === 'pg' || a.helpType === 'loan' ? 'Loan' : 'Scholarship'],
     ['Studying', level],
     ['Institution', a.institution],
+    ['Board', a.board],
+    ['Course length', a.courseYears ? `${a.courseYears} ${Number(a.courseYears) === 1 ? 'year' : 'years'}` : null],
     ['Costs for the year', Number(a.totalExpenses) > 0 ? formatAmount(a.totalExpenses) : null],
+    ['Tuition fees', Number(a.tuitionFees) > 0 ? formatAmount(a.tuitionFees) : null],
     ['Family’s contribution', Number(a.parentContrib) > 0 ? formatAmount(a.parentContrib) : null],
     ['Amount you need', Number(a.requestedAmount) > 0 ? formatAmount(a.requestedAmount) : null],
     ['Monthly income', totalMonthlyIncome(a) !== '' ? formatAmount(totalMonthlyIncome(a)) || '₹0' : null],
+    ['Achievements', a.achievements ? (a.achievements.length > 60 ? `${a.achievements.slice(0, 60)}…` : a.achievements) : null],
+    ['How it will help', a.reason ? (a.reason.length > 60 ? `${a.reason.slice(0, 60)}…` : a.reason) : null],
     ['Documents added', docs && docs.required > 0 ? `${docs.added} of ${docs.required}` : null],
   ].filter(([, v]) => v);
 
