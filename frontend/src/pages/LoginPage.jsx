@@ -3,7 +3,6 @@
 import { Card, CardBody } from '../components/common/Card';
 import { Alert } from '../components/common/Alert';
 import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
-import { RememberMeCheckbox } from '../components/auth/RememberMeCheckbox';
 import { DemoAccounts } from '../components/auth/DemoAccounts';
 import { useAuth } from '../hooks/useAuth';
 
@@ -45,7 +44,6 @@ export function LoginPage({ onLoginSuccess }) {
 
           <div className="flex flex-col items-center gap-4">
             <GoogleSignInButton onSuccess={onLoginSuccess} />
-            <RememberMeCheckbox />
           </div>
 
           <DemoAccounts />

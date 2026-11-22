@@ -4,8 +4,6 @@ import {
   STORAGE_KEYS,
   getStoredToken,
   getStoredUser,
-  getStoredRememberMe,
-  setStoredRememberMe,
   getLastActive,
   setLastActive
 } from '../utils/storage';
@@ -39,14 +37,7 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [authError, setAuthError] = useState(null);
-  const [rememberMe, setRememberMeState] = useState(() => getStoredRememberMe());
   const [signedOutNotice, setSignedOutNotice] = useState(null);
-
-  // Keep rememberMe persisted
-  const setRememberMe = useCallback((value) => {
-    setRememberMeState(value);
-    setStoredRememberMe(value);
-  }, []);
 
   // Verify and sync stored session on startup
   useEffect(() => {
@@ -107,7 +98,7 @@ export function AuthProvider({ children }) {
     setIsAuthenticating(true);
     setAuthError(null);
     try {
-      const result = await apiLoginWithGoogle(credential, rememberMe);
+      const result = await apiLoginWithGoogle(credential);
       if (result.success && result.token && result.user) {
         setToken(result.token);
         setUser(result.user);
@@ -123,7 +114,7 @@ export function AuthProvider({ children }) {
     } finally {
       setIsAuthenticating(false);
     }
-  }, [rememberMe]);
+  }, []);
 
   // Test sign-in as one of the demo accounts (development only; the server refuses it otherwise)
   const loginAsDemo = useCallback(async (memberId) => {
@@ -216,8 +207,6 @@ export function AuthProvider({ children }) {
     isAuthenticating,
     authError,
     setAuthError,
-    rememberMe,
-    setRememberMe,
     login,
     loginAsDemo,
     logout,

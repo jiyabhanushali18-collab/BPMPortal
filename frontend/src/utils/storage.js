@@ -4,7 +4,6 @@ export const STORAGE_KEYS = {
   TOKEN: 'ks_token',
   USER: 'ks_user',
   LANGUAGE: 'ks_lang',
-  REMEMBER_ME: 'ks_remember',
   LAST_ACTIVE: 'ks_last_active',
 };
 
@@ -71,23 +70,10 @@ export function clearSession() {
     localStorage.removeItem(STORAGE_KEYS.TOKEN);
     localStorage.removeItem(STORAGE_KEYS.USER);
     localStorage.removeItem(STORAGE_KEYS.LAST_ACTIVE);
+    localStorage.removeItem('ks_remember'); // the old "Remember me" choice, no longer used
   } catch (err) {
     console.error('Failed to clear session storage:', err);
   }
 }
 
-export function getStoredRememberMe() {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.REMEMBER_ME) === 'true';
-  } catch {
-    return false;
-  }
-}
 
-export function setStoredRememberMe(remember) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.REMEMBER_ME, remember ? 'true' : 'false');
-  } catch (err) {
-    console.error('Failed to save remember me preference:', err);
-  }
-}

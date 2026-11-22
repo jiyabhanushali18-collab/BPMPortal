@@ -6,12 +6,11 @@ import { setStoredToken, setStoredUser, setLastActive, clearSession } from '../u
 /**
  * Authenticate with Google ID token credential
  * @param {string} credential - JWT token provided by Google Identity Services
- * @param {boolean} rememberMe - Whether to extend JWT expiry
  */
-export async function loginWithGoogle(credential, rememberMe = true) {
+export async function loginWithGoogle(credential) {
   const data = await apiRequest('/api/auth/google', {
     method: 'POST',
-    body: JSON.stringify({ credential, rememberMe }),
+    body: JSON.stringify({ credential }),
   });
 
   if (data.success && data.token && data.user) {

@@ -1081,7 +1081,7 @@ test('the reviewer is told how many applications are waiting, and for how long',
 // ── Family members: viewing one, removing one safely, and checking what is entered ──
 
 // Everyone needs a highest education level and an occupation; tests that do not care about them get these
-const BASICS = { educationLevel: 'Std 5 to 7', occupation: 'Not working' };
+const BASICS = { educationLevel: 'Std 5 to 7', occupation: 'Not working', email: 'family@example.com' }; // email: adults must give one
 const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body: { ...BASICS, ...body } });
 
 test('a person can be viewed with the applications made for them, and only by their own family', async () => {
@@ -1160,14 +1160,14 @@ test('a family has only one person marked Self', async () => {
   assert.equal(second.status, 400);
   assert.match(second.json.message, /already marked as Self/);
   // and an existing person cannot be changed into a second Self
-  const change = await call('PUT', '/api/family/10', { headers: asUser(1), body: { educationLevel: 'Std 5 to 7', occupation: 'Not working', name: 'Child A', relation: 'Self', mobile: '9876543213' } });
+  const change = await call('PUT', '/api/family/10', { headers: asUser(1), body: { educationLevel: 'Std 5 to 7', occupation: 'Not working', name: 'Child A', relation: 'Self', mobile: '9876543213', email: 'family@example.com' } });
   assert.equal(change.status, 400);
   assert.match(change.json.message, /already marked as Self/);
 });
 
 test('an older saved relation can stay when a person is edited, but cannot be chosen for someone else', async () => {
   familyStore.push({ FamilyMemberID: 13, FamilyID: 'FAM-A', Name: 'Old Record', Relation: 'Wife' });
-  const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { educationLevel: 'Std 11 to 12', occupation: 'Homemaker', name: 'Old Record', relation: 'Wife', mobile: '9876543211' } });
+  const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { educationLevel: 'Std 11 to 12', occupation: 'Homemaker', name: 'Old Record', relation: 'Wife', mobile: '9876543211', email: 'family@example.com' } });
   assert.equal(keep.status, 200);
   const other = await addMember(1, { name: 'New One', relation: 'Wife' });
   assert.equal(other.status, 400);
@@ -1340,7 +1340,7 @@ test('registering needs the tick, the person themselves, a mobile number for eac
   assert.equal((await register(1)).status, 400); // listed, but not the person themselves (no "Self")
   assert.equal(households['FAM-A'], undefined);
 
-  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '', EducationLevel: 'Graduation', Occupation: 'Homemaker' });
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '', Email: 'asha@example.com', EducationLevel: 'Graduation', Occupation: 'Homemaker' });
   const noAddress = await register(1);
   assert.equal(noAddress.status, 400);
   assert.match(noAddress.json.message, /home address/);
@@ -1365,7 +1365,7 @@ test('a family cannot accept itself again after it was decided', async () => {
   households['FAM-A'].Reason = 'Names do not match.';
   households['FAM-A'].Address = { House: '1', Street: 'S', Area: 'A', Landmark: 'L', City: 'C', State: 'Gujarat', Pincode: '370165' };
   assert.equal((await standing(1)).json.reason, 'Names do not match.');
-  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210', EducationLevel: 'Graduation', Occupation: 'Homemaker' });
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210', Email: 'asha@example.com', EducationLevel: 'Graduation', Occupation: 'Homemaker' });
   assert.equal((await register(1)).json.status, 'Pending'); // sent again, the reason is cleared
   assert.equal(households['FAM-A'].Reason, '');
 });
@@ -1518,7 +1518,7 @@ test('the Verifier summary counts households waiting', async () => {
 // ── Education and work ──────────────────────────────────────────
 
 test('everyone needs a highest education level and an occupation, chosen from the lists', async () => {
-  const base = { name: 'Edu A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500010' };
+  const base = { name: 'Edu A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500010', email: 'family@example.com' };
   const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...base, ...extra } });
   assert.equal((await add({ occupation: 'Not working' })).status, 400); // no education level
   assert.equal((await add({ educationLevel: 'Graduation' })).status, 400); // no occupation
@@ -1528,7 +1528,7 @@ test('everyone needs a highest education level and an occupation, chosen from th
 });
 
 test('only a student has a school or college and something they are studying now', async () => {
-  const base = { name: 'Stu A', relation: 'Brother', dob: '2005-01-01', mobile: '9876500011', educationLevel: 'Std 11 to 12' };
+  const base = { name: 'Stu A', relation: 'Brother', dob: '2005-01-01', mobile: '9876500011', educationLevel: 'Std 11 to 12', email: 'family@example.com' };
   const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...base, ...extra } });
   assert.equal((await add({ occupation: 'Student' })).status, 400); // a student needs both
   assert.equal((await add({ occupation: 'Student', schoolCollege: 'City College' })).status, 400);
@@ -1544,7 +1544,7 @@ test('only a student has a school or college and something they are studying now
 });
 
 test('yearly income is asked only of someone who earns, and is zero for everyone else', async () => {
-  const base = { dob: '1985-01-01', mobile: '9876500012', educationLevel: 'Graduation' };
+  const base = { dob: '1985-01-01', mobile: '9876500012', educationLevel: 'Graduation', email: 'family@example.com' };
   const add = (name, extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { name, relation: 'Brother', ...base, ...extra } });
   for (const occupation of ['Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Retired']) {
     assert.equal((await add(`Earner ${occupation}`, { occupation })).status, 400, occupation); // income needed
@@ -1559,7 +1559,7 @@ test('yearly income is asked only of someone who earns, and is zero for everyone
 
 test('a household cannot be sent to the office while someone is missing their education level or occupation', async () => {
   delete households['FAM-A'];
-  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210' }); // an older record
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210', Email: 'asha@example.com' }); // an older record
   await call('PUT', '/api/family/address', { headers: asUser(1), body: HOME });
   const blocked = await register(1);
   assert.equal(blocked.status, 400);
@@ -2925,4 +2925,23 @@ test('the committee sees the family\'s reason, board and other new answers, but 
   // The Verifier is shown even less: none of it
   const v = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
   assert.equal(v.json.application.About, undefined);
+});
+
+// ── Email is required for adults (owner, 22 Nov 2026) ──────────
+test('an adult must give an email address, a child is never asked, and registering waits for every adult\'s email', async () => {
+  const adult = { name: 'Mail A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500060' };
+  const none = await addMember(1, { ...adult, email: '' });
+  assert.equal(none.status, 400);
+  assert.match(none.json.message, /email/i);
+  assert.equal((await addMember(1, { ...adult, email: 'not-an-email' })).status, 400);
+  assert.equal((await addMember(1, { ...adult, email: 'shared@example.com' })).status, 200);
+  assert.equal((await addMember(1, { name: 'Mail C', relation: 'Son', dob: '2015-01-01', email: '' })).status, 200); // a child
+
+  // An older saved adult without an email holds up registering until it is added
+  delete households['FAM-A'];
+  familyStore.push({ FamilyMemberID: 61, FamilyID: 'FAM-A', Name: 'Self A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500061', EducationLevel: 'Graduation', Occupation: 'Business' });
+  await call('PUT', '/api/family/address', { headers: asUser(1), body: HOME });
+  const blocked = await register(1);
+  assert.equal(blocked.status, 400);
+  assert.match(blocked.json.message, /email address for Self A/);
 });

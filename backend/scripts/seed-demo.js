@@ -135,6 +135,7 @@ async function addPerson(familyId, p) {
     IsMarried: Boolean(p.married),
     MaritalStatus: isAdultDob(p.dob) ? (p.married ? 'Married' : 'Unmarried') : '',
     Mobile: isAdultDob(p.dob) ? String(++phoneSeq) : '',
+    Email: isAdultDob(p.dob) ? `${p.name.split(' ')[0].toLowerCase()}.${phoneSeq}@example.com` : '', // made up, like the numbers
     UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
   });
 }

@@ -282,7 +282,8 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     if (isStudent && !formData.education.trim()) found.education = 'Please enter what they are studying now.';
     if (formData.medInsurance && !formData.medInsuranceType) found.medInsuranceType = 'Please choose the type of insurance.';
     if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
-    if (needsMobile && formData.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) found.email = 'Please enter a correct email address, or leave it empty.';
+    if (needsMobile && !formData.email.trim()) found.email = 'Please enter an email address. Family members can share one.';
+    else if (needsMobile && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) found.email = 'Please enter a correct email address.';
     if (showAddress && !familyDetails.businessType) found.businessType = 'Please choose the nature of business.';
     if (showAddress && !familyDetails.rationCard) found.rationCard = 'Please choose the colour of the ration card.';
     if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please choose how many people are in the family.';
@@ -539,11 +540,13 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
           )}
 
           {needsMobile && (
-            <Field id="email" label="Email address" optional error={errors.email} hint="Family members can share one email address.">
+            <Field id="email" label="Email address" error={errors.email} hint="Family members can share one email address.">
               <input
                 id="email"
                 type="email"
                 name="email"
+                required
+                aria-required="true"
                 inputMode="email"
                 autoComplete="email"
                 maxLength={120}

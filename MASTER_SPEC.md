@@ -116,9 +116,9 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 ## 3. Accounts and sign-in
 
 - **A1 [CONFIRMED]** Sign-in is with a Google account.
-- **A2 [CONFIRMED]** "Remember me" keeps the user signed in on that device. Otherwise the session ends when the browser closes.
+- **A2 [CONFIRMED by the owner, 22 Nov 2026]** There is no "Remember me". Everyone is signed out after 30 minutes without use (A4), on every device.
 - **A3 [PROPOSED]** On first sign-in, a new user either creates a new household or joins an existing one (§4.1).
-- **A4 [CONFIRMED]** A user who has not used the portal for 30 minutes is signed out, with or without "remember me". Coming back to an old tab after that also asks them to sign in again, with a short note saying why. The server enforces it too [CONFIRMED by the owner, 22 Nov 2026]: a sign-in pass lasts 32 minutes and is renewed only while the person is using the portal, so a copied or forgotten pass stops working about 30 minutes after the last use. Because of this, "remember me" (A2) no longer keeps anyone signed in for longer; whether to remove the tick box is open (Q-A1).
+- **A4 [CONFIRMED]** A user who has not used the portal for 30 minutes is signed out. Coming back to an old tab after that also asks them to sign in again, with a short note saying why. The server enforces it too [CONFIRMED by the owner, 22 Nov 2026]: a sign-in pass lasts 32 minutes and is renewed only while the person is using the portal, so a copied or forgotten pass stops working about 30 minutes after the last use.
 - **A5 [PROPOSED]** Account recovery is handled by Google. The portal stores no passwords.
 - **A6 [CONFIRMED]** Sign-in by mobile number with OTP is a **next-phase** feature. Not built now.
 - **A7 [PROPOSED]** A user can sign out from every page.
@@ -161,7 +161,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 |---|---|---|
 | Full name (first, middle, surname) | **All three required** [CONFIRMED by the owner] | The middle name is usually the father's name. The server stores one full name, so the three parts are checked on the form. The surname is chosen from a list (Mange, Bhadra, Mav, Gajra, Hurbada, Dama, Kataria) or typed in with "Other" [CONFIRMED, from the original form] |
 | Relation | Yes | From a fixed list, recorded **once, relative to the person who created the household**, and never recomputed [CONFIRMED]. The family head label is shown separately (§4.4). The list also has the relations of the original form: in-laws (father, mother, son, brother, sister), half-brother, half-sister, uncle, aunt, nephew, niece, cousin and guardian [CONFIRMED] |
-| Email address | Optional, **asked for adults only** [CONFIRMED, from the original form] | Checked to look like an email address. Family members may share one. Whether it should be required is open (Q-E1) |
+| Email address | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED by the owner, 22 Nov 2026] | Checked to look like an email address. Family members may share one. A family cannot be sent to the office while an adult has none |
 | Gender | Yes | Male / Female / Other |
 | Date of birth | **Required for adults** (needed to decide the family head, §4.4) and required to apply [PROPOSED] | |
 | Blood group | Optional | Default "Not known". **Never pre-filled** [CONFIRMED] |

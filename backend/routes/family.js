@@ -136,8 +136,10 @@ function cleanDetails(body, currentRelation = null) {
       : (body.isMarried ? 'Married' : 'Unmarried'); // an older form sends only Yes or No
     if (!MARITAL_STATUSES.includes(maritalStatus)) return { error: 'Please choose the marital status from the list.' };
   }
+  // Required for everyone 18 and over (owner, 22 Nov 2026); family members may share one
   const email = adult ? text(body.email, 120).toLowerCase() : '';
-  if (email && !EMAIL.test(email)) return { error: 'Please enter a correct email address, or leave it empty.' };
+  if (adult && !email) return { error: 'Please enter an email address. Family members can share one.' };
+  if (email && !EMAIL.test(email)) return { error: 'Please enter a correct email address.' };
 
   // From the original form, all optional: status and life insurance. The Aadhaar number is never asked here (owner, 22 Nov 2026).
   const lifeStatus = typeof body.lifeStatus === 'string' ? body.lifeStatus : '';
@@ -413,6 +415,10 @@ router.post('/register', async (req, res) => {
     const noPhone = people.filter((m) => isAdult(m.DOB, m.Relation) && !m.Mobile);
     if (noPhone.length > 0) {
       return res.status(400).json({ success: false, message: `Please add a mobile number for ${noPhone.map((m) => m.Name).join(', ')}.` });
+    }
+    const noEmail = people.filter((m) => isAdult(m.DOB, m.Relation) && !m.Email);
+    if (noEmail.length > 0) {
+      return res.status(400).json({ success: false, message: `Please add an email address for ${noEmail.map((m) => m.Name).join(', ')}.` });
     }
     await Household.updateOne(
       { FamilyID: familyId },
