@@ -233,6 +233,13 @@ function addressChoice(body, details) {
   return own.error ? { error: own.error } : { value: { SameAddress: false, Address: own.value } };
 }
 
+// An optional temporary address. Nobody has to give one; if they do, every part is needed.
+function tempAddressChoice(body) {
+  if (body.hasTempAddress !== true) return { value: { HasTempAddress: false, TempAddress: NO_ADDRESS } };
+  const temp = cleanAddress(body.tempAddress);
+  return temp.error ? { error: `Temporary address: ${temp.error}` } : { value: { HasTempAddress: true, TempAddress: temp.value } };
+}
+
 router.get('/address', async (req, res) => {
   try {
     res.json({ success: true, address: addressOf(await Household.findOne({ FamilyID: req.user.familyId })) });
@@ -259,7 +266,7 @@ router.post('/register', async (req, res) => {
     const familyId = req.user.familyId;
     const existing = await Household.findOne({ FamilyID: familyId });
     if (existing && !['Not accepted', 'Draft'].includes(existing.Status)) {
-      return res.json({ success: true, status: existing.Status, message: 'Your household is already sent to the Mandal.' });
+      return res.json({ success: true, status: existing.Status, message: 'Your family is already sent to the Mandal.' });
     }
     const people = await FamilyMember.find({ FamilyID: familyId });
     if (people.length === 0) {
@@ -284,7 +291,7 @@ router.post('/register', async (req, res) => {
       { $set: { Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name } },
       { upsert: true }
     );
-    res.json({ success: true, status: 'Pending', message: 'Your household was sent to the Mandal. You can use the portal once it is accepted.' });
+    res.json({ success: true, status: 'Pending', message: 'Your family was sent to the Mandal. You can use the portal once it is accepted.' });
   } catch(e) { serverError(res, e); }
 });
 
@@ -334,6 +341,9 @@ router.post('/add', async (req, res) => {
     const where = addressChoice(req.body, details);
     if (where.error) return res.status(400).json({ success: false, message: where.error });
     Object.assign(details, where.value);
+    const temp = tempAddressChoice(req.body);
+    if (temp.error) return res.status(400).json({ success: false, message: temp.error });
+    Object.assign(details, temp.value);
 
     if (await FamilyMember.findOne(sameName(familyId, details.Name))) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
@@ -370,6 +380,9 @@ router.put('/:id', async (req, res) => {
     const where = addressChoice(req.body, details);
     if (where.error) return res.status(400).json({ success: false, message: where.error });
     Object.assign(details, where.value);
+    const temp = tempAddressChoice(req.body);
+    if (temp.error) return res.status(400).json({ success: false, message: temp.error });
+    Object.assign(details, temp.value);
 
     if (await FamilyMember.findOne({ ...sameName(familyId, details.Name), FamilyMemberID: { $ne: id } })) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });

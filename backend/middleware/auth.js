@@ -54,7 +54,7 @@ async function requireAcceptedHousehold(req, res, next) {
   try {
     const household = await Household.findOne({ FamilyID: req.user.familyId });
     if (!household || household.Status !== 'Accepted') {
-      return res.status(403).json({ success: false, code: 'HOUSEHOLD_NOT_ACCEPTED', message: 'Your household has not been accepted by the Mandal yet.' });
+      return res.status(403).json({ success: false, code: 'HOUSEHOLD_NOT_ACCEPTED', message: 'Your family has not been accepted by the Mandal yet.' });
     }
     next();
   } catch (err) {

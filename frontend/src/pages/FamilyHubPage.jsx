@@ -64,10 +64,10 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
         setAllListed(false);
         onRegistrationChange?.();
       } else {
-        setRegisterError(res?.message || 'We could not register your household. Please try again.');
+        setRegisterError(res?.message || 'We could not register your family. Please try again.');
       }
     } catch (err) {
-      setRegisterError(err.message || 'We could not register your household. Please try again.');
+      setRegisterError(err.message || 'We could not register your family. Please try again.');
     } finally {
       setRegistering(false);
     }
@@ -138,7 +138,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
           <div className="rounded-xl border border-success-800 bg-success-950/40 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
             <span className="flex items-center gap-2 font-semibold text-success-300">
               <ShieldCheck className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
-              Your household is verified
+              Your family is verified
             </span>
             <p className="flex-1 min-w-[14rem] text-sm text-slate-300">
               Checked and accepted by{' '}
@@ -158,7 +158,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
 
         {familyId && !isLoading && status === 'Pending' && (
           <Card glass className="p-5 sm:p-6">
-            <h3 className="text-base font-semibold text-white">Waiting for the Mandal to accept your household</h3>
+            <h3 className="text-base font-semibold text-white">Waiting for the Mandal to accept your family</h3>
             <p className="mt-1 text-sm text-slate-300 max-w-2xl">
               The office is checking the people you listed. You will be able to use the rest of the portal as soon as it is accepted.
               You can still add or correct people here while you wait.
@@ -172,7 +172,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
         {familyId && !isLoading && (status === 'None' || status === 'Not accepted') && (
           <Card glass className="p-5 sm:p-6">
             <h3 className="text-base font-semibold text-white">
-              {status === 'Not accepted' ? 'Your household was not accepted yet' : 'Register your household'}
+              {status === 'Not accepted' ? 'Your family was not accepted yet' : 'Register your family'}
             </h3>
             {status === 'Not accepted' ? (
               <>
@@ -192,7 +192,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
               </>
             ) : (
               <p className="mt-1 text-sm text-slate-300 max-w-2xl">
-                Add yourself first (relation “Self”), then everyone else who lives in your home. The Mandal then checks your household,
+                Add yourself first (relation “Self”), then everyone else who lives in your home. The Mandal then checks your family,
                 and you can use the rest of the portal once it is accepted.
               </p>
             )}

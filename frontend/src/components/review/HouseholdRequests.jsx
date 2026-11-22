@@ -41,7 +41,7 @@ function HouseholdCard({ household, canDecide, onDecided }) {
     <article className="rounded-xl glass-panel">
       <div className="px-5 sm:px-6 py-5 flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h3 className="text-lg font-semibold text-white">{household.RegisteredByName || 'New household'}’s household</h3>
+          <h3 className="text-lg font-semibold text-white">{household.RegisteredByName || 'New family'}’s family</h3>
           <p className="mt-0.5 text-sm text-slate-400">
             {signedIn?.Email ? `Signed in as ${signedIn.Email} · ` : ''}{household.People.length} {household.People.length === 1 ? 'person' : 'people'} listed
           </p>
@@ -67,6 +67,12 @@ function HouseholdCard({ household, canDecide, onDecided }) {
                 {p.OwnAddress.House}, {p.OwnAddress.Street}, {p.OwnAddress.Area}, {p.OwnAddress.Landmark}, PIN {p.OwnAddress.Pincode}
               </span>
             )}
+            {p.TempAddress && (
+              <span className="basis-full text-slate-300">
+                <span className="text-slate-500">Temporary address: </span>
+                {p.TempAddress.House}, {p.TempAddress.Street}, {p.TempAddress.Area}, {p.TempAddress.Landmark}, PIN {p.TempAddress.Pincode}
+              </span>
+            )}
             {!p.Mobile && isAdultPerson(p.DOB, p.Relation) && (
               <span className="basis-full text-warning-400">No mobile number given</span>
             )}
@@ -74,7 +80,7 @@ function HouseholdCard({ household, canDecide, onDecided }) {
               <span className="basis-full text-slate-300 tabular-nums">
                 {p.Mobile}
                 {p.MobileShared && <span className="text-slate-500"> · another family member’s number</span>}
-                {p.MobileInOtherHousehold && <span className="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-warning-950 text-warning-300">Also used by another household</span>}
+                {p.MobileInOtherHousehold && <span className="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-warning-950 text-warning-300">Also used by another family</span>}
               </span>
             )}
           </li>
@@ -103,7 +109,7 @@ function HouseholdCard({ household, canDecide, onDecided }) {
           <div className="flex flex-wrap gap-2">
             {!declining ? (
               <>
-                <Button variant="primary" onClick={() => decide('accept')} isLoading={busy}>Accept household</Button>
+                <Button variant="primary" onClick={() => decide('accept')} isLoading={busy}>Accept family</Button>
                 <Button variant="secondary" onClick={() => setDeclining(true)} disabled={busy}>Not accept…</Button>
               </>
             ) : (
@@ -122,12 +128,12 @@ function HouseholdCard({ household, canDecide, onDecided }) {
 export function HouseholdRequests({ households, canDecide, onDecided }) {
   if (households.length === 0) return null;
   return (
-    <section className="flex flex-col gap-4" aria-label="New households">
+    <section className="flex flex-col gap-4" aria-label="New families">
       <div>
-        <h3 className="text-base font-semibold text-white">New households ({households.length})</h3>
+        <h3 className="text-base font-semibold text-white">New families ({households.length})</h3>
         <p className="mt-1 text-sm text-slate-400 max-w-2xl">
           Phone the number shown and check who they are and that everyone in the home is listed. Until you accept them, they can see nothing else in the portal.
-          {!canDecide && ' Only a Verifier can accept a household.'}
+          {!canDecide && ' Only a Verifier can accept a family.'}
         </p>
       </div>
       {households.map((h) => (

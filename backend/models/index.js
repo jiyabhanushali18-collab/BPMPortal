@@ -77,6 +77,15 @@ const FamilyMemberSchema = new mongoose.Schema({
     Landmark: { type: String, default: '' },
     Pincode: { type: String, default: '' },
   },
+  // An optional temporary or correspondence address, in addition to the home address (spec §4.2)
+  HasTempAddress: { type: Boolean, default: false },
+  TempAddress: {
+    House: { type: String, default: '' },
+    Street: { type: String, default: '' },
+    Area: { type: String, default: '' },
+    Landmark: { type: String, default: '' },
+    Pincode: { type: String, default: '' },
+  },
   CreatedAt: { type: Date, default: Date.now }
 });
 

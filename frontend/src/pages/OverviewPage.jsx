@@ -56,11 +56,11 @@ export function OverviewPage() {
             <section className="rounded-xl glass-panel p-5 sm:p-6">
               <h3 className="text-base font-semibold text-white">Community</h3>
               <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-                Counted only from households the Mandal has accepted. This is <strong className="text-slate-200">at least</strong> this many
+                Counted only from families the Mandal has accepted. This is <strong className="text-slate-200">at least</strong> this many
                 people, not the whole village: families who have not registered yet are not in it.
               </p>
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <Stat value={data.households.accepted} label={data.households.accepted === 1 ? 'verified household' : 'verified households'} />
+                <Stat value={data.households.accepted} label={data.households.accepted === 1 ? 'verified family' : 'verified families'} />
                 <Stat value={data.people.confirmed} label="people in them" note="at least" />
                 <Stat value={data.people.adults} label={data.people.adults === 1 ? 'adult' : 'adults'} note="18 and over" />
                 <Stat value={data.people.children} label={data.people.children === 1 ? 'child' : 'children'} note="under 18" />

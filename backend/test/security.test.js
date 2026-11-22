@@ -1603,6 +1603,48 @@ test('the person marked Self always lives at the household address', async () =>
   assert.equal(familyStore.find((m) => m.Name === 'Head A').SameAddress, true);
 });
 
+test('a temporary or correspondence address is optional, but needs every part when given, and Yes then No clears it', async () => {
+  const base = { name: 'Temp A', relation: 'Son', dob: '2015-05-05' };
+  const temp = { house: '7, Shanti Flats', street: 'Ring Road', area: 'Ahmedabad', landmark: 'Near the mall', pincode: '380001' };
+
+  assert.equal((await addMember(1, base)).status, 200); // nothing asked
+  assert.equal(familyStore.find((m) => m.Name === 'Temp A').HasTempAddress, false);
+
+  assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true })).status, 400); // Yes needs an address
+  for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
+    assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true, tempAddress: { ...temp, [missing]: ' ' } })).status, 400, missing);
+  }
+  assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true, tempAddress: { ...temp, pincode: '12' } })).status, 400);
+  assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true, tempAddress: 'nonsense' })).status, 400);
+  assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: 'yes', tempAddress: temp })).status, 200); // only a real true counts
+  assert.equal(familyStore.find((m) => m.Name === 'Temp B').HasTempAddress, false);
+
+  assert.equal((await addMember(1, { ...base, name: 'Temp C', hasTempAddress: true, tempAddress: temp })).status, 200);
+  const saved = familyStore.find((m) => m.Name === 'Temp C');
+  assert.equal(saved.HasTempAddress, true);
+  assert.equal(saved.TempAddress.House, '7, Shanti Flats');
+  assert.equal(saved.SameAddress, true); // it never replaces the home address
+
+  // the person marked Self can have one too
+  assert.equal((await addMember(1, { name: 'Head T', relation: 'Self', dob: '1980-01-01', mobile: '9876500031', hasTempAddress: true, tempAddress: temp })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Head T').TempAddress.Pincode, '380001');
+
+  const back = await call('PUT', `/api/family/${saved.FamilyMemberID}`, { headers: asUser(1), body: { ...BASICS, ...base, name: 'Temp C', hasTempAddress: false } });
+  assert.equal(back.status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Temp C').HasTempAddress, false);
+  assert.equal(familyStore.find((m) => m.Name === 'Temp C').TempAddress.House, '');
+});
+
+test('the Verifier sees a temporary address on the new-family card, and only where one was given', async () => {
+  waiting();
+  familyStore.push({ FamilyMemberID: 72, FamilyID: 'FAM-W', Name: 'Temp W', Relation: 'Son', DOB: '2005-01-01', HasTempAddress: true, TempAddress: { House: '7', Street: 'Ring Road', Area: 'Ahmedabad', Landmark: 'Near the mall', Pincode: '380001' } });
+  const r = await call('GET', '/api/officer/households', { headers: asUser(3) });
+  const people = r.json.households.find((h) => h.FamilyID === 'FAM-W').People;
+  assert.equal(people.find((p) => p.Name === 'Temp W').TempAddress.Street, 'Ring Road');
+  assert.equal(people.find((p) => p.Name === 'Wita W').TempAddress, null);
+  for (const user of [1, 4, 5]) assert.equal((await call('GET', '/api/officer/households', { headers: asUser(user) })).status, 403);
+});
+
 test('the Verifier sees the own address of someone who lives elsewhere', async () => {
   waiting();
   familyStore.push({ FamilyMemberID: 71, FamilyID: 'FAM-W', Name: 'Elsewhere W', Relation: 'Son', DOB: '2005-01-01', SameAddress: false, Address: { House: 'Room 9', Street: 'Hostel Road', Area: 'Bhuj', Landmark: 'Near college', Pincode: '370001' } });

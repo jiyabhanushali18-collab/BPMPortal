@@ -212,7 +212,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
     let ignore = false;
     fetchHouseholds()
       .then((res) => { if (!ignore) { setHouseholds(res.households); setCanDecideHouseholds(res.canDecide); } })
-      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the new households.'); });
+      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the new families.'); });
     return () => { ignore = true; };
   }, [seesHouseholds]);
 
@@ -276,7 +276,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
               {role === 'Verifier' && <Stat value={ready} label="ready to pass on" tone="text-success-300" />}
               {role === 'Trustee' && <Stat value={forPayment} label="waiting for payment" />}
               {role === 'Trustee' && toPay > 0 && <Stat value={formatAmount(toPay)} label="still to pay" />}
-              {households.length > 0 && <Stat value={households.length} label={households.length === 1 ? 'new household' : 'new households'} />}
+              {households.length > 0 && <Stat value={households.length} label={households.length === 1 ? 'new family' : 'new families'} />}
               {oldest > 0 && <Stat value={`${oldest} ${oldest === 1 ? 'day' : 'days'}`} label="the longest wait" tone={oldest >= 7 ? 'text-warning-300' : 'text-white'} />}
             </dl>
           )}

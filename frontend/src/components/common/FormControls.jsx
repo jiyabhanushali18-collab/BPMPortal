@@ -1,5 +1,5 @@
 // src/components/common/FormControls.jsx — Shared form controls: a dropdown that looks the same everywhere,
-// a date of birth that reads day / month / year (not the browser's calendar), choice chips and a money box.
+// a date of birth that reads day / month / year (not the browser's calendar), a Yes / No choice and a money box.
 
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
@@ -67,53 +67,6 @@ export function DateInput({ id, value, onChange, error, describedBy, compact = f
         onChange={(e) => update({ ...parts, y: e.target.value.replace(/\D/g, '').slice(0, 4) })}
         className={`${cls} tabular-nums`}
       />
-    </div>
-  );
-}
-
-// Blood group as two quick choices: the type (A, B, AB, O) and then + or −. "Not known" is the starting point and
-// is never replaced by a guess. While only the type is chosen the value is just that type (for example "A"),
-// so the page can ask for the sign.
-export function BloodGroupPicker({ value, onChange, labelledBy, error }) {
-  const match = /^(AB|A|B|O)([+-])?$/.exec(value || '');
-  const type = match ? match[1] : '';
-  const sign = match ? match[2] || '' : '';
-
-  const segment = (selected) =>
-    `flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${
-      selected ? 'bg-brand-600 text-on-brand font-medium shadow-card' : 'text-slate-300 hover:text-white hover:bg-slate-800'
-    }`;
-  const box = `grid h-11 p-1 rounded-lg bg-slate-950 border ${error ? 'border-danger-500' : 'border-slate-800'}`;
-
-  return (
-    <div role="group" aria-labelledby={labelledBy} className="flex flex-col sm:flex-row sm:items-center gap-3">
-      <div className={`${box} grid-cols-4 sm:w-60`}>
-        {['A', 'B', 'AB', 'O'].map((t) => (
-          <label key={t} className={segment(type === t)}>
-            <input type="radio" name="bloodType" value={t} checked={type === t} onChange={() => onChange(`${t}${sign}`)} className="sr-only" />
-            {t}
-          </label>
-        ))}
-      </div>
-      <div className={`${box} grid-cols-2 sm:w-36`}>
-        {[['+', 'Positive'], ['-', 'Negative']].map(([s, word]) => (
-          <label key={s} className={segment(sign === s)}>
-            <input type="radio" name="bloodSign" value={s} checked={sign === s} onChange={() => onChange(`${type}${s}`)} className="sr-only" />
-            <span aria-hidden="true">{s === '+' ? '+' : '−'}</span>
-            <span className="sr-only">{word}</span>
-          </label>
-        ))}
-      </div>
-      <button
-        type="button"
-        onClick={() => onChange('')}
-        aria-pressed={!value}
-        className={`h-11 px-3 rounded-lg border text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
-          !value ? 'border-brand-500 bg-brand-950/60 text-white font-medium' : 'border-slate-700 text-slate-300 hover:border-slate-600 hover:text-white'
-        }`}
-      >
-        Not known
-      </button>
     </div>
   );
 }

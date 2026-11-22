@@ -8,7 +8,7 @@ import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddress, 
 import { AddressFields } from '../components/family/AddressFields';
 import { EMPTY_ADDRESS, addressComplete, addressProblems } from '../utils/address';
 import { isChildRelation, isAdultPerson } from '../utils/family';
-import { SelectBox, DateInput, BloodGroupPicker, MoneyInput, YesNo } from '../components/common/FormControls';
+import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
 import { EDUCATION_LEVELS, OCCUPATIONS, isEarner, isStudentOccupation } from '../utils/education';
 
@@ -109,6 +109,15 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
   const [ownAddress, setOwnAddress] = useState(() => (member?.Address && member.SameAddress === false
     ? { house: member.Address.House || '', street: member.Address.Street || '', area: member.Address.Area || '', landmark: member.Address.Landmark || '', pincode: member.Address.Pincode || '' }
     : EMPTY_ADDRESS));
+  // An optional temporary address, on top of the home address
+  const [hasTemp, setHasTemp] = useState(Boolean(member?.HasTempAddress));
+  const [tempAddress, setTempAddress] = useState(() => (member?.HasTempAddress && member.TempAddress
+    ? { house: member.TempAddress.House || '', street: member.TempAddress.Street || '', area: member.TempAddress.Area || '', landmark: member.TempAddress.Landmark || '', pincode: member.TempAddress.Pincode || '' }
+    : EMPTY_ADDRESS));
+  const setTempField = (name, value) => {
+    setTempAddress((prev) => ({ ...prev, [name]: value }));
+    setErrors((prev) => ({ ...prev, [`temp-${name}`]: undefined }));
+  };
   const firstInputRef = useRef(null);
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -194,7 +203,7 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     if (isStudent && !formData.education.trim()) found.education = 'Please enter what they are studying now.';
     if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
     if (earns && formData.annualIncome === '') found.annualIncome = 'Please enter the yearly income.';
-    if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose + or −, or choose Not known.';
+    if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose a blood group from the list, or choose Not known.';
     if (needsMobile && !/^[6-9]\d{9}$/.test(formData.mobile.replace(/\s+/g, ''))) {
       found.mobile = formData.mobileShared ? 'Please choose a number from your family.' : 'Please enter a 10-digit mobile number.';
     }
@@ -204,9 +213,12 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     if (showOwnAddress) {
       for (const [name, text] of Object.entries(addressProblems(ownAddress))) found[`own-${name}`] = text;
     }
+    if (hasTemp) {
+      for (const [name, text] of Object.entries(addressProblems(tempAddress))) found[`temp-${name}`] = text;
+    }
     setErrors(found);
-    const parts = ['house', 'street', 'area', 'landmark', 'pincode'];
-    const first = ['firstName', 'middleName', 'lastName', 'dob', 'mobile', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'annualIncome', 'medInsuranceDetails', ...parts.map((n) => `address-${n}`), ...parts.map((n) => `own-${n}`)].find((k) => found[k]);
+    const parts =['house', 'street', 'area', 'landmark', 'pincode'];
+    const first = ['firstName', 'middleName', 'lastName', 'dob', 'mobile', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'annualIncome', 'medInsuranceDetails', ...parts.map((n) => `address-${n}`), ...parts.map((n) => `own-${n}`), ...parts.map((n) => `temp-${n}`)].find((k) => found[k]);
     if (first) {
       document.getElementById(first)?.focus();
       return;
@@ -240,6 +252,8 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         mobileShared: needsMobile && formData.mobileShared,
         sameAddress: showAddress ? true : formData.sameAddress,
         address: showOwnAddress ? ownAddress : undefined,
+        hasTempAddress: hasTemp,
+        tempAddress: hasTemp ? tempAddress : undefined,
       };
       const res = isEdit ? await updateFamilyMember(member.FamilyMemberID, payload) : await addFamilyMember(payload);
       if (res?.success) {
@@ -397,11 +411,12 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
             </div>
           )}
 
-          <div className="sm:col-span-2">
-            <span id="bloodGroup-label" className={labelCls}>Blood group</span>
-            <BloodGroupPicker labelledBy="bloodGroup-label" value={formData.bloodGroup} error={errors.bloodGroup} onChange={(v) => setField('bloodGroup', v)} />
-            {errors.bloodGroup && <p id="bloodGroup-error" role="alert" className="mt-1.5 text-sm text-danger-400">{errors.bloodGroup}</p>}
-          </div>
+          <Field id="bloodGroup" label="Blood group" optional error={errors.bloodGroup}>
+            <SelectBox id="bloodGroup" name="bloodGroup" aria-invalid={Boolean(errors.bloodGroup)} value={formData.bloodGroup} onChange={handleChange} className={`${fieldCls}${errors.bloodGroup ? errorCls : ''}`}>
+              <option value="">Not known</option>
+              {BLOOD_GROUPS.map((group) => <option key={group} value={group}>{group}</option>)}
+            </SelectBox>
+          </Field>
         </FormSection>
 
         {showAddress && (
@@ -426,6 +441,16 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
             )}
           </FormSection>
         )}
+
+        <FormSection title="Temporary address" description="Fill this only if this person is staying at another address for some time.">
+          <div className="sm:col-span-2">
+            <span id="hasTemp-label" className={labelCls}>Does this person also have a temporary address?</span>
+            <YesNo name="hasTemp" labelledBy="hasTemp-label" value={hasTemp} onChange={setHasTemp} />
+          </div>
+          {hasTemp && (
+            <AddressFields idPrefix="temp" value={tempAddress} errors={Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith('temp-')).map(([k, v]) => [k.slice(5), v]))} onChange={setTempField} />
+          )}
+        </FormSection>
 
         <FormSection title="Education and work">
           <Field id="educationLevel" label="Highest education level" error={errors.educationLevel} hint={formData.educationLevel ? undefined : 'The level completed so far.'}>

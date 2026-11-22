@@ -799,8 +799,8 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
               error={errors.monthlyIncome}
               hint={
                 householdMonthlyIncome(familyMembers, Number(a.studentId)) !== ''
-                  ? 'Everyone in the household who earns. We started from your Family Hub, so please check it.'
-                  : 'Everyone in the household who earns. An estimate is fine.'
+                  ? 'Everyone in the family who earns. We started from your Family Hub, so please check it.'
+                  : 'Everyone in the family who earns. An estimate is fine.'
               }
               wide={!showSpecial}
             >

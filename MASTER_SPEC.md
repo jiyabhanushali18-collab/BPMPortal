@@ -118,7 +118,7 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 - **A1 [CONFIRMED]** Sign-in is with a Google account.
 - **A2 [CONFIRMED]** "Remember me" keeps the user signed in on that device. Otherwise the session ends when the browser closes.
 - **A3 [PROPOSED]** On first sign-in, a new user either creates a new household or joins an existing one (§4.1).
-- **A4 [PROPOSED]** Sessions expire after a fixed period of inactivity (suggested: 7 days with "remember me", otherwise at browser close).
+- **A4 [CONFIRMED]** A user who has not used the portal for 30 minutes is signed out, with or without "remember me". Coming back to an old tab after that also asks them to sign in again, with a short note saying why.
 - **A5 [PROPOSED]** Account recovery is handled by Google. The portal stores no passwords.
 - **A6 [CONFIRMED]** Sign-in by mobile number with OTP is a **next-phase** feature. Not built now.
 - **A7 [PROPOSED]** A user can sign out from every page.
@@ -174,6 +174,8 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 | Mobile number | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED] | 10 digits. A child's contact is the household's number. If an adult has no phone, they can use **another family member's number** from a pick-list (R56). The same number inside one household is fine; the same number in two households is flagged to the Verifier |
 
 **Home address [CONFIRMED]:** the household's address is entered once, by the person marked Self, together with their own details; that person can change it later by editing themselves. For everyone else the form asks **"Does this person live at the same address?"**, already answered Yes and showing the household's address. If the answer is No, the family gives that person's own address (for example a student away at a hostel). Required parts, for either: house or flat number, street, area, landmark and a 6-digit PIN code.
+
+**Temporary address [CONFIRMED]:** any person, including the person marked Self, can also have one optional **temporary address** (where they are staying or can be reached for some time, besides the home address). Everyday words are used on purpose, because many users know little English. The form asks **"Does this person also have a temporary address?"**, already answered No. If Yes, the same five parts are required. It never replaces the home address and is not a reason to answer No to "same address". The Verifier sees it on the "New families" card beside that person; nobody else outside the office does.
 
 **Not collected [CONFIRMED]:** Aadhaar number (the Verifier sees the uploaded document instead), ration card colour, Mandal member-since year or status (on hold, R15), business address, "lives in the village", dashboard language, and any life-insurance amount.
 
@@ -778,7 +780,7 @@ These block any use with real families' data:
 | Term | Meaning |
 |---|---|
 | Mandal | Shree Bharapar Pragati Mandal, the trust running the portal |
-| Household / family | A family registered under one family ID |
+| Household / family | A family registered under one family ID. **[CONFIRMED]** On screen it is always called "family", never "household". |
 | Family head | The oldest member of the household (a label, not a role; §4.4) |
 | Student | A household member currently at school or college (R10) |
 | Applicant | The signed-in person who submits an application |

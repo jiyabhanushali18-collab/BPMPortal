@@ -140,6 +140,7 @@ router.get('/households', async (req, res) => {
           Mobile: p.Mobile || '', MobileShared: !!p.MobileShared, MobileInOtherHousehold: !!p.Mobile && seenElsewhere.has(p.Mobile),
           // Someone who lives somewhere else gives their own address
           OwnAddress: p.SameAddress === false && p.Address ? { House: p.Address.House, Street: p.Address.Street, Area: p.Address.Area, Landmark: p.Address.Landmark, Pincode: p.Address.Pincode } : null,
+          TempAddress: p.HasTempAddress && p.TempAddress ? { House: p.TempAddress.House, Street: p.TempAddress.Street, Area: p.TempAddress.Area, Landmark: p.TempAddress.Landmark, Pincode: p.TempAddress.Pincode } : null,
         })),
       });
     }
@@ -150,7 +151,7 @@ router.get('/households', async (req, res) => {
 router.post('/households/:familyId/decision', async (req, res) => {
   try {
     if (req.user.role !== 'Verifier') {
-      return res.status(403).json({ success: false, message: 'Only a Verifier can accept a household.' });
+      return res.status(403).json({ success: false, message: 'Only a Verifier can accept a family.' });
     }
     const { decision } = req.body;
     const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
@@ -163,10 +164,10 @@ router.post('/households/:familyId/decision', async (req, res) => {
     const household = await Household.findOne({ FamilyID: req.params.familyId });
     // Not their own household, and only one that is waiting
     if (!household || household.FamilyID === req.user.familyId) {
-      return res.status(404).json({ success: false, message: 'Household not found' });
+      return res.status(404).json({ success: false, message: 'Family not found' });
     }
     if (household.Status !== 'Pending') {
-      return res.status(409).json({ success: false, message: 'This household has already been decided.' });
+      return res.status(409).json({ success: false, message: 'This family has already been decided.' });
     }
     await Household.updateOne({ FamilyID: household.FamilyID }, {
       $set: {
@@ -175,7 +176,7 @@ router.post('/households/:familyId/decision', async (req, res) => {
         DecidedBy: req.user.memberID, DecidedByName: req.user.name, DecidedAt: new Date(),
       },
     });
-    res.json({ success: true, message: decision === 'accept' ? 'The household was accepted.' : 'The household was sent back with your reason.' });
+    res.json({ success: true, message: decision === 'accept' ? 'The family was accepted.' : 'The family was sent back with your reason.' });
   } catch(e) { serverError(res, e); }
 });
 
