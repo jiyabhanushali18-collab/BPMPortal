@@ -1,7 +1,7 @@
 // src/services/authService.js — Authentication services
 
 import { apiRequest } from './api';
-import { setStoredToken, setStoredUser, clearSession } from '../utils/storage';
+import { setStoredToken, setStoredUser, setLastActive, clearSession } from '../utils/storage';
 
 /**
  * Authenticate with Google ID token credential
@@ -16,6 +16,7 @@ export async function loginWithGoogle(credential, rememberMe = true) {
 
   if (data.success && data.token && data.user) {
     setStoredToken(data.token);
+    setLastActive();
     setStoredUser(data.user);
   }
 
@@ -38,6 +39,7 @@ export async function loginAsDemo(memberId) {
   });
   if (data.success && data.token && data.user) {
     setStoredToken(data.token);
+    setLastActive();
     setStoredUser(data.user);
   }
   return data;

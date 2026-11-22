@@ -8,7 +8,7 @@ import { DemoAccounts } from '../components/auth/DemoAccounts';
 import { useAuth } from '../hooks/useAuth';
 
 export function LoginPage({ onLoginSuccess }) {
-  const { authError, setAuthError } = useAuth();
+  const { authError, setAuthError, signedOutNotice, setSignedOutNotice } = useAuth();
 
   return (
     <div className="w-full">
@@ -22,6 +22,16 @@ export function LoginPage({ onLoginSuccess }) {
               Manage your family registry and apply for education loans and scholarships.
             </p>
           </div>
+
+          {signedOutNotice && !authError && (
+            <Alert
+              type="info"
+              title="Signed out"
+              onDismiss={() => setSignedOutNotice(null)}
+            >
+              {signedOutNotice}
+            </Alert>
+          )}
 
           {authError && (
             <Alert

@@ -5,7 +5,24 @@ export const STORAGE_KEYS = {
   USER: 'ks_user',
   LANGUAGE: 'ks_lang',
   REMEMBER_ME: 'ks_remember',
+  LAST_ACTIVE: 'ks_last_active',
 };
+
+// When this person last used the portal (shared by every open tab), for the inactivity sign-out
+export function getLastActive() {
+  try {
+    const value = Number(localStorage.getItem(STORAGE_KEYS.LAST_ACTIVE));
+    return Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLastActive(time = Date.now()) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.LAST_ACTIVE, String(time));
+  } catch { /* storage unavailable; this tab still keeps its own timer */ }
+}
 
 export function getStoredToken() {
   try {
@@ -53,6 +70,7 @@ export function clearSession() {
   try {
     localStorage.removeItem(STORAGE_KEYS.TOKEN);
     localStorage.removeItem(STORAGE_KEYS.USER);
+    localStorage.removeItem(STORAGE_KEYS.LAST_ACTIVE);
   } catch (err) {
     console.error('Failed to clear session storage:', err);
   }
