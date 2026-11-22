@@ -9,7 +9,8 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { isStaffRole } from '../../utils/roles';
 import { useReviewSummary } from '../../hooks/useReviewSummary';
 import { TAB_PATHS } from '../../utils/routes';
-import { LogOut, User as UserIcon } from 'lucide-react';
+import { fetchPrivacyRequests, newestReplyAt, lastSeenReplyAt } from '../../services/familyService';
+import { LogOut, ShieldCheck, User as UserIcon } from 'lucide-react';
 
 // A count on a tab; very large numbers are shortened so the tab keeps its size
 function Count({ value, label }) {
@@ -64,6 +65,17 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
     e.preventDefault();
     onTabChange?.(id);
   };
+
+  // A new reply from the office to a privacy request, not seen yet on this device
+  const [newReply, setNewReply] = useState(false);
+  useEffect(() => {
+    if (!user?.FamilyID || activeTab === 'privacy') { setNewReply(false); return undefined; }
+    let live = true;
+    fetchPrivacyRequests()
+      .then((r) => { if (live) setNewReply(newestReplyAt(r.requests) > lastSeenReplyAt(user.MemberID)); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [user?.FamilyID, user?.MemberID, activeTab]);
 
   const waitingTotal = (summary?.waiting || 0) + (summary?.householdsWaiting || 0);
 
@@ -147,7 +159,8 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
                 Test account
               </span>
             )}
-            <span className="flex items-center gap-2" title={user.Name || 'Member'}>
+            {/* The picture is left out on the narrowest phones, so the bar keeps to one line */}
+            <span className="flex items-center gap-2 max-[399px]:[&>img]:hidden max-[399px]:[&>span[aria-hidden]]:hidden" title={user.Name || 'Member'}>
               {user.Avatar ? (
                 <img
                   src={user.Avatar}
@@ -169,6 +182,20 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
             </span>
 
             <ThemeToggle onInk />
+
+            <a
+              href={TAB_PATHS.privacy}
+              onClick={(e) => goTo(e, 'privacy')}
+              aria-current={activeTab === 'privacy' ? 'page' : undefined}
+              aria-label={newReply ? 'Your data and privacy, the office has replied' : 'Your data and privacy'}
+              title="Your data and privacy"
+              className={`relative inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 xl:w-9 xl:px-0 rounded-xl text-sm font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300
+                ${activeTab === 'privacy' ? 'bg-on-brand/15 text-on-brand' : 'text-ink-100 hover:text-on-brand hover:bg-on-brand/10'}`}
+            >
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline xl:hidden" aria-hidden="true">Your data</span>
+              {newReply && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-ink-accent-400 ring-2 ring-ink-700 dark:ring-ink-900" aria-hidden="true" />}
+            </a>
 
             <button
               type="button"

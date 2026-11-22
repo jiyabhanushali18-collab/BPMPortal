@@ -23,11 +23,11 @@ This maps each legal requirement to what the portal does today. It is a technica
 | 8(6) | Tell the Board and the people affected after a data breach | ❌ | A written breach plan and a way to email the affected families: not built yet | — |
 | 8(7) | Delete data when consent is withdrawn or it is no longer needed, unless the law requires keeping it | 🟡 | Done: deletion on request, decided by an Administrator; paid records kept as financial records. Missing: automatic deletion of old refused and withdrawn applications after a period the Mandal chooses | P12 |
 | 8(9) | Publish a contact for data questions | ✅ | The Administrator sets a privacy contact and families see it. **The real name and contact still need entering on the live site** | P13 |
-| 8(10), 13 | A working way to raise complaints, answered by the Mandal | ✅ | Families send complaints from the Family Hub; an Administrator answers and the answer is recorded. Not yet: emails when a request arrives and when it is answered | P11 |
+| 8(10), 13 | A working way to raise complaints, answered by the Mandal | ✅ | Families send complaints from the "Your data" page (top bar, every screen), which also shows a dot when the office has replied; an Administrator answers and the answer is recorded. Not yet: emails when a request arrives and when it is answered | P11 |
 | 13 | After the Mandal's own process, a person may complain to the Data Protection Board | ❌ | The privacy notice must say so (part of the notice work) | — |
 | 9(1) | Verifiable consent of a parent or guardian before using a child's data | ✅ | The signed-in family member confirms they are the child's parent or guardian; who, when and the wording version are recorded once per child. Registering and applying wait for it; the person marked Self must be 18 or over. **Lawyer to confirm this is "verifiable" enough (Q-P2)** | P21 |
 | 9(3) | No tracking, behavioural monitoring or targeted advertising of children | ✅ | The portal has no tracking, analytics or advertising of any kind | — |
-| 11(1) | A summary of a person's data, and who it is shared with | ✅ | "Download our data" on the Family Hub, with the "shared with" list | P10 |
+| 11(1) | A summary of a person's data, and who it is shared with | ✅ | "Download our data" on the "Your data" page, with the "shared with" list | P10 |
 | 12(1)–(3) | Correct, complete, update and erase data | ✅ | Families edit their own details, ask for corrections to sent applications, and ask for deletion | P11, P12 |
 | 16 | The government may restrict transfers to some countries | 📋 | The database and server are in Singapore, which is not restricted today. Lawyer to confirm no other law requires India | — |
 | 33, Schedule | Penalties (up to ₹250 crore for weak security, ₹200 crore for breaches or children's data) | — | Maximum amounts, not automatic fines | — |
@@ -109,4 +109,5 @@ These are not in the original checklist. Each needs a lawyer's or accountant's c
 ## Change log
 
 - **22 Nov 2026:** the family's stated number of people must match the people listed before registering, with a reminder on the Family Hub (R55a; helps Act 8(3)).
+- **23 Nov 2026:** data rights (download, requests and replies, sign out on all devices) moved to their own "Your data" page, linked from the top bar on every screen and open before the household is accepted, so they are easy to find (Act 11 to 14).
 - **22 Nov 2026:** first version. Built today: no Aadhaar numbers anywhere; masked Aadhaar note; data download, requests and deletion; privacy contact; staff access logging and activity log; sign out everywhere; document roles setting; website security policy; server-side 30-minute sign-out; parent or guardian consent for children.

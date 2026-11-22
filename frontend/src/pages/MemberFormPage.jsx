@@ -27,7 +27,8 @@ function ageFrom(dob) {
   return age >= 0 && age < 130 ? age : null;
 }
 
-const EMPTY_FAMILY = { businessType: '', businessAddress: '', rationCard: '', memberCount: '' };
+// The number of people in the family is the first question on the first person's form (spec R55a)
+const EMPTY_FAMILY = { memberCount: '', businessType: '', businessAddress: '', rationCard: '' };
 
 const RELATIONS = [
   'Self',
@@ -289,9 +290,9 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
     if (needsMobile && !formData.email.trim()) found.email = 'Please enter an email address. Family members can share one.';
     else if (needsMobile && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) found.email = 'Please enter a correct email address.';
+    if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please choose how many people are in your family.';
     if (showAddress && !familyDetails.businessType) found.businessType = 'Please choose the nature of business.';
     if (showAddress && !familyDetails.rationCard) found.rationCard = 'Please choose the colour of the ration card.';
-    if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please choose how many people are in your family.';
     if (isStudent && formData.lastResultPct !== '' && !(Number(formData.lastResultPct) >= 0 && Number(formData.lastResultPct) <= 100)) found.lastResultPct = 'Please enter a number from 0 to 100.';
     if (earns && formData.annualIncome === '') found.annualIncome = 'Please enter the yearly income.';
     if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose a blood group from the list, or choose Not known.';
@@ -310,7 +311,7 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     if (needsConsent && !guardianConsent) found.guardianConsent = 'Please confirm that you are this child’s parent or guardian.';
     setErrors(found);
     const parts = ['house', 'street', 'area', 'landmark', 'city', 'state', 'pincode'];
-    const first = ['firstName', 'middleName', 'surnamePick', 'lastName', 'dob', 'mobile', 'email', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', ...parts.map((n) => `address-${n}`), 'businessType', 'rationCard', 'memberCount', ...parts.map((n) => `own-${n}`), ...parts.map((n) => `temp-${n}`)].find((k) => found[k]);
+    const first = ['memberCount', 'firstName', 'middleName', 'surnamePick', 'lastName', 'dob', 'mobile', 'email', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', ...parts.map((n) => `address-${n}`), 'businessType', 'rationCard', ...parts.map((n) => `own-${n}`), ...parts.map((n) => `temp-${n}`)].find((k) => found[k]);
     if (first) {
       document.getElementById(first)?.focus();
       return;
@@ -390,6 +391,24 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         }
       >
         {error && <Alert type="error">{error}</Alert>}
+
+        {showAddress && (
+          <FormSection title="Your family" description="Asked once, by the person who registers the family. We check it against the people you add.">
+            <Field id="memberCount" label="How many people are in your family?" error={errors.memberCount} hint="Count everyone, including yourself and anyone studying or working away from home.">
+              <SelectBox
+                id="memberCount"
+                name="memberCount"
+                aria-invalid={Boolean(errors.memberCount)}
+                value={familyDetails.memberCount}
+                onChange={(e) => setFamilyField('memberCount', e.target.value)}
+                className={`${fieldCls} sm:max-w-[12rem]${errors.memberCount ? errorCls : ''}`}
+              >
+                <option value="">Choose</option>
+                {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+              </SelectBox>
+            </Field>
+          </FormSection>
+        )}
 
         <FormSection title="Basic details">
           <Field id="relation" label="Relation to you">
@@ -596,12 +615,6 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
             </Field>
             <Field id="businessAddress" label="Business address" optional wide>
               <input id="businessAddress" type="text" name="businessAddress" maxLength={300} value={familyDetails.businessAddress} onChange={(e) => setFamilyField('businessAddress', e.target.value)} className={fieldCls} />
-            </Field>
-            <Field id="memberCount" label="How many people are in your family?" error={errors.memberCount} hint="Count everyone, including anyone studying or working away from home.">
-              <SelectBox id="memberCount" name="memberCount" aria-invalid={Boolean(errors.memberCount)} value={familyDetails.memberCount} onChange={(e) => setFamilyField('memberCount', e.target.value)} className={`${fieldCls}${errors.memberCount ? errorCls : ''}`}>
-                <option value="">Choose one</option>
-                {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
-              </SelectBox>
             </Field>
           </FormSection>
         )}

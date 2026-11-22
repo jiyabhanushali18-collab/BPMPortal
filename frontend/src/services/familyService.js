@@ -68,11 +68,6 @@ export async function deleteFamilyMember(familyMemberId) {
   return data;
 }
 
-// How many people are in the family, including anyone studying or working away (spec R55a)
-export async function saveMemberCount(memberCount) {
-  return apiRequest('/api/family/member-count', { method: 'PUT', body: JSON.stringify({ memberCount }) });
-}
-
 // Everything the portal holds about the family, as one file (spec P10)
 export async function fetchMyData() {
   const data = await apiRequest('/api/family/my-data');
@@ -87,4 +82,16 @@ export async function fetchPrivacyRequests() {
 
 export async function sendPrivacyRequest(body) {
   return apiRequest('/api/family/requests', { method: 'POST', body: JSON.stringify(body) });
+}
+
+// Which office reply this person last saw, on this device only. It only decides whether to show a
+// small "new reply" dot in the top bar; nothing depends on it, so a missing value is fine.
+const repliesSeenKey = (memberId) => `privacy-replies-seen:${memberId}`;
+export const newestReplyAt = (requests) =>
+  (requests || []).filter((r) => r.Reply && r.DecidedAt).map((r) => String(r.DecidedAt)).sort().pop() || '';
+export function lastSeenReplyAt(memberId) {
+  try { return localStorage.getItem(repliesSeenKey(memberId)) || ''; } catch { return ''; }
+}
+export function markRepliesSeen(memberId, at) {
+  try { if (memberId && at) localStorage.setItem(repliesSeenKey(memberId), at); } catch { /* not available, ignore */ }
 }

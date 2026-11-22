@@ -15,7 +15,7 @@ import { AuthLayout } from './components/layout/AuthLayout';
 import { Navbar } from './components/layout/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { PortalLandingPage } from './pages/PortalLandingPage';
-import { FamilyHubPage } from './pages/FamilyHubPage';
+import { FamilyHubPage, PrivacyPage } from './pages/FamilyHubPage';
 import { ApplicationsHubPage } from './pages/ApplicationsHubPage';
 import { ApplyPage } from './pages/ApplyPage';
 import { ApplicationPage } from './pages/ApplicationPage';
@@ -266,7 +266,8 @@ export default function App() {
   }
 
   // Until the household is accepted, only the Family Hub (and the screens that build the household) are open
-  const closed = !waitingToKnow && !accepted && tabOfPath(location.pathname) !== 'family';
+  // "Your data" stays open too: privacy rights do not wait for the family to be accepted
+  const closed = !waitingToKnow && !accepted && !['family', 'privacy'].includes(tabOfPath(location.pathname));
   const onlyStaff = (allowed, element) => (allowed ? element : <Navigate to="/" replace />);
 
   return (
@@ -318,6 +319,8 @@ export default function App() {
                 />
               }
             />
+            <Route path="/privacy" element={<PrivacyPage />} />
+
             <Route path="/applications/new" element={<ApplyRoute ctx={ctx} />} />
             <Route path="/applications/:appId" element={<ApplicationRoute ctx={ctx} />} />
             <Route path="/applications/:appId/edit" element={<EditApplicationRoute ctx={ctx} />} />
