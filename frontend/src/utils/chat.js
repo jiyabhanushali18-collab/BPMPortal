@@ -25,6 +25,18 @@ export function followsOn(prev, cur) {
     && formatDate(prev.at) === formatDate(cur.at);
 }
 
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The colleagues a message mentions. Names are tried longest first and must end where the word ends,
+// so "@Ravi Kumar" mentions Ravi Kumar only, not also a colleague called "Ravi".
+export function mentionedIn(text, team) {
+  if (team.length === 0) return [];
+  const names = [...new Set(team.map((t) => t.Name))].sort((a, b) => b.length - a.length).map(escapeRegex);
+  const re = new RegExp(`@(${names.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
+  const found = new Set([...text.matchAll(re)].map((x) => x[1]));
+  return team.filter((t) => found.has(t.Name));
+}
+
 // Enter sends on a computer and Shift+Enter makes a new line. Ctrl or Cmd+Enter sends everywhere.
 // A phone keeps Enter for a new line, because it has no Shift key to fall back on.
 export function wantsToSend(e) {

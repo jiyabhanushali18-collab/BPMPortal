@@ -103,6 +103,20 @@ function viewFor(role, app) {
       otherScholarship: answers.otherScholarship,
       parentContrib: answers.parentContrib,
       hostelMonths: answers.studyingRemote ? answers.hostelMonths : 0,
+      tuitionFees: answers.tuitionFees || 0,
+    },
+    // The other answers from the original form (spec §5.3). The income, the parents' occupations and the student's
+    // mobile number are never sent to staff.
+    About: {
+      board: answers.board || '',
+      streamDetail: answers.streamDetail || '',
+      courseYears: answers.courseYears || 0,
+      resultStatus: answers.resultStatus || '',
+      achievements: answers.achievements || '',
+      reason: answers.reason || '',
+      dependents: answers.dependents || 0,
+      siblingsInCollege: answers.siblingsInCollege || 0,
+      bpmYears: answers.bpmYears || 0,
     },
   };
 }

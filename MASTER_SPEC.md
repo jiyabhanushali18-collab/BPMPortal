@@ -101,7 +101,7 @@ Bharapar SETU is an online office for the Mandal's family welfare work. Families
 ### 2.2 Trustee / Treasurer [CONFIRMED]
 The Trustee and the Treasurer are **the same person**, so they are **one role: Trustee / Treasurer**.
 - In this document, "trustee" means this role at the **approval** stage, and "treasurer" means this role at the **payment** stage.
-- If more than one person holds the role, any of them may act. The audit log records who did.
+- If more than one person holds the role, one of them takes each application and only that person acts on it (§7.1.2). The audit log records who did.
 - Because one role both approves large amounts and releases payment, there is no built-in second person between those two steps. The checks that remain are the committee's earlier decision, the audit log (§13.3), and the conflict-of-interest rule (R25). If the Mandal wants more, it could require a second trustee for very large amounts (§8).
 
 ### 2.3 How roles are granted [PROPOSED]
@@ -116,9 +116,9 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 ## 3. Accounts and sign-in
 
 - **A1 [CONFIRMED]** Sign-in is with a Google account.
-- **A2 [CONFIRMED]** "Remember me" keeps the user signed in on that device. Otherwise the session ends when the browser closes.
+- **A2 [CONFIRMED by the owner, 22 Nov 2026]** There is no "Remember me". Everyone is signed out after 30 minutes without use (A4), on every device.
 - **A3 [PROPOSED]** On first sign-in, a new user either creates a new household or joins an existing one (§4.1).
-- **A4 [PROPOSED]** Sessions expire after a fixed period of inactivity (suggested: 7 days with "remember me", otherwise at browser close).
+- **A4 [CONFIRMED]** A user who has not used the portal for 30 minutes is signed out. Coming back to an old tab after that also asks them to sign in again, with a short note saying why. The server enforces it too [CONFIRMED by the owner, 22 Nov 2026]: a sign-in pass lasts 32 minutes and is renewed only while the person is using the portal, so a copied or forgotten pass stops working about 30 minutes after the last use.
 - **A5 [PROPOSED]** Account recovery is handled by Google. The portal stores no passwords.
 - **A6 [CONFIRMED]** Sign-in by mobile number with OTP is a **next-phase** feature. Not built now.
 - **A7 [PROPOSED]** A user can sign out from every page.
@@ -159,8 +159,9 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 
 | Field | Required | Notes |
 |---|---|---|
-| Full name (first, middle, surname) | **All three required** [CONFIRMED by the owner] | The middle name is usually the father's name. The server stores one full name, so the three parts are checked on the form |
-| Relation | Yes | From a fixed list, recorded **once, relative to the person who created the household**, and never recomputed [CONFIRMED]. The family head label is shown separately (§4.4) |
+| Full name (first, middle, surname) | **All three required** [CONFIRMED by the owner] | The middle name is usually the father's name. The server stores one full name, so the three parts are checked on the form. The surname is chosen from a list (Mange, Bhadra, Mav, Gajra, Hurbada, Dama, Kataria) or typed in with "Other" [CONFIRMED, from the original form] |
+| Relation | Yes | From a fixed list, recorded **once, relative to the person who created the household**, and never recomputed [CONFIRMED]. The family head label is shown separately (§4.4). The list also has the relations of the original form: in-laws (father, mother, son, brother, sister), half-brother, half-sister, uncle, aunt, nephew, niece, cousin and guardian [CONFIRMED] |
+| Email address | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED by the owner, 22 Nov 2026] | Checked to look like an email address. Family members may share one. A family cannot be sent to the office while an adult has none |
 | Gender | Yes | Male / Female / Other |
 | Date of birth | **Required for adults** (needed to decide the family head, §4.4) and required to apply [PROPOSED] | |
 | Blood group | Optional | Default "Not known". **Never pre-filled** [CONFIRMED] |
@@ -169,11 +170,15 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 | School or college | Required, **only for a Student** | Not shown, and not saved, for anyone else |
 | Studying now | Required, **only for a Student** | The class or course, for example "Class 11 Science" or "B.Tech 2nd year". The application form asks for the current class again, because it changes every year |
 | Yearly income | Required, **only for someone who earns** | Salaried job, Business, Farming, Daily wage or labour, or Retired (pension). Not asked for a Student, Homemaker or Not working, so the household total counts earners only. Sensitive (see §13) |
-| Married | Asked for adults only | Yes or No |
-| Medical insurance | Yes or No | If Yes, the insurance company or scheme is required. It is not asked, and not saved, when the answer is No |
+| Marital status | Asked for adults only | Unmarried, Married, Divorced or Widowed [CONFIRMED, from the original form] |
+| Medical insurance | Yes or No | If Yes, the type (Ayushman Bharat, other government scheme, or private policy) and the insurance company or scheme are required, and the amount covered is optional [CONFIRMED, from the original form]. None of it is asked, or saved, when the answer is No |
+| Student details | Optional, **only for a Student** [CONFIRMED, from the original form] | Education board, current class or year, stream, last result % (0 to 100), and whether they stay in a hostel away from home |
+| Interests | Optional, for everyone [CONFIRMED, from the original form] | Hobby or interest, what they want to become, and suggestions for Bharapar |
 | Mobile number | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED] | 10 digits. A child's contact is the household's number. If an adult has no phone, they can use **another family member's number** from a pick-list (R56). The same number inside one household is fine; the same number in two households is flagged to the Verifier |
 
-**Home address [CONFIRMED]:** the household's address is entered once, by the person marked Self, together with their own details; that person can change it later by editing themselves. For everyone else the form asks **"Does this person live at the same address?"**, already answered Yes and showing the household's address. If the answer is No, the family gives that person's own address (for example a student away at a hostel). Required parts, for either: house or flat number, street, area, landmark and a 6-digit PIN code.
+**Home address [CONFIRMED]:** the household's address is entered once, by the person marked Self, together with their own details; that person can change it later by editing themselves. For everyone else the form asks **"Does this person live at the same address?"**, already answered Yes and showing the household's address. If the answer is No, the family gives that person's own address (for example a student away at a hostel). Required parts, for either: house or flat number, street, area, landmark, city or village, state (from a list) and a 6-digit PIN code. City and state came back from the original form [CONFIRMED]; an address saved before them is asked again, once, the next time it is edited.
+
+**Temporary address [CONFIRMED]:** any person, including the person marked Self, can also have one optional **temporary address** (where they are staying or can be reached for some time, besides the home address). Everyday words are used on purpose, because many users know little English. The form asks **"Does this person also have a temporary address?"**, already answered No. If Yes, the same parts are required. It never replaces the home address and is not a reason to answer No to "same address". The Verifier sees it on the "New families" card beside that person; nobody else outside the office does.
 
 **Not collected [CONFIRMED]:** Aadhaar number (the Verifier sees the uploaded document instead), ration card colour, Mandal member-since year or status (on hold, R15), business address, "lives in the village", dashboard language, and any life-insurance amount.
 
@@ -207,7 +212,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
   - *Not decided yet:* how to find people a family forgot to list, and warnings for a mobile number or a name and date of birth that appears in two households.
 - **R56 [CONFIRMED] Who is the contact, and how a household is verified.**
   - The **contact** for a household is the person marked "You" (who registered). Notices about an application go to the person who sent it in.
-  - A **Verifier** verifies a new household by **phoning** that number and confirming who they are and that everyone in the home is listed. The Verifier sees the adults' mobile numbers and the home address on the "New households" card; nobody else outside the office sees them.
+  - A **Verifier** verifies a new household by **phoning** that number and confirming who they are and that everyone in the home is listed. The Verifier sees the adults' mobile numbers (tap to call), the home address, and how many people the family said live in the home next to how many are listed, on the "New families" review; nobody else outside the office sees them. Things worth a second look (an incomplete address, a missing number, a number another family also uses, a different count) are listed at the top. The Verifier accepts the family or sends it back with a reason, and the next family opens straight away [CONFIRMED by the owner, 22 Nov 2026].
   - If the contact does not answer, the Verifier tries another adult listed. If nobody answers the household stays waiting; it is never rejected automatically. The Verifier may choose "Not accepted" with a reason such as "We could not reach you", and the family fixes the number and sends it again. A family may also visit the office.
   - A phone call proves the number works and the person answers, not that they belong to the village; the Verifier uses local knowledge.
 - **R16 [PROPOSED]** Because anyone can edit, **every household change is recorded** (who, what, when) and shown to the household under "Recent changes" (§13.3).
@@ -259,9 +264,11 @@ Once a household is verified, it stays verified. Only a **new** student or a **c
 
 ### 5.3 Applying (guided form) [PROPOSED]
 1. Choose the student from the household.
-2. Course details: education level, stream, standard or year, institution, course name, last result %, ATKT (yes/no).
-3. Expenses: total expenses, parent's own contribution, other scholarships received, hostel (months, and whether the student studies away from home).
-4. Family income: father, mother and other monthly income; metro city (yes/no); owns property (yes/no).
+2. Course details: education level, stream, standard or year, institution, course name, education board, how many years the course lasts (not for school), last result %, ATKT (yes/no), and special achievements or awards (optional).
+3. Expenses: total expenses, the tuition fees part of it (optional), parent's own contribution, other scholarships received, hostel (months, and whether the student studies away from home). For a scholarship: "How will this scholarship help?" (required).
+4. Family income: father, mother and other monthly income, and the father's and mother's occupation; metro city (yes/no); owns property (yes/no). For a loan: number of dependents and brothers or sisters also in college (optional).
+
+The extra questions in steps 2 to 4 came back from the original form [CONFIRMED by the owner, 22 Nov 2026]. They are saved with the application. Like the income, the parents' occupations are never shown to staff. The committee, Trustee and Administrator see the other new answers on the review screen (board, stream, course length, result status, tuition fees, achievements, the reason, dependents, siblings, and membership years marked as not checked); the student's mobile number is not shown to staff either. The Verifier sees none of them [CONFIRMED by the owner, 22 Nov 2026].
 5. **Instant eligibility result:** eligible or not, maximum amount, the rules applied, warnings, and the document checklist (§9).
 6. Upload the documents.
 7. Review and submit. An acknowledgement with a reference number is issued.
@@ -359,6 +366,15 @@ The table below is a **starting suggestion** for the Mandal to adjust:
 | Committee | Student, course, institution, last result %, amount requested, eligibility result (limit, special case yes/no), verifier's note | Marksheets, fee documents, income certificate | Aadhaar numbers, bank details, blood group, medical insurance |
 | Trustee / Treasurer | **At approval:** student, category, amount requested and recommended, committee note, exception flag, budget remaining. **At payment:** payee name, approved amount, payment method, bank details, reference | The full application, read-only | At the payment stage: income, marks, notes, household details |
 
+### 7.1.2 Who works on an application [CONFIRMED by the owner, 15 Nov 2026]
+Staff are busy volunteers, and two people must never work on the same application at the same time. So each application is **held by one person at a time** at its stage.
+- **R68 [CONFIRMED]** **Take it, then it's yours.** A staff member of the stage's role takes an application from the shared list ("Take this one", or "Take the next one", which gives the oldest one nobody holds). Only the holder can check its documents, decide, or record a payment. Everyone else on the staff can still read it and write in its staff discussion (R57), which is how a second opinion is asked for. The holder keeps the application.
+- **R69 [CONFIRMED]** **Nobody takes an application from someone else.** It leaves its holder only when: (a) the holder hands it back to the shared list, or passes it to a named colleague of the same role; (b) it goes back to the list on its own after a number of quiet days, and the holder gets an email the day before; or (c) the Administrator reassigns it, for example when someone is away, with a written reason.
+- **R70 [CONFIRMED]** When an application moves to another stage, is sent back to the family, or is closed, nobody holds it any more. If the next stage is for the same role (Trustee approval, then payment), the same person keeps it.
+- **R71 [CONFIRMED]** The server enforces all of this. Staff never take or receive an application from their own household (R25). Every take, hand-back, pass, automatic release and reassignment is recorded in the audit log.
+- **R72 [PROPOSED, a setting]** **Quiet days before release:** 3. **Most one person may hold at once:** 5. Both are settings the Administrator can change (Q27, Q28). Working on an application (checking a document, deciding, recording a payment, or writing in its discussion) resets the quiet days. The Administrator may reassign past the limit.
+- **Still to decide [UNDECIDED]:** whether the Committee decides as one member or needs more than one to agree (Q29). Until then, one Committee member decides, as today.
+
 ### 7.2 Actions per stage [PROPOSED]
 
 | Stage | Actions |
@@ -382,7 +398,7 @@ A place where all staff (Verifier, Committee, Trustee and Administrator) talk to
 - **R62 [CONFIRMED]** There is one **Team** chat for all staff, in its own **Team** tab. It has a list of the team: name, role and designation (set by an Administrator). The list never shows personal phone, email, address or photo. Families never see the chat or the list.
 - **R63 [CONFIRMED]** A message can **mention** colleagues (`@Name`). A mentioned person sees a highlighted message and a badge on the Team tab. Only staff can be mentioned.
 - **R64 [CONFIRMED]** A message can point to an application (`#APP-26-0008`). Only the applicant's name and the stage are shown, and only to a staff member who may open that application (never their own household's). Opening it follows the normal rules. Do not paste family details into the chat.
-- **R65 [PROPOSED]** All staff including the Administrator can write. There are no private one-to-one messages yet, so everything stays on the record. Messages are plain text up to 1,000 characters, no attachments, cannot be edited or deleted, and are kept. The same income warning as R60 is shown. Posting is recorded in the audit log without the text. Mandal to confirm, especially private messages and how long messages are kept.
+- **R65 [PROPOSED]** All staff including the Administrator can write. **No private one-to-one messages for now** (owner decided, 15 Nov 2026), so everything stays on the record. Messages are plain text up to 1,000 characters, no attachments, cannot be edited or deleted, and are kept. The same income warning as R60 is shown. Posting is recorded in the audit log without the text. Mandal to confirm, especially private messages and how long messages are kept.
 
 - **R66 [PROPOSED]** **Reporting a message.** Any staff member can report a message written by someone else because it contains private details. Only an Administrator sees how many reports a message has, and can **hide** it. A hidden message shows "Removed by an administrator because it contained private details" and its text is no longer sent to anyone. The original is kept for the record, not shown. Reporting and hiding are recorded in the audit log without the text. This is the only exception to R65 (messages cannot be deleted). Mandal to confirm.
 - **R67 [PROPOSED]** **Alerts for a mention.** A staff member who is mentioned in the Team chat gets an email saying who mentioned them and that they should open the Team tab. The email never contains the message. At most one such email is sent to a person every 15 minutes. If their account has no email, or email is not set up, only the badge is shown. Phone (push) alerts are not built; they come with the notification phase (§12).
@@ -478,7 +494,10 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 | PG / Professional | Student Aadhaar, parents' Aadhaar, last marksheet, admission letter, fee structure letter, income certificate, post-dated cheques (all instalments), membership certificate, 4 passport photos |
 | Any loan | Applicant's and parents' Aadhaar, income certificate, IT returns / Form 16, 3 months' salary slips, admission letter, fee structure, post-dated cheques, 6-month bank statement, membership certificate |
 
+From the original form [CONFIRMED]: **bank account details** (student or parent) are also needed for Std 1–8, Std 9–12 and PG, which have no bank statement on the list; and a **hostel receipt** is needed whenever the hostel allowance applies.
+
 - **R42 [CONFIRMED]** Documents are part of the application: one guided flow (details, money, documents, review, submit). Every document on the list must be added before the application is sent, or marked "I'll hand this in at the office". The application and its documents are sent together and are then **locked** (R5). Items that are always handed over physically (post-dated cheques, passport photos) are listed as "Hand this in at the office" and are not uploaded.
+- **R42a [CONFIRMED by the owner, 22 Nov 2026]** Each Aadhaar card on the list says that a masked Aadhaar card (only the last 4 digits shown) is fine.
 - **R43 [PROPOSED]** Accepted file types are PDF, JPG and PNG, up to 5 MB each, and up to 5 files for each document. The type is checked from the file itself, not its name. Phone photos are made smaller automatically before upload. Documents are private: only the family and staff in other households can open them.
 - DigiLocker sharing is a **next-phase** feature (§1.5). First release is upload only.
 
@@ -576,7 +595,24 @@ Staff never act on their own household (R25).
 - **P5** A user's identity always comes from their signed-in session, never from an ID sent by the browser.
 - **P6** Data retention: [UNDECIDED] (how long applications, documents and closed loans are kept).
 - **P7** Regular automatic backups. [PROPOSED: daily]
-- **P8** Dangerous admin operations (bulk delete, purge) do not exist in the live portal.
+- **P8** Dangerous admin operations (bulk delete, purge) do not exist in the live portal. The one exception is erasing a single family at its own request (P12), decided by an Administrator and recorded.
+- **P9 [CONFIRMED by the owner, 22 Nov 2026]** The portal never asks for, or stores, an Aadhaar number or the name as on the Aadhaar card: not on the family form and not on the application. Families upload the Aadhaar card as a document, and the Verifier checks it.
+
+### 13.4 Family data rights [CONFIRMED by the owner, 22 Nov 2026; DPDP Act sections 8(9), 8(10), 11 to 13, Rule 9]
+These follow the legal checklist the owner shared. A lawyer still has to confirm what applies to the Mandal.
+- **P10 Your data.** On the Family Hub, anyone in the family can download everything the portal holds about the family (people, home address and family details, applications with their answers, the list of documents, payments, and its own requests) as one file. The page also says who the data is shared with: the Mandal's staff by role, and the services that host the portal.
+- **P11 Requests.** Anyone in the family can send the office a request: **correct something** (for a locked application, naming it), **delete our data** (this also withdraws consent), or **a complaint** about how the data is used. Each request has a status (Open, Done, Not done) and a written reply. A request is never edited or removed.
+- **P12 Deleting a family's data.** An Administrator decides; the reply is required when it is not done. It cannot be done while an application is still going (sent, in review, returned or approved), or when a loan has been paid out. When done, the portal removes the people, the home address and family details, the sign-in accounts, every uploaded document, and every application that was not paid. Paid applications and their payments are kept as financial records, with their answers and documents removed. Whether those records may be kept, and for how long, is for a lawyer to confirm (Q-P1).
+- **P13 Privacy contact.** An Administrator sets the name and the phone or email of the person who answers privacy questions. Families see it with their data and requests. Until it is set, families are told to contact the Mandal office.
+- **P14** An Administrator never decides a request from their own family.
+
+### 13.5 Security additions [CONFIRMED by the owner, 22 Nov 2026; DPDP section 8(5), Rule 6(1)(b) to (e)]
+- **P15 Staff viewing is recorded.** Besides documents (P4), the activity log records each time staff open an application and each time they open the list of new families. A record holds who, when, the role and which application or list; never the personal data itself.
+- **P16 Activity log screen.** An Administrator can read the activity log, newest first, filtered by action. Nothing deletes it; entries are kept for at least one year (Rule 6(1)(e)).
+- **P17 Sign out everywhere.** Anyone can end every sign-in on every device. An Administrator can do the same for any account. Older sign-ins stop working straight away.
+- **P18 Who may open documents.** An Administrator chooses which staff roles may open uploaded documents. The starting value is every staff role, as before; the Mandal still has to decide the real rule (§7.1.1).
+- **P19** The website sends a full Content-Security-Policy, listing only the outside services it uses (Google sign-in and Google Fonts).
+- **P20** Backups and a restore test are set up on the hosting service (see `docs/PRODUCTION_ARCHITECTURE_AND_COSTS.md`); this is not done in code.
 
 ### 13.3 Audit log [PROPOSED]
 **What it is:** an append-only record that nobody can edit or delete. It is kept behind the scenes and shown in several places, each showing only what that audience needs.
@@ -758,6 +794,9 @@ These block any use with real families' data:
 | Q24 | How are relations recorded when the family head can change? | §4.2 | **Resolved**: recorded once, relative to the person who created the household, and never recomputed. The head label is shown separately |
 | Q25 | What are the details of the remaining stages (§6.3)? | §6.3 | To confirm later |
 | Q26 | Is the household verification approach (§4.5) acceptable to the office? | §4.5 | Open |
+| Q27 | How many quiet days before a held application goes back to the shared list? | R72 | Open (setting, starts at 3) |
+| Q28 | How many applications may one person hold at once? | R72 | Open (setting, starts at 5) |
+| Q29 | Does the Committee decide as one member, or must more than one agree? | §7.1.2 | Open (one member decides for now) |
 
 ---
 
@@ -766,7 +805,7 @@ These block any use with real families' data:
 | Term | Meaning |
 |---|---|
 | Mandal | Shree Bharapar Pragati Mandal, the trust running the portal |
-| Household / family | A family registered under one family ID |
+| Household / family | A family registered under one family ID. **[CONFIRMED]** On screen it is always called "family", never "household". |
 | Family head | The oldest member of the household (a label, not a role; §4.4) |
 | Student | A household member currently at school or college (R10) |
 | Applicant | The signed-in person who submits an application |
@@ -783,6 +822,10 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**v0.4.1** (2026-11-15):
+- Owner decided: no private one-to-one messages in the Team chat for now (R65).
+- Owner decided: one person holds each application at a time; no staff takeovers (§7.1.2, R68–R72). §2.2 updated to match. Open questions Q27–Q29 added.
 
 **v0.4** (2026-10-30):
 - Added the staff Team chat with mentions, a team list and case links (§7.2.2, R62–R65).

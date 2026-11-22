@@ -43,8 +43,23 @@ const MemberSchema = new mongoose.Schema({
   // Test accounts made by `npm run seed:demo`. Only these can be used with the test sign-in (see routes/auth.js).
   IsDemo: { type: Boolean, default: false },
   DemoNote: { type: String, default: '' },
+  // Goes up by one on "sign out everywhere"; a sign-in made before that no longer works (spec P17)
+  TokenVersion: { type: Number, default: 0 },
   CreatedAt: { type: Date, default: Date.now }
 });
+
+// The parts of an address (spec §4.2). Used for the household's home address and a person's own or temporary one.
+function AddressShape() {
+  return {
+    House: { type: String, default: '' },
+    Street: { type: String, default: '' },
+    Area: { type: String, default: '' },
+    Landmark: { type: String, default: '' },
+    City: { type: String, default: '' },
+    State: { type: String, default: '' },
+    Pincode: { type: String, default: '' },
+  };
+}
 
 // ── Family Member Schema ───────────────────────────────────────
 const FamilyMemberSchema = new mongoose.Schema({
@@ -59,24 +74,38 @@ const FamilyMemberSchema = new mongoose.Schema({
   EducationLevel: { type: String, default: '' },
   Education: { type: String, default: '' },
   SchoolCollege: { type: String, default: '' },
-  IsMarried: { type: Boolean, default: false },
+  IsMarried: { type: Boolean, default: false }, // kept in step with MaritalStatus for older screens
+  MaritalStatus: { type: String, default: '' }, // adults only: Unmarried, Married, Divorced or Widowed
+  Email: { type: String, default: '', trim: true, lowercase: true }, // adults only, optional
+  LifeStatus: { type: String, default: '' }, // Dependent, Earning, Studying or Retired
+  LifeInsuranceAmount: { type: Number, default: 0 },
+  ResultStatus: { type: String, default: '' }, // a student: result known, awaited, or first year
   UID: { type: String, default: '' },
   MedInsurance: { type: Boolean, default: false },
+  MedInsuranceType: { type: String, default: '' }, // Ayushman Bharat, other government scheme or private policy
   MedInsuranceDetails: { type: String, default: '' },
+  MedInsuranceAmount: { type: Number, default: 0 }, // amount covered, optional
   Occupation: { type: String, default: '' },
   AnnualIncome: { type: Number, default: 0 },
+  // A student only, all optional (spec §4.2)
+  Board: { type: String, default: '' },
+  CurrentClass: { type: String, default: '' },
+  Stream: { type: String, default: '' },
+  LastResultPct: { type: Number, default: null },
+  InHostel: { type: Boolean, default: false },
+  // Anyone, all optional
+  Hobby: { type: String, default: '' },
+  Ambition: { type: String, default: '' },
+  Suggestions: { type: String, default: '' },
   // Asked for everyone 18 and over; children use the household's number (spec §4.2)
   Mobile: { type: String, default: '', trim: true },
   MobileShared: { type: Boolean, default: false }, // the number is another family member's
   // Lives at the household's address, unless the family says otherwise and gives their own
   SameAddress: { type: Boolean, default: true },
-  Address: {
-    House: { type: String, default: '' },
-    Street: { type: String, default: '' },
-    Area: { type: String, default: '' },
-    Landmark: { type: String, default: '' },
-    Pincode: { type: String, default: '' },
-  },
+  Address: AddressShape(),
+  // An optional temporary address, in addition to the home address (spec §4.2)
+  HasTempAddress: { type: Boolean, default: false },
+  TempAddress: AddressShape(),
   CreatedAt: { type: Date, default: Date.now }
 });
 
@@ -106,8 +135,16 @@ const ApplicationSchema = new mongoose.Schema({
   // Who did what to the application, and when: submitted, sent back, approved and so on
   History: { type: [mongoose.Schema.Types.Mixed], default: [] },
   SubmittedDate: { type: Date, default: Date.now },
-  UpdatedAt: { type: Date, default: Date.now }
-});
+  UpdatedAt: { type: Date, default: Date.now },
+  // The one staff member working on it at its current stage (spec §7.1.2). Empty while it is on the shared list.
+  HeldBy: { type: Number, default: null, index: true }, // MemberID
+  HeldByName: { type: String, default: '' },
+  HeldSince: { type: Date, default: null },
+  HeldActiveAt: { type: Date, default: null }, // last time the holder worked on it; it goes back to the list after the quiet days
+  ReleaseWarnedAt: { type: Date, default: null }, // when the holder was emailed that it goes back tomorrow
+// Two people saving the same application at once: the second save is refused instead of overwriting the first
+// (for example a payment recorded twice, or two staff deciding at the same moment)
+}, { optimisticConcurrency: true });
 
 // ── Workflow Step Schema ───────────────────────────────────────
 const WorkflowStepSchema = new mongoose.Schema({
@@ -196,6 +233,25 @@ const TeamMessageSchema = new mongoose.Schema({
   At: { type: Date, default: Date.now, index: true },
 });
 
+// ── Family requests about their data (spec P11) ────────────────
+// Correct something, delete our data (which also withdraws consent), or a complaint. Never edited or removed by anyone;
+// only the decision (status, reply, who and when) is added.
+const PrivacyRequestSchema = new mongoose.Schema({
+  RequestID: { type: Number, unique: true },
+  FamilyID: { type: String, required: true, index: true },
+  ByMemberID: { type: Number, required: true },
+  ByName: { type: String, default: '' },
+  Kind: { type: String, required: true, enum: ['correction', 'erasure', 'complaint'] },
+  AppID: { type: Number, default: null }, // for a correction: which of the family's applications
+  Text: { type: String, required: true },
+  Status: { type: String, default: 'Open', enum: ['Open', 'Done', 'Not done'] },
+  Reply: { type: String, default: '' },
+  DecidedBy: { type: Number },
+  DecidedByName: { type: String, default: '' },
+  DecidedAt: { type: Date },
+  At: { type: Date, default: Date.now },
+});
+
 // ── Settings and audit log ─────────────────────────────────────
 // Settings the Administrator can change, for example the approval threshold
 const SettingSchema = new mongoose.Schema({
@@ -223,13 +279,12 @@ const HouseholdSchema = new mongoose.Schema({
   // Draft: only the home address is saved so far; the family has not registered yet
   Status: { type: String, default: 'Draft', enum: ['Draft', 'Pending', 'Accepted', 'Not accepted'] },
   // One home address for the whole household (spec §4.2)
-  Address: {
-    House: { type: String, default: '' },
-    Street: { type: String, default: '' },
-    Area: { type: String, default: '' },
-    Landmark: { type: String, default: '' },
-    Pincode: { type: String, default: '' },
-  },
+  Address: AddressShape(),
+  // From the original form: given with the home address by the person marked Self
+  BusinessType: { type: String, default: '' },
+  BusinessAddress: { type: String, default: '' },
+  RationCard: { type: String, default: '' }, // the colour of the ration card
+  MemberCount: { type: Number, default: 0 }, // how many people the family says it has
   Reason: { type: String, default: '' }, // shown to the family when not accepted
   DecidedBy: { type: Number },
   DecidedByName: { type: String, default: '' },
@@ -245,6 +300,7 @@ const WorkflowStep = mongoose.model('WorkflowStep', WorkflowStepSchema);
 const ApplicationDocument = mongoose.model('ApplicationDocument', ApplicationDocumentSchema);
 const Setting = mongoose.model('Setting', SettingSchema);
 const AuditLog = mongoose.model('AuditLog', AuditLogSchema);
+const PrivacyRequest = mongoose.model('PrivacyRequest', PrivacyRequestSchema);
 const StaffNote = mongoose.model('StaffNote', StaffNoteSchema);
 const NoteRead = mongoose.model('NoteRead', NoteReadSchema);
 const TeamMessage = mongoose.model('TeamMessage', TeamMessageSchema);
@@ -262,5 +318,6 @@ module.exports = {
   ApplicationDocument,
   Setting,
   AuditLog,
+  PrivacyRequest,
   getNextSequence
 };

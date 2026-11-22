@@ -1,6 +1,19 @@
 // routes/eligibility.js — FIXED: Correct Bharapar Policy 2023-24 calculations
 const express = require('express');
 const router  = express.Router();
+const { serverError } = require('../serverError');
+// The same occupations and boards as the family form (routes/family.js)
+const OCCUPATIONS = [
+  'Student', 'Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Homemaker', 'Retired', 'Not working',
+  // the rest of the original form's list
+  'Retail shop or kirana', 'Wholesale trading', 'IT or software', 'Doctor', 'Engineer', 'Chartered accountant or finance',
+  'Lawyer', 'Teacher or professor', 'Hotel, restaurant or catering', 'Government service', 'Self-employed', 'Construction work',
+  'Driver or transport', 'Artisan or craftsman', 'Police, military or security', 'Priest or religious work', 'Other',
+];
+const BOARDS = [
+  'SSC / HSC (Maharashtra State Board)', 'GSEB (Gujarat State Board)', 'CBSE', 'ICSE / ISC', 'IB', 'NIOS',
+  'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university', 'Other',
+];
 
 const POLICY = {
   std1to8:   { maxGrant: 20000 },
@@ -21,10 +34,10 @@ const POLICY = {
   loanRepayYears: 3,
   bpmMembershipMinYears: 2,      // Rule 1
   docs: {
-    std1to8:   ['Aadhaar Card (Student)','School Fees Receipt','Bus/Uniform Proof','Income Certificate','BPM Membership Certificate'],
-    std9to12:  ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','School Fees Receipt','Tuition Receipt','Income Certificate','BPM Membership Certificate','Passport Photos x4'],
+    std1to8:   ['Aadhaar Card (Student)','School Fees Receipt','Bus/Uniform Proof','Income Certificate','Bank Account Details (Student / Parent)','BPM Membership Certificate'],
+    std9to12:  ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','School Fees Receipt','Tuition Receipt','Income Certificate','Bank Account Details (Student / Parent)','BPM Membership Certificate','Passport Photos x4'],
     graduation:['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','College Admission Letter','Fee Structure Letter','Income Certificate','Bank Statement (6 months)','Community Certificate','BPM Membership Certificate','Passport Photos x4','Parent Contribution Declaration'],
-    pg:        ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last Marksheet','College Admission Letter','Fee Structure Letter','Income Certificate','Post-dated Cheques (all EMIs)','BPM Membership Certificate','Passport Photos x4'],
+    pg:        ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last Marksheet','College Admission Letter','Fee Structure Letter','Income Certificate','Bank Account Details (Student / Parent)','Post-dated Cheques (all EMIs)','BPM Membership Certificate','Passport Photos x4'],
     loan:      ['Aadhaar Card (Applicant)','Aadhaar Card (Father & Mother)','Income Certificate','IT Returns / Form 16','Salary Slips (3 months)','Admission Letter','Fee Structure','Post-dated Cheques','Bank Statement (6 months)','BPM Membership Certificate'],
   }
 };
@@ -32,11 +45,31 @@ const POLICY = {
 // Some documents are handed to the office in person rather than uploaded
 const isInPerson = (name) => /post-dated cheque|passport photo/i.test(name);
 
-// Keep only the answers the rules use, with safe types and sizes
+const HOSTEL_RECEIPT = 'Hostel / Accommodation Receipt';
+
+// Keep only the answers the rules use, with safe types and sizes.
+// The extra answers from the original form (spec §5.3) are kept too; the rules do not use them.
 const LEVELS = ['std1to8', 'std9to12', 'diploma', 'graduation', 'pg'];
 const num = (v, max = 1e9) => Math.min(Math.max(Number(v) || 0, 0), max);
+const words = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const oneOf = (v, list) => (list.includes(v) ? v : '');
 function cleanInput(raw = {}) {
   return {
+    board: oneOf(raw.board, BOARDS),
+    // From the original form, all optional. Mandal membership years are only recorded: Rule 1 is on hold, so nothing checks them.
+    // The Aadhaar number is never asked: families upload the Aadhaar card instead (owner, 22 Nov 2026).
+    studentMobile: /^[6-9]\d{9}$/.test(String(raw.studentMobile || '')) ? String(raw.studentMobile) : '',
+    resultStatus: oneOf(raw.resultStatus, ['known', 'awaited', 'first']),
+    streamDetail: words(raw.streamDetail, 100),
+    bpmYears: Math.round(num(raw.bpmYears, 99)),
+    courseYears: Math.round(num(raw.courseYears, 6)),
+    achievements: words(raw.achievements, 300),
+    tuitionFees: num(raw.tuitionFees),
+    reason: words(raw.reason, 1000),
+    fatherOccupation: oneOf(raw.fatherOccupation, OCCUPATIONS),
+    motherOccupation: oneOf(raw.motherOccupation, OCCUPATIONS),
+    dependents: Math.round(num(raw.dependents, 30)),
+    siblingsInCollege: Math.round(num(raw.siblingsInCollege, 20)),
     eduLevel: LEVELS.includes(raw.eduLevel) ? raw.eduLevel : '',
     stream: raw.stream === 'science' ? 'science' : 'commerce',
     currentStd: Math.round(num(raw.currentStd, 12)),
@@ -247,6 +280,9 @@ function checkPolicy(raw) {
       }
     }
 
+    // A hostel receipt is needed whenever the hostel allowance applies (spec §9.6)
+    const documents = [...(POLICY.docs[docCategory] || POLICY.docs.loan), ...(hostelAmt > 0 ? [HOSTEL_RECEIPT] : [])];
+
     const effectiveGrantFinal = specialGrant > 0 ? specialGrant : baseGrant;
     return {
       success: true,
@@ -271,8 +307,8 @@ function checkPolicy(raw) {
       hostelMonths: hostelMo,
       eduLevel, stream,
       errors, warnings, info,
-      documents: POLICY.docs[docCategory] || POLICY.docs.loan,
-      documentItems: (POLICY.docs[docCategory] || POLICY.docs.loan).map((name) => ({ name, inPerson: isInPerson(name) })),
+      documents,
+      documentItems: documents.map((name) => ({ name, inPerson: isInPerson(name) })),
       policyRules: [
         'Rule 1: Parent BPM member ≥ 2 years',
         'Rule 7A(iii): Hostel ₹1,500/month for Std 7+ remote students',
@@ -311,7 +347,7 @@ function familyPreview(result) {
 router.post('/check-policy', (req, res) => {
   try {
     res.json(familyPreview(checkPolicy(req.body || {})));
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 // Keep backward-compatible aliases

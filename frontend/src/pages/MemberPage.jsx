@@ -10,6 +10,7 @@ import { fetchMemberProfile, fetchFamilyMembers, deleteFamilyMember } from '../s
 import { statusVariant, statusLabel, formatAmount, formatDate, amountOf } from '../utils/applications';
 import { isEarner } from '../utils/education';
 import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson } from '../utils/family';
+import { addressLine } from '../utils/address';
 import { Pencil, Trash2 } from 'lucide-react';
 
 const yesNo = (v) => (v ? 'Yes' : 'No');
@@ -159,10 +160,16 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
           ['Date of birth', member.DOB ? `${formatDate(member.DOB)}${age ? ` (${age})` : ''}` : ''],
           ['Gender', member.Gender],
           ...(isAdultPerson(member.DOB, member.Relation) ? [['Mobile', member.Mobile ? `${member.Mobile}${member.MobileShared ? ' (another family member’s number)' : ''}` : '']] : []),
-          ['Address', member.SameAddress === false && member.Address ? [member.Address.House, member.Address.Street, member.Address.Area, member.Address.Landmark, member.Address.Pincode && `PIN ${member.Address.Pincode}`].filter(Boolean).join(', ') : 'Same as the family'],
+          ...(isAdultPerson(member.DOB, member.Relation) ? [['Email', member.Email]] : []),
+          ['Address', member.SameAddress === false && member.Address ? addressLine(member.Address) : 'Same as the family'],
+          ...(member.HasTempAddress && member.TempAddress ? [['Temporary address', addressLine(member.TempAddress)]] : []),
           ['Blood group', member.BloodGroup],
-          ['Married', yesNo(member.IsMarried)],
-          ['Medical insurance', member.MedInsurance ? `Yes${member.MedInsuranceDetails ? `, ${member.MedInsuranceDetails}` : ''}` : 'No'],
+          ...(isAdultPerson(member.DOB, member.Relation) ? [['Marital status', member.MaritalStatus || (member.IsMarried ? 'Married' : '')]] : []),
+          ['Status', member.LifeStatus],
+          ['Medical insurance', member.MedInsurance
+            ? ['Yes', member.MedInsuranceType, member.MedInsuranceDetails, member.MedInsuranceAmount > 0 && `covers ${formatAmount(member.MedInsuranceAmount)}`].filter(Boolean).join(', ')
+            : 'No'],
+          ['Life insurance', member.LifeInsuranceAmount > 0 ? formatAmount(member.LifeInsuranceAmount) : ''],
         ]}
       />
 
@@ -171,10 +178,29 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
         rows={[
           ['Highest education level', member.EducationLevel],
           ['Occupation', member.Occupation],
-          ...(isStudentMember(member) ? [['School or college', member.SchoolCollege], ['Studying now', member.Education]] : []),
+          ...(isStudentMember(member) ? [
+            ['School or college', member.SchoolCollege],
+            ['Studying now', member.Education],
+            ['Education board', member.Board],
+            ['Current class or year', member.CurrentClass],
+            ['Stream', member.Stream],
+            ['Last result', [member.ResultStatus, member.LastResultPct !== null && member.LastResultPct !== undefined && `${member.LastResultPct}%`].filter(Boolean).join(', ')],
+            ['Stays in a hostel', yesNo(member.InHostel)],
+          ] : []),
           ...(isEarner(member.Occupation) ? [['Yearly income', member.AnnualIncome > 0 ? formatAmount(member.AnnualIncome) : '']] : []),
         ]}
       />
+
+      {(member.Hobby || member.Ambition || member.Suggestions) && (
+        <Details
+          title="Interests"
+          rows={[
+            ['Hobby or interest', member.Hobby],
+            ['Wants to become', member.Ambition],
+            ['Suggestions for Bharapar', member.Suggestions],
+          ]}
+        />
+      )}
 
       <section className="rounded-xl glass-panel p-5 sm:p-6">
         <h3 className="text-base font-semibold text-white mb-4">Applications for {firstName}</h3>

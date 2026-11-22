@@ -2,8 +2,11 @@
 // Staff roles can be given only here, and every change is written to the audit log.
 const express = require('express');
 const router  = express.Router();
-const { Member, AuditLog } = require('../models');
-const { getSetting, setSetting, APPROVAL_THRESHOLD } = require('../settings');
+const { Member, Application, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog } = require('../models');
+const storage = require('../storage');
+const { getSetting, setSetting, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
+const { FREE } = require('../holds');
+const { serverError } = require('../serverError');
 
 const ROLES = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -16,7 +19,7 @@ router.get('/members', async (req, res) => {
     const filter = q ? { $or: [{ Name: { $regex: escapeRegex(q), $options: 'i' } }, { Email: { $regex: escapeRegex(q), $options: 'i' } }] } : {};
     const members = await Member.find(filter).sort({ MemberID: 1 }).limit(50);
     res.json({ success: true, members: members.map(describe) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.put('/members/:id/role', async (req, res) => {
@@ -43,8 +46,10 @@ router.put('/members/:id/role', async (req, res) => {
       Target: `${member.Name} (${member.MemberID})`,
       Detail: { from: before, to: role },
     });
+    // What they were working on goes back to the shared list, since their new role may not act on it
+    if (before !== role) await Application.updateMany({ HeldBy: member.MemberID }, { $set: FREE, $inc: { __v: 1 } });
     res.json({ success: true, member: describe(member) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // What a staff member is called in the Mandal. Families see it on the profile of whoever decided on their application.
@@ -70,33 +75,190 @@ router.put('/members/:id/designation', async (req, res) => {
       Detail: { from: before, to: designation },
     });
     res.json({ success: true, member: describe(member) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
+});
+
+const currentSettings = async () => ({
+  approvalThreshold: await getSetting(APPROVAL_THRESHOLD, null),
+  holdQuietDays: await getSetting(HOLD_QUIET_DAYS, HOLD_DEFAULTS[HOLD_QUIET_DAYS]),
+  holdMax: await getSetting(HOLD_MAX, HOLD_DEFAULTS[HOLD_MAX]),
+  privacyContact: await getSetting(PRIVACY_CONTACT, null),
+  documentRoles: await getSetting(DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT),
 });
 
 router.get('/settings', async (req, res) => {
   try {
-    res.json({ success: true, settings: { approvalThreshold: await getSetting(APPROVAL_THRESHOLD, null) } });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+    res.json({ success: true, settings: await currentSettings() });
+  } catch(e) { serverError(res, e); }
 });
 
+// Whole numbers within sensible limits for the two "who works on it" settings (spec R72)
+const HOLD_LIMITS = { [HOLD_QUIET_DAYS]: [1, 30, 'quiet days'], [HOLD_MAX]: [1, 50, 'applications one person may hold'] };
+
+// Only the settings sent are changed; each change is written to the audit log
 router.put('/settings', async (req, res) => {
   try {
-    const raw = req.body.approvalThreshold;
-    const value = raw === null || raw === '' ? null : Number(raw);
-    if (value !== null && !(Number.isFinite(value) && value >= 0 && value <= 1e9)) {
-      return res.status(400).json({ success: false, message: 'Please enter an amount of 0 or more, or leave it empty.' });
+    const changes = [];
+    if ('approvalThreshold' in req.body) {
+      const raw = req.body.approvalThreshold;
+      const value = raw === null || raw === '' ? null : Number(raw);
+      if (value !== null && !(Number.isFinite(value) && value >= 0 && value <= 1e9)) {
+        return res.status(400).json({ success: false, message: 'Please enter an amount of 0 or more, or leave it empty.' });
+      }
+      changes.push([APPROVAL_THRESHOLD, value, null]);
     }
-    const before = await getSetting(APPROVAL_THRESHOLD, null);
-    await setSetting(APPROVAL_THRESHOLD, value);
+    for (const [key, [min, max, words]] of Object.entries(HOLD_LIMITS)) {
+      if (!(key in req.body)) continue;
+      const value = Number(req.body[key]);
+      if (!Number.isInteger(value) || value < min || value > max) {
+        return res.status(400).json({ success: false, message: `Please enter ${min} to ${max} for the ${words}.` });
+      }
+      changes.push([key, value, HOLD_DEFAULTS[key]]);
+    }
+    // Who answers privacy questions (spec P13): a name and a phone or email, or nothing
+    if ('privacyContact' in req.body) {
+      const raw = req.body.privacyContact;
+      const name = raw && typeof raw.name === 'string' ? raw.name.trim().slice(0, 100) : '';
+      const contact = raw && typeof raw.contact === 'string' ? raw.contact.trim().slice(0, 150) : '';
+      if ((name && !contact) || (!name && contact)) {
+        return res.status(400).json({ success: false, message: 'Please give both the name and the phone or email, or leave both empty.' });
+      }
+      changes.push([PRIVACY_CONTACT, name ? { name, contact } : null, null]);
+    }
+    // Which staff roles may open documents (spec P18)
+    if ('documentRoles' in req.body) {
+      const roles = Array.isArray(req.body.documentRoles) ? [...new Set(req.body.documentRoles)] : null;
+      if (!roles || roles.some((r) => !DOCUMENT_ROLES_DEFAULT.includes(r))) {
+        return res.status(400).json({ success: false, message: 'Please choose staff roles from the list.' });
+      }
+      changes.push([DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT.filter((r) => roles.includes(r)), DOCUMENT_ROLES_DEFAULT]);
+    }
+    for (const [key, value, fallback] of changes) {
+      const before = await getSetting(key, fallback);
+      await setSetting(key, value);
+      await AuditLog.create({
+        ByMemberID: req.user.memberID,
+        ByName: req.user.name,
+        Action: 'setting changed',
+        Target: key,
+        Detail: { from: before, to: value },
+      });
+    }
+    res.json({ success: true, settings: await currentSettings() });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Sign out everywhere, for any account (spec P17) ────────────
+// Every sign-in the person has made so far stops working straight away.
+router.post('/members/:id/sign-out', async (req, res) => {
+  try {
+    const memberId = parseInt(req.params.id);
+    if (Number.isNaN(memberId)) return res.status(400).json({ success: false, message: 'Invalid person' });
+    const member = await Member.findOne({ MemberID: memberId });
+    if (!member) return res.status(404).json({ success: false, message: 'Person not found' });
+    member.TokenVersion = (member.TokenVersion || 0) + 1;
+    await member.save();
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'signed out everywhere', Target: `${member.Name} (${member.MemberID})`, Detail: {} });
+    res.json({ success: true, message: `${member.Name} is now signed out on every device.` });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Activity log (spec P16) ────────────────────────────────────
+// Newest first, 50 at a time, optionally one kind of action. Nothing here can change or delete an entry.
+router.get('/activity', async (req, res) => {
+  try {
+    const filter = {};
+    if (typeof req.query.action === 'string' && req.query.action) filter.Action = req.query.action.slice(0, 60);
+    const before = req.query.before ? new Date(String(req.query.before)) : null;
+    if (before && !Number.isNaN(before.getTime())) filter.At = { $lt: before };
+    const entries = await AuditLog.find(filter).sort({ At: -1 }).limit(50);
+    const actions = await AuditLog.distinct('Action');
+    res.json({ success: true, entries: entries.map((e) => ({ At: e.At, ByName: e.ByName, ByMemberID: e.ByMemberID, Action: e.Action, Target: e.Target, Detail: e.Detail })), actions: [...actions].sort() });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Families' requests about their data (spec P11 to P14) ──────
+const OPEN_APPLICATION = ['Submitted', 'In Review', 'Returned for corrections', 'Approved'];
+const describeRequest = (r, appUid = '') => ({
+  RequestID: r.RequestID, FamilyID: r.FamilyID, ByName: r.ByName, Kind: r.Kind, AppID: r.AppID, AppUID: appUid, Text: r.Text,
+  At: r.At, Status: r.Status, Reply: r.Reply, DecidedByName: r.DecidedByName, DecidedAt: r.DecidedAt,
+});
+
+router.get('/requests', async (req, res) => {
+  try {
+    const filter = ['Open', 'Done', 'Not done'].includes(req.query.status) ? { Status: req.query.status } : {};
+    const requests = await PrivacyRequest.find(filter).sort({ RequestID: -1 }).limit(100);
+    const apps = await Application.find({ AppID: { $in: requests.map((r) => r.AppID).filter(Boolean) } }).select('AppID AppUID');
+    const uid = new Map(apps.map((a) => [a.AppID, a.AppUID]));
+    res.json({ success: true, requests: requests.map((r) => ({ ...describeRequest(r, uid.get(r.AppID) || ''), OwnFamily: r.FamilyID === req.user.familyId })) });
+  } catch(e) { serverError(res, e); }
+});
+
+// Why a family's data cannot be deleted right now, or null if it can (spec P12)
+async function erasureBlock(familyId) {
+  const apps = await Application.find({ FamilyID: familyId });
+  if (apps.some((a) => OPEN_APPLICATION.includes(a.Status))) return 'An application of this family is still going. Finish or withdraw it first.';
+  if (apps.some((a) => a.Category === 'Education Loan' && a.Status === 'Paid')) return 'A loan has been paid out to this family, so its records must be kept.';
+  const accounts = await Member.find({ FamilyID: familyId });
+  if (accounts.some((m) => m.FamilyID === familyId && (m.Role || 'Member') !== 'Member')) return 'Someone in this family has a staff role. Change their role to Member first.';
+  return null;
+}
+
+// Remove the family's data. Paid applications and their payments stay as financial records, without answers or documents.
+async function eraseFamily(familyId) {
+  const docs = await ApplicationDocument.find({ FamilyID: familyId });
+  for (const d of docs) await storage.remove(d.StorageKey).catch(() => {}); // a file already gone is fine
+  const apps = await Application.find({ FamilyID: familyId });
+  const removeIds = apps.filter((a) => a.Status !== 'Paid').map((a) => a.AppID);
+  const keepIds = apps.filter((a) => a.Status === 'Paid').map((a) => a.AppID);
+  await ApplicationDocument.deleteMany({ FamilyID: familyId });
+  if (removeIds.length > 0) {
+    await Application.deleteMany({ AppID: { $in: removeIds } });
+    await WorkflowStep.deleteMany({ AppID: { $in: removeIds } });
+    await StaffNote.deleteMany({ AppID: { $in: removeIds } });
+  }
+  if (keepIds.length > 0) await Application.updateMany({ AppID: { $in: keepIds } }, { $set: { Details: { erased: true }, Remarks: '' } });
+  await FamilyMember.deleteMany({ FamilyID: familyId });
+  await Household.deleteOne({ FamilyID: familyId });
+  await Member.deleteMany({ FamilyID: familyId }); // their sign-ins stop working, since the account is gone
+  return { documents: docs.length, applicationsRemoved: removeIds.length, applicationsKept: keepIds.length };
+}
+
+router.post('/requests/:id/decision', async (req, res) => {
+  try {
+    const requestId = parseInt(req.params.id);
+    const decision = req.body.decision;
+    const reply = typeof req.body.reply === 'string' ? req.body.reply.trim().slice(0, 2000) : '';
+    if (Number.isNaN(requestId) || !['done', 'not done'].includes(decision)) {
+      return res.status(400).json({ success: false, message: 'Please choose Done or Not done.' });
+    }
+    if (decision === 'not done' && !reply) return res.status(400).json({ success: false, message: 'Please write the reason. The family will read it.' });
+    const request = await PrivacyRequest.findOne({ RequestID: requestId });
+    if (!request) return res.status(404).json({ success: false, message: 'Request not found' });
+    // Never one's own family (spec P14)
+    if (request.FamilyID === req.user.familyId) return res.status(403).json({ success: false, message: 'Another Administrator must decide a request from your own family.' });
+    if (request.Status !== 'Open') return res.status(409).json({ success: false, message: 'This request has already been decided.' });
+
+    let erased = null;
+    if (request.Kind === 'erasure' && decision === 'done') {
+      const block = await erasureBlock(request.FamilyID);
+      if (block) return res.status(409).json({ success: false, message: block });
+      erased = await eraseFamily(request.FamilyID);
+    }
+    request.Status = decision === 'done' ? 'Done' : 'Not done';
+    request.Reply = reply;
+    request.DecidedBy = req.user.memberID;
+    request.DecidedByName = req.user.name;
+    request.DecidedAt = new Date();
+    await request.save();
     await AuditLog.create({
-      ByMemberID: req.user.memberID,
-      ByName: req.user.name,
-      Action: 'setting changed',
-      Target: APPROVAL_THRESHOLD,
-      Detail: { from: before, to: value },
+      ByMemberID: req.user.memberID, ByName: req.user.name,
+      Action: erased ? 'family data erased' : 'privacy request decided',
+      Target: request.FamilyID,
+      Detail: { requestId, kind: request.Kind, decision, ...(erased || {}) },
     });
-    res.json({ success: true, settings: { approvalThreshold: value } });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+    res.json({ success: true, request: describeRequest(request) });
+  } catch(e) { serverError(res, e); }
 });
 
 module.exports = router;

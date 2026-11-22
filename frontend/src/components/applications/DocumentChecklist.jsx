@@ -64,6 +64,11 @@ export function DocumentChecklist({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-100">{name}</p>
+                  {/^aadhaar/i.test(name) && !inPerson && !handIn && (
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      A masked Aadhaar card is fine: it shows only the last 4 digits. You can download one from the UIDAI website or the mAadhaar app.
+                    </p>
+                  )}
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                     {inPerson || handIn ? (
                       <span className="text-xs text-slate-400">Hand this in at the office</span>

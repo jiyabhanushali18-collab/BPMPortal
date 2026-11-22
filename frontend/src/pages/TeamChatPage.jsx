@@ -14,7 +14,7 @@ import { formatDate } from '../utils/applications';
 import { getInitials } from '../utils/family';
 import { ROLE_LABELS } from '../utils/roles';
 import { reviewPath } from '../utils/routes';
-import { dayLabel, followsOn, wantsToSend } from '../utils/chat';
+import { dayLabel, followsOn, wantsToSend, mentionedIn } from '../utils/chat';
 
 const MAX = 1000;
 const REFRESH_MS = 10000;
@@ -27,7 +27,7 @@ const MENTION_TAIL = /@([\p{L} .'-]*)$/u;
 const APP_TAIL = /#([A-Za-z0-9-]*)$/;
 
 // A message with its @mentions and #application links picked out
-function Rich({ text, team, cases, meName, mine }) {
+function Rich({ text, team, cases, meName, mine, mentionsMe }) {
   // On your own (brand-coloured) bubble the usual link colours would not read, so use the bubble's own text colour
   const accent = mine ? 'text-on-brand font-semibold' : '';
   const re = useMemo(() => {
@@ -37,7 +37,8 @@ function Rich({ text, team, cases, meName, mine }) {
   }, [team]);
   return text.split(re).map((part, i) => {
     if (part.startsWith('@') && team.some((t) => `@${t.Name}` === part)) {
-      const you = part.slice(1) === meName;
+      // A colleague may share your name, so it is "you" only when the server says this message mentions you
+      const you = mentionsMe && part.slice(1) === meName;
       return (
         <span key={i} className={mine ? accent : `font-medium ${you ? 'text-warning-300' : 'text-brand-300'}`}>
           {part}{you && <span className="sr-only"> (you)</span>}
@@ -65,7 +66,7 @@ function Rich({ text, team, cases, meName, mine }) {
 }
 
 // The team, grouped by role. Choosing someone mentions them in the message being written.
-function TeamList({ team, meName, onMention }) {
+function TeamList({ team, meId, onMention }) {
   const groups = [...ROLE_ORDER, ...new Set(team.map((t) => t.Role).filter((r) => !ROLE_ORDER.includes(r)))]
     .map((role) => [role, team.filter((t) => t.Role === role)])
     .filter(([, people]) => people.length > 0);
@@ -79,7 +80,7 @@ function TeamList({ team, meName, onMention }) {
           <h4 className="text-xs font-semibold text-slate-400">{ROLE_LABELS[role] || role}</h4>
           <ul className="mt-1">
             {people.map((t) => {
-              const me = t.Name === meName;
+              const me = t.MemberID === meId;
               const body = (
                 <>
                   <span className="w-9 h-9 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-xs font-semibold" aria-hidden="true">{getInitials(t.Name)}</span>
@@ -204,6 +205,7 @@ function MessageMenu({ m, isAdmin, onReport, onHide }) {
 export function TeamChatPage() {
   const { user } = useAuth();
   const meName = user?.Name || '';
+  const meId = user?.MemberID; // who "you" are is the account, never the name, since two people can share a name
   const isAdmin = user?.Role === 'Admin';
   const [team, setTeam] = useState([]);
   const [data, setData] = useState(null);
@@ -320,7 +322,7 @@ export function TeamChatPage() {
   const ensureApps = () => {
     if (apps !== null || loadingApps.current) return;
     loadingApps.current = true;
-    fetchQueue().then(setApps).catch(() => setApps([]));
+    fetchQueue().then((q) => setApps(q.applications)).catch(() => setApps([]));
   };
 
   // Typing "@" or "#" and a few letters offers the team or the applications
@@ -328,7 +330,7 @@ export function TeamChatPage() {
   const appQuery = pickerOff || mentionQuery ? null : text.match(APP_TAIL);
   const options = mentionQuery
     ? team
-      .filter((t) => t.Name !== meName && t.Name.toLowerCase().includes(mentionQuery[1].toLowerCase()))
+      .filter((t) => t.MemberID !== meId && t.Name.toLowerCase().includes(mentionQuery[1].toLowerCase()))
       .slice(0, 5)
       .map((t) => ({ id: t.MemberID, label: t.Name, hint: ROLE_LABELS[t.Role] || t.Role, insert: `@${t.Name}`, tail: MENTION_TAIL }))
     : appQuery
@@ -366,7 +368,7 @@ export function TeamChatPage() {
     const body = text.trim();
     if (!body || busy || !data) return;
     // Everyone whose @Name is in the message; the server checks they are staff
-    const mentions = team.filter((t) => t.Name !== meName && body.includes(`@${t.Name}`)).map((t) => t.MemberID);
+    const mentions = mentionedIn(body, team).filter((t) => t.MemberID !== meId).map((t) => t.MemberID);
     setBusy(true);
     setProblem(null);
     try {
@@ -450,7 +452,7 @@ export function TeamChatPage() {
 
             {showTeam && (
               <div id="team-list-mobile" className="lg:hidden max-h-72 overflow-y-auto px-4 sm:px-6 py-4 border-b border-slate-800">
-                <TeamList team={team} meName={meName} onMention={mention} />
+                <TeamList team={team} meId={meId} onMention={mention} />
               </div>
             )}
 
@@ -538,7 +540,7 @@ export function TeamChatPage() {
                         >
                           {m.Hidden
                             ? <span className="italic">Removed by an administrator because it contained private details.</span>
-                            : <Rich text={m.Text} team={team} cases={data.cases || {}} meName={meName} mine={m.Mine} />}
+                            : <Rich text={m.Text} team={team} cases={data.cases || {}} meName={meName} mine={m.Mine} mentionsMe={m.MentionsMe} />}
                         </ChatMessage>
                       </Fragment>
                     );
@@ -640,7 +642,7 @@ export function TeamChatPage() {
               People <span className="ml-1.5 text-sm font-normal text-slate-400">({team.length})</span>
             </h3>
             <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
-              <TeamList team={team} meName={meName} onMention={mention} />
+              <TeamList team={team} meId={meId} onMention={mention} />
             </div>
             <p className="px-5 py-3 border-t border-slate-800 text-xs text-slate-400">Choose a name to mention them. Messages cannot be edited or deleted.</p>
           </aside>

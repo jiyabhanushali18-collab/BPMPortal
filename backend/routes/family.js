@@ -3,21 +3,64 @@
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
 const router  = express.Router();
-const { FamilyMember, Application, Household, Member, getNextSequence } = require('../models');
+const { FamilyMember, Application, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence } = require('../models');
+const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
+const { serverError } = require('../serverError');
+// Keep the occupations and boards in step with routes/eligibility.js and frontend/src/utils/education.js
+const OCCUPATIONS = [
+  'Student', 'Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Homemaker', 'Retired', 'Not working',
+  // the rest of the original form's list
+  'Retail shop or kirana', 'Wholesale trading', 'IT or software', 'Doctor', 'Engineer', 'Chartered accountant or finance',
+  'Lawyer', 'Teacher or professor', 'Hotel, restaurant or catering', 'Government service', 'Self-employed', 'Construction work',
+  'Driver or transport', 'Artisan or craftsman', 'Police, military or security', 'Priest or religious work', 'Other',
+];
+const BOARDS = [
+  'SSC / HSC (Maharashtra State Board)', 'GSEB (Gujarat State Board)', 'CBSE', 'ICSE / ISC', 'IB', 'NIOS',
+  'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university', 'Other',
+];
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // What can be chosen. Keep the relations in step with the list in the Add member form.
 const RELATIONS = [
   'Self', 'Spouse (Husband / Wife)', 'Son', 'Daughter', 'Father', 'Mother', 'Brother', 'Sister',
-  'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter', 'Daughter-in-law', 'Other Dependent',
+  'Half-brother', 'Half-sister', 'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter',
+  'Son-in-law', 'Daughter-in-law', 'Father-in-law', 'Mother-in-law', 'Brother-in-law', 'Sister-in-law',
+  'Uncle', 'Aunt', 'Nephew', 'Niece', 'Cousin', 'Guardian', 'Other Dependent',
+  // the rest of the original form's list
+  'Grandfather (father\'s side)', 'Grandmother (father\'s side)', 'Grandfather (mother\'s side)', 'Grandmother (mother\'s side)',
+  'Uncle (Kaka)', 'Aunt (Kaki)', 'Uncle (Mama)', 'Aunt (Mami)', 'Uncle (Fua)', 'Aunt (Foi)', 'Ward', 'Other',
 ];
+// Brought back from the original form (spec §4.2). Keep these in step with frontend/src/utils/education.js.
+const MARITAL_STATUSES = ['Unmarried', 'Married', 'Divorced', 'Widowed'];
+const INSURANCE_TYPES = ['Ayushman Bharat (government)', 'Other government scheme', 'Private policy'];
+const CLASSES = [
+  ...Array.from({ length: 12 }, (_, i) => `Std ${i + 1}`),
+  'First year', 'Second year', 'Third year', 'Fourth year', 'Fifth year', 'PG first year', 'PG second year',
+];
+const STREAMS = [
+  'Science (PCM: Physics, Chemistry, Maths)', 'Science (PCB: Physics, Chemistry, Biology)', 'Science (PCMB: all four)',
+  'Engineering (B.Tech, B.E.)', 'Medical (MBBS, BDS, Nursing)', 'Pharmacy (B.Pharm, D.Pharm)', 'Computer science or IT (BCA)',
+  'Architecture (B.Arch)', 'Commerce (Std 11 to 12, B.Com)', 'Business administration (BBA)', 'CA (Chartered accountancy)',
+  'Finance, banking or insurance', 'Arts (Std 11 to 12, BA)', 'Law (LLB)', 'Education (B.Ed, D.Ed)', 'Social work (MSW)',
+  'Journalism or mass communication', 'Fine arts, design or fashion', 'MBA or PGDM', 'MBA Finance', 'MBA HR', 'MBA Marketing',
+  'Diploma, ITI or polytechnic', 'Vocational or skill course', 'M.Sc. or M.Tech.', 'M.Com.', 'M.A.', 'PhD or doctorate', 'Other',
+];
+const LIFE_STATUSES = ['Dependent', 'Earning', 'Studying', 'Retired'];
+const RESULT_STATUSES = ['Result known', 'Result awaited', 'First year, no earlier result'];
+const RATION_CARDS = ['Yellow (APL)', 'White', 'Green (BPL)', 'Blue (AAY)', 'Pink', 'Orange (PHH)'];
+const BUSINESS_TYPES = [
+  'Retail shop or kirana', 'Wholesale trading', 'IT or software services', 'Doctor', 'Chartered accountant or finance', 'Farming',
+  'Hotel, restaurant or catering', 'Government service', 'Private job', 'Self-employed', 'Retired or pensioner', 'Homemaker', 'Student', 'Other',
+];
+const STATES = ['Gujarat', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Rajasthan', 'Madhya Pradesh', 'Delhi', 'Goa', 'Other'];
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GENDERS = ['Male', 'Female', 'Other'];
 // Keep these lists in step with frontend/src/utils/education.js (spec section 4.2)
-const EDUCATION_LEVELS = ['No schooling', 'Std 1 to 4', 'Std 5 to 7', 'Std 8', 'Std 9 to 10', 'Std 11 to 12', 'Diploma or ITI', 'Graduation', 'Post-graduation', 'Doctorate'];
-const OCCUPATIONS = ['Student', 'Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Homemaker', 'Retired', 'Not working'];
-const EARNERS = ['Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Retired'];
+const EDUCATION_LEVELS = ['No schooling', 'Std 1 to 4', 'Std 5 to 7', 'Std 8', 'Std 9 to 10', 'Std 11 to 12', 'Diploma or ITI', 'Graduation', 'Post-graduation', 'Professional degree', 'Doctorate'];
+// Everyone who may have an income is asked for it; only a student, a homemaker and someone not working are not
+const EARNERS = OCCUPATIONS.filter((o) => !['Student', 'Homemaker', 'Not working'].includes(o));
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 // Applications that are still going: a person with one of these cannot be removed
 const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Approved'];
@@ -74,8 +117,51 @@ function cleanDetails(body, currentRelation = null) {
   }
 
   const medInsurance = body.medInsurance === true;
+  const medInsuranceType = medInsurance && typeof body.medInsuranceType === 'string' ? body.medInsuranceType : '';
+  if (medInsurance && !INSURANCE_TYPES.includes(medInsuranceType)) return { error: 'Please choose the type of medical insurance.' };
   const medInsuranceDetails = medInsurance ? text(body.medInsuranceDetails, 200) : '';
   if (medInsurance && !medInsuranceDetails) return { error: 'Please enter the insurance company or scheme.' };
+  let medInsuranceAmount = 0;
+  if (medInsurance && body.medInsuranceAmount !== '' && body.medInsuranceAmount !== undefined && body.medInsuranceAmount !== null) {
+    medInsuranceAmount = Number(body.medInsuranceAmount);
+    if (!Number.isFinite(medInsuranceAmount) || medInsuranceAmount < 0 || medInsuranceAmount > 1e9) return { error: 'Please enter the amount covered in rupees.' };
+  }
+
+  // Adults only: marital status (one of the list) and an optional email
+  const adult = isAdult(dob, relation);
+  let maritalStatus = '';
+  if (adult) {
+    maritalStatus = typeof body.maritalStatus === 'string' && body.maritalStatus
+      ? body.maritalStatus
+      : (body.isMarried ? 'Married' : 'Unmarried'); // an older form sends only Yes or No
+    if (!MARITAL_STATUSES.includes(maritalStatus)) return { error: 'Please choose the marital status from the list.' };
+  }
+  // Required for everyone 18 and over (owner, 22 Nov 2026); family members may share one
+  const email = adult ? text(body.email, 120).toLowerCase() : '';
+  if (adult && !email) return { error: 'Please enter an email address. Family members can share one.' };
+  if (email && !EMAIL.test(email)) return { error: 'Please enter a correct email address.' };
+
+  // From the original form, all optional: status and life insurance. The Aadhaar number is never asked here (owner, 22 Nov 2026).
+  const lifeStatus = typeof body.lifeStatus === 'string' ? body.lifeStatus : '';
+  if (lifeStatus && !LIFE_STATUSES.includes(lifeStatus)) return { error: 'Please choose the status from the list.' };
+  let lifeInsuranceAmount = 0;
+  if (body.lifeInsuranceAmount !== '' && body.lifeInsuranceAmount !== undefined && body.lifeInsuranceAmount !== null) {
+    lifeInsuranceAmount = Number(body.lifeInsuranceAmount);
+    if (!Number.isFinite(lifeInsuranceAmount) || lifeInsuranceAmount < 0 || lifeInsuranceAmount > 1e10) return { error: 'Please enter the life insurance amount in rupees, or 0.' };
+  }
+
+  // A student only, all optional
+  const pick = (value, list) => (isStudent && typeof value === 'string' && list.includes(value) ? value : '');
+  if (isStudent) {
+    for (const [value, list, what] of [[body.board, BOARDS, 'board'], [body.currentClass, CLASSES, 'class or year'], [body.stream, STREAMS, 'stream'], [body.resultStatus, RESULT_STATUSES, 'result status']]) {
+      if (value && !list.includes(value)) return { error: `Please choose the ${what} from the list.` };
+    }
+  }
+  let lastResultPct = null;
+  if (isStudent && body.lastResultPct !== '' && body.lastResultPct !== undefined && body.lastResultPct !== null) {
+    lastResultPct = Number(body.lastResultPct);
+    if (!Number.isFinite(lastResultPct) || lastResultPct < 0 || lastResultPct > 100) return { error: 'Please enter the last result as a number from 0 to 100.' };
+  }
 
   return {
     value: {
@@ -87,11 +173,26 @@ function cleanDetails(body, currentRelation = null) {
       EducationLevel: educationLevel,
       Education: studyingNow,
       SchoolCollege: schoolCollege,
-      IsMarried: !!body.isMarried,
+      MaritalStatus: maritalStatus,
+      IsMarried: maritalStatus === 'Married',
+      Email: email,
       MedInsurance: medInsurance,
+      MedInsuranceType: medInsuranceType,
       MedInsuranceDetails: medInsuranceDetails,
+      MedInsuranceAmount: medInsuranceAmount,
       Occupation: occupation,
       AnnualIncome: income,
+      Board: pick(body.board, BOARDS),
+      CurrentClass: pick(body.currentClass, CLASSES),
+      Stream: pick(body.stream, STREAMS),
+      LastResultPct: lastResultPct,
+      InHostel: isStudent && body.inHostel === true,
+      ResultStatus: pick(body.resultStatus, RESULT_STATUSES),
+      LifeStatus: lifeStatus,
+      LifeInsuranceAmount: lifeInsuranceAmount,
+      Hobby: text(body.hobby, 200),
+      Ambition: text(body.ambition, 200),
+      Suggestions: text(body.suggestions, 500),
     },
   };
 }
@@ -160,7 +261,7 @@ router.get('/registration/status', async (req, res) => {
       decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,
       decidedAt: household && ['Accepted', 'Not accepted'].includes(household.Status) ? household.DecidedAt || null : null,
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // The profile of the person who decided on this household: what they decided for this family, and nothing else about them.
@@ -192,7 +293,7 @@ router.get('/people/:memberId', async (req, res) => {
     }
     decisions.sort((x, y) => new Date(y.At) - new Date(x.At));
     res.json({ success: true, person: await deciderOf(household), decisions });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // The household's one home address. Any member can read and change it; it is asked once, with the first person added.
@@ -201,10 +302,11 @@ const ADDRESS_PARTS = [
   ['street', 'Street', 'street', 100],
   ['area', 'Area', 'area', 100],
   ['landmark', 'Landmark', 'landmark', 100],
+  ['city', 'City', 'city or village', 100],
 ];
 const addressOf = (household) => {
   const a = (household && household.Address) || {};
-  return { house: a.House || '', street: a.Street || '', area: a.Area || '', landmark: a.Landmark || '', pincode: a.Pincode || '' };
+  return { house: a.House || '', street: a.Street || '', area: a.Area || '', landmark: a.Landmark || '', city: a.City || '', state: a.State || '', pincode: a.Pincode || '' };
 };
 const addressComplete = (a) => Object.values(a).every(Boolean);
 
@@ -217,6 +319,8 @@ function cleanAddress(raw) {
     if (!part) return { error: `Please enter the ${label}.` };
     value[field] = part;
   }
+  if (!STATES.includes(body.state)) return { error: 'Please choose the state.' };
+  value.State = body.state;
   const pincode = typeof body.pincode === 'string' ? body.pincode.replace(/\s+/g, '') : '';
   if (!PINCODE.test(pincode)) return { error: 'Please enter the 6-digit PIN code.' };
   value.Pincode = pincode;
@@ -225,27 +329,61 @@ function cleanAddress(raw) {
 
 // Whether this person lives at the household's address. If not, they give their own.
 // The person marked Self is the one who gives the household's address, so they always live there.
-const NO_ADDRESS = { House: '', Street: '', Area: '', Landmark: '', Pincode: '' };
+const NO_ADDRESS = { House: '', Street: '', Area: '', Landmark: '', City: '', State: '', Pincode: '' };
 function addressChoice(body, details) {
   if (isSelf(details.Relation) || body.sameAddress !== false) return { value: { SameAddress: true, Address: NO_ADDRESS } };
   const own = cleanAddress(body.address);
   return own.error ? { error: own.error } : { value: { SameAddress: false, Address: own.value } };
 }
 
+// An optional temporary address. Nobody has to give one; if they do, every part is needed.
+function tempAddressChoice(body) {
+  if (body.hasTempAddress !== true) return { value: { HasTempAddress: false, TempAddress: NO_ADDRESS } };
+  const temp = cleanAddress(body.tempAddress);
+  return temp.error ? { error: `Temporary address: ${temp.error}` } : { value: { HasTempAddress: true, TempAddress: temp.value } };
+}
+
+// The family details from the original form, given with the home address (all optional, checked when given)
+function cleanFamilyDetails(body) {
+  const value = {};
+  if (body.businessType !== undefined) {
+    if (body.businessType && !BUSINESS_TYPES.includes(body.businessType)) return { error: 'Please choose the nature of business from the list.' };
+    value.BusinessType = body.businessType || '';
+  }
+  if (body.businessAddress !== undefined) value.BusinessAddress = text(body.businessAddress, 300);
+  if (body.rationCard !== undefined) {
+    if (body.rationCard && !RATION_CARDS.includes(body.rationCard)) return { error: 'Please choose the ration card colour from the list.' };
+    value.RationCard = body.rationCard || '';
+  }
+  if (body.memberCount !== undefined && body.memberCount !== '') {
+    const count = Number(body.memberCount);
+    if (!Number.isInteger(count) || count < 1 || count > 30) return { error: 'Please choose the number of family members.' };
+    value.MemberCount = count;
+  }
+  return { value };
+}
+const familyDetailsOf = (household) => ({
+  businessType: household?.BusinessType || '', businessAddress: household?.BusinessAddress || '',
+  rationCard: household?.RationCard || '', memberCount: household?.MemberCount ? String(household.MemberCount) : '',
+});
+
 router.get('/address', async (req, res) => {
   try {
-    res.json({ success: true, address: addressOf(await Household.findOne({ FamilyID: req.user.familyId })) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+    const household = await Household.findOne({ FamilyID: req.user.familyId });
+    res.json({ success: true, address: addressOf(household), family: familyDetailsOf(household) });
+  } catch(e) { serverError(res, e); }
 });
 
 router.put('/address', async (req, res) => {
   try {
     const cleaned = cleanAddress(req.body);
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
-    const set = Object.fromEntries(Object.entries(cleaned.value).map(([field, value]) => [`Address.${field}`, value]));
+    const extra = cleanFamilyDetails(req.body || {});
+    if (extra.error) return res.status(400).json({ success: false, message: extra.error });
+    const set = { ...Object.fromEntries(Object.entries(cleaned.value).map(([field, value]) => [`Address.${field}`, value])), ...extra.value };
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: set }, { upsert: true });
     res.json({ success: true, message: 'The home address was saved.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // The family says everyone who lives in the home is listed, and sends the household to the office to be accepted.
@@ -258,7 +396,7 @@ router.post('/register', async (req, res) => {
     const familyId = req.user.familyId;
     const existing = await Household.findOne({ FamilyID: familyId });
     if (existing && !['Not accepted', 'Draft'].includes(existing.Status)) {
-      return res.json({ success: true, status: existing.Status, message: 'Your household is already sent to the Mandal.' });
+      return res.json({ success: true, status: existing.Status, message: 'Your family is already sent to the Mandal.' });
     }
     const people = await FamilyMember.find({ FamilyID: familyId });
     if (people.length === 0) {
@@ -278,13 +416,105 @@ router.post('/register', async (req, res) => {
     if (noPhone.length > 0) {
       return res.status(400).json({ success: false, message: `Please add a mobile number for ${noPhone.map((m) => m.Name).join(', ')}.` });
     }
+    const noEmail = people.filter((m) => isAdult(m.DOB, m.Relation) && !m.Email);
+    if (noEmail.length > 0) {
+      return res.status(400).json({ success: false, message: `Please add an email address for ${noEmail.map((m) => m.Name).join(', ')}.` });
+    }
     await Household.updateOne(
       { FamilyID: familyId },
       { $set: { Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name } },
       { upsert: true }
     );
-    res.json({ success: true, status: 'Pending', message: 'Your household was sent to the Mandal. You can use the portal once it is accepted.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+    res.json({ success: true, status: 'Pending', message: 'Your family was sent to the Mandal. You can use the portal once it is accepted.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── The family's data and its requests (spec §13.4) ───────────
+// Everything the portal holds about the caller's own family, as one file, and who it is shared with (P10).
+// Staff-only notes, who is working on an application, and anything about other families are never in it.
+const SHARED_WITH = [
+  'The Mandal office: the Verifier, the Education Committee, the Trustee / Treasurer and the Administrator, each seeing only what their step needs.',
+  'The services that run the portal: MongoDB Atlas (the database), Render (the server), Vercel (the website), Google (sign-in) and the email service. They store or carry the data for the Mandal and may not use it for anything else.',
+];
+router.get('/my-data', async (req, res) => {
+  try {
+    const familyId = req.user.familyId;
+    const { forFamily } = require('./applications');
+    const [household, people, accounts, apps, docs, payments, requests] = await Promise.all([
+      Household.findOne({ FamilyID: familyId }),
+      FamilyMember.find({ FamilyID: familyId }).sort({ FamilyMemberID: 1 }),
+      Member.find({ FamilyID: familyId }),
+      Application.find({ FamilyID: familyId }).sort({ AppID: 1 }),
+      ApplicationDocument.find({ FamilyID: familyId }).sort({ DocID: 1 }),
+      Payment.find({ FamilyID: familyId }).sort({ PaidOn: 1 }),
+      PrivacyRequest.find({ FamilyID: familyId }).sort({ RequestID: 1 }),
+    ]);
+    const plain = (d) => { const { _id, __v, ...rest } = typeof d.toObject === 'function' ? d.toObject() : d; return rest; };
+    res.json({
+      success: true,
+      data: {
+        madeAt: new Date().toISOString(),
+        familyId,
+        sharedWith: SHARED_WITH,
+        privacyContact: await getSetting(PRIVACY_CONTACT, null),
+        signInAccounts: accounts.map((m) => ({ Name: m.Name, Email: m.Email, CreatedAt: m.CreatedAt })),
+        family: household ? {
+          Status: household.Status, Reason: household.Reason, RegisteredAt: household.RegisteredAt,
+          Address: household.Address, BusinessType: household.BusinessType, BusinessAddress: household.BusinessAddress,
+          RationCard: household.RationCard, MemberCount: household.MemberCount, DecidedByName: household.DecidedByName, DecidedAt: household.DecidedAt,
+        } : null,
+        people: people.map(plain),
+        applications: apps.map((a) => { const { _id, __v, ...rest } = forFamily(a); return rest; }),
+        documents: docs.map((d) => ({ AppID: d.AppID, DocType: d.DocType, FileName: d.FileName, Status: d.Status, UploadedAt: d.UploadedAt })),
+        payments: payments.map((p) => ({ AppID: p.AppID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo })),
+        requests: requests.map(requestForFamily),
+      },
+    });
+  } catch(e) { serverError(res, e); }
+});
+
+const REQUEST_KINDS = ['correction', 'erasure', 'complaint'];
+const requestForFamily = (r) => ({
+  RequestID: r.RequestID, Kind: r.Kind, AppID: r.AppID, Text: r.Text, ByName: r.ByName, At: r.At,
+  Status: r.Status, Reply: r.Reply, DecidedByName: r.DecidedByName, DecidedAt: r.DecidedAt,
+});
+
+router.get('/requests', async (req, res) => {
+  try {
+    const requests = await PrivacyRequest.find({ FamilyID: req.user.familyId }).sort({ RequestID: -1 });
+    res.json({ success: true, requests: requests.map(requestForFamily), privacyContact: await getSetting(PRIVACY_CONTACT, null) });
+  } catch(e) { serverError(res, e); }
+});
+
+router.post('/requests', async (req, res) => {
+  try {
+    const kind = req.body.kind;
+    if (!REQUEST_KINDS.includes(kind)) return res.status(400).json({ success: false, message: 'Please choose what the request is about.' });
+    const words = text(req.body.text, 2000);
+    if (!words) return res.status(400).json({ success: false, message: 'Please write what you would like the office to do.' });
+    let appId = null;
+    if (kind === 'correction' && req.body.appId !== undefined && req.body.appId !== null && req.body.appId !== '') {
+      appId = parseInt(req.body.appId);
+      // Only one of the family's own applications can be named
+      const named = Number.isNaN(appId) ? null : await Application.findOne({ AppID: appId });
+      if (!named || named.FamilyID !== req.user.familyId) {
+        return res.status(400).json({ success: false, message: 'Please choose one of your family’s applications.' });
+      }
+    }
+    if (kind === 'erasure' && await PrivacyRequest.findOne({ FamilyID: req.user.familyId, Kind: 'erasure', Status: 'Open' })) {
+      return res.status(400).json({ success: false, message: 'Your family has already asked for its data to be deleted. The office will reply.' });
+    }
+    const request = await PrivacyRequest.create({
+      RequestID: await getNextSequence('privacyRequestId'),
+      FamilyID: req.user.familyId,
+      ByMemberID: req.user.memberID,
+      ByName: req.user.name,
+      Kind: kind,
+      AppID: appId,
+      Text: words,
+    });
+    res.json({ success: true, request: requestForFamily(request), message: 'Your request was sent to the office.' });
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/:familyId', async (req, res) => {
@@ -295,7 +525,7 @@ router.get('/:familyId', async (req, res) => {
     }
     const members = await FamilyMember.find({ FamilyID: familyId }).sort({ FamilyMemberID: 1 });
     res.json({ success: true, members });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // One person: their details, the applications made for them, and whether they can be removed
@@ -318,7 +548,7 @@ router.get('/member/:id', async (req, res) => {
       })),
       removal: { allowed: reason === null, reason },
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.post('/add', async (req, res) => {
@@ -333,6 +563,9 @@ router.post('/add', async (req, res) => {
     const where = addressChoice(req.body, details);
     if (where.error) return res.status(400).json({ success: false, message: where.error });
     Object.assign(details, where.value);
+    const temp = tempAddressChoice(req.body);
+    if (temp.error) return res.status(400).json({ success: false, message: temp.error });
+    Object.assign(details, temp.value);
 
     if (await FamilyMember.findOne(sameName(familyId, details.Name))) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
@@ -348,7 +581,7 @@ router.post('/add', async (req, res) => {
       ...details,
     });
     res.json({ success: true, member: newMember, message: 'Family member added successfully' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.put('/:id', async (req, res) => {
@@ -369,6 +602,9 @@ router.put('/:id', async (req, res) => {
     const where = addressChoice(req.body, details);
     if (where.error) return res.status(400).json({ success: false, message: where.error });
     Object.assign(details, where.value);
+    const temp = tempAddressChoice(req.body);
+    if (temp.error) return res.status(400).json({ success: false, message: temp.error });
+    Object.assign(details, temp.value);
 
     if (await FamilyMember.findOne({ ...sameName(familyId, details.Name), FamilyMemberID: { $ne: id } })) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
@@ -386,7 +622,7 @@ router.put('/:id', async (req, res) => {
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
 
     res.json({ success: true, member, message: 'Family member updated' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.delete('/:id', async (req, res) => {
@@ -405,7 +641,7 @@ router.delete('/:id', async (req, res) => {
     const result = await FamilyMember.deleteOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!result.deletedCount) return res.status(404).json({ success: false, message: 'Member not found' });
     res.json({ success: true, message: 'Member deleted' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 module.exports = router;

@@ -1,22 +1,40 @@
 # Data Model (simple version)
 
-**Keep the current structure.** Do not redesign it. Add a field only when a step needs it.
+**Keep the current structure.** Do not redesign it. Add a field only when a step needs it. The schemas are in `backend/models/index.js`; the rules for each field are in `MASTER_SPEC.md` (§4.2 for people, §5.3 for applications, §13 for privacy).
 
 ## What exists today
-- **Member:** a person who signs in (Google), with a role and a family ID.
-- **FamilyMember:** a person in a household, stored by family ID (no login needed).
-- **Application:** a request, pointing to a member and a family, with a status and step.
+- **Member:** a person who signs in (Google), with a role and a family ID. `TokenVersion` goes up by one on "sign out everywhere", which ends every older sign-in (spec P17).
+- **Household:** one per family: its status with the Mandal (Draft, Pending, Accepted, Not accepted) and who decided, the home address, and the family details from the original form: `BusinessType`, `BusinessAddress`, `RationCard` (colour) and `MemberCount`.
+- **FamilyMember:** a person in a household, stored by family ID (no login needed). See "A person's details" below.
+- **Application:** a request for one student (`StudentID`), with a status and step, who holds it (`HeldBy` and the times), its history, and `Details`: the answers as sent (`answers`), the policy result (`result`) and the documents to hand in (`handIn`).
 - **WorkflowStep:** one row per stage of an application.
+- **ApplicationDocument:** one row per uploaded file; the file itself is in storage (`backend/storage.js`).
+- **Payment:** one row per payment the Trustee / Treasurer records.
+- **StaffNote, NoteRead, TeamMessage:** the staff discussion on each application, who has read it, and the Team chat.
+- **PrivacyRequest:** a family's request about its data (spec P11): `Kind` (correction, erasure, complaint), the text, an optional `AppID`, and the decision (`Status` Open, Done or Not done, `Reply`, who and when). Never edited or removed.
+- **Setting:** values the Administrator changes: approval limit, hold settings, `privacyContact` ({ name, contact }) and `documentRoles` (which staff roles may open documents).
+- **AuditLog:** who did what, and when. Only ever added to; kept for at least one year. Holds staff opening applications, documents and the new-families list, role and setting changes, decisions on privacy requests and erasures. Never the personal data itself.
+- **Counter:** running numbers for IDs.
+
+## A person's details (FamilyMember)
+- **Always:** name, relation, date of birth, gender, blood group (optional, never guessed), highest education level, occupation, `LifeStatus` (optional), `LifeInsuranceAmount`, medical insurance (`MedInsurance`, `MedInsuranceType`, `MedInsuranceDetails`, `MedInsuranceAmount`), interests (`Hobby`, `Ambition`, `Suggestions`).
+- **Adults only:** `Mobile` (or another family member's, `MobileShared`), `Email` (required), `MaritalStatus` (`IsMarried` is kept in step for older screens).
+- **Students only:** `SchoolCollege`, `Education` (studying now), and optional `Board`, `CurrentClass`, `Stream`, `ResultStatus`, `LastResultPct` (empty stays empty), `InHostel`.
+- **Earners only:** `AnnualIncome`.
+- **Addresses:** `SameAddress`, or their own `Address`; an optional `TempAddress` (`HasTempAddress`). Every address has house, street, area, landmark, city, state and PIN code.
+- **Never stored:** an Aadhaar number or the name as on the Aadhaar card (spec P9). Families upload the Aadhaar card as a document instead.
+
+## An application's answers (Application.Details.answers)
+Cleaned on the server (`cleanInput` in `backend/routes/eligibility.js`), so made-up values are dropped. Besides the policy answers (level, stream, class, marks, costs, contribution, other scholarships, hostel, incomes, metro city, property): `board`, `streamDetail`, `courseYears`, `resultStatus`, `achievements`, `tuitionFees`, `reason`, `fatherOccupation`, `motherOccupation`, `dependents`, `siblingsInCollege`, `studentMobile`, and `bpmYears` (recorded only: Rule 1 is on hold).
+
+Staff see the answers through `viewFor` in `backend/workflow.js`: never the incomes, the parents' occupations or the student's mobile; the Verifier sees none of the answers.
 
 ## Small additions, when needed
 | Needed for | Change |
 |---|---|
-| Edit/remove by anyone in the household | Nothing new. Check that the user's family ID matches |
-| Head label by age | Nothing stored. Calculated from dates of birth |
-| Staff roles | Replace the three roles with the five in the spec; only an Administrator can set them |
-| Which student an application is for | Add a link from the application to the family member |
-| Return for corrections | Add a locked flag and a reason note on the application |
 | Invite by email | Add a small invitation record (email, family, expiry) |
+| Consent (Step 5 of `IMPLEMENTATION_PLAN.md`, not built) | Record who agreed, when, and which version of the notice, at registration and for each child under 18 |
+| Deleting old records after a set time (not built) | An Administrator setting for how long refused and withdrawn applications are kept |
 
 ## Later, only if needed
-Audit history, policy settings, documents, payments, notifications. Add each when its step starts.
+Policy settings, notifications, letters. Add each when its step starts.

@@ -1,21 +1,21 @@
 // src/services/authService.js — Authentication services
 
 import { apiRequest } from './api';
-import { setStoredToken, setStoredUser, clearSession } from '../utils/storage';
+import { setStoredToken, setStoredUser, setLastActive, clearSession } from '../utils/storage';
 
 /**
  * Authenticate with Google ID token credential
  * @param {string} credential - JWT token provided by Google Identity Services
- * @param {boolean} rememberMe - Whether to extend JWT expiry
  */
-export async function loginWithGoogle(credential, rememberMe = true) {
+export async function loginWithGoogle(credential) {
   const data = await apiRequest('/api/auth/google', {
     method: 'POST',
-    body: JSON.stringify({ credential, rememberMe }),
+    body: JSON.stringify({ credential }),
   });
 
   if (data.success && data.token && data.user) {
     setStoredToken(data.token);
+    setLastActive();
     setStoredUser(data.user);
   }
 
@@ -38,6 +38,7 @@ export async function loginAsDemo(memberId) {
   });
   if (data.success && data.token && data.user) {
     setStoredToken(data.token);
+    setLastActive();
     setStoredUser(data.user);
   }
   return data;
@@ -71,6 +72,18 @@ export async function checkServerHealth() {
   } catch (err) {
     return { online: false, error: err.message };
   }
+}
+
+/** Swap the sign-in pass for a fresh one while the person is using the portal (spec A4) */
+export async function refreshSession() {
+  const data = await apiRequest('/api/auth/refresh', { method: 'POST' });
+  if (data.success && data.token) setStoredToken(data.token);
+  return data.token;
+}
+
+/** End every sign-in of this account, on every device (spec P17). The caller then signs out here too. */
+export async function signOutEverywhere() {
+  return apiRequest('/api/auth/sign-out-everywhere', { method: 'POST' });
 }
 
 /**

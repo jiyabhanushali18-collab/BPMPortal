@@ -19,8 +19,12 @@ async function verifyToken(req, res, next) {
   }
 
   try {
-    const member = await Member.findOne({ MemberID: payload.memberID }).select('MemberID Name FamilyID Role');
+    const member = await Member.findOne({ MemberID: payload.memberID }).select('MemberID Name FamilyID Role TokenVersion');
     if (!member) return res.status(401).json({ success: false, message: 'Please sign in again.' });
+    // After "sign out everywhere", sign-ins made before it no longer work (spec P17)
+    if ((payload.tv || 0) !== (member.TokenVersion || 0)) {
+      return res.status(401).json({ success: false, message: 'You were signed out. Please sign in again.' });
+    }
     req.user = {
       memberID: member.MemberID,
       name: member.Name,
@@ -54,7 +58,7 @@ async function requireAcceptedHousehold(req, res, next) {
   try {
     const household = await Household.findOne({ FamilyID: req.user.familyId });
     if (!household || household.Status !== 'Accepted') {
-      return res.status(403).json({ success: false, code: 'HOUSEHOLD_NOT_ACCEPTED', message: 'Your household has not been accepted by the Mandal yet.' });
+      return res.status(403).json({ success: false, code: 'HOUSEHOLD_NOT_ACCEPTED', message: 'Your family has not been accepted by the Mandal yet.' });
     }
     next();
   } catch (err) {

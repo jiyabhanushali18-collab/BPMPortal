@@ -4,11 +4,14 @@
 const express = require('express');
 const multer = require('multer');
 const router = express.Router();
-const { Application, ApplicationDocument, getNextSequence } = require('../models');
+const { Application, ApplicationDocument, AuditLog, getNextSequence } = require('../models');
+const { getSetting, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
 const { isStaff } = require('../middleware/auth');
 const storage = require('../storage');
 const { isInPerson } = require('./eligibility');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
+const { serverError } = require('../serverError');
+const { holds, touch } = require('../holds');
 
 // A submitted application is locked. Its documents can change only while the office has sent it back for corrections.
 const EDITABLE_STATUS = 'Returned for corrections';
@@ -59,7 +62,7 @@ router.get('/:id/documents', async (req, res) => {
       documents: documents.map(describe),
       canChange: found.own && found.app.Status === EDITABLE_STATUS,
     });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 const readFile = (req, res, next) => {
@@ -119,7 +122,7 @@ router.post('/:id/documents', readFile, async (req, res) => {
       await storage.remove(key); // don't leave a file with no record
       throw err;
     }
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 router.get('/:id/documents/:docId/file', async (req, res) => {
@@ -128,6 +131,21 @@ router.get('/:id/documents/:docId/file', async (req, res) => {
     if (!found) return;
     const doc = await ApplicationDocument.findOne({ DocID: parseInt(req.params.docId), AppID: found.app.AppID });
     if (!doc) return res.status(404).json({ success: false, message: 'Document not found' });
+
+    // Staff opening a family's document is always recorded, before it is shown (spec R27, P4).
+    // If the record cannot be saved, the document is not shown. The family opening its own is not recorded.
+    if (!found.own) {
+      // Only the staff roles the Administrator allows may open documents (spec P18)
+      const allowed = await getSetting(DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT);
+      if (!Array.isArray(allowed) || !allowed.includes(req.user.role)) {
+        return res.status(403).json({ success: false, message: 'Your role cannot open documents. Ask the Administrator if you need to.' });
+      }
+      await AuditLog.create({
+        ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'document opened',
+        Target: found.app.AppUID || String(found.app.AppID),
+        Detail: { appId: found.app.AppID, docId: doc.DocID, docType: doc.DocType, role: req.user.role },
+      });
+    }
 
     const stream = storage.open(doc.StorageKey);
     stream.on('error', () => {
@@ -141,7 +159,7 @@ router.get('/:id/documents/:docId/file', async (req, res) => {
       'Cache-Control': 'private, no-store',
     });
     stream.pipe(res);
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 router.delete('/:id/documents/:docId', async (req, res) => {
@@ -160,7 +178,7 @@ router.delete('/:id/documents/:docId', async (req, res) => {
     await storage.remove(doc.StorageKey);
     await ApplicationDocument.deleteOne({ DocID: doc.DocID });
     res.json({ success: true });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 // The office checks each document: accepted, or "Needs another look" with a note the family can read.
@@ -175,6 +193,10 @@ router.patch('/:id/documents/:docId', async (req, res) => {
     if (!['Submitted', 'In Review'].includes(found.app.Status)) {
       return res.status(409).json({ success: false, message: 'This application is not with the office right now.' });
     }
+    // Only the person working on it checks its documents (spec R68)
+    if (!holds(found.app, req.user)) {
+      return res.status(409).json({ success: false, message: found.app.HeldBy != null ? `${found.app.HeldByName || 'A colleague'} is working on this application.` : 'Please take this application first.' });
+    }
     const { status } = req.body;
     const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
     if (!['Accepted', 'Needs another look'].includes(status)) {
@@ -188,8 +210,9 @@ router.patch('/:id/documents/:docId', async (req, res) => {
 
     const saved = { Status: status, Note: status === 'Accepted' ? '' : note };
     await ApplicationDocument.updateOne({ DocID: doc.DocID }, { ...saved, CheckedBy: req.user.memberID, CheckedByName: req.user.name, CheckedAt: new Date() });
+    await touch(found.app, req.user);
     res.json({ success: true, document: { ...describe(doc), ...saved } });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) { serverError(res, e); }
 });
 
 module.exports = router;

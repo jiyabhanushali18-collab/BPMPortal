@@ -94,11 +94,11 @@ export function ApproverProfilePage({ appId, memberId, onBack, onOpenApplication
               {d.Kind === 'household' ? (
                 <div className="min-w-0">
                   <p className="text-sm text-slate-100">
-                    <span className="font-medium text-white">Your household:</span>{' '}
+                    <span className="font-medium text-white">Your family:</span>{' '}
                     {d.Action === 'accepted' ? 'accepted it, so your family can use the portal' : 'did not accept it yet'}
                   </p>
                   {d.Comment && <p className="mt-1 text-sm text-slate-400">“{d.Comment}”</p>}
-                  <p className="mt-1 text-xs text-slate-500">Household check · {formatDate(d.At)}</p>
+                  <p className="mt-1 text-xs text-slate-500">Family check · {formatDate(d.At)}</p>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">

@@ -30,6 +30,12 @@ export async function fetchAddress() {
   return data.address || null;
 }
 
+// The home address together with the family details given with it (business, ration card, number of members)
+export async function fetchAddressAndFamily() {
+  const data = await apiRequest('/api/family/address');
+  return { address: data.address || null, family: data.family || {} };
+}
+
 export async function saveAddress(address) {
   return apiRequest('/api/family/address', { method: 'PUT', body: JSON.stringify(address) });
 }
@@ -60,4 +66,20 @@ export async function deleteFamilyMember(familyMemberId) {
     method: 'DELETE',
   });
   return data;
+}
+
+// Everything the portal holds about the family, as one file (spec P10)
+export async function fetchMyData() {
+  const data = await apiRequest('/api/family/my-data');
+  return data.data;
+}
+
+// The family's requests to the office about its data, and who answers privacy questions (spec P11, P13)
+export async function fetchPrivacyRequests() {
+  const data = await apiRequest('/api/family/requests');
+  return { requests: data.requests || [], privacyContact: data.privacyContact || null };
+}
+
+export async function sendPrivacyRequest(body) {
+  return apiRequest('/api/family/requests', { method: 'POST', body: JSON.stringify(body) });
 }

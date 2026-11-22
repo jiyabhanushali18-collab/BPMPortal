@@ -35,9 +35,10 @@ export async function fetchOverview() {
   return apiRequest('/api/officer/overview');
 }
 
+// The applications at this role's stage, and how many the signed-in person holds out of how many they may
 export async function fetchQueue() {
   const data = await apiRequest('/api/officer/queue');
-  return data.applications || [];
+  return { applications: data.applications || [], held: data.held || 0, maxHeld: data.maxHeld || 0 };
 }
 
 // One application as the signed-in staff member may see it
@@ -88,6 +89,29 @@ export async function sendChat(body) {
   return apiRequest('/api/officer/chat', { method: 'POST', body: JSON.stringify(body) });
 }
 
+// Who works on an application: one person at a time (spec §7.1.2)
+export async function takeApplication(appId) {
+  return apiRequest(`/api/officer/applications/${appId}/take`, { method: 'POST', body: JSON.stringify({}) });
+}
+
+// The oldest application nobody holds; `application` is null when the shared list is empty
+export async function takeNext() {
+  return apiRequest('/api/officer/queue/next', { method: 'POST', body: JSON.stringify({}) });
+}
+
+export async function handBack(appId) {
+  return apiRequest(`/api/officer/applications/${appId}/release`, { method: 'POST', body: JSON.stringify({}) });
+}
+
+export async function passApplication(appId, memberId) {
+  return apiRequest(`/api/officer/applications/${appId}/pass`, { method: 'POST', body: JSON.stringify({ memberId }) });
+}
+
+// Administrator only. memberId null puts it back on the shared list.
+export async function reassignApplication(appId, memberId, reason) {
+  return apiRequest(`/api/officer/applications/${appId}/assign`, { method: 'POST', body: JSON.stringify({ memberId, reason }) });
+}
+
 // action: 'approve', 'return' or 'reject'
 export async function reviewApplication(appId, body) {
   return apiRequest(`/api/officer/applications/${appId}/review`, { method: 'POST', body: JSON.stringify(body) });
@@ -119,4 +143,25 @@ export async function fetchSettings() {
 
 export async function saveSettings(settings) {
   return apiRequest('/api/admin/settings', { method: 'PUT', body: JSON.stringify(settings) });
+}
+
+// Administrator: families' requests about their data (spec P11 to P14)
+export async function fetchPrivacyRequestsForAdmin(status = 'Open') {
+  const data = await apiRequest(`/api/admin/requests?status=${encodeURIComponent(status)}`);
+  return data.requests || [];
+}
+
+export async function decidePrivacyRequest(requestId, decision, reply = '') {
+  return apiRequest(`/api/admin/requests/${requestId}/decision`, { method: 'POST', body: JSON.stringify({ decision, reply }) });
+}
+
+// Administrator: the activity log, newest first (spec P16)
+export async function fetchActivity(params = {}) {
+  const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  return apiRequest(`/api/admin/activity${query ? `?${query}` : ''}`);
+}
+
+// Administrator: end every sign-in of one account (spec P17)
+export async function signOutMember(memberId) {
+  return apiRequest(`/api/admin/members/${memberId}/sign-out`, { method: 'POST' });
 }

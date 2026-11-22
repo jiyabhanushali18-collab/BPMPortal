@@ -4,8 +4,24 @@ export const STORAGE_KEYS = {
   TOKEN: 'ks_token',
   USER: 'ks_user',
   LANGUAGE: 'ks_lang',
-  REMEMBER_ME: 'ks_remember',
+  LAST_ACTIVE: 'ks_last_active',
 };
+
+// When this person last used the portal (shared by every open tab), for the inactivity sign-out
+export function getLastActive() {
+  try {
+    const value = Number(localStorage.getItem(STORAGE_KEYS.LAST_ACTIVE));
+    return Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLastActive(time = Date.now()) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.LAST_ACTIVE, String(time));
+  } catch { /* storage unavailable; this tab still keeps its own timer */ }
+}
 
 export function getStoredToken() {
   try {
@@ -53,23 +69,11 @@ export function clearSession() {
   try {
     localStorage.removeItem(STORAGE_KEYS.TOKEN);
     localStorage.removeItem(STORAGE_KEYS.USER);
+    localStorage.removeItem(STORAGE_KEYS.LAST_ACTIVE);
+    localStorage.removeItem('ks_remember'); // the old "Remember me" choice, no longer used
   } catch (err) {
     console.error('Failed to clear session storage:', err);
   }
 }
 
-export function getStoredRememberMe() {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.REMEMBER_ME) === 'true';
-  } catch {
-    return false;
-  }
-}
 
-export function setStoredRememberMe(remember) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.REMEMBER_ME, remember ? 'true' : 'false');
-  } catch (err) {
-    console.error('Failed to save remember me preference:', err);
-  }
-}

@@ -10,6 +10,9 @@ const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow
 const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
 const { STAFF_ROLES } = require('../middleware/auth');
 const mailer = require('../mailer');
+const limits = require('../middleware/limits');
+const { serverError } = require('../serverError');
+const H = require('../holds');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -65,13 +68,14 @@ async function noteCounts(appIds, user) {
   return counts;
 }
 
-// Team chat messages from others since this staff member last opened the chat, and how many of them mention them
+// Team chat messages from others since this staff member last opened the chat, and how many of them mention them.
+// A message an Administrator removed has nothing left to read, so it is not counted.
 async function chatCounts(user) {
   const read = await NoteRead.findOne({ MemberID: user.memberID, AppID: 0 });
   const since = read ? new Date(read.ReadAt) : new Date(0);
   const [chatUnread, chatMentions] = await Promise.all([
-    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID } }),
-    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID }, Mentions: user.memberID }),
+    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID }, HiddenAt: null }),
+    TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID }, HiddenAt: null, Mentions: user.memberID }),
   ]);
   return { chatUnread, chatMentions };
 }
@@ -99,13 +103,15 @@ router.get('/summary', async (req, res) => {
       // The Trustee / Treasurer has two kinds of work: approving, and payments for what is approved
       forPayment: req.user.role === 'Trustee' ? apps.filter((a) => a.Status === 'Approved').length : undefined,
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // New households waiting to be accepted. A Verifier decides; an Administrator can only see the list.
 // The Verifier phones the household to check it (spec R56), so the card shows the adults' mobile numbers and the home address.
 // Income and other private details are never shown.
 const canSeeHouseholds = (role) => role === 'Verifier' || role === 'Admin';
+// The parts of an address the Verifier needs to find the home
+const addressParts = (a) => (a ? { House: a.House, Street: a.Street, Area: a.Area, Landmark: a.Landmark, City: a.City || '', State: a.State || '', Pincode: a.Pincode } : null);
 
 router.get('/households', async (req, res) => {
   try {
@@ -114,6 +120,8 @@ router.get('/households', async (req, res) => {
     }
     const waiting = (await Household.find({ Status: 'Pending' }).sort({ RegisteredAt: 1 }))
       .filter((h) => h.FamilyID !== req.user.familyId); // never their own household
+    // Opening the list (with phone numbers and addresses) is recorded (spec P15)
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'new families list opened', Target: '', Detail: { role: req.user.role, families: waiting.length } });
     const households = [];
     for (const h of waiting) {
       const [people, logins] = await Promise.all([
@@ -130,23 +138,25 @@ router.get('/households', async (req, res) => {
         RegisteredByName: h.RegisteredByName,
         WaitingDays: daysSince(h.RegisteredAt),
         SignedInAs: logins.map((m) => ({ Name: m.Name, Email: m.Email })),
-        Address: h.Address ? { House: h.Address.House, Street: h.Address.Street, Area: h.Address.Area, Landmark: h.Address.Landmark, Pincode: h.Address.Pincode } : null,
+        Address: addressParts(h.Address),
+        MemberCount: h.MemberCount || 0, // how many the family says live in the home, to compare with the people listed
         People: people.map((p) => ({
           Name: p.Name, Relation: p.Relation, DOB: p.DOB, Gender: p.Gender,
           Mobile: p.Mobile || '', MobileShared: !!p.MobileShared, MobileInOtherHousehold: !!p.Mobile && seenElsewhere.has(p.Mobile),
           // Someone who lives somewhere else gives their own address
-          OwnAddress: p.SameAddress === false && p.Address ? { House: p.Address.House, Street: p.Address.Street, Area: p.Address.Area, Landmark: p.Address.Landmark, Pincode: p.Address.Pincode } : null,
+          OwnAddress: p.SameAddress === false ? addressParts(p.Address) : null,
+          TempAddress: p.HasTempAddress ? addressParts(p.TempAddress) : null,
         })),
       });
     }
     res.json({ success: true, households, canDecide: req.user.role === 'Verifier' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.post('/households/:familyId/decision', async (req, res) => {
   try {
     if (req.user.role !== 'Verifier') {
-      return res.status(403).json({ success: false, message: 'Only a Verifier can accept a household.' });
+      return res.status(403).json({ success: false, message: 'Only a Verifier can accept a family.' });
     }
     const { decision } = req.body;
     const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
@@ -159,10 +169,10 @@ router.post('/households/:familyId/decision', async (req, res) => {
     const household = await Household.findOne({ FamilyID: req.params.familyId });
     // Not their own household, and only one that is waiting
     if (!household || household.FamilyID === req.user.familyId) {
-      return res.status(404).json({ success: false, message: 'Household not found' });
+      return res.status(404).json({ success: false, message: 'Family not found' });
     }
     if (household.Status !== 'Pending') {
-      return res.status(409).json({ success: false, message: 'This household has already been decided.' });
+      return res.status(409).json({ success: false, message: 'This family has already been decided.' });
     }
     await Household.updateOne({ FamilyID: household.FamilyID }, {
       $set: {
@@ -171,14 +181,16 @@ router.post('/households/:familyId/decision', async (req, res) => {
         DecidedBy: req.user.memberID, DecidedByName: req.user.name, DecidedAt: new Date(),
       },
     });
-    res.json({ success: true, message: decision === 'accept' ? 'The household was accepted.' : 'The household was sent back with your reason.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+    res.json({ success: true, message: decision === 'accept' ? 'The family was accepted.' : 'The family was sent back with your reason.' });
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/queue', async (req, res) => {
   try {
     const filter = QUEUE_FILTER[req.user.role];
     if (!filter) return res.json({ success: true, applications: [] });
+    await H.sweep();
+    const { quietDays, maxHeld } = await H.holdSettings();
     // Applications from the staff member's own household never appear
     const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
     const progress = await documentProgress(apps, req.user.memberID);
@@ -189,34 +201,193 @@ router.get('/queue', async (req, res) => {
       PaidAmount: app.PaidAmount || 0,
       WaitingDays: daysSince(app.SubmittedDate),
       WaitingFor: roleWaitedFor(app),
+      Hold: holdView(app, req.user, quietDays),
       ...progress[i],
     }));
-    res.json({ success: true, applications });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+    const held = apps.filter((a) => H.holds(a, req.user)).length;
+    res.json({ success: true, applications, held, maxHeld, quietDays });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Who works on an application (spec §7.1.2, R68–R72) ─────────
+// Who holds it. The holder and the Administrator also see when it goes back to the list.
+function holdView(app, user, quietDays) {
+  const held = app.HeldBy != null;
+  const mine = H.holds(app, user);
+  return {
+    HeldByName: held ? app.HeldByName || '' : '',
+    HeldByMe: mine,
+    HeldSince: held ? app.HeldSince || null : null,
+    ReleasesOn: held && (mine || user.role === 'Admin') ? H.releasesOn(app, quietDays) : null,
+  };
+}
+
+const me = (user) => ({ MemberID: user.memberID, Name: user.name });
+const notYours = (app) => (app.HeldBy != null ? `${app.HeldByName || 'A colleague'} is working on this application.` : 'Please take this application first.');
+const changedMeanwhile = 'This application changed just now. Please refresh the page.';
+
+// Refused if the person already holds as many as they may
+async function overLimit(memberId, name = null) {
+  const { maxHeld } = await H.holdSettings();
+  if ((await H.heldCount(memberId)) < maxHeld) return null;
+  return name
+    ? `${name} already has ${maxHeld} applications. Please choose someone else.`
+    : `You already have ${maxHeld} applications. Finish one or hand one back first.`;
+}
+
+// Staff who could hold this application at its stage: the right role, and not from the family's own household
+async function possibleHolders(app) {
+  const role = roleWaitedFor(app);
+  if (!role) return [];
+  const people = await Member.find({ Role: { $in: [role] } });
+  return people.filter((m) => m.FamilyID !== app.FamilyID);
+}
+
+// Tell someone an application was given to them. Only its number is in the email.
+function tellNewHolder(person, app, byName) {
+  if (!person.Email) return;
+  const link = `${process.env.FRONTEND_URL || 'https://bpmportal-frontend.vercel.app'}/review/${app.AppID}`;
+  mailer.sendMail({
+    to: person.Email,
+    subject: `${byName} gave you application ${app.AppUID}`,
+    text: `Hello ${person.Name},\n\n${byName} gave you application ${app.AppUID} to work on in Bharapar SETU. Open it here:\n${link}`,
+  }).catch((e) => console.error('Hold email failed:', e.code || e.name));
+}
+
+const memberIdParam = (v) => (Number.isInteger(v) && v > 0 ? v : null);
+
+// Take one application from the shared list
+router.post('/applications/:id/take', async (req, res) => {
+  try {
+    await H.sweep();
+    const app = await discussedApplication(req, res);
+    if (!app) return;
+    if (roleWaitedFor(app) !== req.user.role) return res.status(409).json({ success: false, message: 'This application is not waiting for you.' });
+    if (app.HeldBy != null) {
+      return res.status(409).json({ success: false, message: H.holds(app, req.user) ? 'This application is already yours.' : notYours(app) });
+    }
+    const full = await overLimit(req.user.memberID);
+    if (full) return res.status(409).json({ success: false, message: full });
+    if (!(await H.changeHolder(app, H.heldBy(me(req.user))))) {
+      return res.status(409).json({ success: false, message: 'A colleague took this application just now.' });
+    }
+    await H.record(req.user, 'application taken', app);
+    res.json({ success: true, message: 'This application is now yours.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// Take the oldest application nobody holds (oldest first, spec §7.1)
+router.post('/queue/next', async (req, res) => {
+  try {
+    const filter = QUEUE_FILTER[req.user.role];
+    if (!filter || req.user.role === 'Admin') return res.status(403).json({ success: false, message: 'Only the Verifier, Committee and Trustee take applications.' });
+    await H.sweep();
+    const full = await overLimit(req.user.memberID);
+    if (full) return res.status(409).json({ success: false, message: full });
+    const free = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId }, HeldBy: null }).sort({ SubmittedDate: 1 });
+    for (const app of free) {
+      // If a colleague takes this one at the same moment, try the next
+      if (!(await H.changeHolder(app, H.heldBy(me(req.user))))) continue;
+      await H.record(req.user, 'application taken', app);
+      return res.json({ success: true, application: { AppID: app.AppID, AppUID: app.AppUID }, message: 'This application is now yours.' });
+    }
+    res.json({ success: true, application: null, message: 'Nothing is waiting on the shared list right now.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// The holder hands it back to the shared list
+router.post('/applications/:id/release', async (req, res) => {
+  try {
+    const app = await discussedApplication(req, res);
+    if (!app) return;
+    if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: 'This application is not yours to hand back.' });
+    if (!(await H.changeHolder(app, H.FREE))) return res.status(409).json({ success: false, message: changedMeanwhile });
+    await H.record(req.user, 'application handed back', app);
+    res.json({ success: true, message: 'Handed back. It is on the shared list again.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// The holder passes it to a named colleague of the same role
+router.post('/applications/:id/pass', async (req, res) => {
+  try {
+    const app = await discussedApplication(req, res);
+    if (!app) return;
+    if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: 'This application is not yours to pass on.' });
+    const id = memberIdParam(req.body.memberId);
+    const target = id && id !== req.user.memberID ? (await possibleHolders(app)).find((m) => m.MemberID === id) : null;
+    if (!target) return res.status(400).json({ success: false, message: 'Please choose a colleague with the same role.' });
+    const full = await overLimit(target.MemberID, target.Name);
+    if (full) return res.status(409).json({ success: false, message: full });
+    if (!(await H.changeHolder(app, H.heldBy(target)))) return res.status(409).json({ success: false, message: changedMeanwhile });
+    await H.record(req.user, 'application passed', app, { to: target.MemberID });
+    tellNewHolder(target, app, req.user.name);
+    res.json({ success: true, message: `Passed to ${target.Name}.` });
+  } catch(e) { serverError(res, e); }
+});
+
+// The Administrator gives it to someone else, or puts it back on the list, with a reason. The limit does not apply.
+router.post('/applications/:id/assign', async (req, res) => {
+  try {
+    if (req.user.role !== 'Admin') return res.status(403).json({ success: false, message: 'Only an Administrator can reassign an application.' });
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+    if (!reason) return res.status(400).json({ success: false, message: 'Please give a reason.' });
+    const app = await discussedApplication(req, res);
+    if (!app) return;
+    if (!roleWaitedFor(app)) return res.status(409).json({ success: false, message: 'This application is not waiting for the office.' });
+    let target = null;
+    if (req.body.memberId !== null) {
+      const id = memberIdParam(req.body.memberId);
+      target = id ? (await possibleHolders(app)).find((m) => m.MemberID === id) : null;
+      if (!target) return res.status(400).json({ success: false, message: 'Please choose someone with the role this stage needs.' });
+      if (target.MemberID === app.HeldBy) return res.status(400).json({ success: false, message: `${target.Name} already has it.` });
+    } else if (app.HeldBy == null) {
+      return res.status(400).json({ success: false, message: 'It is already on the shared list.' });
+    }
+    const from = app.HeldBy ?? null;
+    if (!(await H.changeHolder(app, target ? H.heldBy(target) : H.FREE))) return res.status(409).json({ success: false, message: changedMeanwhile });
+    await H.record(req.user, 'application reassigned', app, { from, to: target ? target.MemberID : null, reason });
+    if (target) tellNewHolder(target, app, req.user.name);
+    res.json({ success: true, message: target ? `Given to ${target.Name}.` : 'Put back on the shared list.' });
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/applications/:id', async (req, res) => {
   try {
     const appId = parseInt(req.params.id);
     if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    await H.sweep();
     const app = await Application.findOne({ AppID: appId });
     if (!app || app.FamilyID === req.user.familyId) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
+    // Staff opening an application is recorded before anything is shown (spec P15). Never the personal data itself.
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'application opened', Target: app.AppUID || String(app.AppID), Detail: { appId: app.AppID, role: req.user.role } });
     const [progress] = await documentProgress([app]);
     const waitingFor = roleWaitedFor(app);
     // Payments are for the Trustee / Treasurer to record and for the Administrator to see
     const canSeePayments = req.user.role === 'Trustee' || req.user.role === 'Admin';
     const payments = canSeePayments ? await Payment.find({ AppID: appId }).sort({ PaymentID: 1 }) : [];
+    const { quietDays } = await H.holdSettings();
+    const mine = H.holds(app, req.user);
+    const canReassign = req.user.role === 'Admin' && waitingFor !== null;
+    // Whom it can go to: the holder picks a colleague; the Administrator picks anyone with the stage's role
+    const colleagues = mine || canReassign
+      ? (await possibleHolders(app)).filter((m) => m.MemberID !== app.HeldBy).map((m) => ({ MemberID: m.MemberID, Name: m.Name }))
+      : [];
     res.json({
       success: true,
       application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), PaidAmount: app.PaidAmount || 0, ...progress },
       history: app.History || [],
       payments,
       waitingFor,
-      canAct: waitingFor !== null && waitingFor === req.user.role,
+      // Only the person holding it acts on it (spec R68)
+      canAct: waitingFor !== null && waitingFor === req.user.role && mine,
+      canTake: waitingFor !== null && waitingFor === req.user.role && app.HeldBy == null,
+      canReassign,
+      hold: holdView(app, req.user, quietDays),
+      colleagues,
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // ── Staff discussion on one application (spec R57–R61) ─────────
@@ -254,7 +425,7 @@ router.get('/applications/:id/notes', async (req, res) => {
       closed: CLOSED_STATUSES.includes(app.Status),
       canWrite: req.user.role !== 'Admin' && !CLOSED_STATUSES.includes(app.Status),
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.post('/applications/:id/notes', async (req, res) => {
@@ -280,13 +451,15 @@ router.post('/applications/:id/notes', async (req, res) => {
       ByMemberID: req.user.memberID, ByName: req.user.name, ByRole: req.user.role, Text: text, AskRole: askRole,
     });
     await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: app.AppID }, { $set: { ReadAt: new Date() } }, { upsert: true });
+    // The holder writing here is working on it
+    if (H.holds(app, req.user)) await H.touch(app, req.user);
     // The text itself is not copied into the audit log
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'staff message', Target: app.AppUID,
       Detail: { noteId: note.NoteID, askRole },
     });
     res.json({ success: true, message: 'Message sent.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // ── Team chat for all staff (spec R62–R65) ─────────────────────
@@ -305,7 +478,7 @@ router.get('/team', async (req, res) => {
       .map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role, Designation: m.Designation || '' }))
       .sort((a, b) => ROLE_ORDER[a.Role] - ROLE_ORDER[b.Role] || a.Name.localeCompare(b.Name));
     res.json({ success: true, team });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Where an application is, in a few words, for a link in a message
@@ -380,14 +553,14 @@ router.get('/chat', async (req, res) => {
       await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: 0 }, { $set: { ReadAt: new Date() } }, { upsert: true });
     }
     res.json(out);
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Just the two counts for the badge on the Team tab: cheap enough to ask every few seconds
 router.get('/chat/unread', async (req, res) => {
   try {
     res.json({ success: true, ...(await chatCounts(req.user)) });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Tell mentioned colleagues by email that someone mentioned them (never the message itself), at most once in 15 minutes each (spec R67)
@@ -395,18 +568,45 @@ function alertMentioned(people, by) {
   const link = `${process.env.FRONTEND_URL || 'https://bpmportal-frontend.vercel.app'}/team`;
   for (const person of people) {
     if (!person.Email) continue;
-    if (person.ChatEmailedAt && Date.now() - new Date(person.ChatEmailedAt).getTime() < EMAIL_GAP_MS) continue;
-    mailer.sendMail({
-      to: person.Email,
-      subject: `${by.name} mentioned you in the Team chat`,
-      text: `Hello ${person.Name},\n\n${by.name} mentioned you in the Team chat on Bharapar SETU. Sign in and open the Team tab to read it:\n${link}\n\nThe message itself is not included in this email.`,
-    })
-      .then(() => Member.updateOne({ MemberID: person.MemberID }, { $set: { ChatEmailedAt: new Date() } }))
-      .catch((e) => console.error('Team chat email failed:', e.message));
+    // Mail errors often quote the address, so only the kind of error is logged
+    alertOne(person, by, link).catch((e) => console.error('Team chat email failed:', e.code || e.name));
   }
 }
 
-router.post('/chat', async (req, res) => {
+// The time is claimed in one step before sending, so two mentions a moment apart cannot both send an email.
+// If the email fails, the claim is given back so the next mention can try again.
+async function alertOne(person, by, link) {
+  const now = new Date();
+  const claimed = await Member.updateOne(
+    { MemberID: person.MemberID, $or: [{ ChatEmailedAt: null }, { ChatEmailedAt: { $lt: new Date(now.getTime() - EMAIL_GAP_MS) } }] },
+    { $set: { ChatEmailedAt: now } },
+  );
+  if (claimed.modifiedCount !== 1) return;
+  try {
+    await mailer.sendMail({
+      to: person.Email,
+      subject: `${by.name} mentioned you in the Team chat`,
+      text: `Hello ${person.Name},\n\n${by.name} mentioned you in the Team chat on Bharapar SETU. Sign in and open the Team tab to read it:\n${link}\n\nThe message itself is not included in this email.`,
+    });
+  } catch (e) {
+    await Member.updateOne({ MemberID: person.MemberID, ChatEmailedAt: now }, { $unset: { ChatEmailedAt: 1 } });
+    throw e;
+  }
+}
+
+// The colleagues whose @Name is really in the text. Names are tried longest first and must end where the word ends,
+// so "@Ravi Kumar" names Ravi Kumar only, not also a colleague called "Ravi".
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function namedIn(text, staff) {
+  const names = [...new Set(staff.map((m) => m.Name).filter(Boolean))].sort((a, b) => b.length - a.length).map(escapeRegex);
+  if (names.length === 0) return new Set();
+  return new Set([...text.matchAll(new RegExp(`@(${names.join('|')})(?![\\p{L}\\p{N}])`, 'gu'))].map((x) => x[1]));
+}
+
+// Each staff member may post or report a limited number of times a minute, so one account cannot flood the chat
+const chatLimiter = limits.chat;
+
+router.post('/chat', chatLimiter, async (req, res) => {
   try {
     const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
     if (!text) return res.status(400).json({ success: false, message: 'Please write a message.' });
@@ -416,11 +616,16 @@ router.post('/chat', async (req, res) => {
     if (asked.length > 20 || !asked.every((id) => Number.isInteger(id))) {
       return res.status(400).json({ success: false, message: 'Those people cannot be mentioned.' });
     }
-    const ids = [...new Set(asked)].filter((id) => id !== req.user.memberID);
+    let ids = [...new Set(asked)].filter((id) => id !== req.user.memberID);
     let mentioned = [];
     if (ids.length > 0) {
-      mentioned = await Member.find({ MemberID: { $in: ids }, Role: { $in: STAFF_ROLES } });
+      const staff = await Member.find({ Role: { $in: STAFF_ROLES } });
+      mentioned = staff.filter((m) => ids.includes(m.MemberID));
       if (mentioned.length !== ids.length) return res.status(400).json({ success: false, message: 'You can only mention staff.' });
+      // Only people actually named in the message are told, so nobody can be notified without it showing
+      const named = namedIn(text, staff);
+      mentioned = mentioned.filter((m) => named.has(m.Name));
+      ids = mentioned.map((m) => m.MemberID);
     }
     const message = await TeamMessage.create({
       MessageID: await getNextSequence('TeamMessage'),
@@ -434,11 +639,11 @@ router.post('/chat', async (req, res) => {
     });
     alertMentioned(mentioned, req.user);
     res.json({ success: true, message: 'Message sent.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Report a message from someone else because it has private details in it (spec R66). Only an Administrator sees the reports.
-router.post('/chat/:id/report', async (req, res) => {
+router.post('/chat/:id/report', chatLimiter, async (req, res) => {
   try {
     const id = idParam(req.params.id);
     if (id === undefined || Number.isNaN(id)) return res.status(400).json({ success: false, message: 'Invalid message' });
@@ -446,10 +651,12 @@ router.post('/chat/:id/report', async (req, res) => {
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
     if (message.ByMemberID === req.user.memberID) return res.status(400).json({ success: false, message: 'You wrote this message.' });
     if (message.HiddenAt) return res.status(409).json({ success: false, message: 'This message has already been removed.' });
+    // Reporting again changes nothing, so it is not logged again either
+    if ((message.ReportedBy || []).includes(req.user.memberID)) return res.json({ success: true, message: 'Thank you. An administrator will look at it.' });
     await TeamMessage.updateOne({ MessageID: id }, { $addToSet: { ReportedBy: req.user.memberID } });
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message reported', Target: 'team chat', Detail: { messageId: id } });
     res.json({ success: true, message: 'Thank you. An administrator will look at it.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // An Administrator hides a message. Its text is then never sent to anyone; the original is kept for the record.
@@ -465,7 +672,7 @@ router.post('/chat/:id/hide', async (req, res) => {
       await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message hidden', Target: 'team chat', Detail: { messageId: id, reports: (message.ReportedBy || []).length } });
     }
     res.json({ success: true, message: 'The message was removed for everyone.' });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.post('/applications/:id/review', async (req, res) => {
@@ -496,11 +703,13 @@ router.post('/applications/:id/review', async (req, res) => {
     if (req.user.role !== needed) {
       return res.status(403).json({ success: false, message: `This application is waiting for the ${needed}.` });
     }
+    if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: notYours(app) });
 
     const step = app.CurrentStep;
     const stepName = STEP_NAMES[step - 1];
     const from = app.Status;
     let outcome;
+    const steps = []; // the stage trail to update, written only once the application itself is saved
 
     if (action === 'approve') {
       if (step === 4) {
@@ -537,29 +746,20 @@ router.post('/applications/:id/review', async (req, res) => {
       app.Status = next.Status;
       outcome = 'approved';
 
-      await WorkflowStep.updateOne(
-        { AppID: appId, StepNumber: step },
-        { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }
-      );
+      steps.push([step, { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
       if (next.CurrentStep > step + 1) {
         // The committee decided on its own, so the Financial approval stage is skipped
-        await WorkflowStep.updateOne({ AppID: appId, StepNumber: step + 1 }, { Status: 'Skipped' });
+        steps.push([step + 1, { Status: 'Skipped' }]);
       }
-      await WorkflowStep.updateOne({ AppID: appId, StepNumber: next.CurrentStep }, { Status: 'In Progress' });
+      steps.push([next.CurrentStep, { Status: 'In Progress' }]);
     } else if (action === 'return') {
       app.Status = RETURNED;
       outcome = 'sent back';
-      await WorkflowStep.updateOne(
-        { AppID: appId, StepNumber: step },
-        { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }
-      );
+      steps.push([step, { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     } else {
       app.Status = 'Rejected';
       outcome = 'not approved';
-      await WorkflowStep.updateOne(
-        { AppID: appId, StepNumber: step },
-        { Status: 'Rejected', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }
-      );
+      steps.push([step, { Status: 'Rejected', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     }
 
     // Always the reason the family sees, whether the application was sent back or not approved
@@ -580,7 +780,12 @@ router.post('/applications/:id/review', async (req, res) => {
       },
     ];
     app.UpdatedAt = new Date();
+    // The holder keeps it only while it still waits for their role (the Trustee approves, then pays); otherwise nobody holds it
+    if (roleWaitedFor(app) === req.user.role) Object.assign(app, { HeldActiveAt: new Date(), ReleaseWarnedAt: null });
+    else Object.assign(app, H.FREE);
+    // Refused if someone else saved this application since it was read; then nothing below happens
     await app.save();
+    for (const [number, update] of steps) await WorkflowStep.updateOne({ AppID: appId, StepNumber: number }, update);
 
     // Say where it went next
     let message;
@@ -591,7 +796,7 @@ router.post('/applications/:id/review', async (req, res) => {
     else message = 'Approved. It now goes to the Trustee / Treasurer for final approval.';
 
     res.json({ success: true, application: app, message });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Record a payment (spec R50 to R52). Only the Trustee / Treasurer, only for an approved application waiting for payment,
@@ -613,6 +818,7 @@ router.post('/applications/:id/payments', async (req, res) => {
     if (app.Category === 'Education Loan') {
       return res.status(409).json({ success: false, message: 'Loan payments wait for the loan offer step, which is not built yet.' });
     }
+    if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: notYours(app) });
 
     const approved = app.ApprovedAmount || 0;
     const remaining = approved - (app.PaidAmount || 0);
@@ -651,13 +857,7 @@ router.post('/applications/:id/payments', async (req, res) => {
     const from = app.Status;
     app.PaidAmount = (app.PaidAmount || 0) + amount;
     const settled = app.PaidAmount >= approved;
-    if (settled) {
-      app.Status = 'Paid';
-      await WorkflowStep.updateOne(
-        { AppID: appId, StepNumber: 4 },
-        { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: 'Paid in full' }
-      );
-    }
+    if (settled) app.Status = 'Paid';
     app.History = [
       ...(app.History || []),
       {
@@ -666,7 +866,22 @@ router.post('/applications/:id/payments', async (req, res) => {
       },
     ];
     app.UpdatedAt = new Date();
-    await app.save();
+    // Paid in full: nobody holds it any more. Part paid: the holder keeps it, and the quiet days start again.
+    Object.assign(app, settled ? H.FREE : { HeldActiveAt: new Date(), ReleaseWarnedAt: null });
+    // If another payment was recorded a moment earlier, this save is refused and this payment is taken back,
+    // so the same money can never be recorded twice or go over what was approved
+    try {
+      await app.save();
+    } catch (err) {
+      await Payment.deleteOne({ PaymentID: payment.PaymentID });
+      throw err;
+    }
+    if (settled) {
+      await WorkflowStep.updateOne(
+        { AppID: appId, StepNumber: 4 },
+        { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: 'Paid in full' }
+      );
+    }
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'payment recorded', Target: app.AppUID,
       Detail: { paymentId: payment.PaymentID, amount, method: req.body.method, reference, paidTo, paidInFull: settled },
@@ -678,7 +893,7 @@ router.post('/applications/:id/payments', async (req, res) => {
       application: app,
       message: settled ? 'Payment recorded. The application is now paid in full.' : `Payment recorded. ₹${(approved - app.PaidAmount).toLocaleString('en-IN')} is still to be paid.`,
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Every payment made, newest first. For the Trustee / Treasurer; an Administrator can look.
@@ -698,7 +913,7 @@ router.get('/payments', async (req, res) => {
         RecordedByName: p.RecordedByName,
       })),
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 // Totals only, for the Trustee / Treasurer and the Administrator (spec 14.3). People are counted from accepted households,
@@ -739,7 +954,7 @@ router.get('/overview', async (req, res) => {
       applications: { total: applications.length, byStatus },
       money: { committed, paid },
     });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 router.get('/stats', async (req, res) => {
@@ -749,7 +964,7 @@ router.get('/stats', async (req, res) => {
     const pending = await Application.countDocuments({ Status: { $in: ['Submitted', 'In Review'] } });
     const rejected = await Application.countDocuments({ Status: 'Rejected' });
     res.json({ success: true, stats: { totalApps, approved, pending, rejected } });
-  } catch(e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch(e) { serverError(res, e); }
 });
 
 module.exports = router;

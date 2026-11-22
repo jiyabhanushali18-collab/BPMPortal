@@ -261,6 +261,19 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* A row that can be swiped sideways (the tabs on a phone) without showing a scrollbar */
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+  /* Fades the right edge of such a row while more of it is off to the side */
+  .fade-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent);
+  }
+
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

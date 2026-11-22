@@ -2,15 +2,179 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers, registerHousehold } from '../services/familyService';
+import { fetchFamilyMembers, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest } from '../services/familyService';
+import { fetchApplications } from '../services/applicationService';
+import { signOutEverywhere } from '../services/authService';
+import { Badge } from '../components/common/Badge';
+import { SelectBox } from '../components/common/FormControls';
+import { fieldCls, labelCls } from '../utils/formFields';
 import { FamilyMemberCard } from '../components/family/FamilyMemberCard';
 import { isStudentMember, getFamilyHead, sortMembers, missingDetails } from '../utils/family';
 import { Card, CardBody } from '../components/common/Card';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
-import { Users, UserPlus, ShieldCheck } from 'lucide-react';
+import { Users, UserPlus, ShieldCheck, Download } from 'lucide-react';
 import { formatDate } from '../utils/applications';
+
+// ── Your data and privacy (spec §13.4) ─────────────────────────
+const REQUEST_KINDS = [
+  ['correction', 'Correct something', 'For example a wrong detail in an application that is already sent.'],
+  ['erasure', 'Delete our data', 'This also withdraws your consent. The office checks first: it cannot be done while an application is going, or after a loan is paid out.'],
+  ['complaint', 'A complaint', 'About how your family’s information is used.'],
+];
+const KIND_LABEL = Object.fromEntries(REQUEST_KINDS.map(([k, label]) => [k, label]));
+const STATUS_SHOWN = { Open: ['Waiting for the office', 'brand'], Done: ['Done', 'success'], 'Not done': ['Not done', 'warning'] };
+
+function PrivacyPanel() {
+  const { logout } = useAuth();
+  const [requests, setRequests] = useState(null);
+  const [contact, setContact] = useState(null);
+  const [apps, setApps] = useState([]);
+  const [kind, setKind] = useState('');
+  const [appId, setAppId] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(null); // 'download' | 'send' | 'signout'
+  const [error, setError] = useState(null);
+  const [sent, setSent] = useState(null);
+
+  const load = useCallback(() => {
+    fetchPrivacyRequests()
+      .then((r) => { setRequests(r.requests); setContact(r.privacyContact); })
+      .catch(() => setRequests([]));
+  }, []);
+  useEffect(() => {
+    load();
+    fetchApplications().then(setApps).catch(() => setApps([])); // none until the family is accepted
+  }, [load]);
+
+  const download = async () => {
+    setBusy('download');
+    setError(null);
+    try {
+      const data = await fetchMyData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `bharapar-setu-family-data-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(err.message || 'We could not get your data. Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const send = async (e) => {
+    e.preventDefault();
+    setError(null);
+    setSent(null);
+    if (!kind) { setError('Please choose what the request is about.'); document.getElementById('privacy-kind')?.focus(); return; }
+    if (!text.trim()) { setError('Please write what you would like the office to do.'); document.getElementById('privacy-text')?.focus(); return; }
+    setBusy('send');
+    try {
+      const res = await sendPrivacyRequest({ kind, text, appId: kind === 'correction' && appId ? Number(appId) : undefined });
+      setSent(res.message || 'Your request was sent to the office.');
+      setKind('');
+      setAppId('');
+      setText('');
+      load();
+    } catch (err) {
+      setError(err.message || 'We could not send your request. Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const signOutAll = async () => {
+    setBusy('signout');
+    setError(null);
+    try {
+      await signOutEverywhere();
+      logout();
+    } catch (err) {
+      setError(err.message || 'We could not do this. Please try again.');
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="rounded-xl glass-panel p-5 sm:p-6" aria-labelledby="privacy-title">
+      <h3 id="privacy-title" className="text-base font-semibold text-white">Your data and privacy</h3>
+      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+        Download everything the portal holds about your family, ask the office to correct or delete it, or make a complaint.
+      </p>
+      <p className="mt-2 text-sm text-slate-300">
+        Questions about your data:{' '}
+        {contact ? <span className="font-medium text-white">{contact.name}, {contact.contact}</span> : <span>please contact the Mandal office.</span>}
+      </p>
+
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Button variant="secondary" icon={Download} onClick={download} isLoading={busy === 'download'}>Download our data</Button>
+        <Button variant="ghost" onClick={signOutAll} isLoading={busy === 'signout'}>Sign out on all devices</Button>
+      </div>
+
+      <form onSubmit={send} noValidate className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 max-w-3xl">
+        <div>
+          <label htmlFor="privacy-kind" className={labelCls}>What is it about?</label>
+          <SelectBox id="privacy-kind" value={kind} onChange={(e) => { setKind(e.target.value); setError(null); }} className={fieldCls}>
+            <option value="">Choose one</option>
+            {REQUEST_KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </SelectBox>
+          {kind && <p className="mt-1.5 text-xs text-slate-400">{REQUEST_KINDS.find(([k]) => k === kind)[2]}</p>}
+        </div>
+        {kind === 'correction' && apps.length > 0 && (
+          <div>
+            <label htmlFor="privacy-app" className={labelCls}>Which application? <span className="font-normal text-slate-500">(optional)</span></label>
+            <SelectBox id="privacy-app" value={appId} onChange={(e) => setAppId(e.target.value)} className={fieldCls}>
+              <option value="">Not about one application</option>
+              {apps.map((a) => <option key={a.AppID} value={a.AppID}>{a.AppUID}, {a.ApplicantName}</option>)}
+            </SelectBox>
+          </div>
+        )}
+        <div className="sm:col-span-2">
+          <label htmlFor="privacy-text" className={labelCls}>What would you like the office to do?</label>
+          <textarea id="privacy-text" rows={3} maxLength={2000} value={text} onChange={(e) => { setText(e.target.value); setError(null); }} className={`${fieldCls} !h-auto py-2`} />
+        </div>
+        {error && <p role="alert" className="sm:col-span-2 text-sm text-danger-400">{error}</p>}
+        {sent && <p role="status" className="sm:col-span-2 text-sm text-success-300">{sent}</p>}
+        <div className="sm:col-span-2">
+          <Button type="submit" variant="primary" isLoading={busy === 'send'}>Send request</Button>
+        </div>
+      </form>
+
+      {requests && requests.length > 0 && (
+        <div className="mt-6">
+          <h4 className="text-sm font-semibold text-white">Your requests</h4>
+          <ul className="mt-2 divide-y divide-slate-800">
+            {requests.map((r) => {
+              const [label, variant] = STATUS_SHOWN[r.Status] || [r.Status, 'default'];
+              return (
+                <li key={r.RequestID} className="py-3">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-sm font-medium text-slate-100">{KIND_LABEL[r.Kind] || r.Kind}</span>
+                    <Badge variant={variant} size="sm">{label}</Badge>
+                    <span className="text-xs text-slate-500">{formatDate(r.At)}, by {r.ByName}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-300 break-words">{r.Text}</p>
+                  {r.Reply && (
+                    <p className="mt-1 text-sm text-slate-300 break-words">
+                      <span className="text-slate-500">Reply{r.DecidedByName ? ` from ${r.DecidedByName}` : ''}: </span>{r.Reply}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifier, onOpenMemberForm, onOpenPerson, notice, onNoticeShown }) {
   const { user } = useAuth();
@@ -64,10 +228,10 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
         setAllListed(false);
         onRegistrationChange?.();
       } else {
-        setRegisterError(res?.message || 'We could not register your household. Please try again.');
+        setRegisterError(res?.message || 'We could not register your family. Please try again.');
       }
     } catch (err) {
-      setRegisterError(err.message || 'We could not register your household. Please try again.');
+      setRegisterError(err.message || 'We could not register your family. Please try again.');
     } finally {
       setRegistering(false);
     }
@@ -138,7 +302,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
           <div className="rounded-xl border border-success-800 bg-success-950/40 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
             <span className="flex items-center gap-2 font-semibold text-success-300">
               <ShieldCheck className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
-              Your household is verified
+              Your family is verified
             </span>
             <p className="flex-1 min-w-[14rem] text-sm text-slate-300">
               Checked and accepted by{' '}
@@ -158,7 +322,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
 
         {familyId && !isLoading && status === 'Pending' && (
           <Card glass className="p-5 sm:p-6">
-            <h3 className="text-base font-semibold text-white">Waiting for the Mandal to accept your household</h3>
+            <h3 className="text-base font-semibold text-white">Waiting for the Mandal to accept your family</h3>
             <p className="mt-1 text-sm text-slate-300 max-w-2xl">
               The office is checking the people you listed. You will be able to use the rest of the portal as soon as it is accepted.
               You can still add or correct people here while you wait.
@@ -172,7 +336,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
         {familyId && !isLoading && (status === 'None' || status === 'Not accepted') && (
           <Card glass className="p-5 sm:p-6">
             <h3 className="text-base font-semibold text-white">
-              {status === 'Not accepted' ? 'Your household was not accepted yet' : 'Register your household'}
+              {status === 'Not accepted' ? 'Your family was not accepted yet' : 'Register your family'}
             </h3>
             {status === 'Not accepted' ? (
               <>
@@ -192,7 +356,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
               </>
             ) : (
               <p className="mt-1 text-sm text-slate-300 max-w-2xl">
-                Add yourself first (relation “Self”), then everyone else who lives in your home. The Mandal then checks your household,
+                Add yourself first (relation “Self”), then everyone else who lives in your home. The Mandal then checks your family,
                 and you can use the rest of the portal once it is accepted.
               </p>
             )}
@@ -257,6 +421,8 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
             ))}
           </section>
         )}
+
+        {familyId && <PrivacyPanel />}
       </div>
     </div>
   );

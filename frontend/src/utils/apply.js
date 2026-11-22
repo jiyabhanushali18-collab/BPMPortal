@@ -41,23 +41,21 @@ export function guessLevel(member) {
   return { level, stream: level === 'graduation' ? (science ? 'science' : 'commerce') : '', currentStd };
 }
 
-// Everyone in the household who earns, except the student, as a monthly total.
-// Returns '' when nothing is recorded, so the family is asked instead.
-export function householdMonthlyIncome(members, studentId) {
-  const yearly = members
-    .filter((m) => m.FamilyMemberID !== studentId)
-    .reduce((sum, m) => sum + (Number(m.AnnualIncome) || 0), 0);
-  return yearly > 0 ? String(Math.round(yearly / 12)) : '';
-}
-
 // Whether the form asks the "lives away from home" question
 export function asksAboutHostel(a) {
   return a.level !== '' && (a.level !== 'std1to8' || Number(a.currentStd) >= 7);
 }
 
+// The father's, mother's and other monthly income added up ('' until the father's is given)
+export function totalMonthlyIncome(a) {
+  if (a.fatherIncome === '' || a.fatherIncome === undefined) return '';
+  return (Number(a.fatherIncome) || 0) + (Number(a.motherIncome) || 0) + (Number(a.otherIncome) || 0);
+}
+
 // Whether the form asks the city and property questions
 export function asksAboutSpecialCase(a) {
-  return a.monthlyIncome !== '' && Number(a.monthlyIncome) <= LOW_INCOME_LIMIT;
+  const total = totalMonthlyIncome(a);
+  return total !== '' && total <= LOW_INCOME_LIMIT;
 }
 
 // Turn the form answers into what the eligibility rules expect
@@ -77,13 +75,32 @@ export function toEligibilityInput(a) {
     otherScholarship: n(a.otherScholarship),
     studyingRemote: away,
     hostelMonths: away ? n(a.hostelMonths) : 0,
-    fatherMonthlyIncome: n(a.monthlyIncome),
-    motherMonthlyIncome: 0,
-    otherMonthlyIncome: 0,
+    fatherMonthlyIncome: n(a.fatherIncome),
+    motherMonthlyIncome: n(a.motherIncome),
+    otherMonthlyIncome: n(a.otherIncome),
     isMetroCity: special && a.isMetro === true,
     ownsProperty: special && a.ownsProperty === true,
     appType: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
+    // The other answers from the original form (spec section 5.3)
+    board: a.board || '',
+    courseYears: a.level && a.level !== 'std1to8' && a.level !== 'std9to12' ? n(a.courseYears) : 0,
+    achievements: a.achievements || '',
+    tuitionFees: n(a.tuitionFees),
+    reason: asksWhy(a) ? a.reason || '' : '',
+    fatherOccupation: a.fatherOccupation || '',
+    motherOccupation: a.motherOccupation || '',
+    dependents: a.helpType === 'loan' || a.level === 'pg' ? n(a.dependents) : 0,
+    siblingsInCollege: a.helpType === 'loan' || a.level === 'pg' ? n(a.siblingsInCollege) : 0,
+    studentMobile: a.studentMobile || '',
+    resultStatus: a.level && a.level !== 'std1to8' ? a.resultStatus || '' : '',
+    streamDetail: a.streamDetail || '',
+    bpmYears: n(a.bpmYears),
   };
+}
+
+// "How will this scholarship help?" is asked for a scholarship only (post-graduation is loan only)
+export function asksWhy(a) {
+  return a.helpType !== 'loan' && a.level !== 'pg';
 }
 
 // The form answers for an application that is being corrected (the opposite of toEligibilityInput)
@@ -105,7 +122,22 @@ export function answersFromApplication(app) {
     parentContrib: text(x.parentContrib),
     awayFromHome: Boolean(x.studyingRemote),
     hostelMonths: text(x.hostelMonths) || '10',
-    monthlyIncome: String((Number(x.fatherMonthlyIncome) || 0) + (Number(x.motherMonthlyIncome) || 0) + (Number(x.otherMonthlyIncome) || 0)),
+    fatherIncome: text(x.fatherMonthlyIncome) || '0',
+    motherIncome: text(x.motherMonthlyIncome),
+    otherIncome: text(x.otherMonthlyIncome),
+    fatherOccupation: x.fatherOccupation || '',
+    motherOccupation: x.motherOccupation || '',
+    board: x.board || '',
+    courseYears: text(x.courseYears),
+    achievements: x.achievements || '',
+    tuitionFees: text(x.tuitionFees),
+    reason: x.reason || '',
+    dependents: text(x.dependents),
+    siblingsInCollege: text(x.siblingsInCollege),
+    studentMobile: x.studentMobile || '',
+    resultStatus: x.resultStatus || '',
+    streamDetail: x.streamDetail || '',
+    bpmYears: text(x.bpmYears),
     isMetro: Boolean(x.isMetroCity),
     ownsProperty: Boolean(x.ownsProperty),
     requestedAmount: text(app.AmountRequested),

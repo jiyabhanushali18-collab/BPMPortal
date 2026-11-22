@@ -3,12 +3,11 @@
 import { Card, CardBody } from '../components/common/Card';
 import { Alert } from '../components/common/Alert';
 import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
-import { RememberMeCheckbox } from '../components/auth/RememberMeCheckbox';
 import { DemoAccounts } from '../components/auth/DemoAccounts';
 import { useAuth } from '../hooks/useAuth';
 
 export function LoginPage({ onLoginSuccess }) {
-  const { authError, setAuthError } = useAuth();
+  const { authError, setAuthError, signedOutNotice, setSignedOutNotice } = useAuth();
 
   return (
     <div className="w-full">
@@ -23,6 +22,16 @@ export function LoginPage({ onLoginSuccess }) {
             </p>
           </div>
 
+          {signedOutNotice && !authError && (
+            <Alert
+              type="info"
+              title="Signed out"
+              onDismiss={() => setSignedOutNotice(null)}
+            >
+              {signedOutNotice}
+            </Alert>
+          )}
+
           {authError && (
             <Alert
               type="error"
@@ -35,7 +44,6 @@ export function LoginPage({ onLoginSuccess }) {
 
           <div className="flex flex-col items-center gap-4">
             <GoogleSignInButton onSuccess={onLoginSuccess} />
-            <RememberMeCheckbox />
           </div>
 
           <DemoAccounts />
