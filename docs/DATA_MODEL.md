@@ -10,7 +10,7 @@
 - **WorkflowStep:** one row per stage of an application.
 - **ApplicationDocument:** one row per uploaded file; the file itself is in storage (`backend/storage.js`).
 - **Payment:** one row per payment the Trustee / Treasurer records.
-- **StaffNote, NoteRead, TeamMessage:** the staff discussion on each application, who has read it, and the Team chat.
+- **StaffNote, NoteRead, TeamMessage:** the staff discussion on each application, who has read it, and the Team chat. A Team chat message can answer another (`ReplyTo`, a MessageID).
 - **PrivacyRequest:** a family's request about its data (spec P11): `Kind` (correction, erasure, complaint), the text, an optional `AppID`, and the decision (`Status` Open, Done or Not done, `Reply`, who and when). Never edited or removed.
 - **Setting:** values the Administrator changes: approval limit, hold settings, `privacyContact` ({ name, contact }) and `documentRoles` (which staff roles may open documents).
 - **AuditLog:** who did what, and when. Only ever added to; kept for at least one year. Holds staff opening applications, documents and the new-families list, role and setting changes, decisions on privacy requests and erasures. Never the personal data itself.

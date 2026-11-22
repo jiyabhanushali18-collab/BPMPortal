@@ -2945,3 +2945,39 @@ test('an adult must give an email address, a child is never asked, and registeri
   assert.equal(blocked.status, 400);
   assert.match(blocked.json.message, /email address for Self A/);
 });
+
+// ── Replies in the Team chat ───────────────────────────────────
+test('staff can reply to a message: the reply quotes it, and its writer is told like a mention', async () => {
+  assert.equal((await chat(3, { text: 'Who can check APP-26-0005 today?' })).status, 200);
+  const asked = teamStore[teamStore.length - 1];
+  const r = await chat(4, { text: 'I can, after lunch.', replyTo: asked.MessageID });
+  assert.equal(r.status, 200);
+  const reply = teamStore[teamStore.length - 1];
+  assert.equal(reply.ReplyTo, asked.MessageID);
+  assert.ok(reply.Mentions.includes(3)); // Vera, who asked, is told
+
+  const seen = (await chatOf(3)).json.messages.find((m) => m.MessageID === reply.MessageID);
+  assert.equal(seen.ReplyTo.MessageID, asked.MessageID);
+  assert.equal(seen.ReplyTo.ByName, 'Vera Verifier');
+  assert.match(seen.ReplyTo.Text, /Who can check/);
+  assert.equal(seen.MentionsMe, true);
+
+  // Replying to your own message tells nobody extra
+  assert.equal((await chat(4, { text: 'Done now.', replyTo: reply.MessageID })).status, 200);
+  assert.deepEqual(teamStore[teamStore.length - 1].Mentions, []);
+});
+
+test('a reply must answer a message that is still there, and a removed message is never quoted', async () => {
+  assert.equal((await chat(3, { text: 'x', replyTo: 999999 })).status, 400);
+  assert.equal((await chat(3, { text: 'x', replyTo: 'abc' })).status, 400);
+  assert.equal((await chat(3, { text: 'Private detail here' })).status, 200);
+  const original = teamStore[teamStore.length - 1];
+  assert.equal((await chat(4, { text: 'Noted', replyTo: original.MessageID })).status, 200);
+  const reply = teamStore[teamStore.length - 1];
+  original.HiddenAt = new Date(); // an Administrator removed it
+  assert.equal((await chat(4, { text: 'Again', replyTo: original.MessageID })).status, 400);
+  const seen = (await chatOf(5)).json.messages.find((m) => m.MessageID === reply.MessageID);
+  assert.equal(seen.ReplyTo.Hidden, true);
+  assert.equal(seen.ReplyTo.Text, '');
+  assert.equal(JSON.stringify(seen).includes('Private detail'), false);
+});

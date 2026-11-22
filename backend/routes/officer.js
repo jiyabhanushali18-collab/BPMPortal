@@ -491,10 +491,27 @@ const stageOf = (app) => {
 };
 
 // One message as a staff member sees it. A hidden message never carries its text.
-const chatView = (m, user) => {
+// A short quote of the message being answered. A removed message is never quoted.
+const QUOTE_LENGTH = 140;
+const quoteOf = (q) => (q ? {
+  MessageID: q.MessageID, ByName: q.ByName, Hidden: !!q.HiddenAt,
+  Text: q.HiddenAt ? '' : (q.Text.length > QUOTE_LENGTH ? `${q.Text.slice(0, QUOTE_LENGTH).trimEnd()}…` : q.Text),
+} : null);
+
+// The messages these ones answer, looked up once for the whole set
+async function quotesFor(rows) {
+  const ids = [...new Set(rows.map((m) => m.ReplyTo).filter((id) => Number.isInteger(id)))];
+  if (ids.length === 0) return new Map();
+  const found = await TeamMessage.find({ MessageID: { $in: ids } });
+  return new Map(found.map((q) => [q.MessageID, q]));
+}
+
+const chatView = (m, user, quotes = new Map()) => {
   const reported = m.ReportedBy || [];
   return {
     MessageID: m.MessageID, ByName: m.ByName, ByRole: m.ByRole, At: m.At,
+    // What it answers; still shown when the answer itself was removed, so the thread keeps its shape
+    ReplyTo: Number.isInteger(m.ReplyTo) ? (quoteOf(quotes.get(m.ReplyTo)) || { MessageID: m.ReplyTo, ByName: '', Hidden: true, Text: '' }) : null,
     Text: m.HiddenAt ? '' : m.Text,
     Hidden: !!m.HiddenAt,
     Mine: m.ByMemberID === user.memberID,
@@ -539,7 +556,8 @@ router.get('/chat', async (req, res) => {
       hasMore = got.length > size;
       rows = got.slice(0, size).reverse();
     }
-    const out = { success: true, messages: rows.map((m) => chatView(m, req.user)), cases: await chatCases(rows, req.user), hasMore, now: new Date().toISOString() };
+    const quotes = await quotesFor(rows);
+    const out = { success: true, messages: rows.map((m) => chatView(m, req.user, quotes)), cases: await chatCases([...rows, ...quotes.values()], req.user), hasMore, now: new Date().toISOString() };
     if (after === undefined && before === undefined) {
       const read = await NoteRead.findOne({ MemberID: req.user.memberID, AppID: 0 });
       out.lastReadAt = read ? read.ReadAt : null;
@@ -616,6 +634,13 @@ router.post('/chat', chatLimiter, async (req, res) => {
     if (asked.length > 20 || !asked.every((id) => Number.isInteger(id))) {
       return res.status(400).json({ success: false, message: 'Those people cannot be mentioned.' });
     }
+    // A reply names the message it answers; it must be a message that is still there
+    let replyTo = null;
+    if (req.body.replyTo !== undefined && req.body.replyTo !== null) {
+      if (!Number.isInteger(req.body.replyTo)) return res.status(400).json({ success: false, message: 'That message cannot be answered.' });
+      replyTo = await TeamMessage.findOne({ MessageID: req.body.replyTo });
+      if (!replyTo || replyTo.HiddenAt) return res.status(400).json({ success: false, message: 'That message is no longer there to answer.' });
+    }
     let ids = [...new Set(asked)].filter((id) => id !== req.user.memberID);
     let mentioned = [];
     if (ids.length > 0) {
@@ -627,15 +652,24 @@ router.post('/chat', chatLimiter, async (req, res) => {
       mentioned = mentioned.filter((m) => named.has(m.Name));
       ids = mentioned.map((m) => m.MemberID);
     }
+    // The person being answered is told too, as with a mention: the quote shows them in the message
+    if (replyTo && replyTo.ByMemberID !== req.user.memberID && !ids.includes(replyTo.ByMemberID)) {
+      const author = await Member.findOne({ MemberID: replyTo.ByMemberID });
+      if (author && STAFF_ROLES.includes(author.Role)) {
+        ids.push(author.MemberID);
+        mentioned.push(author);
+      }
+    }
     const message = await TeamMessage.create({
       MessageID: await getNextSequence('TeamMessage'),
       ByMemberID: req.user.memberID, ByName: req.user.name, ByRole: req.user.role, Text: text, Mentions: ids,
+      ReplyTo: replyTo ? replyTo.MessageID : null,
     });
     await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: 0 }, { $set: { ReadAt: new Date() } }, { upsert: true });
     // The text itself is not copied into the audit log
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message', Target: 'team chat',
-      Detail: { messageId: message.MessageID, mentions: ids.length },
+      Detail: { messageId: message.MessageID, mentions: ids.length, ...(replyTo ? { replyTo: replyTo.MessageID } : {}) },
     });
     alertMentioned(mentioned, req.user);
     res.json({ success: true, message: 'Message sent.' });

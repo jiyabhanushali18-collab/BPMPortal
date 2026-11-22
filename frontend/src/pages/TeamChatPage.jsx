@@ -2,7 +2,7 @@
 
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, Send, Users, LockKeyhole, ArrowDown, ChevronUp, AlertTriangle, AtSign, Hash, Flag, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Lock, Send, Users, LockKeyhole, ArrowDown, ChevronUp, AlertTriangle, AtSign, Hash, Flag, MoreHorizontal, Trash2, Reply, X, FileText } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchTeam, fetchChat, sendChat, fetchQueue, reportChatMessage, hideChatMessage } from '../services/staffService';
 import { ChatMessage } from '../components/review/ChatMessage';
@@ -46,23 +46,74 @@ function Rich({ text, team, cases, meName, mine, mentionsMe }) {
       );
     }
     if (/^#app-/i.test(part)) {
-      const found = cases[part.slice(1).toUpperCase()];
+      const uid = part.slice(1).toUpperCase();
+      const found = cases[uid];
+      const chip = `mx-0.5 inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-0.5 align-middle text-xs leading-5 whitespace-normal ${
+        mine ? 'border-brand-400/50 bg-brand-700/40 text-on-brand' : 'border-slate-700 bg-slate-900/70 text-slate-200'
+      }`;
       // The server only sends what this person may open
       if (!found) {
         return (
-          <span key={i} className={`inline-flex items-center gap-1 ${mine ? 'text-on-brand' : 'text-slate-400'}`}>
-            <LockKeyhole className="w-3 h-3" aria-hidden="true" />{part} · Not available
+          <span key={i} className={`${chip} opacity-80`}>
+            <LockKeyhole className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="font-mono">{uid}</span>
+            <span className={mine ? '' : 'text-slate-400'}>not available to you</span>
           </span>
         );
       }
       return (
-        <Link key={i} to={reviewPath(found.AppID)} className={`break-words rounded font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${mine ? 'text-on-brand' : 'text-brand-300 hover:text-white'}`}>
-          {part} · {found.ApplicantName} · {found.Stage}
+        <Link
+          key={i}
+          to={reviewPath(found.AppID)}
+          title={`Open ${uid}, ${found.ApplicantName}`}
+          className={`${chip} transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${mine ? 'hover:bg-brand-700/70' : 'hover:border-slate-600 hover:bg-slate-800'}`}
+        >
+          <FileText className={`w-3.5 h-3.5 shrink-0 ${mine ? '' : 'text-brand-300'}`} aria-hidden="true" />
+          <span className="font-medium">{found.ApplicantName}</span>
+          <span className={`font-mono ${mine ? 'opacity-80' : 'text-slate-400'}`}>{uid}</span>
+          <span className={mine ? 'opacity-80' : 'text-slate-400'}>{found.Stage}</span>
         </Link>
       );
     }
     return <Fragment key={i}>{part}</Fragment>;
   });
+}
+
+// The message a reply answers, quoted at the top of the reply. Choosing it jumps to that message when it is on screen.
+function Quote({ quote, mine, onJump }) {
+  const body = quote.Hidden
+    ? <span className="italic">A removed message</span>
+    : <span className="line-clamp-2 break-words">{quote.Text}</span>;
+  const cls = `mb-1.5 block w-full text-left rounded-lg border-l-2 px-2.5 py-1.5 text-xs ${
+    mine ? 'border-on-brand/70 bg-brand-700/40 text-on-brand' : 'border-brand-400 bg-slate-900/60 text-slate-300'
+  }`;
+  const who = <span className={`block font-medium ${mine ? '' : 'text-slate-100'}`}>{quote.ByName || 'A message'}</span>;
+  if (quote.Hidden || !onJump) return <span className={cls}>{who}{body}</span>;
+  return (
+    <button
+      type="button"
+      onClick={() => onJump(quote.MessageID)}
+      aria-label={`Go to ${quote.ByName}'s message`}
+      className={`${cls} cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${mine ? 'hover:bg-brand-700/70' : 'hover:bg-slate-900'}`}
+    >
+      {who}{body}
+    </button>
+  );
+}
+
+// Beside a message: answer it. Shows when the pointer is over the message or a key reaches it, and always on a touch screen.
+function ReplyButton({ m, onReply }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onReply(m)}
+      aria-label={`Reply to ${m.Mine ? 'your message' : `${m.ByName}'s message`}`}
+      title="Reply"
+      className="w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
+    >
+      <Reply className="w-4 h-4" aria-hidden="true" />
+    </button>
+  );
 }
 
 // The team, grouped by role. Choosing someone mentions them in the message being written.
@@ -215,6 +266,7 @@ export function TeamChatPage() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
   const [showTeam, setShowTeam] = useState(false);
+  const [replyTo, setReplyTo] = useState(null); // the message being answered, if any
   const [picked, setPicked] = useState(0);
   const [pickerOff, setPickerOff] = useState(false);
   const [behind, setBehind] = useState(false); // new messages arrived while the reader was further up
@@ -337,7 +389,7 @@ export function TeamChatPage() {
       ? (apps || [])
         .filter((a) => `${a.AppUID} ${a.ApplicantName}`.toLowerCase().includes(appQuery[1].toLowerCase()))
         .slice(0, 5)
-        .map((a) => ({ id: a.AppID, label: `${a.AppUID} · ${a.ApplicantName}`, hint: a.Category, insert: `#${a.AppUID}`, tail: APP_TAIL }))
+        .map((a) => ({ id: a.AppID, label: a.ApplicantName, sub: a.AppUID, hint: a.Category, insert: `#${a.AppUID}`, tail: APP_TAIL }))
       : [];
   const open = options.length > 0;
 
@@ -372,9 +424,10 @@ export function TeamChatPage() {
     setBusy(true);
     setProblem(null);
     try {
-      const res = await sendChat({ text: body, mentions });
+      const res = await sendChat({ text: body, mentions, ...(replyTo ? { replyTo: replyTo.MessageID } : {}) });
       if (!res?.success) throw new Error(res?.message || 'The message could not be sent. Please try again.');
       setText('');
+      setReplyTo(null);
       setPicked(0);
       stick.current = true;
       await load();
@@ -384,6 +437,22 @@ export function TeamChatPage() {
       setBusy(false);
     }
   };
+
+  const startReply = (m) => {
+    setReplyTo({ MessageID: m.MessageID, ByName: m.Mine ? 'yourself' : m.ByName, Text: m.Text });
+    box.current?.focus();
+  };
+
+  // Bring the answered message into view, and mark it for a moment so the eye finds it
+  const jumpTo = (id) => {
+    const el = document.getElementById(`team-msg-${id}`);
+    if (!el) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+    el.classList.add('bg-slate-800/60');
+    setTimeout(() => el.classList.remove('bg-slate-800/60'), 1600);
+  };
+  const loadedIds = new Set(messages.map((m) => m.MessageID));
 
   const changeMessage = (id, patch) => setData((prev) => ({ ...prev, messages: prev.messages.map((m) => (m.MessageID === id ? { ...m, ...patch } : m)) }));
 
@@ -406,6 +475,7 @@ export function TeamChatPage() {
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(options[picked]); return; }
       if (e.key === 'Escape') { e.preventDefault(); setPickerOff(true); return; }
     }
+    if (e.key === 'Escape' && replyTo) { e.preventDefault(); setReplyTo(null); return; }
     if (wantsToSend(e)) { e.preventDefault(); send(); }
   };
 
@@ -526,6 +596,7 @@ export function TeamChatPage() {
                           </li>
                         )}
                         <ChatMessage
+                          id={`team-msg-${m.MessageID}`}
                           name={m.ByName}
                           role={m.ByRole}
                           at={m.At}
@@ -533,11 +604,19 @@ export function TeamChatPage() {
                           tone={m.MentionsMe && !m.Hidden ? 'mention' : m.Mine ? 'mine' : 'other'}
                           label={m.MentionsMe && !m.Hidden ? 'Mentions you' : undefined}
                           followsOn={joined}
-                          menu={m.Hidden ? null : <MessageMenu m={m} isAdmin={isAdmin} onReport={report} onHide={hide} />}
+                          menu={m.Hidden ? null : (
+                            <div className={`flex items-center ${m.Mine ? 'flex-row-reverse' : ''}`}>
+                              <ReplyButton m={m} onReply={startReply} />
+                              <MessageMenu m={m} isAdmin={isAdmin} onReport={report} onHide={hide} />
+                            </div>
+                          )}
                           meta={m.Hidden ? null : isAdmin && m.Reports > 0
                             ? <span className="font-semibold text-warning-300">{m.Reports} reported</span>
                             : m.ReportedByMe ? 'You reported this' : null}
                         >
+                          {m.ReplyTo && !m.Hidden && (
+                            <Quote quote={m.ReplyTo} mine={m.Mine} onJump={loadedIds.has(m.ReplyTo.MessageID) ? jumpTo : null} />
+                          )}
                           {m.Hidden
                             ? <span className="italic">Removed by an administrator because it contained private details.</span>
                             : <Rich text={m.Text} team={team} cases={data.cases || {}} meName={meName} mine={m.Mine} mentionsMe={m.MentionsMe} />}
@@ -569,6 +648,23 @@ export function TeamChatPage() {
                 </span>
               </p>
               <p className="sr-only" role="status">{open ? `${options.length} ${options.length === 1 ? 'match' : 'matches'}` : ''}</p>
+              {replyTo && (
+                <div className="flex items-start gap-2 rounded-xl border-l-2 border-brand-400 bg-slate-900 px-3 py-2">
+                  <Reply className="w-4 h-4 mt-0.5 shrink-0 text-brand-300" aria-hidden="true" />
+                  <p className="min-w-0 flex-1 text-xs">
+                    <span className="block font-medium text-slate-100">Replying to {replyTo.ByName}</span>
+                    <span className="block truncate text-slate-400">{replyTo.Text}</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => { setReplyTo(null); box.current?.focus(); }}
+                    aria-label="Stop replying"
+                    className="-mr-1 w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
               <div className="relative">
                 <div className="flex items-end gap-0.5 rounded-2xl border border-slate-700 bg-slate-900 p-1.5 pl-3 transition-colors focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/40">
                   <button
@@ -608,7 +704,7 @@ export function TeamChatPage() {
                     aria-autocomplete="list"
                     aria-activedescendant={open ? `team-option-${options[picked].id}` : undefined}
                     aria-describedby="team-hint"
-                    placeholder="Write a message"
+                    placeholder={replyTo ? 'Write your reply' : 'Write a message'}
                     className="flex-1 min-w-0 min-h-11 max-h-40 py-2.5 pl-0.5 resize-none bg-transparent text-base sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
                   />
                   <Button type="submit" icon={Send} isLoading={busy} disabled={!text.trim() || !data} className="flex-shrink-0 !rounded-xl min-h-11" aria-label="Send message">
@@ -626,7 +722,10 @@ export function TeamChatPage() {
                         onMouseDown={(e) => { e.preventDefault(); choose(o); }}
                         className={`px-3 min-h-11 flex items-center justify-between gap-3 text-sm cursor-pointer ${i === picked ? 'bg-brand-950 text-white' : 'text-slate-200 hover:bg-slate-800'}`}
                       >
-                        <span className="truncate">{o.label}</span>
+                        <span className="min-w-0 truncate">
+                          {o.label}
+                          {o.sub && <span className="ml-2 font-mono text-xs text-slate-400">{o.sub}</span>}
+                        </span>
                         <span className="text-xs text-slate-400 flex-shrink-0">{o.hint}</span>
                       </li>
                     ))}
@@ -644,7 +743,7 @@ export function TeamChatPage() {
             <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
               <TeamList team={team} meId={meId} onMention={mention} />
             </div>
-            <p className="px-5 py-3 border-t border-slate-800 text-xs text-slate-400">Choose a name to mention them. Messages cannot be edited or deleted.</p>
+            <p className="px-5 py-3 border-t border-slate-800 text-xs text-slate-400">Choose a name to mention them. Reply to a message from beside it. Messages cannot be edited or deleted.</p>
           </aside>
         </div>
       </div>

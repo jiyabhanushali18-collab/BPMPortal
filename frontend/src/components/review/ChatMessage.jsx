@@ -8,7 +8,8 @@ import { chatTime } from '../../utils/chat';
 // Your messages sit on the right, everyone else's on the left. A message that asks something of you is warm-tinted.
 // menu: a small control beside the bubble (the Team chat uses it to report a message). meta: a short note before the time.
 // tone: 'mention' (asks something of you) or anything else.  followsOn: the same person wrote the message above, so the name and avatar are left out.
-export function ChatMessage({ name, role, at, mine = false, tone = 'other', label, followsOn = false, menu = null, meta = null, children }) {
+// id: an element id for the message, so a reply's quote can jump to it
+export function ChatMessage({ id, name, role, at, mine = false, tone = 'other', label, followsOn = false, menu = null, meta = null, children }) {
   const asksYou = tone === 'mention';
   const bubble = mine
     ? 'bg-brand-600 text-on-brand rounded-br-md'
@@ -17,7 +18,7 @@ export function ChatMessage({ name, role, at, mine = false, tone = 'other', labe
       : 'bg-slate-800/80 border border-slate-700/60 text-slate-100 rounded-bl-md';
 
   return (
-    <li className={`group relative flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''} ${followsOn ? '-mt-2.5' : ''}`}>
+    <li id={id} className={`group relative flex items-end gap-2 rounded-xl transition-colors ${mine ? 'flex-row-reverse' : ''} ${followsOn ? '-mt-2.5' : ''}`}>
       {!mine && (
         followsOn ? (
           <span className="w-8 flex-shrink-0" aria-hidden="true" />

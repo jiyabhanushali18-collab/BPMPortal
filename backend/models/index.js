@@ -226,7 +226,8 @@ const TeamMessageSchema = new mongoose.Schema({
   ByName: { type: String, default: '' },
   ByRole: { type: String, required: true }, // the role when it was written
   Text: { type: String, required: true },
-  Mentions: { type: [Number], default: [] }, // MemberIDs of staff mentioned with @
+  Mentions: { type: [Number], default: [] }, // MemberIDs of staff mentioned with @, or whose message this replies to
+  ReplyTo: { type: Number, default: null }, // MessageID of the message this one answers
   ReportedBy: { type: [Number], default: [] }, // staff who reported it for private details (spec R66)
   HiddenAt: { type: Date }, // set when an Administrator hid it; the text is then never sent to anyone
   HiddenByName: { type: String, default: '' },
