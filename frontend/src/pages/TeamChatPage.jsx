@@ -2,7 +2,7 @@
 
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, Send, Users, LockKeyhole, ArrowDown, ChevronUp, AlertTriangle, AtSign, Hash, Flag, MoreHorizontal, Trash2, Reply, X, FileText } from 'lucide-react';
+import { Lock, Send, Users, LockKeyhole, ArrowDown, ChevronUp, AlertTriangle, AtSign, Hash, Flag, MoreHorizontal, Trash2, Reply, X, FileText, Bell, HelpCircle } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchTeam, fetchChat, sendChat, fetchQueue, reportChatMessage, hideChatMessage } from '../services/staffService';
 import { ChatMessage } from '../components/review/ChatMessage';
@@ -77,6 +77,38 @@ function Rich({ text, team, cases, meName, mine, mentionsMe }) {
     }
     return <Fragment key={i}>{part}</Fragment>;
   });
+}
+
+// A key on the keyboard, as it is drawn in the tips
+function Key({ children }) {
+  return (
+    <kbd className="inline-flex min-w-6 h-6 items-center justify-center rounded-md border border-slate-700 border-b-2 bg-slate-900 px-1.5 font-mono text-xs text-slate-200">
+      {children}
+    </kbd>
+  );
+}
+
+// How to use the chat, in a few lines. Shown in an empty chat, and from the "Tips" button under the message box.
+function ChatTips({ touch = false }) {
+  const rows = [
+    [<Key key="k">@</Key>, 'Mention a colleague', 'Type @ and the first letters of their name, then choose them. They are told.'],
+    [<Key key="k">#</Key>, 'Attach an application', 'Type # and part of the student\u2019s name or the number. It shows as a link anyone allowed can open.'],
+    [<Reply key="k" className="w-5 h-5 text-slate-300" aria-hidden="true" />, 'Reply to a message', 'Use the arrow beside a message. The person you answer is told.'],
+    ...(touch ? [] : [[<span key="k" className="inline-flex gap-1"><Key>Enter</Key></span>, 'Send', 'Shift + Enter starts a new line.']]),
+  ];
+  return (
+    <ul className="flex flex-col gap-3">
+      {rows.map(([key, title, text]) => (
+        <li key={title} className="grid grid-cols-[3.5rem_1fr] items-start gap-3">
+          <span className="flex justify-center pt-0.5">{key}</span>
+          <span className="text-sm">
+            <span className="block text-slate-100">{title}</span>
+            <span className="block text-xs text-slate-400">{text}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 // The message a reply answers, quoted at the top of the reply. Choosing it jumps to that message when it is on screen.
@@ -267,6 +299,7 @@ export function TeamChatPage() {
   const [problem, setProblem] = useState(null);
   const [showTeam, setShowTeam] = useState(false);
   const [replyTo, setReplyTo] = useState(null); // the message being answered, if any
+  const [showTips, setShowTips] = useState(false);
   const [picked, setPicked] = useState(0);
   const [pickerOff, setPickerOff] = useState(false);
   const [behind, setBehind] = useState(false); // new messages arrived while the reader was further up
@@ -392,6 +425,13 @@ export function TeamChatPage() {
         .map((a) => ({ id: a.AppID, label: a.ApplicantName, sub: a.AppUID, hint: a.Category, insert: `#${a.AppUID}`, tail: APP_TAIL }))
       : [];
   const open = options.length > 0;
+  // Typed "@" or "#" but nothing matches: say so, instead of showing nothing
+  const noMatch = !open && !pickerOff && ((mentionQuery && team.length > 0) || (appQuery && apps !== null));
+  // Who this message will tell, so the writer can see it before sending
+  const willTell = [
+    ...mentionedIn(text, team).filter((t) => t.MemberID !== meId).map((t) => t.Name),
+    ...(replyTo && replyTo.ByName !== 'yourself' ? [replyTo.ByName] : []),
+  ].filter((n, i, all) => all.indexOf(n) === i);
 
   const choose = (o) => {
     setText((prev) => `${prev.replace(o.tail, '')}${o.insert} `);
@@ -571,9 +611,10 @@ export function TeamChatPage() {
                     </li>
                   )}
                   {messages.length === 0 && (
-                    <li className="m-auto max-w-sm text-center text-sm text-slate-300">
-                      <span className="block font-medium text-white">No messages yet</span>
-                      Write the first one below.
+                    <li className="m-auto w-full max-w-md">
+                      <p className="text-center text-base font-medium text-white">No messages yet</p>
+                      <p className="mt-1 mb-5 text-center text-sm text-slate-400">Write the first one below. A few things you can do:</p>
+                      <ChatTips />
                     </li>
                   )}
                   {messages.map((m, i) => {
@@ -643,7 +684,6 @@ export function TeamChatPage() {
                 <AlertTriangle className="w-4 h-4 flex-shrink-0 text-warning-400" aria-hidden="true" />
                 <span>
                   <span className="font-medium text-warning-300">Do not type a family’s income or private details here.</span>
-                  <span className="hidden sm:inline"> Use @ to mention someone and # for an application.</span>
                   {text.length >= MAX - 200 && <span className="ml-1 tabular-nums">{text.length} / {MAX}</span>}
                 </span>
               </p>
@@ -667,22 +707,6 @@ export function TeamChatPage() {
               )}
               <div className="relative">
                 <div className="flex items-end gap-0.5 rounded-2xl border border-slate-700 bg-slate-900 p-1.5 pl-3 transition-colors focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/40">
-                  <button
-                    type="button"
-                    aria-label="Mention someone"
-                    onClick={() => addSymbol('@')}
-                    className="lg:hidden flex-shrink-0 w-10 h-11 -ml-1.5 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                  >
-                    <AtSign className="w-5 h-5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Point to an application"
-                    onClick={() => addSymbol('#')}
-                    className="lg:hidden flex-shrink-0 w-10 h-11 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                  >
-                    <Hash className="w-5 h-5" aria-hidden="true" />
-                  </button>
                   <textarea
                     ref={box}
                     id="team-text"
@@ -711,8 +735,20 @@ export function TeamChatPage() {
                     <span className="hidden sm:inline">Send</span>
                   </Button>
                 </div>
+                {noMatch && (
+                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-96 mb-1 rounded-xl border border-slate-700 bg-slate-900 shadow-card z-20 px-3 py-3 text-sm text-slate-400" role="status">
+                    {appQuery
+                      ? (apps.length === 0 ? 'No applications are in your queue to attach.' : 'No application matches. Try part of the student\u2019s name or the number.')
+                      : 'Nobody on the team matches that name.'}
+                  </div>
+                )}
                 {open && (
-                  <ul id="team-people" role="listbox" aria-label={appQuery ? 'Applications' : 'People to mention'} className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-96 mb-1 rounded-xl border border-slate-700 bg-slate-900 shadow-card overflow-hidden z-20">
+                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-96 mb-1 rounded-xl border border-slate-700 bg-slate-900 shadow-card overflow-hidden z-20">
+                  <p className="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-3 text-xs text-slate-400">
+                    <span className="font-medium text-slate-200">{appQuery ? 'Attach an application' : 'Mention a colleague'}</span>
+                    <span className="hidden sm:inline">↑ ↓ to choose, Enter to add</span>
+                  </p>
+                  <ul id="team-people" role="listbox" aria-label={appQuery ? 'Applications' : 'People to mention'} className="border-t border-slate-800">
                     {options.map((o, i) => (
                       <li
                         key={o.id}
@@ -730,8 +766,47 @@ export function TeamChatPage() {
                       </li>
                     ))}
                   </ul>
+                  </div>
                 )}
               </div>
+
+              {/* The commands, so nobody has to remember them; tips open the full list */}
+              <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+                <button
+                  type="button"
+                  onClick={() => addSymbol('@')}
+                  className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                >
+                  <AtSign className="w-4 h-4" aria-hidden="true" />Mention
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addSymbol('#')}
+                  className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                >
+                  <Hash className="w-4 h-4" aria-hidden="true" />Attach application
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTips((v) => !v)}
+                  aria-expanded={showTips}
+                  aria-controls="team-tips"
+                  className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                >
+                  <HelpCircle className="w-4 h-4" aria-hidden="true" />Tips
+                </button>
+                {willTell.length > 0 && (
+                  <p className="ml-auto inline-flex items-center gap-1.5 text-xs text-slate-400" aria-live="polite">
+                    <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+                    Will tell <span className="text-slate-200">{willTell.join(', ')}</span>
+                  </p>
+                )}
+              </div>
+              {showTips && (
+                <div id="team-tips" className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+                  <ChatTips touch={typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches} />
+                </div>
+              )}
               {problem && <Alert type="error">{problem}</Alert>}
             </form>
           </section>
