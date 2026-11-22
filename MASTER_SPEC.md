@@ -268,7 +268,7 @@ Once a household is verified, it stays verified. Only a **new** student or a **c
 3. Expenses: total expenses, the tuition fees part of it (optional), parent's own contribution, other scholarships received, hostel (months, and whether the student studies away from home). For a scholarship: "How will this scholarship help?" (required).
 4. Family income: father, mother and other monthly income, and the father's and mother's occupation; metro city (yes/no); owns property (yes/no). For a loan: number of dependents and brothers or sisters also in college (optional).
 
-The extra questions in steps 2 to 4 came back from the original form [CONFIRMED by the owner, 22 Nov 2026]. They are saved with the application. Like the income, the parents' occupations are never shown to staff. Showing the other new answers on the staff review screen is not built yet (open question Q-E2).
+The extra questions in steps 2 to 4 came back from the original form [CONFIRMED by the owner, 22 Nov 2026]. They are saved with the application. Like the income, the parents' occupations are never shown to staff. The committee, Trustee and Administrator see the other new answers on the review screen (board, stream, course length, result status, tuition fees, achievements, the reason, dependents, siblings, and membership years marked as not checked); the student's mobile number is not shown to staff either. The Verifier sees none of them [CONFIRMED by the owner, 22 Nov 2026].
 5. **Instant eligibility result:** eligible or not, maximum amount, the rules applied, warnings, and the document checklist (§9).
 6. Upload the documents.
 7. Review and submit. An acknowledgement with a reference number is issued.

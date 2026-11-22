@@ -2904,3 +2904,25 @@ test('a sign-in pass lasts about 30 minutes, is renewed only while it still work
     process.env.DEV_LOGIN = 'false';
   }
 });
+
+// ── What staff see of the new answers (spec §5.3) ──────────────
+test('the committee sees the family\'s reason, board and other new answers, but never the income, occupations or the student\'s mobile', async () => {
+  const app = allApps.find((a) => a.AppID === 12); // at the committee
+  app.Details.answers = {
+    ...app.Details.answers, board: 'CBSE', courseYears: 3, reason: 'Fees are too high for us.', achievements: 'Chess winner',
+    tuitionFees: 1500, dependents: 4, siblingsInCollege: 1, bpmYears: 3, resultStatus: 'known',
+    fatherOccupation: 'Farming', motherOccupation: 'Homemaker', studentMobile: '9876543210',
+  };
+  const r = await call('GET', '/api/officer/applications/12', { headers: asUser(4) });
+  assert.equal(r.status, 200);
+  const seen = r.json.application;
+  assert.equal(seen.About.reason, 'Fees are too high for us.');
+  assert.equal(seen.About.board, 'CBSE');
+  assert.equal(seen.Costs.tuitionFees, 1500);
+  const text = JSON.stringify(r.json);
+  for (const hidden of ['123456', 'Farming', 'Homemaker', '9876543210']) assert.equal(text.includes(hidden), false, hidden);
+
+  // The Verifier is shown even less: none of it
+  const v = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
+  assert.equal(v.json.application.About, undefined);
+});

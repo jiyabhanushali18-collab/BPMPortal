@@ -417,11 +417,25 @@ export function ReviewPage({ appId, onBack, onDone }) {
   // The Verifier cannot pass an application on until every document is accepted (the server checks this too)
   const outstanding = canAct && app.CurrentStep === 1 ? Math.max(0, (app.DocsRequired || 0) - (app.DocsAccepted || 0)) : 0;
   const showDecision = canAct && app.CurrentStep < 4;
+  const about = app.About || {};
+  const RESULT_WORDS = { known: 'Result known', awaited: 'Result awaited', first: 'First year, no earlier result' };
   const facts = [
     ['Sent on', formatDate(app.SubmittedDate)],
     app.MarksPercent ? ['Last result', `${app.MarksPercent}%`] : null,
+    about.resultStatus ? ['Result', RESULT_WORDS[about.resultStatus] || about.resultStatus] : null,
     app.CourseName ? ['Course', app.CourseName] : null,
     app.InstitutionName ? ['School or college', app.InstitutionName] : null,
+    about.board ? ['Board', about.board] : null,
+    about.streamDetail ? ['Stream or faculty', about.streamDetail] : null,
+    about.courseYears ? ['Course length', `${about.courseYears} ${about.courseYears === 1 ? 'year' : 'years'}`] : null,
+    about.dependents ? ['People depending on the income', String(about.dependents)] : null,
+    about.siblingsInCollege ? ['Brothers or sisters in college', String(about.siblingsInCollege)] : null,
+    about.bpmYears ? ['Years as a Mandal member', `${about.bpmYears} (as the family says; not checked)`] : null,
+  ].filter(Boolean);
+  // Longer answers in the family's own words
+  const writings = [
+    about.reason ? ['How this scholarship will help', about.reason] : null,
+    about.achievements ? ['Special achievements or awards', about.achievements] : null,
   ].filter(Boolean);
   const costs = app.Costs || {};
   const toCover = Math.max(0, (costs.totalExpenses || 0) - (costs.otherScholarship || 0) - (costs.parentContrib || 0));
@@ -491,6 +505,17 @@ export function ReviewPage({ appId, onBack, onDone }) {
             </dl>
           )}
 
+          {writings.length > 0 && (
+            <div className="px-5 sm:px-6 py-4 border-t border-slate-800 flex flex-col gap-4 text-sm">
+              {writings.map(([label, text]) => (
+                <div key={label}>
+                  <h4 className="text-xs text-slate-500">{label}</h4>
+                  <p className="mt-0.5 text-slate-100 whitespace-pre-line break-words">{text}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
           {app.Eligibility && (
             <div className="px-5 sm:px-6 py-4 border-t border-slate-800">
               <div className="flex items-start gap-3">
@@ -529,6 +554,9 @@ export function ReviewPage({ appId, onBack, onDone }) {
               <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">Costs for the year</h4>
               <dl className="mt-2 text-sm divide-y divide-slate-800">
                 <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Total costs</dt><dd className="text-slate-100 tabular-nums">{formatAmount(costs.totalExpenses)}</dd></div>
+                {costs.tuitionFees > 0 && (
+                  <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">of which tuition fees</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.tuitionFees)}</dd></div>
+                )}
                 {costs.otherScholarship > 0 && (
                   <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Other scholarships</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.otherScholarship)}</dd></div>
                 )}
