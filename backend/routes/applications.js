@@ -97,6 +97,11 @@ async function computeApplication(body, familyId) {
   // Work out the result on the server, so it never depends on what the browser says it is
   const input = { ...cleanInput(answers), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
   if (!(input.totalExpenses > 0)) return { error: { status: 400, message: 'Please enter the total yearly costs.' } };
+  if (input.tuitionFees > input.totalExpenses) return { error: { status: 400, message: 'The tuition fees are part of the total costs, so they cannot be more than the total.' } };
+  // Post-graduation is loan only, so the reason is asked only for a scholarship (spec §5.3)
+  if (input.appType === 'Scholarship' && input.eduLevel !== 'pg' && !input.reason) {
+    return { error: { status: 400, message: 'Please say how this scholarship will help.' } };
+  }
   // The family says how much it needs. The policy amount is the committee's to weigh, so it is not used here;
   // the only limit is what the family's own costs still need (costs, less what it pays and other scholarships, plus any hostel allowance).
   const asked = Math.round(Math.max(parseFloat(requestedAmount) || 0, 0));
@@ -406,3 +411,4 @@ router.get('/:id/workflow', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.forFamily = forFamily; // also used for the family's own data download (routes/family.js)

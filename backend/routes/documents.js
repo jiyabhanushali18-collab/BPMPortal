@@ -5,6 +5,7 @@ const express = require('express');
 const multer = require('multer');
 const router = express.Router();
 const { Application, ApplicationDocument, AuditLog, getNextSequence } = require('../models');
+const { getSetting, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
 const { isStaff } = require('../middleware/auth');
 const storage = require('../storage');
 const { isInPerson } = require('./eligibility');
@@ -134,6 +135,11 @@ router.get('/:id/documents/:docId/file', async (req, res) => {
     // Staff opening a family's document is always recorded, before it is shown (spec R27, P4).
     // If the record cannot be saved, the document is not shown. The family opening its own is not recorded.
     if (!found.own) {
+      // Only the staff roles the Administrator allows may open documents (spec P18)
+      const allowed = await getSetting(DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT);
+      if (!Array.isArray(allowed) || !allowed.includes(req.user.role)) {
+        return res.status(403).json({ success: false, message: 'Your role cannot open documents. Ask the Administrator if you need to.' });
+      }
       await AuditLog.create({
         ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'document opened',
         Target: found.app.AppUID || String(found.app.AppID),

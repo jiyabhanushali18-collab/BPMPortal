@@ -1,12 +1,15 @@
-// src/components/family/AddressFields.jsx — The household's home address. One address for the whole family.
+// src/components/family/AddressFields.jsx — The parts of an address: the family's home, or a person's own or temporary one.
 
 import { fieldCls, errorCls, labelCls } from '../../utils/formFields';
+import { SelectBox } from '../common/FormControls';
+import { STATES } from '../../utils/education';
 
 const FIELDS = [
   ['house', 'House or flat number', 'house-number', 'For example 12, Shivam Society'],
   ['street', 'Street or road', 'address-line2', ''],
   ['area', 'Area', 'address-level3', ''],
   ['landmark', 'Landmark', 'off', 'For example Near the temple'],
+  ['city', 'City or village', 'address-level2', ''],
 ];
 
 export function AddressFields({ value, errors = {}, onChange, idPrefix = 'address' }) {
@@ -36,6 +39,24 @@ export function AddressFields({ value, errors = {}, onChange, idPrefix = 'addres
   return (
     <>
       {FIELDS.map(([name, label, autoComplete, placeholder]) => box(name, label, autoComplete, placeholder))}
+      <div>
+        <label htmlFor={`${idPrefix}-state`} className={labelCls}>State</label>
+        <SelectBox
+          id={`${idPrefix}-state`}
+          name="state"
+          required
+          aria-required="true"
+          aria-invalid={Boolean(errors.state)}
+          aria-describedby={errors.state ? `${idPrefix}-state-error` : undefined}
+          value={value.state}
+          onChange={(e) => onChange('state', e.target.value)}
+          className={`${fieldCls}${errors.state ? errorCls : ''}`}
+        >
+          <option value="">Choose one</option>
+          {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </SelectBox>
+        {errors.state && <p id={`${idPrefix}-state-error`} role="alert" className="mt-1.5 text-sm text-danger-400">{errors.state}</p>}
+      </div>
       {box('pincode', 'PIN code', 'postal-code', '6 digits', { digits: true })}
     </>
   );

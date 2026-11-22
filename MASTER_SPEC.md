@@ -159,8 +159,9 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 
 | Field | Required | Notes |
 |---|---|---|
-| Full name (first, middle, surname) | **All three required** [CONFIRMED by the owner] | The middle name is usually the father's name. The server stores one full name, so the three parts are checked on the form |
-| Relation | Yes | From a fixed list, recorded **once, relative to the person who created the household**, and never recomputed [CONFIRMED]. The family head label is shown separately (§4.4) |
+| Full name (first, middle, surname) | **All three required** [CONFIRMED by the owner] | The middle name is usually the father's name. The server stores one full name, so the three parts are checked on the form. The surname is chosen from a list (Mange, Bhadra, Mav, Gajra, Hurbada, Dama, Kataria) or typed in with "Other" [CONFIRMED, from the original form] |
+| Relation | Yes | From a fixed list, recorded **once, relative to the person who created the household**, and never recomputed [CONFIRMED]. The family head label is shown separately (§4.4). The list also has the relations of the original form: in-laws (father, mother, son, brother, sister), half-brother, half-sister, uncle, aunt, nephew, niece, cousin and guardian [CONFIRMED] |
+| Email address | Optional, **asked for adults only** [CONFIRMED, from the original form] | Checked to look like an email address. Family members may share one. Whether it should be required is open (Q-E1) |
 | Gender | Yes | Male / Female / Other |
 | Date of birth | **Required for adults** (needed to decide the family head, §4.4) and required to apply [PROPOSED] | |
 | Blood group | Optional | Default "Not known". **Never pre-filled** [CONFIRMED] |
@@ -169,13 +170,15 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 | School or college | Required, **only for a Student** | Not shown, and not saved, for anyone else |
 | Studying now | Required, **only for a Student** | The class or course, for example "Class 11 Science" or "B.Tech 2nd year". The application form asks for the current class again, because it changes every year |
 | Yearly income | Required, **only for someone who earns** | Salaried job, Business, Farming, Daily wage or labour, or Retired (pension). Not asked for a Student, Homemaker or Not working, so the household total counts earners only. Sensitive (see §13) |
-| Married | Asked for adults only | Yes or No |
-| Medical insurance | Yes or No | If Yes, the insurance company or scheme is required. It is not asked, and not saved, when the answer is No |
+| Marital status | Asked for adults only | Unmarried, Married, Divorced or Widowed [CONFIRMED, from the original form] |
+| Medical insurance | Yes or No | If Yes, the type (Ayushman Bharat, other government scheme, or private policy) and the insurance company or scheme are required, and the amount covered is optional [CONFIRMED, from the original form]. None of it is asked, or saved, when the answer is No |
+| Student details | Optional, **only for a Student** [CONFIRMED, from the original form] | Education board, current class or year, stream, last result % (0 to 100), and whether they stay in a hostel away from home |
+| Interests | Optional, for everyone [CONFIRMED, from the original form] | Hobby or interest, what they want to become, and suggestions for Bharapar |
 | Mobile number | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED] | 10 digits. A child's contact is the household's number. If an adult has no phone, they can use **another family member's number** from a pick-list (R56). The same number inside one household is fine; the same number in two households is flagged to the Verifier |
 
-**Home address [CONFIRMED]:** the household's address is entered once, by the person marked Self, together with their own details; that person can change it later by editing themselves. For everyone else the form asks **"Does this person live at the same address?"**, already answered Yes and showing the household's address. If the answer is No, the family gives that person's own address (for example a student away at a hostel). Required parts, for either: house or flat number, street, area, landmark and a 6-digit PIN code.
+**Home address [CONFIRMED]:** the household's address is entered once, by the person marked Self, together with their own details; that person can change it later by editing themselves. For everyone else the form asks **"Does this person live at the same address?"**, already answered Yes and showing the household's address. If the answer is No, the family gives that person's own address (for example a student away at a hostel). Required parts, for either: house or flat number, street, area, landmark, city or village, state (from a list) and a 6-digit PIN code. City and state came back from the original form [CONFIRMED]; an address saved before them is asked again, once, the next time it is edited.
 
-**Temporary address [CONFIRMED]:** any person, including the person marked Self, can also have one optional **temporary address** (where they are staying or can be reached for some time, besides the home address). Everyday words are used on purpose, because many users know little English. The form asks **"Does this person also have a temporary address?"**, already answered No. If Yes, the same five parts are required. It never replaces the home address and is not a reason to answer No to "same address". The Verifier sees it on the "New families" card beside that person; nobody else outside the office does.
+**Temporary address [CONFIRMED]:** any person, including the person marked Self, can also have one optional **temporary address** (where they are staying or can be reached for some time, besides the home address). Everyday words are used on purpose, because many users know little English. The form asks **"Does this person also have a temporary address?"**, already answered No. If Yes, the same parts are required. It never replaces the home address and is not a reason to answer No to "same address". The Verifier sees it on the "New families" card beside that person; nobody else outside the office does.
 
 **Not collected [CONFIRMED]:** Aadhaar number (the Verifier sees the uploaded document instead), ration card colour, Mandal member-since year or status (on hold, R15), business address, "lives in the village", dashboard language, and any life-insurance amount.
 
@@ -261,9 +264,11 @@ Once a household is verified, it stays verified. Only a **new** student or a **c
 
 ### 5.3 Applying (guided form) [PROPOSED]
 1. Choose the student from the household.
-2. Course details: education level, stream, standard or year, institution, course name, last result %, ATKT (yes/no).
-3. Expenses: total expenses, parent's own contribution, other scholarships received, hostel (months, and whether the student studies away from home).
-4. Family income: father, mother and other monthly income; metro city (yes/no); owns property (yes/no).
+2. Course details: education level, stream, standard or year, institution, course name, education board, how many years the course lasts (not for school), last result %, ATKT (yes/no), and special achievements or awards (optional).
+3. Expenses: total expenses, the tuition fees part of it (optional), parent's own contribution, other scholarships received, hostel (months, and whether the student studies away from home). For a scholarship: "How will this scholarship help?" (required).
+4. Family income: father, mother and other monthly income, and the father's and mother's occupation; metro city (yes/no); owns property (yes/no). For a loan: number of dependents and brothers or sisters also in college (optional).
+
+The extra questions in steps 2 to 4 came back from the original form [CONFIRMED by the owner, 22 Nov 2026]. They are saved with the application. Like the income, the parents' occupations are never shown to staff. Showing the other new answers on the staff review screen is not built yet (open question Q-E2).
 5. **Instant eligibility result:** eligible or not, maximum amount, the rules applied, warnings, and the document checklist (§9).
 6. Upload the documents.
 7. Review and submit. An acknowledgement with a reference number is issued.
@@ -489,6 +494,8 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 | PG / Professional | Student Aadhaar, parents' Aadhaar, last marksheet, admission letter, fee structure letter, income certificate, post-dated cheques (all instalments), membership certificate, 4 passport photos |
 | Any loan | Applicant's and parents' Aadhaar, income certificate, IT returns / Form 16, 3 months' salary slips, admission letter, fee structure, post-dated cheques, 6-month bank statement, membership certificate |
 
+From the original form [CONFIRMED]: **bank account details** (student or parent) are also needed for Std 1–8, Std 9–12 and PG, which have no bank statement on the list; and a **hostel receipt** is needed whenever the hostel allowance applies.
+
 - **R42 [CONFIRMED]** Documents are part of the application: one guided flow (details, money, documents, review, submit). Every document on the list must be added before the application is sent, or marked "I'll hand this in at the office". The application and its documents are sent together and are then **locked** (R5). Items that are always handed over physically (post-dated cheques, passport photos) are listed as "Hand this in at the office" and are not uploaded.
 - **R43 [PROPOSED]** Accepted file types are PDF, JPG and PNG, up to 5 MB each, and up to 5 files for each document. The type is checked from the file itself, not its name. Phone photos are made smaller automatically before upload. Documents are private: only the family and staff in other households can open them.
 - DigiLocker sharing is a **next-phase** feature (§1.5). First release is upload only.
@@ -587,7 +594,24 @@ Staff never act on their own household (R25).
 - **P5** A user's identity always comes from their signed-in session, never from an ID sent by the browser.
 - **P6** Data retention: [UNDECIDED] (how long applications, documents and closed loans are kept).
 - **P7** Regular automatic backups. [PROPOSED: daily]
-- **P8** Dangerous admin operations (bulk delete, purge) do not exist in the live portal.
+- **P8** Dangerous admin operations (bulk delete, purge) do not exist in the live portal. The one exception is erasing a single family at its own request (P12), decided by an Administrator and recorded.
+- **P9 [CONFIRMED by the owner, 22 Nov 2026]** The family form never asks for an Aadhaar number or the name as on the Aadhaar card. The Verifier checks the uploaded Aadhaar card instead.
+
+### 13.4 Family data rights [CONFIRMED by the owner, 22 Nov 2026; DPDP Act sections 8(9), 8(10), 11 to 13, Rule 9]
+These follow the legal checklist the owner shared. A lawyer still has to confirm what applies to the Mandal.
+- **P10 Your data.** On the Family Hub, anyone in the family can download everything the portal holds about the family (people, home address and family details, applications with their answers, the list of documents, payments, and its own requests) as one file. The page also says who the data is shared with: the Mandal's staff by role, and the services that host the portal.
+- **P11 Requests.** Anyone in the family can send the office a request: **correct something** (for a locked application, naming it), **delete our data** (this also withdraws consent), or **a complaint** about how the data is used. Each request has a status (Open, Done, Not done) and a written reply. A request is never edited or removed.
+- **P12 Deleting a family's data.** An Administrator decides; the reply is required when it is not done. It cannot be done while an application is still going (sent, in review, returned or approved), or when a loan has been paid out. When done, the portal removes the people, the home address and family details, the sign-in accounts, every uploaded document, and every application that was not paid. Paid applications and their payments are kept as financial records, with their answers and documents removed. Whether those records may be kept, and for how long, is for a lawyer to confirm (Q-P1).
+- **P13 Privacy contact.** An Administrator sets the name and the phone or email of the person who answers privacy questions. Families see it with their data and requests. Until it is set, families are told to contact the Mandal office.
+- **P14** An Administrator never decides a request from their own family.
+
+### 13.5 Security additions [CONFIRMED by the owner, 22 Nov 2026; DPDP section 8(5), Rule 6(1)(b) to (e)]
+- **P15 Staff viewing is recorded.** Besides documents (P4), the activity log records each time staff open an application and each time they open the list of new families. A record holds who, when, the role and which application or list; never the personal data itself.
+- **P16 Activity log screen.** An Administrator can read the activity log, newest first, filtered by action. Nothing deletes it; entries are kept for at least one year (Rule 6(1)(e)).
+- **P17 Sign out everywhere.** Anyone can end every sign-in on every device. An Administrator can do the same for any account. Older sign-ins stop working straight away.
+- **P18 Who may open documents.** An Administrator chooses which staff roles may open uploaded documents. The starting value is every staff role, as before; the Mandal still has to decide the real rule (§7.1.1).
+- **P19** The website sends a full Content-Security-Policy, listing only the outside services it uses (Google sign-in and Google Fonts).
+- **P20** Backups and a restore test are set up on the hosting service (see `docs/PRODUCTION_ARCHITECTURE_AND_COSTS.md`); this is not done in code.
 
 ### 13.3 Audit log [PROPOSED]
 **What it is:** an append-only record that nobody can edit or delete. It is kept behind the scenes and shown in several places, each showing only what that audience needs.

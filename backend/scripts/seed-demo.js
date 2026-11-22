@@ -56,7 +56,7 @@ function demoPdf(title) {
 }
 
 // Every demo household lives at the same made-up address, and every adult gets a made-up number
-const DEMO_ADDRESS = { House: '12, Shivam Society', Street: 'Station Road', Area: 'Bharapar', Landmark: 'Near the temple', Pincode: '370165' };
+const DEMO_ADDRESS = { House: '12, Shivam Society', Street: 'Station Road', Area: 'Bharapar', Landmark: 'Near the temple', City: 'Bharapar', State: 'Gujarat', Pincode: '370165' };
 let phoneSeq = 9876500000;
 const isAdultDob = (dob) => Boolean(dob) && (Date.now() - new Date(dob).getTime()) / 31557600000 >= 18;
 
@@ -133,6 +133,7 @@ async function addPerson(familyId, p) {
     Occupation: occupation,
     AnnualIncome: earns ? p.income || 0 : 0,
     IsMarried: Boolean(p.married),
+    MaritalStatus: isAdultDob(p.dob) ? (p.married ? 'Married' : 'Unmarried') : '',
     Mobile: isAdultDob(p.dob) ? String(++phoneSeq) : '',
     UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
   });

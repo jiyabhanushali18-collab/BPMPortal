@@ -93,7 +93,7 @@ router.post('/google', async (req, res) => {
 
     // The role always comes from the database; it is never worked out from profile fields.
     const expiry = rememberMe ? (process.env.JWT_EXPIRY_REMEMBER || '30d') : (process.env.JWT_EXPIRY || '7d');
-    const token = jwt.sign({ memberID: member.MemberID }, process.env.JWT_SECRET, { expiresIn: expiry });
+    const token = jwt.sign({ memberID: member.MemberID, tv: member.TokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: expiry });
 
     res.json({
       success: true,
@@ -129,9 +129,20 @@ router.post('/dev-login', async (req, res) => {
   try {
     const member = await Member.findOne({ MemberID: parseInt(req.body.memberId), IsDemo: true });
     if (!member) return res.status(404).json({ success: false, message: 'That is not a test account.' });
-    const token = jwt.sign({ memberID: member.MemberID }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRY || '7d' });
+    const token = jwt.sign({ memberID: member.MemberID, tv: member.TokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRY || '7d' });
     res.json({ success: true, token, user: userPayload(member), message: `Signed in as ${member.Name} (test account)` });
   } catch (e) { serverError(res, e); }
+});
+
+// ── Sign out everywhere (spec P17) ─────────────────────────────
+// Ends every sign-in of the caller, on every device, including this one.
+router.post('/sign-out-everywhere', verifyToken, async (req, res) => {
+  try {
+    await Member.updateOne({ MemberID: req.user.memberID }, { $inc: { TokenVersion: 1 } });
+    res.json({ success: true, message: 'You are now signed out on every device.' });
+  } catch (e) {
+    serverError(res, e);
+  }
 });
 
 // ── Current Authenticated User ────────────────────────────────

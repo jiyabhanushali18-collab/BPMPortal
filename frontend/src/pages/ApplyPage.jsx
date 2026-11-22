@@ -13,13 +13,15 @@ import { fetchFamilyMembers } from '../services/familyService';
 import { formatAmount, normalizeStatus } from '../utils/applications';
 import { prepareFile } from '../utils/files';
 import { isStudentMember } from '../utils/family';
+import { BOARDS, OCCUPATIONS, STREAMS } from '../utils/education';
 import {
   LEVELS,
   classOptions,
   guessLevel,
-  householdMonthlyIncome,
   asksAboutHostel,
   asksAboutSpecialCase,
+  asksWhy,
+  totalMonthlyIncome,
   toEligibilityInput,
   answersFromApplication,
 } from '../utils/apply';
@@ -44,10 +46,27 @@ const emptyAnswers = {
   parentContrib: '',
   awayFromHome: false,
   hostelMonths: '10',
-  monthlyIncome: '',
+  fatherIncome: '',
+  motherIncome: '',
+  otherIncome: '',
+  fatherOccupation: '',
+  motherOccupation: '',
   isMetro: null,
   ownsProperty: null,
   requestedAmount: '',
+  // Brought back from the original form (spec section 5.3)
+  board: '',
+  courseYears: '',
+  achievements: '',
+  tuitionFees: '',
+  reason: '',
+  dependents: '',
+  siblingsInCollege: '',
+  aadhaarNumber: '',
+  studentMobile: '',
+  resultStatus: '', // known, awaited or first (year)
+  streamDetail: '',
+  bpmYears: '', // only recorded: Mandal membership (Rule 1) is on hold, so nothing checks it
 };
 
 // Answers are kept in the browser as the family goes, so leaving the page loses nothing
@@ -76,7 +95,11 @@ function withStudent(base, members, studentId) {
     institution: member.SchoolCollege || '',
     course: member.Education || '',
     helpType: guess.level === 'pg' ? 'loan' : base.helpType,
-    monthlyIncome: householdMonthlyIncome(members, member.FamilyMemberID),
+    board: BOARDS.includes(member.Board) ? member.Board : base.board,
+    // What the Family Hub already has for the student
+    aadhaarNumber: member.AadhaarNumber || '',
+    studentMobile: member.MobileShared ? '' : member.Mobile || '',
+    streamDetail: STREAMS.includes(member.Stream) ? member.Stream : '',
   };
 }
 
@@ -208,7 +231,7 @@ function Summary({ a, student, docs }) {
     ['Costs for the year', Number(a.totalExpenses) > 0 ? formatAmount(a.totalExpenses) : null],
     ['Family’s contribution', Number(a.parentContrib) > 0 ? formatAmount(a.parentContrib) : null],
     ['Amount you need', Number(a.requestedAmount) > 0 ? formatAmount(a.requestedAmount) : null],
-    ['Monthly income', a.monthlyIncome !== '' ? formatAmount(a.monthlyIncome) : null],
+    ['Monthly income', totalMonthlyIncome(a) !== '' ? formatAmount(totalMonthlyIncome(a)) || '₹0' : null],
     ['Documents added', docs && docs.required > 0 ? `${docs.added} of ${docs.required}` : null],
   ].filter(([, v]) => v);
 
@@ -380,10 +403,16 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
       if (school && !a.currentStd) e.currentStd = 'Please choose the class.';
       if (!a.institution.trim()) e.institution = 'Please enter the school or college name.';
       if (a.lastResultPct !== '' && !between(a.lastResultPct, 0, 100)) e.lastResultPct = 'Please enter a number from 0 to 100.';
+      if (a.aadhaarNumber && !/^\d{12}$/.test(a.aadhaarNumber)) e.aadhaarNumber = 'Please enter all 12 digits, or leave it empty.';
+      if (a.studentMobile && !/^[6-9]\d{9}$/.test(a.studentMobile)) e.studentMobile = 'Please enter a 10-digit mobile number, or leave it empty.';
+    }
+    if (step === 2) {
+      if (a.tuitionFees !== '' && Number(a.tuitionFees) > Number(a.totalExpenses || 0)) e.tuitionFees = 'The tuition fees are part of the total costs, so they cannot be more than the total.';
+      if (asksWhy(a) && !a.reason.trim()) e.reason = 'Please say how this scholarship will help.';
     }
     if (step === 2) {
       if (!(Number(a.totalExpenses) > 0)) e.totalExpenses = 'Please enter the total costs for the year, for example 25000.';
-      if (a.monthlyIncome === '') e.monthlyIncome = 'Please enter the family’s monthly income. An estimate is fine.';
+      if (a.fatherIncome === '') e.fatherIncome = 'Please enter the father’s monthly income. Enter 0 if there is none.';
       if (showHostel && a.awayFromHome && !between(a.hostelMonths, 1, 12)) e.hostelMonths = 'Please enter 1 to 12 months.';
       if (showSpecial && a.isMetro === null) e.isMetro = 'Please choose Yes or No.';
       if (showSpecial && a.ownsProperty === null) e.ownsProperty = 'Please choose Yes or No.';
@@ -579,6 +608,39 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
               </SelectBox>
             </Field>
 
+            {a.studentId && (
+              <>
+                <Field id="aadhaarNumber" label="Student’s Aadhaar number" optional error={errors.aadhaarNumber} hint="12 digits.">
+                  <input
+                    id="aadhaarNumber"
+                    name="aadhaarNumber"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={14}
+                    aria-invalid={Boolean(errors.aadhaarNumber)}
+                    value={a.aadhaarNumber.replace(/(\d{4})(?=\d)/g, '$1 ')}
+                    onChange={(e) => set('aadhaarNumber', e.target.value.replace(/\D/g, '').slice(0, 12))}
+                    className={`${fieldCls} tabular-nums${errors.aadhaarNumber ? errorCls : ''}`}
+                  />
+                </Field>
+                <Field id="studentMobile" label="Student’s mobile number" optional error={errors.studentMobile}>
+                  <input
+                    id="studentMobile"
+                    name="studentMobile"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={10}
+                    aria-invalid={Boolean(errors.studentMobile)}
+                    value={a.studentMobile}
+                    onChange={(e) => set('studentMobile', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    className={`${fieldCls} tabular-nums${errors.studentMobile ? errorCls : ''}`}
+                  />
+                </Field>
+              </>
+            )}
+
             <fieldset className="sm:col-span-2">
               <legend className={labelCls}>What are you applying for?</legend>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -681,6 +743,44 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
               </Field>
             )}
 
+            {a.level && (
+              <Field id="board" label="Education board" optional>
+                <SelectBox id="board" name="board" value={a.board} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+                  <option value="">Choose one</option>
+                  {BOARDS.map((b) => <option key={b} value={b}>{b}</option>)}
+                </SelectBox>
+              </Field>
+            )}
+
+            {a.level && a.level !== 'std1to8' && (
+              <Field id="streamDetail" label="Stream or faculty" optional>
+                <SelectBox id="streamDetail" name="streamDetail" value={a.streamDetail} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+                  <option value="">Choose one</option>
+                  {STREAMS.map((st) => <option key={st} value={st}>{st}</option>)}
+                </SelectBox>
+              </Field>
+            )}
+
+            {a.level && !school && (
+              <Field id="courseYears" label="How many years is the course?" optional>
+                <SelectBox id="courseYears" name="courseYears" value={a.courseYears} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+                  <option value="">Choose one</option>
+                  {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} {n === 1 ? 'year' : 'years'}</option>)}
+                </SelectBox>
+              </Field>
+            )}
+
+            {a.level && a.level !== 'std1to8' && (
+              <Field id="resultStatus" label="Last result" optional>
+                <SelectBox id="resultStatus" name="resultStatus" value={a.resultStatus} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+                  <option value="">Choose one</option>
+                  <option value="known">Result known</option>
+                  <option value="awaited">Result awaited, not declared yet</option>
+                  <option value="first">First year, no earlier result</option>
+                </SelectBox>
+              </Field>
+            )}
+
             {a.level && a.level !== 'std1to8' && (
               <Field
                 id="lastResultPct"
@@ -719,6 +819,12 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                 </span>
               </label>
             )}
+
+            {a.level && (
+              <Field id="achievements" label="Special achievements or awards" optional wide>
+                <textarea id="achievements" name="achievements" rows={2} maxLength={300} value={a.achievements} onChange={handleChange} className={`${fieldCls} !h-auto py-2`} />
+              </Field>
+            )}
           </FormSection>
         </>
       )}
@@ -728,6 +834,10 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
           <FormSection title="Costs">
             <Field id="totalExpenses" label="Total costs for the year" error={errors.totalExpenses} hint="Fees, books, transport, uniform, everything for this year.">
               <MoneyInput id="totalExpenses" value={a.totalExpenses} onChange={(v) => set('totalExpenses', v)} error={errors.totalExpenses} hasHint placeholder="25000" />
+            </Field>
+
+            <Field id="tuitionFees" label="Tuition fees" optional error={errors.tuitionFees} hint="Only the fees part of the total above.">
+              <MoneyInput id="tuitionFees" value={a.tuitionFees} onChange={(v) => set('tuitionFees', v)} error={errors.tuitionFees} hasHint />
             </Field>
 
             <Field
@@ -793,19 +903,65 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
           </FormSection>
 
           <FormSection title="Family income" description="This is used to check for extra support for families with lower income. Only the Mandal office sees it.">
-            <Field
-              id="monthlyIncome"
-              label="Family’s total monthly income"
-              error={errors.monthlyIncome}
-              hint={
-                householdMonthlyIncome(familyMembers, Number(a.studentId)) !== ''
-                  ? 'Everyone in the family who earns. We started from your Family Hub, so please check it.'
-                  : 'Everyone in the family who earns. An estimate is fine.'
-              }
-              wide={!showSpecial}
-            >
-              <MoneyInput id="monthlyIncome" value={a.monthlyIncome} onChange={(v) => set('monthlyIncome', v)} error={errors.monthlyIncome} hasHint placeholder="30000" />
+            <Field id="fatherIncome" label="Father’s monthly income" error={errors.fatherIncome} hint="Enter 0 if there is none. An estimate is fine.">
+              <MoneyInput id="fatherIncome" value={a.fatherIncome} onChange={(v) => set('fatherIncome', v)} error={errors.fatherIncome} hasHint placeholder="30000" />
             </Field>
+            <Field id="fatherOccupation" label="Father’s occupation" optional>
+              <SelectBox id="fatherOccupation" name="fatherOccupation" value={a.fatherOccupation} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+                <option value="">Choose one</option>
+                {OCCUPATIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+              </SelectBox>
+            </Field>
+            <Field id="motherIncome" label="Mother’s monthly income" optional>
+              <MoneyInput id="motherIncome" value={a.motherIncome} onChange={(v) => set('motherIncome', v)} />
+            </Field>
+            <Field id="motherOccupation" label="Mother’s occupation" optional>
+              <SelectBox id="motherOccupation" name="motherOccupation" value={a.motherOccupation} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+                <option value="">Choose one</option>
+                {OCCUPATIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+              </SelectBox>
+            </Field>
+            <Field id="otherIncome" label="Other monthly income" optional hint="For example rent, or someone else in the family who earns.">
+              <MoneyInput id="otherIncome" value={a.otherIncome} onChange={(v) => set('otherIncome', v)} hasHint />
+            </Field>
+            <Field id="bpmYears" label="Years as a Mandal member" optional hint="How many years the parent has been a member of the Mandal.">
+              <input
+                id="bpmYears"
+                name="bpmYears"
+                type="text"
+                inputMode="numeric"
+                value={a.bpmYears}
+                onChange={(e) => set('bpmYears', e.target.value.replace(/\D/g, '').slice(0, 2))}
+                className={`${fieldCls} tabular-nums sm:max-w-[10rem]`}
+              />
+            </Field>
+
+            {(a.helpType === 'loan' || a.level === 'pg') && (
+              <>
+                <Field id="dependents" label="How many people depend on this income?" optional>
+                  <input
+                    id="dependents"
+                    name="dependents"
+                    type="text"
+                    inputMode="numeric"
+                    value={a.dependents}
+                    onChange={(e) => set('dependents', e.target.value.replace(/\D/g, '').slice(0, 2))}
+                    className={`${fieldCls} tabular-nums sm:max-w-[10rem]`}
+                  />
+                </Field>
+                <Field id="siblingsInCollege" label="Brothers or sisters also in college" optional>
+                  <input
+                    id="siblingsInCollege"
+                    name="siblingsInCollege"
+                    type="text"
+                    inputMode="numeric"
+                    value={a.siblingsInCollege}
+                    onChange={(e) => set('siblingsInCollege', e.target.value.replace(/\D/g, '').slice(0, 2))}
+                    className={`${fieldCls} tabular-nums sm:max-w-[10rem]`}
+                  />
+                </Field>
+              </>
+            )}
 
             {showSpecial && (
               <>
@@ -828,6 +984,23 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
               </>
             )}
           </FormSection>
+
+          {asksWhy(a) && (
+            <FormSection title="Why you need it">
+              <Field id="reason" label="How will this scholarship help?" error={errors.reason} hint="A few lines in your own words are fine." wide>
+                <textarea
+                  id="reason"
+                  name="reason"
+                  rows={3}
+                  maxLength={1000}
+                  aria-invalid={Boolean(errors.reason)}
+                  value={a.reason}
+                  onChange={handleChange}
+                  className={`${fieldCls} !h-auto py-2${errors.reason ? errorCls : ''}`}
+                />
+              </Field>
+            </FormSection>
+          )}
         </>
       )}
 

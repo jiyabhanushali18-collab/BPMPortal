@@ -4,13 +4,29 @@ import { useState, useRef, useEffect } from 'react';
 import { FormPage, FormSection } from '../components/layout/FormPage';
 import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Alert';
-import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddress, saveAddress } from '../services/familyService';
+import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddressAndFamily, saveAddress } from '../services/familyService';
 import { AddressFields } from '../components/family/AddressFields';
-import { EMPTY_ADDRESS, addressComplete, addressProblems } from '../utils/address';
+import { EMPTY_ADDRESS, addressComplete, addressProblems, addressFromSaved, addressLine } from '../utils/address';
 import { isChildRelation, isAdultPerson } from '../utils/family';
 import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
-import { EDUCATION_LEVELS, OCCUPATIONS, isEarner, isStudentOccupation } from '../utils/education';
+import {
+  EDUCATION_LEVELS, OCCUPATIONS, isEarner, isStudentOccupation,
+  SURNAMES, MARITAL_STATUSES, INSURANCE_TYPES, BOARDS, CLASSES, STREAMS,
+  LIFE_STATUSES, RESULT_STATUSES, RATION_CARDS, BUSINESS_TYPES, SCHOOLS,
+} from '../utils/education';
+
+// Whole years from a date of birth ("YYYY-MM-DD"), or null while it is not a full date
+function ageFrom(dob) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob || '');
+  if (!m) return null;
+  const now = new Date();
+  let age = now.getFullYear() - Number(m[1]);
+  if (now.getMonth() + 1 < Number(m[2]) || (now.getMonth() + 1 === Number(m[2]) && now.getDate() < Number(m[3]))) age -= 1;
+  return age >= 0 && age < 130 ? age : null;
+}
+
+const EMPTY_FAMILY = { businessType: '', businessAddress: '', rationCard: '', memberCount: '' };
 
 const RELATIONS = [
   'Self',
@@ -21,12 +37,38 @@ const RELATIONS = [
   'Mother',
   'Brother',
   'Sister',
+  'Half-brother',
+  'Half-sister',
   'Grandfather',
   'Grandmother',
   'Grandson',
   'Granddaughter',
+  'Son-in-law',
   'Daughter-in-law',
+  'Father-in-law',
+  'Mother-in-law',
+  'Brother-in-law',
+  'Sister-in-law',
+  'Uncle',
+  'Aunt',
+  'Nephew',
+  'Niece',
+  'Cousin',
+  'Guardian',
   'Other Dependent',
+  // the rest of the original form's list
+  "Grandfather (father's side)",
+  "Grandmother (father's side)",
+  "Grandfather (mother's side)",
+  "Grandmother (mother's side)",
+  'Uncle (Kaka)',
+  'Aunt (Kaki)',
+  'Uncle (Mama)',
+  'Aunt (Mami)',
+  'Uncle (Fua)',
+  'Aunt (Foi)',
+  'Ward',
+  'Other',
 ];
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
@@ -36,6 +78,7 @@ const emptyForm = {
   firstName: '',
   middleName: '',
   lastName: '',
+  surnamePick: '', // one of the surnames, or 'Other' to type it in
   relation: 'Son',
   dob: '',
   gender: 'Male',
@@ -46,9 +89,23 @@ const emptyForm = {
   schoolCollege: '', // a student only
   education: '', // what a student is studying now
   annualIncome: '', // someone who earns only
-  isMarried: false,
+  maritalStatus: 'Unmarried', // adults only
+  email: '', // adults only, optional
+  lifeStatus: '',
+  lifeInsuranceAmount: '',
+  resultStatus: '', // a student only
   medInsurance: false,
+  medInsuranceType: '',
   medInsuranceDetails: '',
+  medInsuranceAmount: '',
+  board: '', // a student only, all optional
+  currentClass: '',
+  stream: '',
+  lastResultPct: '',
+  inHostel: false,
+  hobby: '', // anyone, all optional
+  ambition: '',
+  suggestions: '',
   mobile: '',
   mobileShared: false,
   sameAddress: true, // lives at the household's address
@@ -61,6 +118,7 @@ function formFromMember(member) {
     firstName: parts[0] || '',
     middleName: parts.slice(1, -1).join(' '),
     lastName: parts.length > 1 ? parts[parts.length - 1] : '',
+    surnamePick: parts.length > 1 ? (SURNAMES.includes(parts[parts.length - 1]) ? parts[parts.length - 1] : 'Other') : '',
     relation: member.Relation || 'Son',
     dob: (member.DOB || '').slice(0, 10),
     gender: member.Gender || 'Male',
@@ -70,9 +128,23 @@ function formFromMember(member) {
     education: member.Education || '',
     schoolCollege: member.SchoolCollege || '',
     annualIncome: member.AnnualIncome ? String(member.AnnualIncome) : '',
-    isMarried: Boolean(member.IsMarried),
+    maritalStatus: MARITAL_STATUSES.includes(member.MaritalStatus) ? member.MaritalStatus : member.IsMarried ? 'Married' : 'Unmarried',
+    email: member.Email || '',
+    lifeStatus: member.LifeStatus || '',
+    lifeInsuranceAmount: member.LifeInsuranceAmount ? String(member.LifeInsuranceAmount) : '',
+    resultStatus: member.ResultStatus || '',
     medInsurance: Boolean(member.MedInsurance),
+    medInsuranceType: member.MedInsuranceType || '',
     medInsuranceDetails: member.MedInsuranceDetails || '',
+    medInsuranceAmount: member.MedInsuranceAmount ? String(member.MedInsuranceAmount) : '',
+    board: member.Board || '',
+    currentClass: member.CurrentClass || '',
+    stream: member.Stream || '',
+    lastResultPct: member.LastResultPct === null || member.LastResultPct === undefined ? '' : String(member.LastResultPct),
+    inHostel: Boolean(member.InHostel),
+    hobby: member.Hobby || '',
+    ambition: member.Ambition || '',
+    suggestions: member.Suggestions || '',
     mobile: member.Mobile || '',
     mobileShared: Boolean(member.MobileShared),
     sameAddress: member.SameAddress !== false,
@@ -105,15 +177,17 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
   // The household has one home address. It is asked here only while it is still missing.
   const [addressKnown, setAddressKnown] = useState(null); // null = still finding out
   const [address, setAddress] = useState(EMPTY_ADDRESS);
+  // Given with the home address: nature of business, ration card colour and how many are in the family
+  const [familyDetails, setFamilyDetails] = useState(EMPTY_FAMILY);
+  const setFamilyField = (name, value) => {
+    setFamilyDetails((prev) => ({ ...prev, [name]: value }));
+    setErrors((prev) => ({ ...prev, [name]: undefined }));
+  };
   // Someone who lives somewhere else gives their own address
-  const [ownAddress, setOwnAddress] = useState(() => (member?.Address && member.SameAddress === false
-    ? { house: member.Address.House || '', street: member.Address.Street || '', area: member.Address.Area || '', landmark: member.Address.Landmark || '', pincode: member.Address.Pincode || '' }
-    : EMPTY_ADDRESS));
+  const [ownAddress, setOwnAddress] = useState(() => (member?.Address && member.SameAddress === false ? addressFromSaved(member.Address) : EMPTY_ADDRESS));
   // An optional temporary address, on top of the home address
   const [hasTemp, setHasTemp] = useState(Boolean(member?.HasTempAddress));
-  const [tempAddress, setTempAddress] = useState(() => (member?.HasTempAddress && member.TempAddress
-    ? { house: member.TempAddress.House || '', street: member.TempAddress.Street || '', area: member.TempAddress.Area || '', landmark: member.TempAddress.Landmark || '', pincode: member.TempAddress.Pincode || '' }
-    : EMPTY_ADDRESS));
+  const [tempAddress, setTempAddress] = useState(() => (member?.HasTempAddress && member.TempAddress ? addressFromSaved(member.TempAddress) : EMPTY_ADDRESS));
   const setTempField = (name, value) => {
     setTempAddress((prev) => ({ ...prev, [name]: value }));
     setErrors((prev) => ({ ...prev, [`temp-${name}`]: undefined }));
@@ -132,8 +206,12 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         if (!member && list.length === 0) setFormData((prev) => ({ ...prev, relation: 'Self' }));
       })
       .catch(() => { /* the server checks this too */ });
-    fetchAddress()
-      .then((a) => { setAddressKnown(addressComplete(a)); if (a) setAddress({ ...EMPTY_ADDRESS, ...a }); })
+    fetchAddressAndFamily()
+      .then(({ address: a, family: f }) => {
+        setAddressKnown(addressComplete(a));
+        if (a) setAddress({ ...EMPTY_ADDRESS, ...a });
+        setFamilyDetails({ ...EMPTY_FAMILY, ...f });
+      })
       .catch(() => setAddressKnown(true)); // if we cannot tell, do not block the form; the server checks it when registering
   }, [familyId, member]);
 
@@ -185,7 +263,8 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     const found = {};
     if (!formData.firstName.trim()) found.firstName = 'Please enter the first name.';
     if (!formData.middleName.trim()) found.middleName = 'Please enter the middle name.';
-    if (!formData.lastName.trim()) found.lastName = 'Please enter the surname.';
+    if (!formData.surnamePick) found.surnamePick = 'Please choose the surname, or choose Other.';
+    else if (!formData.lastName.trim()) found.lastName = 'Please type the surname.';
     if (!formData.dob) {
       if (!dobOptional) found.dob = 'Please choose the date of birth. It is needed to find the family head.';
     } else if (!isRealDate(formData.dob)) {
@@ -201,7 +280,13 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     if (!formData.occupation) found.occupation = 'Please choose an occupation.';
     if (isStudent && !formData.schoolCollege.trim()) found.schoolCollege = 'Please enter the school or college.';
     if (isStudent && !formData.education.trim()) found.education = 'Please enter what they are studying now.';
+    if (formData.medInsurance && !formData.medInsuranceType) found.medInsuranceType = 'Please choose the type of insurance.';
     if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
+    if (needsMobile && formData.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) found.email = 'Please enter a correct email address, or leave it empty.';
+    if (showAddress && !familyDetails.businessType) found.businessType = 'Please choose the nature of business.';
+    if (showAddress && !familyDetails.rationCard) found.rationCard = 'Please choose the colour of the ration card.';
+    if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please choose how many people are in the family.';
+    if (isStudent && formData.lastResultPct !== '' && !(Number(formData.lastResultPct) >= 0 && Number(formData.lastResultPct) <= 100)) found.lastResultPct = 'Please enter a number from 0 to 100.';
     if (earns && formData.annualIncome === '') found.annualIncome = 'Please enter the yearly income.';
     if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose a blood group from the list, or choose Not known.';
     if (needsMobile && !/^[6-9]\d{9}$/.test(formData.mobile.replace(/\s+/g, ''))) {
@@ -217,8 +302,8 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
       for (const [name, text] of Object.entries(addressProblems(tempAddress))) found[`temp-${name}`] = text;
     }
     setErrors(found);
-    const parts =['house', 'street', 'area', 'landmark', 'pincode'];
-    const first = ['firstName', 'middleName', 'lastName', 'dob', 'mobile', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'annualIncome', 'medInsuranceDetails', ...parts.map((n) => `address-${n}`), ...parts.map((n) => `own-${n}`), ...parts.map((n) => `temp-${n}`)].find((k) => found[k]);
+    const parts = ['house', 'street', 'area', 'landmark', 'city', 'state', 'pincode'];
+    const first = ['firstName', 'middleName', 'surnamePick', 'lastName', 'dob', 'mobile', 'email', 'bloodGroup', 'educationLevel', 'occupation', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome', 'medInsuranceType', 'medInsuranceDetails', ...parts.map((n) => `address-${n}`), 'businessType', 'rationCard', 'memberCount', ...parts.map((n) => `own-${n}`), ...parts.map((n) => `temp-${n}`)].find((k) => found[k]);
     if (first) {
       document.getElementById(first)?.focus();
       return;
@@ -227,7 +312,7 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     setIsLoading(true);
     try {
       if (showAddress) {
-        const saved = await saveAddress(address);
+        const saved = await saveAddress({ ...address, ...familyDetails });
         if (!saved?.success) {
           setError(saved?.message || 'We could not save the home address. Please try again.');
           return;
@@ -245,9 +330,23 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         education: isStudent ? formData.education : '',
         schoolCollege: isStudent ? formData.schoolCollege : '',
         annualIncome: earns ? formData.annualIncome : '',
-        isMarried: needsMobile && formData.isMarried,
+        maritalStatus: needsMobile ? formData.maritalStatus : '',
+        email: needsMobile ? formData.email.trim() : '',
         medInsurance: formData.medInsurance,
+        medInsuranceType: formData.medInsurance ? formData.medInsuranceType : '',
         medInsuranceDetails: formData.medInsurance ? formData.medInsuranceDetails : '',
+        medInsuranceAmount: formData.medInsurance ? formData.medInsuranceAmount : '',
+        board: isStudent ? formData.board : '',
+        currentClass: isStudent ? formData.currentClass : '',
+        stream: isStudent ? formData.stream : '',
+        lastResultPct: isStudent ? formData.lastResultPct : '',
+        inHostel: isStudent && formData.inHostel,
+        lifeStatus: formData.lifeStatus,
+        lifeInsuranceAmount: formData.lifeInsuranceAmount,
+        resultStatus: isStudent ? formData.resultStatus : '',
+        hobby: formData.hobby,
+        ambition: formData.ambition,
+        suggestions: formData.suggestions,
         mobile: needsMobile ? formData.mobile : '',
         mobileShared: needsMobile && formData.mobileShared,
         sameAddress: showAddress ? true : formData.sameAddress,
@@ -340,24 +439,52 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
                 className={`${fieldCls}${errors.middleName ? errorCls : ''}`}
               />
             </Field>
-            <Field id="lastName" label="Surname" error={errors.lastName}>
-              <input
-                id="lastName"
-                type="text"
-                name="lastName"
+            <Field id="surnamePick" label="Surname" error={errors.surnamePick}>
+              <SelectBox
+                id="surnamePick"
+                name="surnamePick"
                 required
                 aria-required="true"
-                aria-invalid={Boolean(errors.lastName)}
-                aria-describedby={errors.lastName ? 'lastName-error' : undefined}
-                autoComplete="family-name"
-                value={formData.lastName}
-                onChange={handleChange}
-                className={`${fieldCls}${errors.lastName ? errorCls : ''}`}
-              />
+                aria-invalid={Boolean(errors.surnamePick)}
+                value={formData.surnamePick}
+                onChange={(e) => {
+                  const pick = e.target.value;
+                  setFormData((prev) => ({ ...prev, surnamePick: pick, lastName: pick === 'Other' ? (SURNAMES.includes(prev.lastName) ? '' : prev.lastName) : pick }));
+                  setErrors((prev) => ({ ...prev, surnamePick: undefined, lastName: undefined }));
+                }}
+                className={`${fieldCls}${errors.surnamePick ? errorCls : ''}`}
+              >
+                <option value="">Choose one</option>
+                {SURNAMES.map((n) => <option key={n} value={n}>{n}</option>)}
+                <option value="Other">Other (type it)</option>
+              </SelectBox>
             </Field>
+            {formData.surnamePick === 'Other' && (
+              <Field id="lastName" label="Type the surname" error={errors.lastName}>
+                <input
+                  id="lastName"
+                  type="text"
+                  name="lastName"
+                  required
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.lastName)}
+                  aria-describedby={errors.lastName ? 'lastName-error' : undefined}
+                  autoComplete="family-name"
+                  value={formData.lastName}
+                  onChange={handleChange}
+                  className={`${fieldCls}${errors.lastName ? errorCls : ''}`}
+                />
+              </Field>
+            )}
           </div>
 
-          <Field id="dob" label="Date of birth" optional={dobOptional} error={errors.dob} hint={dobOptional ? undefined : 'The oldest adult is shown as the family head.'}>
+          <Field
+            id="dob"
+            label="Date of birth"
+            optional={dobOptional}
+            error={errors.dob}
+            hint={[ageFrom(formData.dob) !== null ? `Age: ${ageFrom(formData.dob)} years.` : '', dobOptional ? '' : 'The oldest adult is shown as the family head.'].filter(Boolean).join(' ') || undefined}
+          >
             <DateInput id="dob" value={formData.dob} onChange={(v) => setField('dob', v)} error={errors.dob} describedBy={errors.dob ? 'dob-error' : undefined} />
           </Field>
 
@@ -411,6 +538,24 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
             </div>
           )}
 
+          {needsMobile && (
+            <Field id="email" label="Email address" optional error={errors.email} hint="Family members can share one email address.">
+              <input
+                id="email"
+                type="email"
+                name="email"
+                inputMode="email"
+                autoComplete="email"
+                maxLength={120}
+                aria-invalid={Boolean(errors.email)}
+                aria-describedby={errors.email ? 'email-error' : undefined}
+                value={formData.email}
+                onChange={handleChange}
+                className={`${fieldCls}${errors.email ? errorCls : ''}`}
+              />
+            </Field>
+          )}
+
           <Field id="bloodGroup" label="Blood group" optional error={errors.bloodGroup}>
             <SelectBox id="bloodGroup" name="bloodGroup" aria-invalid={Boolean(errors.bloodGroup)} value={formData.bloodGroup} onChange={handleChange} className={`${fieldCls}${errors.bloodGroup ? errorCls : ''}`}>
               <option value="">Not known</option>
@@ -425,6 +570,32 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
           </FormSection>
         )}
 
+        {showAddress && (
+          <FormSection title="About the family">
+            <Field id="businessType" label="Nature of business" error={errors.businessType}>
+              <SelectBox id="businessType" name="businessType" aria-invalid={Boolean(errors.businessType)} value={familyDetails.businessType} onChange={(e) => setFamilyField('businessType', e.target.value)} className={`${fieldCls}${errors.businessType ? errorCls : ''}`}>
+                <option value="">Choose one</option>
+                {BUSINESS_TYPES.map((b) => <option key={b} value={b}>{b}</option>)}
+              </SelectBox>
+            </Field>
+            <Field id="rationCard" label="Colour of the ration card" error={errors.rationCard}>
+              <SelectBox id="rationCard" name="rationCard" aria-invalid={Boolean(errors.rationCard)} value={familyDetails.rationCard} onChange={(e) => setFamilyField('rationCard', e.target.value)} className={`${fieldCls}${errors.rationCard ? errorCls : ''}`}>
+                <option value="">Choose one</option>
+                {RATION_CARDS.map((c) => <option key={c} value={c}>{c}</option>)}
+              </SelectBox>
+            </Field>
+            <Field id="businessAddress" label="Business address" optional wide>
+              <input id="businessAddress" type="text" name="businessAddress" maxLength={300} value={familyDetails.businessAddress} onChange={(e) => setFamilyField('businessAddress', e.target.value)} className={fieldCls} />
+            </Field>
+            <Field id="memberCount" label="Number of family members" error={errors.memberCount}>
+              <SelectBox id="memberCount" name="memberCount" aria-invalid={Boolean(errors.memberCount)} value={familyDetails.memberCount} onChange={(e) => setFamilyField('memberCount', e.target.value)} className={`${fieldCls}${errors.memberCount ? errorCls : ''}`}>
+                <option value="">Choose one</option>
+                {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+              </SelectBox>
+            </Field>
+          </FormSection>
+        )}
+
         {!showAddress && (
           <FormSection title="Address">
             <div className="sm:col-span-2">
@@ -432,7 +603,7 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
               <YesNo name="sameAddress" labelledBy="sameAddress-label" value={formData.sameAddress} onChange={(v) => setField('sameAddress', v)} />
               {formData.sameAddress && addressComplete(address) && (
                 <address className="mt-3 not-italic text-sm text-slate-300 leading-relaxed">
-                  {address.house}, {address.street}, {address.area}, {address.landmark}, PIN {address.pincode}
+                  {addressLine(address)}
                 </address>
               )}
             </div>
@@ -465,6 +636,12 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
               {OCCUPATIONS.map((o) => <option key={o} value={o}>{o}</option>)}
             </SelectBox>
           </Field>
+          <Field id="lifeStatus" label="Status" optional>
+            <SelectBox id="lifeStatus" name="lifeStatus" value={formData.lifeStatus} onChange={handleChange} className={fieldCls}>
+              <option value="">Choose one</option>
+              {LIFE_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+            </SelectBox>
+          </Field>
 
           {isStudent && (
             <>
@@ -476,11 +653,15 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
                   required
                   aria-required="true"
                   aria-invalid={Boolean(errors.schoolCollege)}
-                  autoComplete="organization"
+                  autoComplete="off"
+                  list="schools-list"
                   value={formData.schoolCollege}
                   onChange={handleChange}
                   className={`${fieldCls}${errors.schoolCollege ? errorCls : ''}`}
                 />
+                <datalist id="schools-list">
+                  {SCHOOLS.map((name) => <option key={name} value={name} />)}
+                </datalist>
               </Field>
               <Field id="education" label="Studying now" error={errors.education} hint="For example Class 11 Science or B.Tech 2nd year.">
                 <input
@@ -495,6 +676,53 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
                   className={`${fieldCls}${errors.education ? errorCls : ''}`}
                 />
               </Field>
+              <Field id="board" label="Education board" optional>
+                <SelectBox id="board" name="board" value={formData.board} onChange={handleChange} className={fieldCls}>
+                  <option value="">Choose one</option>
+                  {BOARDS.map((b) => <option key={b} value={b}>{b}</option>)}
+                </SelectBox>
+              </Field>
+              <Field id="currentClass" label="Current class or year" optional>
+                <SelectBox id="currentClass" name="currentClass" value={formData.currentClass} onChange={handleChange} className={fieldCls}>
+                  <option value="">Choose one</option>
+                  {CLASSES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </SelectBox>
+              </Field>
+              <Field id="stream" label="Stream" optional>
+                <SelectBox id="stream" name="stream" value={formData.stream} onChange={handleChange} className={fieldCls}>
+                  <option value="">Choose one</option>
+                  {STREAMS.map((st) => <option key={st} value={st}>{st}</option>)}
+                </SelectBox>
+              </Field>
+              <Field id="resultStatus" label="Last result" optional>
+                <SelectBox id="resultStatus" name="resultStatus" value={formData.resultStatus} onChange={handleChange} className={fieldCls}>
+                  <option value="">Choose one</option>
+                  {RESULT_STATUSES.map((r) => <option key={r} value={r}>{r}</option>)}
+                </SelectBox>
+              </Field>
+              <Field
+                id="lastResultPct"
+                label="Last result, in %"
+                optional
+                error={errors.lastResultPct}
+                hint={Number(formData.lastResultPct) >= 75 ? 'Brilliant student: 75% or more.' : 'Leave it empty if the result is not out yet.'}
+              >
+                <input
+                  id="lastResultPct"
+                  type="text"
+                  name="lastResultPct"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  aria-invalid={Boolean(errors.lastResultPct)}
+                  value={formData.lastResultPct}
+                  onChange={(e) => setField('lastResultPct', e.target.value.replace(/[^\d.]/g, '').slice(0, 5))}
+                  className={`${fieldCls} tabular-nums sm:max-w-[10rem]${errors.lastResultPct ? errorCls : ''}`}
+                />
+              </Field>
+              <div className="sm:col-span-2">
+                <span id="inHostel-label" className={labelCls}>Does the student stay in a hostel, away from home?</span>
+                <YesNo name="inHostel" labelledBy="inHostel-label" value={formData.inHostel} onChange={(v) => setField('inHostel', v)} />
+              </div>
             </>
           )}
 
@@ -507,15 +735,32 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
 
         <FormSection title="Other details">
           {needsMobile && (
-            <div>
-              <span id="isMarried-label" className={labelCls}>Married</span>
-              <YesNo name="isMarried" labelledBy="isMarried-label" value={formData.isMarried} onChange={(v) => setField('isMarried', v)} />
-            </div>
+            <Field id="maritalStatus" label="Marital status">
+              <SelectBox id="maritalStatus" name="maritalStatus" value={formData.maritalStatus} onChange={handleChange} className={fieldCls}>
+                {MARITAL_STATUSES.map((m) => <option key={m} value={m}>{m}</option>)}
+              </SelectBox>
+            </Field>
           )}
+          <Field id="lifeInsuranceAmount" label="Life insurance amount" optional hint="Enter 0 if there is none.">
+            <MoneyInput id="lifeInsuranceAmount" value={formData.lifeInsuranceAmount} onChange={(v) => setField('lifeInsuranceAmount', v)} />
+          </Field>
           <div>
             <span id="medInsurance-label" className={labelCls}>Has medical insurance</span>
             <YesNo name="medInsurance" labelledBy="medInsurance-label" value={formData.medInsurance} onChange={(v) => setField('medInsurance', v)} />
           </div>
+          {formData.medInsurance && (
+            <Field id="medInsuranceType" label="Type of insurance" error={errors.medInsuranceType}>
+              <SelectBox id="medInsuranceType" name="medInsuranceType" aria-invalid={Boolean(errors.medInsuranceType)} value={formData.medInsuranceType} onChange={handleChange} className={`${fieldCls}${errors.medInsuranceType ? errorCls : ''}`}>
+                <option value="">Choose one</option>
+                {INSURANCE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+              </SelectBox>
+            </Field>
+          )}
+          {formData.medInsurance && (
+            <Field id="medInsuranceAmount" label="Amount covered" optional>
+              <MoneyInput id="medInsuranceAmount" value={formData.medInsuranceAmount} onChange={(v) => setField('medInsuranceAmount', v)} />
+            </Field>
+          )}
           {formData.medInsurance && (
             <Field id="medInsuranceDetails" label="Insurance company or scheme" error={errors.medInsuranceDetails} wide>
               <input
@@ -532,6 +777,18 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
               />
             </Field>
           )}
+        </FormSection>
+
+        <FormSection title="Interests" description="All optional.">
+          <Field id="hobby" label="Hobby or interest" optional>
+            <input id="hobby" type="text" name="hobby" maxLength={200} value={formData.hobby} onChange={handleChange} className={fieldCls} />
+          </Field>
+          <Field id="ambition" label="What do they want to become?" optional>
+            <input id="ambition" type="text" name="ambition" maxLength={200} value={formData.ambition} onChange={handleChange} className={fieldCls} />
+          </Field>
+          <Field id="suggestions" label="Suggestions for Bharapar" optional wide>
+            <textarea id="suggestions" name="suggestions" rows={3} maxLength={500} value={formData.suggestions} onChange={handleChange} className={`${fieldCls} !h-auto py-2`} />
+          </Field>
         </FormSection>
       </FormPage>
     </form>

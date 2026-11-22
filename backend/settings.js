@@ -8,6 +8,11 @@ const APPROVAL_THRESHOLD = 'approvalThreshold';
 const HOLD_QUIET_DAYS = 'holdQuietDays'; // days with no work before an application goes back to the shared list
 const HOLD_MAX = 'holdMax'; // how many applications one person may hold at once
 const HOLD_DEFAULTS = { [HOLD_QUIET_DAYS]: 3, [HOLD_MAX]: 5 };
+// Who answers families' privacy questions (spec P13): { name, contact }. Not set until the Mandal names someone.
+const PRIVACY_CONTACT = 'privacyContact';
+// Which staff roles may open uploaded documents (spec P18). Until the Mandal decides (§7.1.1), every staff role may.
+const DOCUMENT_ROLES = 'documentRoles';
+const DOCUMENT_ROLES_DEFAULT = ['Verifier', 'Committee', 'Trustee', 'Admin'];
 
 async function getSetting(key, fallback = null) {
   const row = await Setting.findOne({ Key: key });
@@ -18,4 +23,4 @@ async function setSetting(key, value) {
   await Setting.updateOne({ Key: key }, { Key: key, Value: value }, { upsert: true });
 }
 
-module.exports = { APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, getSetting, setSetting };
+module.exports = { APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT, getSetting, setSetting };

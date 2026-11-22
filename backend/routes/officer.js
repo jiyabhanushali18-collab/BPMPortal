@@ -110,6 +110,8 @@ router.get('/summary', async (req, res) => {
 // The Verifier phones the household to check it (spec R56), so the card shows the adults' mobile numbers and the home address.
 // Income and other private details are never shown.
 const canSeeHouseholds = (role) => role === 'Verifier' || role === 'Admin';
+// The parts of an address the Verifier needs to find the home
+const addressParts = (a) => (a ? { House: a.House, Street: a.Street, Area: a.Area, Landmark: a.Landmark, City: a.City || '', State: a.State || '', Pincode: a.Pincode } : null);
 
 router.get('/households', async (req, res) => {
   try {
@@ -118,6 +120,8 @@ router.get('/households', async (req, res) => {
     }
     const waiting = (await Household.find({ Status: 'Pending' }).sort({ RegisteredAt: 1 }))
       .filter((h) => h.FamilyID !== req.user.familyId); // never their own household
+    // Opening the list (with phone numbers and addresses) is recorded (spec P15)
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'new families list opened', Target: '', Detail: { role: req.user.role, families: waiting.length } });
     const households = [];
     for (const h of waiting) {
       const [people, logins] = await Promise.all([
@@ -134,13 +138,13 @@ router.get('/households', async (req, res) => {
         RegisteredByName: h.RegisteredByName,
         WaitingDays: daysSince(h.RegisteredAt),
         SignedInAs: logins.map((m) => ({ Name: m.Name, Email: m.Email })),
-        Address: h.Address ? { House: h.Address.House, Street: h.Address.Street, Area: h.Address.Area, Landmark: h.Address.Landmark, Pincode: h.Address.Pincode } : null,
+        Address: addressParts(h.Address),
         People: people.map((p) => ({
           Name: p.Name, Relation: p.Relation, DOB: p.DOB, Gender: p.Gender,
           Mobile: p.Mobile || '', MobileShared: !!p.MobileShared, MobileInOtherHousehold: !!p.Mobile && seenElsewhere.has(p.Mobile),
           // Someone who lives somewhere else gives their own address
-          OwnAddress: p.SameAddress === false && p.Address ? { House: p.Address.House, Street: p.Address.Street, Area: p.Address.Area, Landmark: p.Address.Landmark, Pincode: p.Address.Pincode } : null,
-          TempAddress: p.HasTempAddress && p.TempAddress ? { House: p.TempAddress.House, Street: p.TempAddress.Street, Area: p.TempAddress.Area, Landmark: p.TempAddress.Landmark, Pincode: p.TempAddress.Pincode } : null,
+          OwnAddress: p.SameAddress === false ? addressParts(p.Address) : null,
+          TempAddress: p.HasTempAddress ? addressParts(p.TempAddress) : null,
         })),
       });
     }
@@ -355,6 +359,8 @@ router.get('/applications/:id', async (req, res) => {
     if (!app || app.FamilyID === req.user.familyId) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
+    // Staff opening an application is recorded before anything is shown (spec P15). Never the personal data itself.
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'application opened', Target: app.AppUID || String(app.AppID), Detail: { appId: app.AppID, role: req.user.role } });
     const [progress] = await documentProgress([app]);
     const waitingFor = roleWaitedFor(app);
     // Payments are for the Trustee / Treasurer to record and for the Administrator to see

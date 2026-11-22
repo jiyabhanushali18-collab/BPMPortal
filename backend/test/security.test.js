@@ -328,7 +328,7 @@ test('a name cannot be sent as a query operator', async () => {
   assert.equal(r.status, 400);
 });
 
-const answers = { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 40000, fatherMonthlyIncome: 30000 };
+const answers = { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 40000, fatherMonthlyIncome: 30000, reason: 'To pay the school fees.' };
 
 // An application is sent in one request, with its documents. `send`: 'all' (a file for each document), 'none', or a list of names.
 async function submitApp(userId, body, { send = 'all', handIn = [], content = PDF } = {}) {
@@ -361,6 +361,62 @@ test('a student from another family cannot be used', async () => {
   const r = await submitApp(1, { studentId: 20, category: 'Scholarship', answers });
   assert.equal(r.status, 400);
   assert.equal(createdApps.length, 0);
+});
+
+test('the original form\'s questions: a scholarship says how it will help, tuition fits in the total, and the answers are kept', async () => {
+  const { reason, ...noReason } = answers;
+  assert.ok(reason);
+  const without = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: noReason, requestedAmount: 20000 });
+  assert.equal(without.status, 400);
+  assert.match(without.json.message, /how this scholarship will help/);
+  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, tuitionFees: 50000 }, requestedAmount: 20000 })).status, 400);
+
+  const extra = { board: 'CBSE', achievements: 'District chess winner', tuitionFees: 15000, fatherOccupation: 'Farming', motherOccupation: 'Homemaker', motherMonthlyIncome: 5000 };
+  const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...extra }, requestedAmount: 20000 });
+  assert.equal(r.status, 200);
+  const saved = createdApps[createdApps.length - 1].Details.answers;
+  assert.equal(saved.board, 'CBSE');
+  assert.equal(saved.reason, 'To pay the school fees.');
+  assert.equal(saved.tuitionFees, 15000);
+  assert.equal(saved.fatherOccupation, 'Farming');
+  assert.equal(saved.motherMonthlyIncome, 5000);
+  // The parents' occupations stay with the income: never sent back out to staff
+  assert.equal(JSON.stringify(createdApps[createdApps.length - 1].Details.result).includes('Farming'), false);
+});
+
+test('a loan does not need the reason, and made-up list answers are dropped', async () => {
+  const { reason, ...noReason } = answers;
+  assert.ok(reason);
+  const r = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...noReason, board: 'Made up', fatherOccupation: 'Pirate', dependents: 4, siblingsInCollege: 1 }, requestedAmount: 20000 });
+  assert.equal(r.status, 200);
+  const saved = createdApps[createdApps.length - 1].Details.answers;
+  assert.equal(saved.board, '');
+  assert.equal(saved.fatherOccupation, '');
+  assert.equal(saved.dependents, 4);
+});
+
+test('the student\'s Aadhaar and mobile, the result status and membership years are kept only when they are right', async () => {
+  const good = { aadhaarNumber: '123456789012', studentMobile: '9876543210', resultStatus: 'awaited', streamDetail: 'Commerce (Std 11 to 12, B.Com)', bpmYears: 3 };
+  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...good }, requestedAmount: 20000 })).status, 200);
+  let saved = createdApps[createdApps.length - 1].Details.answers;
+  assert.equal(saved.aadhaarNumber, '123456789012');
+  assert.equal(saved.resultStatus, 'awaited');
+  assert.equal(saved.bpmYears, 3);
+  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, aadhaarNumber: '12', studentMobile: '123', resultStatus: 'maybe', bpmYears: 0 }, requestedAmount: 20000 })).status, 200);
+  saved = createdApps[createdApps.length - 1].Details.answers;
+  assert.equal(saved.aadhaarNumber, '');
+  assert.equal(saved.studentMobile, '');
+  assert.equal(saved.resultStatus, '');
+  // Membership years are only recorded; Rule 1 is on hold, so they never decide the result
+  assert.equal(createdApps[createdApps.length - 1].Details.result.eligible, true);
+});
+
+test('the document list asks for bank account details, and a hostel receipt when the hostel allowance applies', async () => {
+  const school = await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: { eduLevel: 'std1to8', currentStd: 8, totalExpenses: 10000 } });
+  assert.ok(school.json.documents.includes('Bank Account Details (Student / Parent)'));
+  assert.ok(!school.json.documents.includes('Hostel / Accommodation Receipt'));
+  const away = await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: { eduLevel: 'std9to12', currentStd: 11, totalExpenses: 40000, studyingRemote: true, hostelMonths: 10 } });
+  assert.ok(away.json.documents.includes('Hostel / Accommodation Receipt'));
 });
 
 test('the server takes the student and the result from its own records, and the amount is what the family asked for', async () => {
@@ -919,7 +975,7 @@ test('the approval limit is set by an Administrator and checked', async () => {
 
 // ── Correcting the answers while an application is returned ─────
 
-const goodAnswers = { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 30000, fatherMonthlyIncome: 30000 };
+const goodAnswers = { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 30000, fatherMonthlyIncome: 30000, reason: 'To pay the school fees.' };
 
 test('while returned, the family can correct the answers; the result and the document list are worked out again', async () => {
   const r = await call('PUT', '/api/applications/4/answers', {
@@ -931,7 +987,7 @@ test('while returned, the family can correct the answers; the result and the doc
   assert.equal(saved.AmountRequested, 20000);
   assert.equal(saved.InstitutionName, 'New School');
   assert.equal(saved.StudentID, 10); // the student cannot be changed
-  assert.equal(saved.Details.result.documents.length, 8); // the document list for Std 9-12
+  assert.equal(saved.Details.result.documents.length, 9); // the document list for Std 9-12, with the bank account details
   assert.equal(saved.Details.answers.totalExpenses, 30000);
 });
 
@@ -1274,7 +1330,7 @@ test('the household status is only ever for the signed-in family', async () => {
   assert.equal((await call('GET', '/api/family/registration/status')).status, 401);
 });
 
-const HOME = { house: '12, Shivam Society', street: 'Station Road', area: 'Bharapar', landmark: 'Near the temple', pincode: '370165' };
+const HOME = { house: '12, Shivam Society', street: 'Station Road', area: 'Bharapar', landmark: 'Near the temple', city: 'Bharapar', state: 'Gujarat', pincode: '370165' };
 
 test('registering needs the tick, the person themselves, a mobile number for each adult and the home address, and only counts for your own household', async () => {
   delete households['FAM-A'];
@@ -1307,7 +1363,7 @@ test('a family cannot accept itself again after it was decided', async () => {
   assert.equal((await register(1)).json.status, 'Accepted'); // already accepted: nothing changes
   households['FAM-A'].Status = 'Not accepted';
   households['FAM-A'].Reason = 'Names do not match.';
-  households['FAM-A'].Address = { House: '1', Street: 'S', Area: 'A', Landmark: 'L', Pincode: '370165' };
+  households['FAM-A'].Address = { House: '1', Street: 'S', Area: 'A', Landmark: 'L', City: 'C', State: 'Gujarat', Pincode: '370165' };
   assert.equal((await standing(1)).json.reason, 'Names do not match.');
   familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876543210', EducationLevel: 'Graduation', Occupation: 'Homemaker' });
   assert.equal((await register(1)).json.status, 'Pending'); // sent again, the reason is cleared
@@ -1515,13 +1571,22 @@ test('a household cannot be sent to the office while someone is missing their ed
 
 test('medical insurance needs the company or scheme when it is Yes, and keeps nothing when it is No', async () => {
   const base = { name: 'Cover A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500020' };
-  assert.equal((await addMember(1, { ...base, medInsurance: true })).status, 400); // Yes needs the details
-  assert.equal((await addMember(1, { ...base, medInsurance: true, medInsuranceDetails: '   ' })).status, 400);
-  assert.equal((await addMember(1, { ...base, medInsurance: true, medInsuranceDetails: 'Star Health' })).status, 200);
-  assert.equal(familyStore.find((m) => m.Name === 'Cover A').MedInsuranceDetails, 'Star Health');
-  const none = await addMember(1, { ...base, name: 'No Cover A', mobile: '9876500021', medInsurance: false, medInsuranceDetails: 'Leftover' });
+  const cover = { medInsurance: true, medInsuranceType: 'Private policy' };
+  assert.equal((await addMember(1, { ...base, ...cover })).status, 400); // Yes needs the details
+  assert.equal((await addMember(1, { ...base, ...cover, medInsuranceDetails: '   ' })).status, 400);
+  assert.equal((await addMember(1, { ...base, medInsurance: true, medInsuranceDetails: 'Star Health' })).status, 400); // and the type
+  assert.equal((await addMember(1, { ...base, ...cover, medInsuranceType: 'Something else', medInsuranceDetails: 'Star Health' })).status, 400);
+  assert.equal((await addMember(1, { ...base, ...cover, medInsuranceDetails: 'Star Health', medInsuranceAmount: 'lots' })).status, 400);
+  assert.equal((await addMember(1, { ...base, ...cover, medInsuranceDetails: 'Star Health', medInsuranceAmount: '500000' })).status, 200);
+  const saved = familyStore.find((m) => m.Name === 'Cover A');
+  assert.equal(saved.MedInsuranceDetails, 'Star Health');
+  assert.equal(saved.MedInsuranceType, 'Private policy');
+  assert.equal(saved.MedInsuranceAmount, 500000);
+  const none = await addMember(1, { ...base, name: 'No Cover A', mobile: '9876500021', medInsurance: false, medInsuranceType: 'Private policy', medInsuranceDetails: 'Leftover', medInsuranceAmount: 9 });
   assert.equal(none.status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'No Cover A').MedInsuranceDetails, '');
+  assert.equal(familyStore.find((m) => m.Name === 'No Cover A').MedInsuranceType, '');
+  assert.equal(familyStore.find((m) => m.Name === 'No Cover A').MedInsuranceAmount, 0);
 });
 
 // ── The family sees who verified its household ──────────────────
@@ -1571,7 +1636,7 @@ test('the profile of who verified a household is only for that household, and sh
 
 test('a person lives at the household address unless the family gives another, and then it is checked', async () => {
   const base = { name: 'Away A', relation: 'Son', dob: '2015-05-05' };
-  const away = { house: 'Room 4, Hostel B', street: 'College Road', area: 'Bhuj', landmark: 'Near the bus stand', pincode: '370001' };
+  const away = { house: 'Room 4, Hostel B', street: 'College Road', area: 'Bhuj', landmark: 'Near the bus stand', city: 'Bhuj', state: 'Gujarat', pincode: '370001' };
 
   const same = await addMember(1, base);
   assert.equal(same.status, 200);
@@ -1603,9 +1668,97 @@ test('the person marked Self always lives at the household address', async () =>
   assert.equal(familyStore.find((m) => m.Name === 'Head A').SameAddress, true);
 });
 
+// ── Details brought back from the original form (spec §4.2) ─────
+
+test('the original form\'s details are checked, and only what applies to the person is kept', async () => {
+  const adult = { name: 'Orig A', relation: 'Uncle', dob: '1980-01-01', mobile: '9876500040' };
+  assert.equal((await addMember(1, { ...adult, relation: 'Neighbour' })).status, 400); // not on the list
+  assert.equal((await addMember(1, { ...adult, maritalStatus: 'Engaged' })).status, 400);
+  assert.equal((await addMember(1, { ...adult, email: 'not an email' })).status, 400);
+  const ok = await addMember(1, { ...adult, maritalStatus: 'Widowed', email: ' Orig.A@Example.com ', hobby: 'Cricket', ambition: 'Teacher', suggestions: 'A library' });
+  assert.equal(ok.status, 200);
+  const a = familyStore.find((m) => m.Name === 'Orig A');
+  assert.equal(a.Relation, 'Uncle');
+  assert.equal(a.MaritalStatus, 'Widowed');
+  assert.equal(a.IsMarried, false);
+  assert.equal(a.Email, 'orig.a@example.com');
+  assert.equal(a.Hobby, 'Cricket');
+  assert.equal(a.Board, ''); // student details are for students only
+  assert.equal((await addMember(1, { ...adult, name: 'Orig M', mobile: '9876500041', isMarried: true })).status, 200); // an older form
+  assert.equal(familyStore.find((m) => m.Name === 'Orig M').MaritalStatus, 'Married');
+
+  // A child is not asked for marital status or email, so none is kept
+  await addMember(1, { name: 'Orig C', relation: 'Son', dob: '2015-01-01', maritalStatus: 'Married', email: 'c@example.com' });
+  const c = familyStore.find((m) => m.Name === 'Orig C');
+  assert.equal(c.MaritalStatus, '');
+  assert.equal(c.Email, '');
+
+  // A student's details: from the lists, result 0 to 100, all optional
+  const student = { name: 'Orig S', relation: 'Son', dob: '2012-01-01', occupation: 'Student', schoolCollege: 'Shree School', education: 'Class 11 Science' };
+  assert.equal((await addMember(1, { ...student, board: 'Some board' })).status, 400);
+  assert.equal((await addMember(1, { ...student, currentClass: 'Std 13' })).status, 400);
+  assert.equal((await addMember(1, { ...student, stream: 'Magic' })).status, 400);
+  assert.equal((await addMember(1, { ...student, lastResultPct: '101' })).status, 400);
+  assert.equal((await addMember(1, { ...student, board: 'CBSE', currentClass: 'Std 11', stream: 'Science (PCM: Physics, Chemistry, Maths)', lastResultPct: '82.5', inHostel: true })).status, 200);
+  const s = familyStore.find((m) => m.Name === 'Orig S');
+  assert.equal(s.Board, 'CBSE');
+  assert.equal(s.LastResultPct, 82.5);
+  assert.equal(s.InHostel, true);
+  assert.equal((await addMember(1, { ...student, name: 'Orig T' })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Orig T').LastResultPct, null); // left empty, never guessed
+});
+
+test('the original form\'s details of a person cannot be changed by another family', async () => {
+  await addMember(1, { name: 'Orig P', relation: 'Aunt', dob: '1975-01-01', mobile: '9876500042', email: 'p@example.com' });
+  const p = familyStore.find((m) => m.Name === 'Orig P');
+  const r = await call('PUT', `/api/family/${p.FamilyMemberID}`, { headers: asUser(2), body: { ...BASICS, name: 'Orig P', relation: 'Aunt', dob: '1975-01-01', mobile: '9876500042', email: 'other@example.com' } });
+  assert.equal(r.status, 404);
+  assert.equal(familyStore.find((m) => m.Name === 'Orig P').Email, 'p@example.com');
+});
+
+test('status and life insurance are optional and checked, and the family form never keeps an Aadhaar number', async () => {
+  const base = { name: 'Aad A', relation: 'Uncle', dob: '1980-01-01', mobile: '9876500050' };
+  assert.equal((await addMember(1, { ...base, lifeStatus: 'Sleeping' })).status, 400);
+  assert.equal((await addMember(1, { ...base, lifeInsuranceAmount: 'a lot' })).status, 400);
+  const r = await addMember(1, { ...base, aadhaarNumber: '123456789012', aadhaarFirstName: 'Aad', lifeStatus: 'Earning', lifeInsuranceAmount: '1000000' });
+  assert.equal(r.status, 200);
+  const saved = familyStore.find((m) => m.Name === 'Aad A');
+  assert.equal(saved.AadhaarNumber, undefined); // removed from the family form (owner, 22 Nov 2026)
+  assert.equal(saved.AadhaarFirstName, undefined);
+  assert.equal(JSON.stringify(saved).includes('123456789012'), false);
+  assert.equal(saved.LifeStatus, 'Earning');
+  assert.equal(saved.LifeInsuranceAmount, 1000000);
+});
+
+test('the family details are saved with the home address, checked, and only for that family', async () => {
+  const put = (user, body) => call('PUT', '/api/family/address', { headers: asUser(user), body });
+  assert.equal((await put(1, { ...HOME, rationCard: 'Purple' })).status, 400);
+  assert.equal((await put(1, { ...HOME, businessType: 'Space travel' })).status, 400);
+  assert.equal((await put(1, { ...HOME, memberCount: '0' })).status, 400);
+  assert.equal((await put(1, { ...HOME, rationCard: 'Green (BPL)', businessType: 'Farming', businessAddress: 'Field near the river', memberCount: '5' })).status, 200);
+  assert.equal(households['FAM-A'].RationCard, 'Green (BPL)');
+  assert.equal(households['FAM-A'].MemberCount, 5);
+  const mine = await call('GET', '/api/family/address', { headers: asUser(1) });
+  assert.equal(mine.json.family.businessType, 'Farming');
+  const other = await call('GET', '/api/family/address', { headers: asUser(2) });
+  assert.notEqual(other.json.family.rationCard, 'Green (BPL)'); // another family never sees it
+});
+
+test('an address needs the city and the state from the list', async () => {
+  const base = { name: 'City A', relation: 'Son', dob: '2015-05-05', sameAddress: false };
+  const away = { house: '4', street: 'College Road', area: 'Bhuj', landmark: 'Near the bus stand', city: 'Bhuj', state: 'Gujarat', pincode: '370001' };
+  assert.equal((await addMember(1, { ...base, address: { ...away, city: ' ' } })).status, 400);
+  assert.equal((await addMember(1, { ...base, address: { ...away, state: '' } })).status, 400);
+  assert.equal((await addMember(1, { ...base, address: { ...away, state: 'Atlantis' } })).status, 400);
+  assert.equal((await addMember(1, { ...base, address: away })).status, 200);
+  const saved = familyStore.find((m) => m.Name === 'City A');
+  assert.equal(saved.Address.City, 'Bhuj');
+  assert.equal(saved.Address.State, 'Gujarat');
+});
+
 test('a temporary or correspondence address is optional, but needs every part when given, and Yes then No clears it', async () => {
   const base = { name: 'Temp A', relation: 'Son', dob: '2015-05-05' };
-  const temp = { house: '7, Shanti Flats', street: 'Ring Road', area: 'Ahmedabad', landmark: 'Near the mall', pincode: '380001' };
+  const temp = { house: '7, Shanti Flats', street: 'Ring Road', area: 'Ahmedabad', landmark: 'Near the mall', city: 'Ahmedabad', state: 'Gujarat', pincode: '380001' };
 
   assert.equal((await addMember(1, base)).status, 200); // nothing asked
   assert.equal(familyStore.find((m) => m.Name === 'Temp A').HasTempAddress, false);
@@ -2562,4 +2715,167 @@ test('the quiet days and the limit are settings only an Administrator changes, w
   assert.deepEqual([set.json.settings.holdQuietDays, set.json.settings.holdMax], [5, 5]);
   assert.ok(auditStore.some((a) => a.Action === 'setting changed' && a.Target === 'holdQuietDays' && a.Detail.to === 5));
   assert.equal('approvalThreshold' in settingsStore, false, 'settings not sent are left alone');
+});
+
+// ── Family data rights and the security additions (spec §13.4 and §13.5) ──
+const { PrivacyRequest } = require('../models');
+
+// Requests are kept in memory like the other stores
+function privacyStore() {
+  const rows = [];
+  const pick = (q = {}) => rows.filter((r) => Object.entries(q).every(([k, v]) => r[k] === v));
+  mock.method(PrivacyRequest, 'create', async (doc) => { const row = { Status: 'Open', Reply: '', At: new Date(), ...doc, save: async () => {} }; rows.push(row); return row; });
+  mock.method(PrivacyRequest, 'find', (q) => ({ sort: () => ({ limit: async () => pick(q), then: (ok, fail) => Promise.resolve(pick(q)).then(ok, fail) }) }));
+  mock.method(PrivacyRequest, 'findOne', async (q) => pick(q)[0] || null);
+  return rows;
+}
+
+test('a family downloads only its own data, with who it is shared with, and never staff notes or other families', async () => {
+  privacyStore();
+  noteStore.push({ AppID: 4, Text: 'Staff only note', ByRole: 'Verifier' });
+  const r = await call('GET', '/api/family/my-data', { headers: asUser(1) });
+  assert.equal(r.status, 200);
+  const data = r.json.data;
+  assert.equal(data.familyId, 'FAM-A');
+  assert.deepEqual(data.people.map((p) => p.FamilyMemberID), [10]);
+  assert.ok(data.applications.every((a) => a.FamilyID === 'FAM-A'));
+  assert.ok(data.sharedWith.length >= 2);
+  const text = JSON.stringify(data);
+  assert.equal(text.includes('Child B'), false); // nothing of family B
+  assert.equal(text.includes('Staff only note'), false);
+  assert.equal(text.includes('HeldBy'), false); // who works on it stays in the office
+  assert.equal((await call('GET', '/api/family/my-data')).status, 401);
+});
+
+test('a family sends requests about its own data only, and sees only its own', async () => {
+  const rows = privacyStore();
+  assert.equal((await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'hack', text: 'x' } })).status, 400);
+  assert.equal((await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'complaint', text: '  ' } })).status, 400);
+  // A correction can name only one of the family's own applications
+  assert.equal((await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'correction', text: 'Fix it', appId: 5 } })).status, 400);
+  const ok = await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'correction', text: 'The marks are wrong.', appId: 7, familyId: 'FAM-B' } });
+  assert.equal(ok.status, 200);
+  assert.equal(rows[0].FamilyID, 'FAM-A'); // from the session, never the browser
+  assert.equal(rows[0].ByMemberID, 1);
+  assert.equal((await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'erasure', text: 'Please delete our data.' } })).status, 200);
+  assert.equal((await call('POST', '/api/family/requests', { headers: asUser(7), body: { kind: 'erasure', text: 'Again' } })).status, 400); // one open at a time
+  const other = await call('GET', '/api/family/requests', { headers: asUser(2) });
+  assert.deepEqual(other.json.requests, []);
+});
+
+test('only an Administrator decides requests, never for their own family, and "not done" needs a reason', async () => {
+  const rows = privacyStore();
+  rows.push({ RequestID: 1, FamilyID: 'FAM-A', ByName: 'Asha A', Kind: 'complaint', Text: 'Why?', Status: 'Open', save: async () => {} });
+  rows.push({ RequestID: 2, FamilyID: 'FAM-AD', ByName: 'Ada Admin', Kind: 'complaint', Text: 'Mine', Status: 'Open', save: async () => {} });
+  const decide = (user, id, body) => call('POST', `/api/admin/requests/${id}/decision`, { headers: asUser(user), body });
+  for (const user of [1, 3, 4, 5]) assert.equal((await decide(user, 1, { decision: 'done' })).status, 403);
+  assert.equal((await decide(6, 1, { decision: 'not done' })).status, 400);
+  assert.equal((await decide(6, 2, { decision: 'done' })).status, 403); // own family
+  const r = await decide(6, 1, { decision: 'not done', reply: 'This is how it works.' });
+  assert.equal(r.status, 200);
+  assert.equal(rows[0].Status, 'Not done');
+  assert.equal(rows[0].DecidedBy, 6);
+  assert.equal((await decide(6, 1, { decision: 'done' })).status, 409); // decided once only
+  assert.ok(auditStore.some((e) => e.Action === 'privacy request decided' && e.Target === 'FAM-A'));
+});
+
+test("a family's data is not deleted while an application is going, and when deleted the paid records stay", async () => {
+  const rows = privacyStore();
+  rows.push({ RequestID: 3, FamilyID: 'FAM-A', ByName: 'Asha A', Kind: 'erasure', Text: 'Delete', Status: 'Open', save: async () => {} });
+  const removed = {};
+  mock.method(FamilyMember, 'deleteMany', async (q) => { removed.people = q; return {}; });
+  mock.method(Household, 'deleteOne', async (q) => { removed.household = q; return {}; });
+  mock.method(Member, 'deleteMany', async (q) => { removed.accounts = q; return {}; });
+  mock.method(Application, 'deleteMany', async (q) => { removed.apps = q; return {}; });
+  mock.method(StaffNote, 'deleteMany', async () => ({}));
+  const decide = () => call('POST', '/api/admin/requests/3/decision', { headers: asUser(6), body: { decision: 'done' } });
+
+  // Family A has application 7 still submitted
+  const blocked = await decide();
+  assert.equal(blocked.status, 409);
+  assert.equal(removed.people, undefined);
+
+  allApps.forEach((a) => { if (a.FamilyID === 'FAM-A') a.Status = a.AppID === 4 ? 'Paid' : 'Rejected'; });
+  const done = await decide();
+  assert.equal(done.status, 200);
+  assert.deepEqual(removed.people, { FamilyID: 'FAM-A' });
+  assert.deepEqual(removed.accounts, { FamilyID: 'FAM-A' });
+  assert.deepEqual(removed.apps.AppID.$in, [7]); // the rejected one goes
+  const paid = allApps.find((a) => a.AppID === 4);
+  assert.deepEqual(paid.Details, { erased: true }); // the paid one stays, without its answers
+  assert.ok(auditStore.some((e) => e.Action === 'family data erased' && e.Detail.applicationsKept === 1));
+});
+
+test('a paid-out loan, or a staff member in the family, stops the deletion', async () => {
+  const rows = privacyStore();
+  rows.push({ RequestID: 4, FamilyID: 'FAM-A', Kind: 'erasure', Text: 'Delete', Status: 'Open', save: async () => {} });
+  rows.push({ RequestID: 5, FamilyID: 'FAM-S', Kind: 'erasure', Text: 'Delete', Status: 'Open', save: async () => {} });
+  allApps.forEach((a) => { if (a.FamilyID === 'FAM-A') { a.Status = 'Paid'; a.Category = 'Education Loan'; } });
+  const loan = await call('POST', '/api/admin/requests/4/decision', { headers: asUser(6), body: { decision: 'done' } });
+  assert.equal(loan.status, 409);
+  assert.match(loan.json.message, /loan/);
+  allApps.forEach((a) => { if (a.FamilyID === 'FAM-S') a.Status = 'Rejected'; });
+  const staff = await call('POST', '/api/admin/requests/5/decision', { headers: asUser(6), body: { decision: 'done' } });
+  assert.equal(staff.status, 409);
+  assert.match(staff.json.message, /staff role/);
+});
+
+test('the privacy contact is set by an Administrator only, and families see it', async () => {
+  privacyStore();
+  const put = (user, body) => call('PUT', '/api/admin/settings', { headers: asUser(user), body });
+  assert.equal((await put(1, { privacyContact: { name: 'X', contact: 'y' } })).status, 403);
+  assert.equal((await put(6, { privacyContact: { name: 'Only a name' } })).status, 400);
+  assert.equal((await put(6, { privacyContact: { name: 'Mandal office', contact: 'office@example.com' } })).status, 200);
+  const seen = await call('GET', '/api/family/requests', { headers: asUser(1) });
+  assert.deepEqual(seen.json.privacyContact, { name: 'Mandal office', contact: 'office@example.com' });
+});
+
+test('staff opening an application or the new families list is recorded, without the personal data', async () => {
+  assert.equal((await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).status, 200);
+  const opened = auditStore.find((e) => e.Action === 'application opened');
+  assert.equal(opened.ByMemberID, 3);
+  assert.equal(opened.Detail.appId, 5);
+  assert.equal(JSON.stringify(opened).includes('123456'), false); // never the income or other details
+  await call('GET', '/api/officer/households', { headers: asUser(3) });
+  assert.ok(auditStore.some((e) => e.Action === 'new families list opened' && e.ByMemberID === 3));
+});
+
+test('only an Administrator reads the activity log', async () => {
+  mock.method(AuditLog, 'find', () => ({ sort: () => ({ limit: async () => auditStore }) }));
+  mock.method(AuditLog, 'distinct', async () => ['role changed']);
+  for (const user of [1, 3, 4, 5]) assert.equal((await call('GET', '/api/admin/activity', { headers: asUser(user) })).status, 403);
+  auditStore.push({ At: new Date(), ByName: 'Ada Admin', ByMemberID: 6, Action: 'role changed', Target: 'X', Detail: {} });
+  const r = await call('GET', '/api/admin/activity', { headers: asUser(6) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.entries[0].Action, 'role changed');
+});
+
+test('sign out everywhere ends older sign-ins, for yourself or by an Administrator', async () => {
+  const person = MEMBERS.find((m) => m.MemberID === 1);
+  const old = { Authorization: `Bearer ${jwt.sign({ memberID: 1, tv: 0 }, process.env.JWT_SECRET)}` };
+  mock.method(Member, 'updateOne', async (q, update) => { const row = MEMBERS.find((m) => m.MemberID === q.MemberID); row.TokenVersion = (row.TokenVersion || 0) + (update.$inc?.TokenVersion || 0); return {}; });
+  try {
+    assert.equal((await call('GET', '/api/auth/me', { headers: old })).status, 200);
+    assert.equal((await call('POST', '/api/auth/sign-out-everywhere', { headers: old })).status, 200);
+    assert.equal((await call('GET', '/api/auth/me', { headers: old })).status, 401); // the old sign-in no longer works
+    const fresh = { Authorization: `Bearer ${jwt.sign({ memberID: 1, tv: person.TokenVersion }, process.env.JWT_SECRET)}` };
+    assert.equal((await call('GET', '/api/auth/me', { headers: fresh })).status, 200);
+    // An Administrator can do it for anyone; nobody else can
+    assert.equal((await call('POST', '/api/admin/members/1/sign-out', { headers: asUser(3) })).status, 403);
+    assert.equal((await call('POST', '/api/admin/members/1/sign-out', { headers: asUser(6) })).status, 200);
+    assert.equal((await call('GET', '/api/auth/me', { headers: fresh })).status, 401);
+  } finally {
+    person.TokenVersion = 0;
+  }
+});
+
+test('an Administrator chooses which staff roles may open documents; others are refused before anything is shown', async () => {
+  docStore.push({ DocID: 900, AppID: 5, FamilyID: 'FAM-B', DocType: 'Income Certificate', FileName: 'a.pdf', StorageKey: 'missing-key', MimeType: 'application/pdf', Size: 3 });
+  assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { documentRoles: ['Hacker'] } })).status, 400);
+  assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { documentRoles: ['Committee'] } })).status, 200);
+  const refused = await call('GET', '/api/applications/5/documents/900/file', { headers: asUser(3) });
+  assert.equal(refused.status, 403);
+  assert.equal(auditStore.some((e) => e.Action === 'document opened'), false);
+  const allowed = await call('GET', '/api/applications/5/documents/900/file', { headers: asUser(4) });
+  assert.notEqual(allowed.status, 403); // the Committee may (the test file itself is not there)
 });

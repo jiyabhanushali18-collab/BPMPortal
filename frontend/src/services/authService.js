@@ -75,6 +75,11 @@ export async function checkServerHealth() {
   }
 }
 
+/** End every sign-in of this account, on every device (spec P17). The caller then signs out here too. */
+export async function signOutEverywhere() {
+  return apiRequest('/api/auth/sign-out-everywhere', { method: 'POST' });
+}
+
 /**
  * Perform logout and clear storage
  */

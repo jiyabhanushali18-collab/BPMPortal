@@ -144,3 +144,24 @@ export async function fetchSettings() {
 export async function saveSettings(settings) {
   return apiRequest('/api/admin/settings', { method: 'PUT', body: JSON.stringify(settings) });
 }
+
+// Administrator: families' requests about their data (spec P11 to P14)
+export async function fetchPrivacyRequestsForAdmin(status = 'Open') {
+  const data = await apiRequest(`/api/admin/requests?status=${encodeURIComponent(status)}`);
+  return data.requests || [];
+}
+
+export async function decidePrivacyRequest(requestId, decision, reply = '') {
+  return apiRequest(`/api/admin/requests/${requestId}/decision`, { method: 'POST', body: JSON.stringify({ decision, reply }) });
+}
+
+// Administrator: the activity log, newest first (spec P16)
+export async function fetchActivity(params = {}) {
+  const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  return apiRequest(`/api/admin/activity${query ? `?${query}` : ''}`);
+}
+
+// Administrator: end every sign-in of one account (spec P17)
+export async function signOutMember(memberId) {
+  return apiRequest(`/api/admin/members/${memberId}/sign-out`, { method: 'POST' });
+}
