@@ -139,6 +139,7 @@ router.get('/households', async (req, res) => {
         WaitingDays: daysSince(h.RegisteredAt),
         SignedInAs: logins.map((m) => ({ Name: m.Name, Email: m.Email })),
         Address: addressParts(h.Address),
+        MemberCount: h.MemberCount || 0, // how many the family says live in the home, to compare with the people listed
         People: people.map((p) => ({
           Name: p.Name, Relation: p.Relation, DOB: p.DOB, Gender: p.Gender,
           Mobile: p.Mobile || '', MobileShared: !!p.MobileShared, MobileInOtherHousehold: !!p.Mobile && seenElsewhere.has(p.Mobile),
