@@ -348,6 +348,7 @@ export default function App() {
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
             <Route path="/overview" element={onlyStaff(user?.Role === 'Trustee' || user?.Role === 'Admin', <OverviewPage />)} />
             <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
+            <Route path="/admin/:section" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
             <Route path="/admin/activity" element={onlyStaff(user?.Role === 'Admin', <ActivityLogPage />)} />
 
             <Route path="*" element={<Navigate to="/" replace />} />

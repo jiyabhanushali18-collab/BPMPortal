@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { Link } from 'react-router-dom';
+import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import {
   fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings,
@@ -74,42 +74,41 @@ function RoleRow({ person, isYou, onChanged }) {
   };
 
   return (
-    <li className="py-4 first:pt-0 last:pb-0">
+    <li className="py-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-slate-100 truncate">
-            {person.Name}{isYou && <span className="ml-2 text-xs font-normal text-slate-400">(you)</span>}
+            {person.Name}{isYou && <span className="ml-2 text-xs font-normal text-slate-500">You</span>}
           </p>
-          <p className="text-xs text-slate-400 truncate">{person.Email || 'No email'}</p>
+          <p className="text-xs text-slate-500 truncate">{person.Email || 'No email'}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={`role-${person.MemberID}`} className="sr-only">Role for {person.Name}</label>
           <SelectBox
             id={`role-${person.MemberID}`}
             value={role}
             disabled={isYou}
             onChange={(e) => setRole(e.target.value)}
-            className={`${fieldCls} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
+            className={`${fieldCls} !h-9 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
           >
             {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
           </SelectBox>
           {changed && <Button size="sm" variant="primary" onClick={save} isLoading={busy}>Save</Button>}
-          {!isYou && <Button size="sm" variant="ghost" onClick={signOut} isLoading={signOutBusy}>Sign out everywhere</Button>}
+          {!isYou && <Button size="sm" variant="ghost" onClick={signOut} isLoading={signOutBusy} title="Ends every sign-in of this person, for example after a lost phone">Sign out everywhere</Button>}
         </div>
       </div>
       {person.Role !== 'Member' && (
-        <div className="mt-3 flex flex-wrap items-end gap-2">
-          <div className="flex-1 min-w-[14rem]">
-            <label htmlFor={`designation-${person.MemberID}`} className="block text-xs text-slate-400 mb-1">
-              Designation, shown to families (for example “Vice President, Education Committee”)
-            </label>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <label htmlFor={`designation-${person.MemberID}`} className="text-xs text-slate-500 whitespace-nowrap">Title shown to families</label>
+          <div className="flex-1 min-w-[12rem] max-w-md">
             <input
               id={`designation-${person.MemberID}`}
               type="text"
               maxLength={100}
               value={designation}
+              placeholder="For example: Vice President, Education Committee"
               onChange={(e) => setDesignation(e.target.value)}
-              className={`${fieldCls} w-full`}
+              className={`${fieldCls} !h-9 w-full`}
             />
           </div>
           {designationChanged && <Button size="sm" variant="secondary" onClick={saveTitle} isLoading={designationBusy}>Save</Button>}
@@ -426,7 +425,7 @@ function PrivacySettings({ onSaved }) {
   if (!roles) return null;
   return (
     <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Privacy</h3>
+      <h3 className="text-base font-semibold text-white">Privacy contact</h3>
       <p className="mt-1 text-sm text-slate-400 max-w-2xl">
         The person who answers families’ questions about their data. Families see this name and contact with their data.
       </p>
@@ -518,7 +517,7 @@ function RequestRow({ request, onDecided }) {
           <div className="flex flex-wrap gap-2">
             {!mode ? (
               <>
-                <Button size="sm" variant="primary" onClick={() => setMode('done')}>{request.Kind === 'erasure' ? 'Delete the data' : 'Mark as done'}</Button>
+                <Button size="sm" variant={request.Kind === 'erasure' ? 'danger' : 'primary'} onClick={() => setMode('done')}>{request.Kind === 'erasure' ? 'Delete the data…' : 'Mark as done'}</Button>
                 <Button size="sm" variant="secondary" onClick={() => setMode('not done')}>Not done</Button>
               </>
             ) : (
@@ -552,14 +551,11 @@ function PrivacyRequests({ onDecided }) {
 
   return (
     <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h3 className="text-base font-semibold text-white">Families’ requests about their data</h3>
-          <p className="mt-1 text-sm text-slate-400 max-w-2xl">Corrections, deleting a family’s data, and complaints. Each answer is recorded.</p>
-        </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-sm text-slate-500" aria-hidden="true">Show</span>
         <div>
           <label htmlFor="request-status" className="sr-only">Show</label>
-          <SelectBox id="request-status" value={status} onChange={(e) => setStatus(e.target.value)} className={`${fieldCls} cursor-pointer`}>
+          <SelectBox id="request-status" value={status} onChange={(e) => setStatus(e.target.value)} className={`${fieldCls} !h-9 cursor-pointer`}>
             <option value="Open">Waiting</option>
             <option value="Done">Done</option>
             <option value="Not done">Not done</option>
@@ -578,8 +574,18 @@ function PrivacyRequests({ onDecided }) {
   );
 }
 
+// One job at a time, each with its own address (/admin/people, /admin/requests …)
+const SECTIONS = [
+  { id: 'people', label: 'People and roles', about: 'Who works on applications, and the title families see.' },
+  { id: 'requests', label: 'Data requests', about: 'Families asking to correct or delete their data, or complaining. Each answer is recorded.' },
+  { id: 'money', label: 'Money', about: 'The approval limit, and the budget for the year.' },
+  { id: 'work', label: 'How work moves', about: 'How long each stage may take, and how applications are shared out.' },
+  { id: 'privacy', label: 'Privacy', about: 'Who answers families’ privacy questions, and which roles may open documents.' },
+];
+
 export function AdminPage() {
   const { user } = useAuth();
+  const { section } = useParams();
   const [query, setQuery] = useState('');
   const [people, setPeople] = useState(null);
   const [error, setError] = useState(null);
@@ -626,17 +632,53 @@ export function AdminPage() {
     }
   };
 
-  return (
-    <div className="w-full animate-fade-in">
-      <PageHeader
-        context={ROLE_LABELS[user?.Role]}
-        title="Admin"
-        description="Choose who works on applications, set the limits, answer families’ requests about their data, and read the activity log."
-      />
+  // Plain /admin opens the first section, so the menu shows where you are
+  const current = SECTIONS.find((x) => x.id === section);
+  if (!current) return <Navigate to="/admin/people" replace />;
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
-        {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}
+  const body = {
+    people: (
+      <section className="rounded-xl glass-panel p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-slate-500 max-w-md">Everyone starts as a family member. A person appears here once they have signed in.</p>
+          <div className="w-full sm:w-72">
+            <label htmlFor="search" className="sr-only">Search by name or email</label>
+            <input
+              id="search"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by name or email"
+              className={`${fieldCls} !h-9 w-full`}
+            />
+          </div>
+        </div>
 
+        {error && <div className="mt-4"><Alert type="error">{error}</Alert></div>}
+        {!people && !error && (
+          <div className="py-10 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>
+        )}
+        {people?.length === 0 && <p className="mt-4 text-sm text-slate-400">Nobody matches that search.</p>}
+        {people?.length > 0 && (
+          <ul className="mt-4 divide-y divide-slate-800 border-t border-slate-800">
+            {people.map((p) => (
+              <RoleRow
+                key={`${p.MemberID}-${p.Role}-${p.Designation}`}
+                person={p}
+                isYou={p.MemberID === user?.MemberID}
+                onChanged={(updated, text) => {
+                  setPeople((prev) => prev.map((x) => (x.MemberID === updated.MemberID ? updated : x)));
+                  setMessage(text);
+                }}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+    ),
+    requests: <PrivacyRequests onDecided={setMessage} />,
+    money: (
+      <>
         <section className="rounded-xl glass-panel p-5 sm:p-6">
           <h3 className="text-base font-semibold text-white">Approval limit</h3>
           <p className="mt-1 text-sm text-slate-400 max-w-2xl">
@@ -665,69 +707,59 @@ export function AdminPage() {
           </div>
           {limitError && <p role="alert" className="mt-2 text-sm text-danger-400">{limitError}</p>}
         </section>
-
         <BudgetSettings onSaved={setMessage} />
-
+      </>
+    ),
+    work: (
+      <>
         <StageDaysSettings onSaved={setMessage} />
-
         <WorkSettings onSaved={setMessage} />
+      </>
+    ),
+    privacy: <PrivacySettings onSaved={setMessage} />,
+  }[current.id];
 
-        <PrivacyRequests onDecided={setMessage} />
+  const navItem = 'flex items-center justify-between gap-2 whitespace-nowrap px-3 py-2 rounded-lg text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 
-        <PrivacySettings onSaved={setMessage} />
+  return (
+    <div className="w-full animate-fade-in">
+      <PageHeader
+        compact
+        context={ROLE_LABELS[user?.Role]}
+        title="Admin"
+      />
 
-        <section className="rounded-xl glass-panel p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">People and roles</h3>
-          <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-            Everyone starts as a family member. Give a role to the people who check, review and approve applications.
-            Someone has to have signed in once before they appear here.
-          </p>
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col md:flex-row gap-6 md:gap-10">
+        {/* The sections: a list on the left from md up, a row to swipe on a phone */}
+        <nav aria-label="Admin sections" className="md:w-52 flex-shrink-0">
+          <ul className="flex md:flex-col gap-1 overflow-x-auto scrollbar-none -mx-1 px-1 pr-8 md:pr-1 fade-right md:[mask-image:none] md:[-webkit-mask-image:none]">
+            {SECTIONS.map((x) => (
+              <li key={x.id} className="flex-shrink-0">
+                <NavLink
+                  to={`/admin/${x.id}`}
+                  className={({ isActive }) => `${navItem} ${isActive ? 'bg-slate-800/80 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-slate-900'}`}
+                >
+                  {x.label}
+                </NavLink>
+              </li>
+            ))}
+            <li className="flex-shrink-0 md:mt-2 md:pt-2 md:border-t md:border-slate-800">
+              <Link to="/admin/activity" className={`${navItem} text-slate-400 hover:text-white hover:bg-slate-900`}>
+                Activity log
+                <ChevronRight className="hidden md:block w-4 h-4 text-slate-600" strokeWidth={1.75} aria-hidden="true" />
+              </Link>
+            </li>
+          </ul>
+        </nav>
 
-          <div className="mt-4">
-            <label htmlFor="search" className="sr-only">Search by name or email</label>
-            <input
-              id="search"
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name or email"
-              className={`${fieldCls} w-full sm:max-w-sm`}
-            />
+        <div className="flex-1 min-w-0 max-w-3xl flex flex-col gap-6">
+          <div>
+            <h2 className="text-lg font-semibold text-white">{current.label}</h2>
+            <p className="mt-0.5 text-sm text-slate-400">{current.about}</p>
           </div>
-
-          {error && <div className="mt-4"><Alert type="error">{error}</Alert></div>}
-          {!people && !error && (
-            <div className="py-10 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>
-          )}
-          {people?.length === 0 && <p className="mt-4 text-sm text-slate-400">Nobody matches that search.</p>}
-          {people?.length > 0 && (
-            <ul className="mt-4 divide-y divide-slate-800">
-              {people.map((p) => (
-                <RoleRow
-                  key={`${p.MemberID}-${p.Role}-${p.Designation}`}
-                  person={p}
-                  isYou={p.MemberID === user?.MemberID}
-                  onChanged={(updated, text) => {
-                    setPeople((prev) => prev.map((x) => (x.MemberID === updated.MemberID ? updated : x)));
-                    setMessage(text);
-                  }}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
-
-        {/* The activity log has its own page */}
-        <Link
-          to="/admin/activity"
-          className="group rounded-xl glass-panel p-5 sm:p-6 flex items-center justify-between gap-4 transition-colors duration-150 hover:border-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-        >
-          <span>
-            <span className="block text-base font-semibold text-white">Activity log</span>
-            <span className="mt-1 block text-sm text-slate-400">Who did what and when: staff opening applications and documents, decisions, role and setting changes. Filter by action, person and date, or watch it live.</span>
-          </span>
-          <ChevronRight className="w-5 h-5 flex-shrink-0 text-slate-500 group-hover:text-slate-300 transition-colors duration-150" strokeWidth={1.75} aria-hidden="true" />
-        </Link>
+          {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}
+          {body}
+        </div>
       </div>
     </div>
   );
