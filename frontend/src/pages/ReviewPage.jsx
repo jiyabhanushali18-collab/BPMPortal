@@ -16,7 +16,6 @@ import { statusVariant, statusLabel, formatAmount, formatDate } from '../utils/a
 import { formatSize } from '../utils/files';
 import { ROLE_LABELS } from '../utils/roles';
 import { PaymentPanel } from '../components/review/PaymentPanel';
-import { StaffDiscussion } from '../components/review/StaffDiscussion';
 import { FileText, CheckCircle2, AlertCircle, AlertTriangle, CircleDashed, Hand, Eye, ChevronDown, Send, Undo2, XCircle, Banknote } from 'lucide-react';
 
 const fieldCls =
@@ -540,7 +539,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
           )}
           {!canAct && waitingFor === role && hold.HeldByName && !hold.HeldByMe && (
             <Alert type="info">
-              {hold.HeldByName} is working on this application. You can read it and write in the staff discussion below, but only they can act on it.
+              {hold.HeldByName} is working on this application. You can read it, but only they can act on it. To ask them something, use the Team chat.
             </Alert>
           )}
           {!canAct && waitingFor && waitingFor !== role && (
@@ -578,7 +577,6 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
           {isVerifier && <Timeline history={history} />}
 
-          <StaffDiscussion appId={app.AppID} />
         </div>
 
         {/* What you do (pay, or decide) and what the application is about, beside the rest on a wide screen.

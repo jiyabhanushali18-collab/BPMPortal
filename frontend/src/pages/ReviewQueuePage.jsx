@@ -13,7 +13,7 @@ import { fieldCls } from '../utils/formFields';
 import { formatAmount, formatDate } from '../utils/applications';
 import { documentState, filtersFor, sortsFor, sortApplications, timeAgo } from '../utils/queue';
 import { ROLE_LABELS, ROLE_JOBS } from '../utils/roles';
-import { Inbox, MessageSquare, Clock, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, History, UserCheck, User } from 'lucide-react';
+import { Inbox, Clock, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, History, UserCheck, User } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
 
@@ -88,11 +88,6 @@ function rowFacts(app, role) {
   if (app.Hold?.HeldByMe) facts.push({ key: 'hold', Icon: UserCheck, text: 'Yours', tone: 'text-brand-300' });
   else if (app.Hold?.HeldByName) facts.push({ key: 'hold', Icon: User, text: `With ${app.Hold.HeldByName}` });
   if (app.Eligibility?.specialCase) facts.push({ key: 'special', text: 'Special case: lower-income family' });
-  if (app.Notes?.total > 0) {
-    if (app.Notes.waiting > 0) facts.push({ key: 'wait', Icon: MessageSquare, text: `${app.Notes.waiting} waiting for your reply`, tone: 'text-warning-300' });
-    if (app.Notes.unread > 0) facts.push({ key: 'unread', Icon: MessageSquare, text: `${app.Notes.unread} new ${app.Notes.unread === 1 ? 'message' : 'messages'}`, tone: 'text-info-300' });
-    if (app.Notes.waiting === 0 && app.Notes.unread === 0) facts.push({ key: 'notes', Icon: MessageSquare, text: `${app.Notes.total} ${app.Notes.total === 1 ? 'message' : 'messages'}` });
-  }
   const approved = app.Status === 'Approved';
   if (approved && app.ApprovedAmount > 0) {
     const remaining = Math.max(0, (app.ApprovedAmount || 0) - (app.PaidAmount || 0));

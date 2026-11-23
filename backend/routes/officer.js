@@ -3,7 +3,7 @@
 // and never on an application from its own household.
 const express = require('express');
 const router  = express.Router();
-const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, StaffNote, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
+const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor } = require('../workflow');
@@ -49,25 +49,6 @@ async function documentProgress(apps, userId = null) {
       CheckedByMe: userId !== null && checked.some((d) => d.CheckedBy === userId),
     };
   });
-}
-
-// Staff discussion (spec R57–R61). `total` messages on each application, how many are unread by this staff member
-// (written by someone else since they last opened the thread), and how many questions are still waiting for their role.
-async function noteCounts(appIds, user) {
-  const [notes, reads] = await Promise.all([
-    StaffNote.find({ AppID: { $in: appIds } }),
-    NoteRead.find({ MemberID: user.memberID, AppID: { $in: appIds } }),
-  ]);
-  const readAt = new Map(reads.map((r) => [r.AppID, new Date(r.ReadAt).getTime()]));
-  const counts = new Map(appIds.map((id) => [id, { total: 0, unread: 0, waiting: 0 }]));
-  for (const n of notes) {
-    const c = counts.get(n.AppID);
-    if (!c) continue;
-    c.total += 1;
-    if (n.ByMemberID !== user.memberID && new Date(n.At).getTime() > (readAt.get(n.AppID) || 0)) c.unread += 1;
-    if (n.AskRole === user.role && !n.AnsweredAt && n.ByMemberID !== user.memberID) c.waiting += 1;
-  }
-  return counts;
 }
 
 // Team chat messages from others since this staff member last opened the chat, and how many of them mention them.
@@ -223,7 +204,6 @@ router.get('/queue', async (req, res) => {
     // Applications from the staff member's own household never appear
     const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
     const progress = await documentProgress(apps, req.user.memberID);
-    const notes = await noteCounts(apps.map((a) => a.AppID), req.user);
     const limits = (await getSetting(STAGE_DAYS, null)) || {};
     // Days at this stage, and whether that is more than the Mandal allows for it (spec R30). Nothing is overdue while
     // the stage has no number set, or while it is with the family rather than the office.
@@ -234,7 +214,6 @@ router.get('/queue', async (req, res) => {
     };
     const applications = apps.map((app, i) => ({
       ...viewFor(req.user.role, app),
-      Notes: notes.get(app.AppID),
       PaidAmount: app.PaidAmount || 0,
       WaitingDays: daysSince(app.SubmittedDate),
       WaitingFor: roleWaitedFor(app),
@@ -436,9 +415,6 @@ router.get('/applications/:id', async (req, res) => {
 // ── Staff discussion on one application (spec R57–R61) ─────────
 // Any staff member who may open the application reads all of it; the Administrator reads but does not write.
 // The family never gets these (they are not part of anything sent to a family).
-const NOTE_ROLES = ['Verifier', 'Committee', 'Trustee'];
-const NOTE_MAX = 1000;
-const CLOSED_STATUSES = ['Paid', 'Rejected', 'Withdrawn'];
 
 async function discussedApplication(req, res) {
   const appId = parseInt(req.params.id);
@@ -447,63 +423,6 @@ async function discussedApplication(req, res) {
   if (!app || app.FamilyID === req.user.familyId) { res.status(404).json({ success: false, message: 'Application not found' }); return null; }
   return app;
 }
-
-router.get('/applications/:id/notes', async (req, res) => {
-  try {
-    const app = await discussedApplication(req, res);
-    if (!app) return;
-    const [notes, read] = await Promise.all([
-      StaffNote.find({ AppID: app.AppID }).sort({ NoteID: 1 }),
-      NoteRead.findOne({ MemberID: req.user.memberID, AppID: app.AppID }),
-    ]);
-    // Opening the thread counts as reading it
-    await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: app.AppID }, { $set: { ReadAt: new Date() } }, { upsert: true });
-    res.json({
-      success: true,
-      notes: notes.map((n) => ({
-        NoteID: n.NoteID, ByName: n.ByName, ByRole: n.ByRole, Text: n.Text, AskRole: n.AskRole || '',
-        AnsweredAt: n.AnsweredAt || null, AnsweredByName: n.AnsweredByName || '', At: n.At, Mine: n.ByMemberID === req.user.memberID,
-      })),
-      lastReadAt: read ? read.ReadAt : null,
-      closed: CLOSED_STATUSES.includes(app.Status),
-      canWrite: req.user.role !== 'Admin' && !CLOSED_STATUSES.includes(app.Status),
-    });
-  } catch(e) { serverError(res, e); }
-});
-
-router.post('/applications/:id/notes', async (req, res) => {
-  try {
-    if (!NOTE_ROLES.includes(req.user.role)) return res.status(403).json({ success: false, message: 'Only the Verifier, Committee and Trustee can write here.' });
-    const app = await discussedApplication(req, res);
-    if (!app) return;
-    if (CLOSED_STATUSES.includes(app.Status)) return res.status(409).json({ success: false, message: 'This application is closed, so no new messages can be added.' });
-    const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
-    if (!text) return res.status(400).json({ success: false, message: 'Please write a message.' });
-    if (text.length > NOTE_MAX) return res.status(400).json({ success: false, message: `A message can be up to ${NOTE_MAX} characters.` });
-    const askRole = req.body.askRole || '';
-    if (askRole && (!NOTE_ROLES.includes(askRole) || askRole === req.user.role)) {
-      return res.status(400).json({ success: false, message: 'Please choose another role to answer.' });
-    }
-    // Writing counts as answering whatever was asked of your role on this application
-    await StaffNote.updateMany(
-      { AppID: app.AppID, AskRole: req.user.role, AnsweredAt: null },
-      { $set: { AnsweredAt: new Date(), AnsweredByName: req.user.name } },
-    );
-    const note = await StaffNote.create({
-      NoteID: await getNextSequence('StaffNote'), AppID: app.AppID,
-      ByMemberID: req.user.memberID, ByName: req.user.name, ByRole: req.user.role, Text: text, AskRole: askRole,
-    });
-    await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: app.AppID }, { $set: { ReadAt: new Date() } }, { upsert: true });
-    // The holder writing here is working on it
-    if (H.holds(app, req.user)) await H.touch(app, req.user);
-    // The text itself is not copied into the audit log
-    await AuditLog.create({
-      ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'staff message', Target: app.AppUID,
-      Detail: { noteId: note.NoteID, askRole },
-    });
-    res.json({ success: true, message: 'Message sent.' });
-  } catch(e) { serverError(res, e); }
-});
 
 // ── Team chat for all staff (spec R62–R65) ─────────────────────
 // The team list shows name, role and designation only: never phone, email, address or photo.

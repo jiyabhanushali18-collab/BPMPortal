@@ -46,16 +46,6 @@ export async function fetchStaffApplication(appId) {
   return apiRequest(`/api/officer/applications/${appId}`);
 }
 
-// The staff discussion on one application. Reading it marks it as read for the signed-in staff member.
-export async function fetchNotes(appId) {
-  return apiRequest(`/api/officer/applications/${appId}/notes`);
-}
-
-// body: { text, askRole } — askRole is optional
-export async function sendNote(appId, body) {
-  return apiRequest(`/api/officer/applications/${appId}/notes`, { method: 'POST', body: JSON.stringify(body) });
-}
-
 // The team chat for all staff: the people in it, the messages, and sending one
 export async function fetchTeam() {
   const data = await apiRequest('/api/officer/team');

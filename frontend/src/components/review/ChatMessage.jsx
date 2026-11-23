@@ -1,4 +1,4 @@
-// src/components/review/ChatMessage.jsx — One message in a staff conversation (used by the Team chat and the Staff discussion)
+// src/components/review/ChatMessage.jsx — One message in a staff conversation (the Team chat)
 //
 // Read as a conversation: everyone else's messages on the left (initials, then name, role and time, then the message),
 // your own on the right in a plain raised bubble. Messages a person writes one after another are grouped under one

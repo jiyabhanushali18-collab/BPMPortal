@@ -1,4 +1,4 @@
-// src/utils/chat.js — Small helpers shared by the Team chat and the Staff discussion
+// src/utils/chat.js — Small helpers for the Team chat
 
 import { formatDate } from './applications';
 

@@ -371,7 +371,7 @@ The table below is a **starting suggestion** for the Mandal to adjust:
 
 ### 7.1.2 Who works on an application [CONFIRMED by the owner, 15 Nov 2026]
 Staff are busy volunteers, and two people must never work on the same application at the same time. So each application is **held by one person at a time** at its stage.
-- **R68 [CONFIRMED]** **Take it, then it's yours.** A staff member of the stage's role takes an application from the shared list ("Take this one", or "Take the next one", which gives the oldest one nobody holds). Only the holder can check its documents, decide, or record a payment. Everyone else on the staff can still read it and write in its staff discussion (R57), which is how a second opinion is asked for. The holder keeps the application.
+- **R68 [CONFIRMED]** **Take it, then it's yours.** A staff member of the stage's role takes an application from the shared list ("Take this one", or "Take the next one", which gives the oldest one nobody holds). Only the holder can check its documents, decide, or record a payment. Everyone else on the staff can still read it; a second opinion is asked for in the Team chat (R64). The holder keeps the application.
 - **R69 [CONFIRMED]** **Nobody takes an application from someone else.** It leaves its holder only when: (a) the holder hands it back to the shared list, or passes it to a named colleague of the same role; (b) it goes back to the list on its own after a number of quiet days, and the holder gets an email the day before; or (c) the Administrator reassigns it, for example when someone is away, with a written reason.
 - **R70 [CONFIRMED]** When an application moves to another stage, is sent back to the family, or is closed, nobody holds it any more. If the next stage is for the same role (Trustee approval, then payment), the same person keeps it.
 - **R71 [CONFIRMED]** The server enforces all of this. Staff never take or receive an application from their own household (R25). Every take, hand-back, pass, automatic release and reassignment is recorded in the audit log.
@@ -387,14 +387,8 @@ Staff are busy volunteers, and two people must never work on the same applicatio
 | Final approval | **Approve** (may change the amount, with a reason) / **reject** / **return** |
 | Disbursement | Record the payment (date, amount, method, reference, paid to) |
 
-### 7.2.1 Staff discussion [CONFIRMED by the owner]
-Staff talk about a case in a **discussion thread on each application**. It is not a general chat room.
-- **R57 [CONFIRMED]** Anyone on the staff who may open an application (Verifier, Committee, Trustee) can read **all** of its messages and write in it, whatever stage it is at. The Administrator can read but not write. The thread is **never** shown to the family or to any other household.
-- **R58 [CONFIRMED]** A message can ask a role for an answer ("Needs an answer from the Committee"). It counts as waiting until someone of that role writes a message on the same application. The Review queue shows unread and waiting counts for each application.
-- **R59 [CONFIRMED]** Messages are plain text, up to 1,000 characters, no attachments. They cannot be edited or deleted. Each records who wrote it, their role at the time and when.
-- **R60 [CONFIRMED]** A warning above the box says: do not type the family's income here, because the Committee does not see it. This does not replace the written reason the family sees when an application is returned or not approved (R22).
-- **R61 [PROPOSED]** When an application is closed (paid, not approved or withdrawn) the thread stays readable but nobody can add to it. Mandal to confirm.
-- R25 applies: staff never see or write in the thread of an application from their own household. Posting is recorded in the audit log without the text.
+### 7.2.1 Staff discussion [REMOVED by the owner, 24 Nov 2026]
+There is no longer a discussion thread on each application (R57–R61 are withdrawn). Staff use the Team chat (§7.2.2) instead, pointing to an application with `#APP-…` when they need a colleague's view. Messages written before this stay stored and are still removed when a family's data is erased (P12), but they are no longer shown anywhere.
 
 ### 7.2.2 Team chat [CONFIRMED by the owner, details decided by the builder]
 A place where all staff (Verifier, Committee, Trustee and Administrator) talk to each other about the work in general. The case thread (§7.2.1) stays for talk about one application.
@@ -831,6 +825,9 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-11-24:**
+- Owner decided: the staff discussion on each application is removed (§7.2.1, R57–R61 withdrawn). Staff use the Team chat with `#APP-…` links instead.
 
 **v0.4.1** (2026-11-15):
 - Owner decided: no private one-to-one messages in the Team chat for now (R65).
