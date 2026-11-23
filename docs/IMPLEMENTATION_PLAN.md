@@ -67,6 +67,18 @@ From the legal checklist the owner shared. A lawyer still has to confirm what ap
 
 Done when: the unticked items are built, and the trustees have the supplier agreements, a named privacy contact and the lawyer's answers.
 
+## Before going live (pending)
+Found in the production review of 23 Nov 2026. Each waits for the owner's decision or the final architecture; none is being built now.
+- ☐ **Document storage.** Uploads are refused on the live server until real file storage is set up (for example Cloudflare R2), because Render wipes its disk on every restart. Families cannot send documents online until then. *Later.*
+- ☐ **Database backups** and one test restore (MongoDB Atlas setting, not code). *After the architecture is confirmed.*
+- ☐ **Render plan.** The free plan sleeps after 15 minutes: the first visit then waits about a minute, and the hourly job that hands quiet applications back stops while it sleeps. To be handled with a cron job or a paid plan. *Later.*
+- ☐ **Email service.** Without the `SMTP_` settings on Render, staff emails (handed an application, mentions, reminders) are not sent. Which service to use is undecided. *Undecided.*
+- ☐ **Refuse to start without `MONGODB_URI`** in production, instead of quietly trying a local database. *Undecided, with the architecture.*
+- ☐ **Health check that checks the database**, so monitoring notices an outage. *Undecided, with the architecture.*
+- ☐ **Automatic tests on GitHub** (GitHub Actions) on every push and pull request. *Later.*
+- ☐ **Plain message when the server cannot be reached.** The website now says "Ensure the server is running on port 3000"; it should say something like "We can't reach the portal right now. Please check your internet and try again." *Small; not decided yet.*
+- ☑ The leftover root `vercel.json` (which pointed Vercel at the backend) was removed (23 Nov 2026).
+
 ## Later, only when needed
 Policy settings screen, notifications and emails, letters, dashboards, DigiLocker, WhatsApp, mobile OTP.
 
