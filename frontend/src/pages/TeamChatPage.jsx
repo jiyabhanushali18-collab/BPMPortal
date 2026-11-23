@@ -94,7 +94,7 @@ function ChatTips({ touch = false }) {
   const rows = [
     [<Key key="k">@</Key>, 'Mention a colleague', 'Type @ and the first letters of their name, then choose them. They are told.'],
     [<Key key="k">#</Key>, 'Attach an application', 'Type # and part of the student\u2019s name or the number. It shows as a link anyone allowed can open.'],
-    [<Reply key="k" className="w-5 h-5 text-slate-300" aria-hidden="true" />, 'Reply to a message', 'Use the arrow beside a message. The person you answer is told.'],
+    [<Reply key="k" className="w-5 h-5 text-slate-300" aria-hidden="true" />, 'Reply to a message', 'On a phone, swipe the message to the right. On a computer, use the arrow beside it. The person you answer is told.'],
     ...(touch ? [] : [[<span key="k" className="inline-flex gap-1"><Key>Enter</Key></span>, 'Send', 'Shift + Enter starts a new line.']]),
   ];
   return (
@@ -117,7 +117,7 @@ function Quote({ quote, onJump }) {
   const body = quote.Hidden
     ? <span className="text-slate-500">A removed message</span>
     : <span className="line-clamp-2 break-words">{quote.Text.replace(/#(APP-\d{2}-\d{4})/gi, '$1')}</span>;
-  const cls = 'mt-1 mb-1.5 block w-full max-w-xl text-left rounded-md border-l-2 border-slate-600 bg-slate-800/50 px-3 py-1.5 text-xs leading-5 text-slate-400';
+  const cls = 'mt-1 mb-1.5 block w-full max-w-xl text-left rounded-md border-l-2 border-slate-600 bg-slate-950/60 px-3 py-1.5 text-xs leading-5 text-slate-400';
   const who = <span className="block font-medium text-slate-200">{quote.ByName || 'A message'}</span>;
   if (quote.Hidden || !onJump) return <span className={cls}>{who}{body}</span>;
   return (
@@ -133,12 +133,13 @@ function Quote({ quote, onJump }) {
 }
 
 // One button in a message's toolbar: 44px to tap on a touch screen, 32px under a mouse
-const ACTION = 'w-11 h-11 [@media(hover:hover)]:w-8 [@media(hover:hover)]:h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
+const ACTION = 'w-11 h-11 [@media(hover:hover)]:w-8 [@media(hover:hover)]:h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-100 hover:bg-slate-800 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 
-// The toolbar over a message: shows when the pointer is over the message or a key reaches it, and always on a touch screen
+// The actions beside a message: plain icons that show when the pointer is over the message or a key reaches it.
+// On a touch screen replying is a swipe, so only the menu shows there.
 function MessageActions({ children }) {
   return (
-    <div className="flex items-center gap-0.5 [@media(hover:hover)]:p-0.5 [@media(hover:hover)]:rounded-lg [@media(hover:hover)]:border [@media(hover:hover)]:border-slate-700 [@media(hover:hover)]:bg-slate-900 [@media(hover:hover)]:shadow-card [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 transition-opacity duration-150">
+    <div className="flex items-center [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 transition-opacity duration-150">
       {children}
     </div>
   );
@@ -151,8 +152,7 @@ function ReplyButton({ m, onReply }) {
       type="button"
       onClick={() => onReply(m)}
       aria-label={`Reply to ${m.Mine ? 'your message' : `${m.ByName}'s message`}`}
-      title="Reply"
-      className={ACTION}
+      className={`${ACTION} [@media(hover:none)]:sr-only [@media(hover:none)]:focus:not-sr-only`}
     >
       <Reply className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
     </button>
@@ -649,6 +649,7 @@ export function TeamChatPage() {
                           tone={m.MentionsMe && !m.Hidden ? 'mention' : m.Mine ? 'mine' : 'other'}
                           label={m.MentionsMe && !m.Hidden ? 'Mentions you' : undefined}
                           followsOn={joined}
+                          onSwipeReply={m.Hidden ? null : () => startReply(m)}
                           menu={m.Hidden ? null : (
                             <MessageActions>
                               <ReplyButton m={m} onReply={startReply} />
