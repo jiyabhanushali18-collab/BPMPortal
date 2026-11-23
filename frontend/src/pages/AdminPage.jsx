@@ -13,6 +13,7 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { formatAmount, formatDate } from '../utils/applications';
 import { ROLE_LABELS } from '../utils/roles';
+import { PageHeader } from '../components/layout/PageHeader';
 
 const ROLE_OPTIONS = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
 
@@ -687,13 +688,11 @@ export function AdminPage() {
 
   return (
     <div className="w-full animate-fade-in">
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
-          <p className="text-sm font-medium text-brand-300">{ROLE_LABELS[user?.Role]}</p>
-          <h2 className="mt-1 text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">Admin</h2>
-          <p className="mt-2 text-sm text-slate-400 max-w-xl">Choose who works on applications, set the limits, answer families’ requests about their data, and read the activity log.</p>
-        </div>
-      </section>
+      <PageHeader
+        context={ROLE_LABELS[user?.Role]}
+        title="Admin"
+        description="Choose who works on applications, set the limits, answer families’ requests about their data, and read the activity log."
+      />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
         {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}

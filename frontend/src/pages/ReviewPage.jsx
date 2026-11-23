@@ -107,7 +107,7 @@ function StaffDocuments({ appId, checklist, documents, canCheck, onChanged, bare
             aria-valuenow={accepted}
             aria-label="Documents accepted"
           >
-            <div className="h-full bg-success-500 transition-all" style={{ width: `${(accepted / needed.length) * 100}%` }} />
+            <div className="h-full bg-success-500" style={{ width: `${(accepted / needed.length) * 100}%` }} />
           </div>
           {(toCheck > 0 || missing > 0 || problems > 0) && (
             <p className="mt-2 text-xs text-slate-400">
@@ -355,7 +355,7 @@ function CalculationCard({ how, asked }) {
         )}
       </ol>
 
-      <div className="mt-3 rounded-lg border border-brand-900 bg-brand-950/40 px-4 py-3 flex items-baseline justify-between gap-4">
+      <div className="mt-3 rounded-lg border border-slate-800 bg-slate-800/40 px-4 py-3 flex items-baseline justify-between gap-4">
         <span className="text-sm font-medium text-white">The policy allows up to</span>
         <span className="text-xl font-semibold text-white tabular-nums">{money(how.eligibleAmount)}</span>
       </div>
@@ -363,7 +363,7 @@ function CalculationCard({ how, asked }) {
 
       {how.notes.length > 0 && (
         <div className="mt-4">
-          <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">Rules that applied</h4>
+          <h4 className="text-xs text-slate-500">Rules that applied</h4>
           <ul className="mt-2 flex flex-col gap-1.5 text-sm text-slate-300 list-disc pl-5">
             {how.notes.map((line) => <li key={line}>{line}</li>)}
           </ul>
@@ -531,12 +531,12 @@ export function ReviewPage({ appId, onBack, onDone }) {
         <section className="rounded-xl glass-panel overflow-hidden lg:col-start-1 lg:row-start-1" aria-label="Application">
           <div className="p-5 sm:p-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
-              <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Application for</p>
+              <p className="text-xs text-slate-500">Application for</p>
               <h3 className="mt-0.5 text-xl font-semibold text-white">{app.ApplicantName}</h3>
               <p className="mt-0.5 text-sm text-slate-300">{app.Category} · {app.AcademicYear}</p>
             </div>
             <div className="sm:text-right">
-              <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Amount asked</p>
+              <p className="text-xs text-slate-500">Amount asked</p>
               <p className="mt-0.5 text-2xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
               {Number(app.ApprovedAmount) > 0 && (
                 <p className="mt-0.5 text-sm text-success-300">Approved <span className="font-semibold tabular-nums">{formatAmount(app.ApprovedAmount)}</span></p>
@@ -601,7 +601,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
           {costs.totalExpenses > 0 && (
             <div className="px-5 sm:px-6 py-4 border-t border-slate-800">
-              <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">Costs for the year</h4>
+              <h4 className="text-xs text-slate-500">Costs for the year</h4>
               <dl className="mt-2 text-sm divide-y divide-slate-800">
                 <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Total costs</dt><dd className="text-slate-100 tabular-nums">{formatAmount(costs.totalExpenses)}</dd></div>
                 {costs.tuitionFees > 0 && (
@@ -699,7 +699,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
               />
             )}
           {showDecision && (
-            <section className="rounded-xl border border-brand-900 bg-brand-950/40 p-5 sm:p-6">
+            <section className="rounded-xl border border-brand-600/50 bg-slate-900 p-5 sm:p-6">
               <h3 className="text-base font-semibold text-white">Your decision</h3>
               <p className="mt-1 text-sm text-slate-300">
                 {role === 'Verifier' && 'Check each document. When every one is accepted, pass the application to the committee.'}
