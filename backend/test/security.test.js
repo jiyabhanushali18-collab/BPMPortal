@@ -3451,3 +3451,14 @@ test('the number is checked, saved only for your own family, and sent back with 
   assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(1) })).json.memberCount, 5);
   assert.equal((await call('PUT', '/api/family/member-count', { body: { memberCount: 3 } })).status, 401);
 });
+
+// ── Requests that are too big or not valid JSON are refused plainly, not treated as server faults ──
+
+test('an oversized request is refused as too large, and broken JSON as invalid, never as a server fault', async () => {
+  const send = (raw) => fetch(base + '/api/family/address', { method: 'PUT', headers: { ...asUser(1), 'Content-Type': 'application/json' }, body: raw });
+  const big = await send(JSON.stringify({ house: 'x'.repeat(300000) }));
+  assert.equal(big.status, 413);
+  const broken = await send('{"house":');
+  assert.equal(broken.status, 400);
+  assert.doesNotMatch(await broken.text(), /SyntaxError|node_modules|at \w+ \(/);
+});

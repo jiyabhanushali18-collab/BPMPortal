@@ -72,7 +72,12 @@ app.get('/', (req, res) => res.json({
   frontendURL: 'https://bpmportal-frontend.vercel.app',
   healthCheck: '/api/health'
 }));
-app.use((err, req, res, next) => serverError(res, err));
+app.use((err, req, res, next) => {
+  // A request that is too big, or not valid JSON, is the sender's mistake, not a server fault: say so plainly
+  if (err?.type === 'entity.too.large') return res.status(413).json({ success: false, message: 'That is too much to send at once.' });
+  if (err?.type === 'entity.parse.failed') return res.status(400).json({ success: false, message: 'Invalid request' });
+  serverError(res, err);
+});
 
 module.exports = app;
 
