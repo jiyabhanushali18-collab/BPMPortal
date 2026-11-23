@@ -1,9 +1,9 @@
 // src/pages/AdminPage.jsx — Administrator: roles, limits, families' data requests and privacy settings (the activity log has its own page)
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, ChevronLeft, PencilLine, Trash2, MessageSquareWarning } from 'lucide-react';
 import {
   fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings,
   fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember,
@@ -465,20 +465,42 @@ function PrivacySettings({ onSaved }) {
 }
 
 // ── Families' requests about their data (spec P11, P12, P14) ───
-const KIND_LABEL = { correction: 'Correct something', erasure: 'Delete our data', complaint: 'Complaint' };
+// Laid out as an inbox: a quiet list on the left (oldest waiting first, no buttons), and the request that is open on the
+// right, with the decision in one place. Deleting a family's data says what goes and what stays, and asks for the
+// family's ID to be typed before it is done, because it cannot be undone.
+const KINDS = {
+  correction: { label: 'Correct something', Icon: PencilLine },
+  erasure: { label: 'Delete our data', Icon: Trash2 },
+  complaint: { label: 'Complaint', Icon: MessageSquareWarning },
+};
+const kindOfRequest = (k) => KINDS[k] || { label: k, Icon: MessageSquareWarning };
+const TABS = [
+  { id: 'Open', label: 'Waiting' },
+  { id: 'Done', label: 'Done' },
+  { id: 'Not done', label: 'Not done' },
+];
+const daysWaiting = (at) => Math.max(0, Math.floor((Date.now() - new Date(at).getTime()) / 86400000));
+const waitingText = (at) => { const d = daysWaiting(at); return d === 0 ? 'Today' : `${d} ${d === 1 ? 'day' : 'days'}`; };
 
-function RequestRow({ request, onDecided }) {
-  const [mode, setMode] = useState(null); // 'done' | 'not done'
+function RequestDetail({ request, onDecided, onBack }) {
+  const [mode, setMode] = useState(null); // null | 'done' | 'not done'
   const [reply, setReply] = useState('');
+  const [typed, setTyped] = useState(''); // the family ID, typed to confirm a deletion
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const kind = kindOfRequest(request.Kind);
+  const erasure = request.Kind === 'erasure';
+  const open = request.Status === 'Open';
+
+  useEffect(() => { setMode(null); setReply(''); setTyped(''); setError(null); }, [request.RequestID]);
 
   const decide = async () => {
+    if (mode === 'not done' && !reply.trim()) { setError('Please tell the family why. They will read it.'); return; }
     setBusy(true);
     setError(null);
     try {
       await decidePrivacyRequest(request.RequestID, mode, reply);
-      onDecided(mode === 'done' && request.Kind === 'erasure' ? `Family ${request.FamilyID}’s data was deleted.` : 'The request was answered. The family can read your reply.');
+      onDecided(mode === 'done' && erasure ? `Family ${request.FamilyID}’s data was deleted.` : 'The request was answered. The family can read your reply.');
     } catch (err) {
       setError(err.message || 'We could not save this.');
     } finally {
@@ -486,91 +508,198 @@ function RequestRow({ request, onDecided }) {
     }
   };
 
+  const statusBadge = request.Status === 'Open'
+    ? <Badge variant="warning" size="sm">Waiting {waitingText(request.At).toLowerCase()}</Badge>
+    : request.Status === 'Done' ? <Badge variant="success" size="sm">Done</Badge> : <Badge variant="default" size="sm">Not done</Badge>;
+
   return (
-    <li className="py-4 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="text-sm font-medium text-slate-100">{KIND_LABEL[request.Kind] || request.Kind}</span>
-        <Badge variant={request.Kind === 'erasure' ? 'warning' : 'brand'} size="sm">Family {request.FamilyID}</Badge>
-        {request.AppUID && <span className="text-xs text-slate-400">About {request.AppUID}</span>}
-        <span className="text-xs text-slate-500">{formatDate(request.At)}, by {request.ByName}</span>
-      </div>
-      <p className="mt-1 text-sm text-slate-300 break-words">{request.Text}</p>
-      {request.Status !== 'Open' ? (
-        <p className="mt-1 text-sm text-slate-400">{request.Status}{request.Reply ? `: ${request.Reply}` : ''}{request.DecidedByName ? ` (${request.DecidedByName})` : ''}</p>
-      ) : request.OwnFamily ? (
-        <p className="mt-2 text-sm text-slate-400">This is your own family’s request, so another Administrator must answer it.</p>
-      ) : (
-        <div className="mt-3 flex flex-col gap-3">
-          {request.Kind === 'erasure' && mode === 'done' && (
-            <Alert type="warning">
-              This deletes the family’s people, home address, sign-in accounts, documents and every application that was not paid. It cannot be undone.
-            </Alert>
-          )}
-          {mode && (
-            <div>
-              <label htmlFor={`reply-${request.RequestID}`} className="block text-sm font-medium text-slate-200 mb-1.5">
-                Reply to the family {mode === 'done' && <span className="font-normal text-slate-500">(optional)</span>}
-              </label>
-              <textarea id={`reply-${request.RequestID}`} rows={2} maxLength={2000} value={reply} onChange={(e) => setReply(e.target.value)} className={`${fieldCls} w-full !h-auto py-2`} />
-            </div>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {!mode ? (
-              <>
-                <Button size="sm" variant={request.Kind === 'erasure' ? 'danger' : 'primary'} onClick={() => setMode('done')}>{request.Kind === 'erasure' ? 'Delete the data…' : 'Mark as done'}</Button>
-                <Button size="sm" variant="secondary" onClick={() => setMode('not done')}>Not done</Button>
-              </>
-            ) : (
-              <>
-                <Button size="sm" variant={mode === 'done' && request.Kind === 'erasure' ? 'danger' : 'primary'} onClick={decide} isLoading={busy}>
-                  {mode === 'done' ? (request.Kind === 'erasure' ? 'Yes, delete it' : 'Save as done') : 'Save as not done'}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => { setMode(null); setReply(''); setError(null); }} disabled={busy}>Cancel</Button>
-              </>
-            )}
-          </div>
+    <article className="rounded-xl glass-panel" aria-labelledby="request-title">
+      <header className="px-5 py-4 border-b border-slate-800">
+        <button type="button" onClick={onBack} className="lg:hidden mb-2 -ml-1 inline-flex items-center gap-1 rounded text-sm text-slate-400 hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+          <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" /> All requests
+        </button>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h3 id="request-title" className="flex items-center gap-2 text-base font-semibold text-white">
+            <kind.Icon className="w-4 h-4 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
+            {kind.label}
+          </h3>
+          {statusBadge}
         </div>
-      )}
-      {error && <p role="alert" className="mt-1.5 text-sm text-danger-400">{error}</p>}
-    </li>
+        <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <div className="flex gap-1.5"><dt className="text-slate-500">Family</dt><dd className="font-mono text-xs leading-5 text-slate-200">{request.FamilyID}</dd></div>
+          <div className="flex gap-1.5"><dt className="text-slate-500">From</dt><dd className="text-slate-200">{request.ByName}</dd></div>
+          <div className="flex gap-1.5"><dt className="text-slate-500">Sent</dt><dd className="text-slate-200">{formatDate(request.At)}</dd></div>
+          {request.AppUID && <div className="flex gap-1.5"><dt className="text-slate-500">About</dt><dd className="font-mono text-xs leading-5 text-slate-200">{request.AppUID}</dd></div>}
+        </dl>
+      </header>
+
+      <div className="px-5 py-4 flex flex-col gap-4">
+        {/* What the family wrote */}
+        <blockquote className="rounded-lg bg-slate-800/40 px-4 py-3 text-sm leading-6 text-slate-100 whitespace-pre-wrap break-words">{request.Text}</blockquote>
+
+        {/* Already answered */}
+        {!open && (
+          <div className="text-sm">
+            <p className="text-slate-500">
+              {request.Status === 'Done' ? 'Done' : 'Not done'}{request.DecidedByName && <> by <span className="text-slate-300">{request.DecidedByName}</span></>}{request.DecidedAt && <> on {formatDate(request.DecidedAt)}</>}
+            </p>
+            {request.Reply ? <p className="mt-1 text-slate-200 whitespace-pre-wrap break-words">“{request.Reply}”</p> : <p className="mt-1 text-slate-500">No reply was written.</p>}
+          </div>
+        )}
+
+        {open && request.OwnFamily && (
+          <p className="text-sm text-slate-400">This is your own family’s request, so another Administrator must answer it.</p>
+        )}
+
+        {/* The decision, in one place */}
+        {open && !request.OwnFamily && (
+          <div className="flex flex-col gap-3 pt-1">
+            {erasure && (
+              <div className="rounded-lg border border-danger-800/50 bg-danger-950/30 px-4 py-3 text-sm">
+                <p className="font-medium text-danger-300">Deleting cannot be undone</p>
+                <p className="mt-1 text-slate-300">Removed: the family’s people, home address, sign-in accounts, every uploaded document, and every application that was not paid.</p>
+                <p className="mt-1 text-slate-400">Kept: paid applications and their payments, as financial records, without their answers or documents.</p>
+              </div>
+            )}
+            <div>
+              <label htmlFor="request-reply" className="block text-sm font-medium text-slate-200 mb-1.5">
+                Reply to the family <span className="font-normal text-slate-500">{mode === 'not done' ? '(needed: say why)' : '(optional when done)'}</span>
+              </label>
+              <textarea id="request-reply" rows={3} maxLength={2000} value={reply} onChange={(e) => { setReply(e.target.value); setError(null); }} className={`${fieldCls} w-full !h-auto py-2`} placeholder="The family reads this with their request" />
+            </div>
+
+            {mode === 'done' && erasure && (
+              <div>
+                <label htmlFor="confirm-family" className="block text-sm text-slate-300 mb-1.5">
+                  To confirm, type the family’s ID: <span className="font-mono text-slate-100">{request.FamilyID}</span>
+                </label>
+                <input id="confirm-family" type="text" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} className={`${fieldCls} !h-9 w-full sm:w-64 font-mono`} />
+              </div>
+            )}
+
+            {error && <p role="alert" className="text-sm text-danger-400">{error}</p>}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!mode && (
+                <>
+                  <Button size="sm" variant={erasure ? 'danger' : 'primary'} onClick={() => setMode('done')}>{erasure ? 'Delete the family’s data…' : 'Mark as done'}</Button>
+                  <Button size="sm" variant="secondary" onClick={() => setMode('not done')}>Not done</Button>
+                </>
+              )}
+              {mode && (
+                <>
+                  <Button
+                    size="sm"
+                    variant={mode === 'done' && erasure ? 'danger' : 'primary'}
+                    onClick={decide}
+                    isLoading={busy}
+                    disabled={mode === 'done' && erasure && typed.trim().toUpperCase() !== request.FamilyID.toUpperCase()}
+                  >
+                    {mode === 'done' ? (erasure ? 'Delete it now' : 'Save as done') : 'Save as not done'}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setMode(null); setTyped(''); setError(null); }} disabled={busy}>Cancel</Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </article>
   );
 }
 
 function PrivacyRequests({ onDecided }) {
-  const [status, setStatus] = useState('Open');
-  const [requests, setRequests] = useState(null);
+  const [tab, setTab] = useState('Open');
+  const [all, setAll] = useState(null);
   const [error, setError] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [showDetail, setShowDetail] = useState(false); // on a phone, the list and one request take turns
 
   const load = useCallback(() => {
-    setRequests(null);
-    fetchPrivacyRequestsForAdmin(status)
-      .then((list) => { setRequests(list); setError(null); })
+    fetchPrivacyRequestsForAdmin('')
+      .then((list) => { setAll(list); setError(null); })
       .catch((err) => setError(err.message || 'We could not load the requests.'));
-  }, [status]);
+  }, []);
   useEffect(() => { load(); }, [load]);
 
+  // Waiting: oldest first, so nothing is forgotten. Answered: newest first.
+  const list = useMemo(() => {
+    const rows = (all || []).filter((r) => r.Status === tab);
+    return rows.sort((x, y) => (tab === 'Open' ? new Date(x.At) - new Date(y.At) : new Date(y.DecidedAt || y.At) - new Date(x.DecidedAt || x.At)));
+  }, [all, tab]);
+  const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.id, (all || []).filter((r) => r.Status === t.id).length])), [all]);
+  const selected = list.find((r) => r.RequestID === selectedId) || list[0] || null;
+
+  const decided = (text) => { onDecided(text); setShowDetail(false); setSelectedId(null); load(); };
+
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-sm text-slate-500" aria-hidden="true">Show</span>
-        <div>
-          <label htmlFor="request-status" className="sr-only">Show</label>
-          <SelectBox id="request-status" value={status} onChange={(e) => setStatus(e.target.value)} className={`${fieldCls} !h-9 cursor-pointer`}>
-            <option value="Open">Waiting</option>
-            <option value="Done">Done</option>
-            <option value="Not done">Not done</option>
-          </SelectBox>
-        </div>
+    <div className="flex flex-col gap-4">
+      {/* Waiting / Done / Not done, with how many */}
+      <div role="tablist" aria-label="Requests" className="inline-flex self-start gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => { setTab(t.id); setSelectedId(null); setShowDetail(false); }}
+            className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${tab === t.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}
+          >
+            {t.label} <span className="ml-0.5 tabular-nums text-slate-500">{all ? counts[t.id] : ''}</span>
+          </button>
+        ))}
       </div>
-      {error && <div className="mt-4"><Alert type="error">{error}</Alert></div>}
-      {!requests && !error && <div className="py-8 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
-      {requests?.length === 0 && <p className="mt-4 text-sm text-slate-400">Nothing here.</p>}
-      {requests?.length > 0 && (
-        <ul className="mt-4 divide-y divide-slate-800">
-          {requests.map((r) => <RequestRow key={`${r.RequestID}-${r.Status}`} request={r} onDecided={(text) => { onDecided(text); load(); }} />)}
-        </ul>
+
+      {error && <Alert type="error">{error}</Alert>}
+      {!all && !error && <div className="py-10 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+      {all && list.length === 0 && (
+        <p className="rounded-xl glass-panel px-5 py-10 text-center text-sm text-slate-400">
+          {tab === 'Open' ? 'No requests are waiting.' : 'Nothing here yet.'}
+        </p>
       )}
-    </section>
+
+      {list.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-[19rem_minmax(0,1fr)] gap-4 items-start">
+          {/* The list: one quiet line each, no buttons */}
+          <ul className={`rounded-xl glass-panel p-1.5 flex flex-col gap-0.5 lg:sticky lg:top-4 ${showDetail ? 'hidden lg:flex' : ''}`} aria-label="Requests">
+            {list.map((r) => {
+              const k = kindOfRequest(r.Kind);
+              const isOpen = selected?.RequestID === r.RequestID;
+              return (
+                <li key={r.RequestID}>
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedId(r.RequestID); setShowDetail(true); }}
+                    aria-current={isOpen ? 'true' : undefined}
+                    className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'bg-slate-800' : 'hover:bg-slate-800/50'}`}
+                  >
+                    <span className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <k.Icon className={`w-4 h-4 flex-shrink-0 ${r.Kind === 'erasure' ? 'text-danger-400' : 'text-slate-500'}`} strokeWidth={1.75} aria-hidden="true" />
+                        <span className={`truncate text-sm ${isOpen ? 'font-medium text-white' : 'text-slate-200'}`}>{k.label}</span>
+                      </span>
+                      <span className={`flex-shrink-0 text-xs tabular-nums ${tab === 'Open' && daysWaiting(r.At) >= 7 ? 'text-warning-400' : 'text-slate-500'}`}>
+                        {tab === 'Open' ? waitingText(r.At) : formatDate(r.DecidedAt || r.At)}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-slate-500">
+                      <span className="font-mono">{r.FamilyID}</span> · {r.ByName}{r.OwnFamily && <span className="text-slate-400"> · Your family</span>}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-slate-400">{r.Text}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          {selected && (
+            <div className={showDetail ? '' : 'hidden lg:block'}>
+              <RequestDetail key={selected.RequestID} request={selected} onDecided={decided} onBack={() => setShowDetail(false)} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -752,7 +881,7 @@ export function AdminPage() {
           </ul>
         </nav>
 
-        <div className="flex-1 min-w-0 max-w-3xl flex flex-col gap-6">
+        <div className={`flex-1 min-w-0 flex flex-col gap-6 ${current.id === 'requests' ? '' : 'max-w-3xl'}`}>
           <div>
             <h2 className="text-lg font-semibold text-white">{current.label}</h2>
             <p className="mt-0.5 text-sm text-slate-400">{current.about}</p>
