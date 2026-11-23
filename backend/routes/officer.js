@@ -6,7 +6,7 @@ const router  = express.Router();
 const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, StaffNote, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
-const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow');
+const { RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
 const { remainingFor, budgetSummary } = require('../budget');
 const { STAFF_ROLES } = require('../middleware/auth');
@@ -388,7 +388,7 @@ router.get('/applications/:id', async (req, res) => {
       : [];
     // The Verifier is told about another application still going for the same student (R17); the Trustee / Treasurer
     // and the Administrator see what is left in this year's budget for this kind of support (R33, §7.1.1)
-    const extra = {};
+    const extra = { Changes: changesFor(req.user.role, app) }; // what the family changed after it was sent back (R8)
     if (req.user.role === 'Verifier') extra.SameStudent = await sameStudent(app);
     if (req.user.role === 'Trustee' || req.user.role === 'Admin') extra.BudgetLeft = await remainingFor(app);
     res.json({
@@ -819,6 +819,7 @@ router.post('/applications/:id/review', async (req, res) => {
       steps.push([next.CurrentStep, { Status: 'In Progress' }]);
     } else if (action === 'return') {
       app.Status = RETURNED;
+      app.Previous = null; // the family's next corrections are compared with what was sent in this time
       outcome = 'sent back';
       steps.push([step, { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     } else {

@@ -523,7 +523,11 @@ router.get('/my-data', async (req, res) => {
           Consent: household.Consent || null,
         } : null,
         people: people.map(plain),
-        applications: apps.map((a) => { const { _id, __v, ...rest } = forFamily(a); return rest; }),
+        // Each application, and the answers as first sent if the family corrected it after it was sent back (their own data)
+        applications: apps.map((a) => {
+          const { _id, __v, ...rest } = forFamily(a);
+          return a.Previous?.Details?.answers ? { ...rest, AnswersBeforeCorrection: a.Previous.Details.answers } : rest;
+        }),
         documents: docs.map((d) => ({ AppID: d.AppID, DocType: d.DocType, FileName: d.FileName, Status: d.Status, UploadedAt: d.UploadedAt })),
         payments: payments.map((p) => ({ AppID: p.AppID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo })),
         requests: requests.map(requestForFamily),

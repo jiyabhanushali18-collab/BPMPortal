@@ -245,7 +245,7 @@ async function eraseFamily(familyId) {
     await WorkflowStep.deleteMany({ AppID: { $in: removeIds } });
     await StaffNote.deleteMany({ AppID: { $in: removeIds } });
   }
-  if (keepIds.length > 0) await Application.updateMany({ AppID: { $in: keepIds } }, { $set: { Details: { erased: true }, Remarks: '' } });
+  if (keepIds.length > 0) await Application.updateMany({ AppID: { $in: keepIds } }, { $set: { Details: { erased: true }, Remarks: '', Previous: null } });
   await ApplicationDraft.deleteOne({ FamilyID: familyId });
   await FamilyMember.deleteMany({ FamilyID: familyId });
   await Household.deleteOne({ FamilyID: familyId });

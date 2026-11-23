@@ -109,6 +109,7 @@ These are not in the original checklist. Each needs a lawyer's or accountant's c
 
 ## Change log
 
+- **23 Nov 2026:** when a family corrects a returned application, the answers as first sent are kept so staff see what changed (spec R8). Each role is shown only changes to what it may already see (never the income to the Committee). The copy is replaced when the application is sent back again, is in "Download our data", and is deleted with the family's data.
 - **23 Nov 2026:** the half-filled apply form (with the family's income) is kept on the server, not in the browser, so nothing stays on a shared phone after signing out; old browser copies are removed. Only the family reads it; it is in "Download our data" and is deleted with the family's data and when the application is sent. An unsent form is deleted automatically 6 months after it was last changed (owner's decision, P6), and the privacy notice says so (Rule 6(1)(a) and (b); Act 8(7), 11).
 - **23 Nov 2026:** the server's log no longer shows email addresses, names or email text when no email server is set; an unused address that let any staff member read any application's step history (including their own family's) was removed (Rule 6(1)(b); spec P18).
 - **23 Nov 2026:** privacy notice page (open without signing in), and consent when sending the family to the office and on each application, recorded with who, when and the notice version (Act 4 to 6 and 13, Rule 3; spec P22).

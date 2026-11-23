@@ -102,7 +102,7 @@ function forFamily(app) {
   const decided = FIGURE_SHOWN.includes(plain.Status);
   const result = plain.Details?.result || {};
   // Which staff member is working on it stays inside the office
-  const { HeldBy, HeldByName, HeldSince, HeldActiveAt, ReleaseWarnedAt, ...rest } = plain;
+  const { HeldBy, HeldByName, HeldSince, HeldActiveAt, ReleaseWarnedAt, Previous, ...rest } = plain;
   return {
     ...rest,
     ApprovedAmount: decided ? plain.ApprovedAmount : 0,
@@ -378,6 +378,14 @@ router.put('/:id/answers', async (req, res) => {
     const uploadable = result.documents.filter((name) => !isInPerson(name));
     const handIn = (app.Details?.handIn || []).filter((name) => uploadable.includes(name));
 
+    // The first change after it was sent back keeps a copy of what was sent in, so staff can see what changed (spec R8)
+    if (!app.Previous) {
+      app.Previous = {
+        Category: app.Category, CourseName: app.CourseName, InstitutionName: app.InstitutionName,
+        MarksPercent: app.MarksPercent, AmountRequested: app.AmountRequested, Details: app.Details, At: new Date(),
+      };
+      app.markModified?.('Previous');
+    }
     app.Category = isLoan ? 'Education Loan' : 'Scholarship';
     app.CourseName = text(req.body.courseName);
     app.InstitutionName = text(req.body.institutionName);

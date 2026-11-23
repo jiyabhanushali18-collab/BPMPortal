@@ -139,6 +139,9 @@ const ApplicationSchema = new mongoose.Schema({
   // Who agreed, when sending it, to the Mandal using these details as the privacy notice says, and which version (spec P22)
   Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
   Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers, the eligibility result and the documents to hand in, as submitted
+  // The application as it was last sent in, kept when the family starts correcting it after it was sent back, so staff
+  // can see what changed (spec R8): the kind, course, school, marks, amount and Details. Cleared when it is sent back again.
+  Previous: { type: mongoose.Schema.Types.Mixed, default: null },
   // Who did what to the application, and when: submitted, sent back, approved and so on
   History: { type: [mongoose.Schema.Types.Mixed], default: [] },
   SubmittedDate: { type: Date, default: Date.now },

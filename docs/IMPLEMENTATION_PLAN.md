@@ -35,6 +35,7 @@ Using the existing application and workflow data.
 - ☑ History of who did what, shown on the review page.
 - ☑ Trustee / Treasurer records each payment (amount, date, method, reference, paid to; in parts if needed). The application is "Paid" when the whole approved amount is paid. Loans wait for the loan offer step (on hold). "Paid to" is free text until the Mandal decides who may be paid (spec R51).
 - ☑ Yearly budget (spec R32–R34): the Administrator sets it; the Overview shows set, committed, paid and left; a final approval over what is left is warned about, not blocked (23 Nov 2026).
+- ☑ After a family corrects a returned application, staff see what it changed, only in what their role may see (spec R8, 23 Nov 2026).
 - ☑ The Verifier is told when the same student has another application going for the same support and year (spec R17, 23 Nov 2026).
 - ☑ Overview page for the Trustee / Treasurer and the Administrator: verified households, people (a minimum, counted from accepted households), applications by status, money approved and paid, and the payments made.
 
@@ -78,7 +79,7 @@ Found in the production review of 23 Nov 2026. Each waits for the owner's decisi
 - ☐ **Refuse to start without `MONGODB_URI`** in production, instead of quietly trying a local database. *Undecided, with the architecture.*
 - ☐ **Health check that checks the database**, so monitoring notices an outage. *Undecided, with the architecture.*
 - ☐ **Automatic tests on GitHub** (GitHub Actions) on every push and pull request. *Later.*
-- ☐ **Plain message when the server cannot be reached.** The website now says "Ensure the server is running on port 3000"; it should say something like "We can't reach the portal right now. Please check your internet and try again." *Small; not decided yet.*
+- ☑ **Plain message when the server cannot be reached:** "We can't reach the portal right now. Please check your internet and try again." (23 Nov 2026)
 - ☐ **A staging copy of the site** with its own database, where every change is tried before `production` (Vercel and Render previews, a second Atlas database). *Undecided.*
 - ☐ **Protect the `production` branch on GitHub:** changes only through pull requests, no force-push or deletion, tests must pass. A GitHub setting. *Undecided.*
 - ☐ **Error alerts** (for example Sentry, free plan) for crashes on the server and in the browser, sending no personal data. Would be added to the privacy notice's list of services. *Undecided.*

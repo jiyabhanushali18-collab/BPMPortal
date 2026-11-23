@@ -231,6 +231,43 @@ function staffPhrase(h) {
   }
 }
 
+// What the family changed when correcting the application after it was sent back (spec R8). The server only sends
+// changes to what this role may see.
+const RESULT_WORDS_SHORT = { known: 'Result known', awaited: 'Result awaited', first: 'First year, no earlier result' };
+function changeValue(c, v) {
+  if (v === null || v === undefined) return 'Not given';
+  if (c.kind === 'money') return formatAmount(v) || '₹0';
+  if (c.kind === 'percent') return `${v}%`;
+  if (c.label === 'Result') return RESULT_WORDS_SHORT[v] || String(v);
+  return String(v);
+}
+
+function ChangesCard({ changes }) {
+  return (
+    <section className="rounded-xl glass-panel p-5 sm:p-6" aria-labelledby="changes-title">
+      <h3 id="changes-title" className="text-base font-semibold text-white">What the family changed</h3>
+      <p className="mt-1 text-sm text-slate-400">Since it was sent back to them.</p>
+      {changes.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-300">No answers were changed. Check the documents and the reason it was sent back.</p>
+      ) : (
+        <dl className="mt-3 divide-y divide-slate-800 text-sm">
+          {changes.map((c) => (
+            <div key={c.label} className="py-2.5 first:pt-0 last:pb-0">
+              <dt className="text-xs text-slate-500">{c.label}</dt>
+              <dd className="mt-0.5 break-words">
+                <span className="text-slate-400 line-through decoration-slate-600">{changeValue(c, c.from)}</span>
+                <span className="sr-only"> changed to </span>
+                <span className="text-slate-500" aria-hidden="true"> → </span>
+                <span className="font-medium text-white">{changeValue(c, c.to)}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+}
+
 const TIMELINE_ICON = {
   submitted: { Icon: Send, tone: 'text-brand-300' },
   'sent in again': { Icon: Send, tone: 'text-brand-300' },
@@ -609,6 +646,8 @@ export function ReviewPage({ appId, onBack, onDone }) {
           {!canAct && !waitingFor && app.Status === 'Returned for corrections' && (
             <Alert type="info">This application is with the family for corrections.</Alert>
           )}
+
+          {Array.isArray(app.Changes) && <ChangesCard changes={app.Changes} />}
 
           {!isVerifier && app.Eligibility?.Calculation && <CalculationCard how={app.Eligibility.Calculation} asked={app.AmountRequested} />}
 

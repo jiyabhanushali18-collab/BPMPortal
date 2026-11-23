@@ -280,7 +280,7 @@ The applicant can save a **draft** at any step. **[CONFIRMED by the owner, 23 No
 - **R5 [CONFIRMED]** Once submitted, an application is **locked**. The applicant cannot edit it.
 - **R6 [CONFIRMED]** Authorised staff can **return it for corrections** with a written note. The applicant can then edit and resubmit.
 - **R7 [PROPOSED]** Only the fields or documents named in the return note need changing, but the applicant may edit any field while it is returned. *(Built so far: while returned, the family can change the documents and send the application in again. Editing the other answers is not built yet.)*
-- **R8 [PROPOSED]** Every submission is stored as a version, so staff can see what changed between submissions.
+- **R8 [PROPOSED]** Every submission is stored as a version, so staff can see what changed between submissions. *(Built 23 Nov 2026, in a simpler form: the version last sent in is kept when the family starts correcting a returned application, and staff see "What the family changed", limited to what their role may see. It is replaced when the application is sent back again.)*
 - **R9 [PROPOSED]** The applicant can **withdraw** an application at any point before a decision. A withdrawn application cannot be reopened; a new one must be created. For a loan offer, the applicant declines it instead (R26). *(Built: a family can withdraw an application that is submitted, in review or returned, with an optional reason. A decided application cannot be withdrawn.)*
 
 ---

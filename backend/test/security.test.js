@@ -1176,6 +1176,47 @@ test('only the family can correct the answers, only while returned, and the amou
   assert.equal((await call('PUT', '/api/applications/4/answers', { headers: asUser(1), body: { category: 'Scholarship', answers: { eduLevel: 'std9to12' } } })).status, 400);
 });
 
+test('after a correction, staff see what the family changed, only in what their role may see', async () => {
+  const app = allApps.find((a) => a.AppID === 5);
+  Object.assign(app, { Status: 'Returned for corrections', CourseName: 'Class 10', InstitutionName: 'Old School', HeldBy: null });
+  const fix = (body) => call('PUT', '/api/applications/5/answers', { headers: asUser(2), body: { category: 'Scholarship', ...body } });
+  const first = await fix({ answers: { ...goodAnswers, fatherMonthlyIncome: 99999 }, requestedAmount: 20000, courseName: 'Class 11', institutionName: 'Old School' });
+  assert.equal(first.status, 200);
+  assert.equal('Previous' in first.json.application, false); // the family's page does not get the old copy
+  assert.equal(app.Previous.AmountRequested, 1000); // what was sent in
+  // A second change before sending it again keeps comparing with what was sent in
+  await fix({ answers: { ...goodAnswers, fatherMonthlyIncome: 99999, totalExpenses: 35000 }, requestedAmount: 25000, courseName: 'Class 11', institutionName: 'Old School' });
+  assert.equal(app.Previous.AmountRequested, 1000);
+
+  // Sent in again, at the Verifier: only what the Verifier sees (the amount), never the answers
+  Object.assign(app, { Status: 'Submitted', CurrentStep: 1 });
+  const verifier = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
+  assert.deepEqual(verifier.json.application.Changes.map((c) => c.label), ['Amount asked']);
+  assert.deepEqual(verifier.json.application.Changes[0], { label: 'Amount asked', from: 1000, to: 25000, kind: 'money' });
+  // With the committee: the course and the costs too, and never the income (before or after)
+  Object.assign(app, { Status: 'In Review', CurrentStep: 2 });
+  const committee = await call('GET', '/api/officer/applications/5', { headers: asUser(4) });
+  const labels = committee.json.application.Changes.map((c) => c.label);
+  assert.ok(labels.includes('Course') && labels.includes('Total costs') && labels.includes('Amount asked'));
+  assert.equal(labels.includes('School or college'), false); // unchanged
+  const text = JSON.stringify(committee.json);
+  assert.equal(text.includes('99999') || text.includes('123456'), false);
+  // The family's own data download has the answers as first sent
+  privacyStore();
+  const mine = await call('GET', '/api/family/my-data', { headers: asUser(2) });
+  assert.equal(mine.json.data.applications.find((a) => a.AppID === 5).AnswersBeforeCorrection.fatherMonthlyIncome, 123456);
+
+  // Sending it back again starts a new comparison
+  Object.assign(app, { HeldBy: 4, HeldByName: 'Carl Committee' });
+  assert.equal((await review(4, 5, { action: 'return', remarks: 'Please add the fee receipt.' })).status, 200);
+  assert.equal(app.Previous, null);
+});
+
+test('an application never corrected shows no changes', async () => {
+  const r = await call('GET', '/api/officer/applications/12', { headers: asUser(4) });
+  assert.equal(r.json.application.Changes, null);
+});
+
 // ── The test sign-in (development only) ─────────────────────────
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
