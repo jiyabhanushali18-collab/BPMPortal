@@ -274,6 +274,8 @@ The extra questions in steps 2 to 4 came back from the original form [CONFIRMED 
 6. Upload the documents.
 7. Review and submit. An acknowledgement with a reference number is issued.
 
+**The amount [CONFIRMED by the owner, 23 Nov 2026].** For a **scholarship** the family does **not** name an amount. It asks for the **costs still to be covered** (total costs, less the family's own contribution and other scholarships, plus any hostel allowance), which the portal works out and shows, and the committee decides how much to give, never more than that. A reason is needed when it gives less. For a **loan** the family says **how much it wants to borrow**, up to the costs still to be covered, because a loan is paid back.
+
 The applicant can save a **draft** at any step. **[CONFIRMED by the owner, 23 Nov 2026]** The draft is kept on the server (not in the browser), one per family, readable only by that household. It is deleted when the application is sent, when the family starts over, and automatically **6 months after it was last changed** (see P6). The **applicant** is the person who submits; the **student** is the person the support is for. They can be the same person.
 
 ### 5.4 Editing and locking
@@ -478,7 +480,7 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 - **Rule 8:** the parent's contribution must come from their own funds, not from other scholarships or community funds (shown as a warning).
 - **Rule 7A(iii):** hostel allowance of ₹1,500 per month for students in Std 7 and above who study away from home. It is added on top of the grant.
 - **Rule 7B(iv):** ATKT promotion at Diploma / Graduation: the committee *may* reject. Shown as a warning, not an automatic rejection. *(The current code treats it as a blocking error; confirm with the Mandal.)*
-- **Eligible amount** = the lowest of: net expenses, the policy limit, and the amount requested. The hostel allowance is then added, and the total is capped at the amount requested.
+- **Eligible amount** = the lowest of: net expenses, the policy limit, and the amount requested. The hostel allowance is then added, and the total is capped at the amount requested. *(For a scholarship the amount requested is the costs still to be covered, §5.3, so the cap is the family's own costs.)*
 
 ### 9.5 Loans
 - **Rule 16:** repayment of ₹3,000 per month per ₹1 lakh, over 3 years (36 instalments). Repayment starts after the course is completed or the student starts earning.

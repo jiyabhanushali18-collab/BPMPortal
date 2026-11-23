@@ -512,30 +512,42 @@ test('the document list asks for bank account details, and a hostel receipt when
   assert.ok(away.json.documents.includes('Hostel / Accommodation Receipt'));
 });
 
-test('the server takes the student and the result from its own records, and the amount is what the family asked for', async () => {
+test('the server takes the student and the result from its own records; a scholarship asks for the costs still to be covered', async () => {
+  // The family does not name a scholarship amount (owner, 23 Nov 2026): whatever the browser sends is ignored
   const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers, requestedAmount: 25000, applicantName: 'Someone Else' });
   assert.equal(r.status, 200);
   const saved = createdApps[0];
   assert.equal(saved.StudentID, 10);
   assert.equal(saved.ApplicantName, 'Child A'); // taken from the student record
-  assert.equal(saved.AmountRequested, 25000); // what the family asked for; the policy amount is for the committee to weigh
-  assert.equal(saved.Details.result.eligibleAmount, 25000);
+  assert.equal(saved.AmountRequested, 40000); // the costs, 40,000, less nothing paid by the family or other scholarships
+  assert.equal(saved.Details.result.eligibleAmount, checkPolicy({ ...answers, requestedAmount: 40000 }).eligibleAmount);
+  // What the family pays and other scholarships come off; a sent amount still makes no difference
+  await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, otherScholarship: 5000 }, requestedAmount: 1 });
+  assert.equal(createdApps[1].AmountRequested, 35000);
 });
 
-test('the amount asked for must be given, and cannot be more than the costs still to be covered', async () => {
-  const ask = (requestedAmount, extra = {}) => submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...extra }, requestedAmount });
+test('a loan needs the amount to borrow, no more than the costs still to be covered', async () => {
+  const pg = { eduLevel: 'pg', totalExpenses: 300000 };
+  const ask = (requestedAmount, extra = {}) => submitApp(1, { studentId: 10, category: 'Loan', answers: { ...pg, ...extra }, requestedAmount });
   assert.equal((await ask(0)).status, 400);
-  assert.equal((await ask(undefined)).status, 400);
+  assert.match((await ask(undefined)).json.message, /borrow/);
   assert.equal((await ask(-5)).status, 400);
-  assert.equal((await ask(9999999)).status, 400); // costs are 40,000
-  const tooMuch = await ask(40001);
+  const tooMuch = await ask(300001);
   assert.equal(tooMuch.status, 400);
-  assert.match(tooMuch.json.message, /40,000/);
-  assert.equal((await ask(40000)).status, 200); // exactly what is needed is fine
-  // what the family pays itself and other scholarships come off the costs
-  assert.equal((await ask(30001, { parentContrib: 10000 })).status, 400);
-  assert.equal((await ask(30000, { parentContrib: 10000 })).status, 200);
+  assert.match(tooMuch.json.message, /3,00,000/);
+  assert.equal((await ask(300000)).status, 200); // exactly what is needed is fine
+  assert.equal((await ask(120000)).status, 200); // less is fine: the family chooses how much to borrow
+  assert.equal(createdApps[1].AmountRequested, 120000);
+  // other scholarships come off the costs
+  assert.equal((await ask(250001, { otherScholarship: 50000 })).status, 400);
   assert.equal(createdApps.length, 2);
+});
+
+test('a scholarship whose costs are already covered has nothing to ask for', async () => {
+  const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, otherScholarship: 40000 } });
+  assert.equal(r.status, 400);
+  assert.match(r.json.message, /already covered/);
+  assert.equal(createdApps.length, 0);
 });
 
 test('post-graduation is always a loan', async () => {
@@ -1223,7 +1235,7 @@ test('while returned, the family can correct the answers; the result and the doc
   });
   assert.equal(r.status, 200);
   const saved = r.json.application;
-  assert.equal(saved.AmountRequested, 20000);
+  assert.equal(saved.AmountRequested, 30000); // a scholarship asks for the costs still to be covered
   assert.equal(saved.InstitutionName, 'New School');
   assert.equal(saved.StudentID, 10); // the student cannot be changed
   assert.equal(saved.Details.result.documents.length, 9); // the document list for Std 9-12, with the bank account details
@@ -1255,7 +1267,7 @@ test('after a correction, staff see what the family changed, only in what their 
   Object.assign(app, { Status: 'Submitted', CurrentStep: 1 });
   const verifier = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
   assert.deepEqual(verifier.json.application.Changes.map((c) => c.label), ['Amount asked']);
-  assert.deepEqual(verifier.json.application.Changes[0], { label: 'Amount asked', from: 1000, to: 25000, kind: 'money' });
+  assert.deepEqual(verifier.json.application.Changes[0], { label: 'Amount asked', from: 1000, to: 35000, kind: 'money' }); // the new costs
   // With the committee: the course and the costs too, and never the income (before or after)
   Object.assign(app, { Status: 'In Review', CurrentStep: 2 });
   const committee = await call('GET', '/api/officer/applications/5', { headers: asUser(4) });

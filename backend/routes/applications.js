@@ -156,19 +156,30 @@ async function computeApplication(body, familyId) {
   if (input.appType === 'Scholarship' && input.eduLevel !== 'pg' && !input.reason) {
     return { error: { status: 400, message: 'Please say how this scholarship will help.' } };
   }
-  // The family says how much it needs. The policy amount is the committee's to weigh, so it is not used here;
-  // the only limit is what the family's own costs still need (costs, less what it pays and other scholarships, plus any hostel allowance).
-  const asked = Math.round(Math.max(parseFloat(requestedAmount) || 0, 0));
-  if (!(asked > 0)) return { error: { status: 400, message: 'Please enter the amount you need.' } };
+  // What the family's own costs still need: costs, less what it pays and other scholarships, plus any hostel allowance.
+  // The policy amount is the committee's to weigh, so it is not used here.
   const probe = checkPolicy({ ...input, requestedAmount: 0 });
   const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
-  if (asked > stillNeeded) {
-    return { error: { status: 400, message: `The amount cannot be more than the costs still to be covered (₹${stillNeeded.toLocaleString('en-IN')}).` } };
-  }
-  const amount = asked;
-  const result = checkPolicy({ ...input, requestedAmount: amount });
   // Post-graduation is loan only, whatever was chosen
-  const isLoan = result.loanOnly || input.appType === 'Loan';
+  const isLoan = probe.loanOnly || input.appType === 'Loan';
+  let amount;
+  if (isLoan) {
+    // A loan is paid back, so the family says how much it wants to borrow, up to what its costs still need
+    const asked = Math.round(Math.max(parseFloat(requestedAmount) || 0, 0));
+    if (!(asked > 0)) return { error: { status: 400, message: 'Please enter how much you want to borrow.' } };
+    if (asked > stillNeeded) {
+      return { error: { status: 400, message: `The amount cannot be more than the costs still to be covered (₹${stillNeeded.toLocaleString('en-IN')}).` } };
+    }
+    amount = asked;
+  } else {
+    // A scholarship: the family does not name an amount (owner, 23 Nov 2026; spec §5.3). It asks for what its costs still
+    // need, and the committee decides how much to give, never more than that. Anything the browser sends is ignored.
+    if (!(stillNeeded > 0)) {
+      return { error: { status: 400, message: 'Your costs are already covered by what your family pays and other scholarships, so there is nothing left to ask for.' } };
+    }
+    amount = stillNeeded;
+  }
+  const result = checkPolicy({ ...input, requestedAmount: amount });
   return { student, input, amount, result, isLoan };
 }
 

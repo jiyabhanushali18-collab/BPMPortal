@@ -37,6 +37,7 @@ Using the existing application and workflow data.
 - ☑ Yearly budget (spec R32–R34): the Administrator sets it; the Overview shows set, committed, paid and left; a final approval over what is left is warned about, not blocked (23 Nov 2026).
 - ☑ Household "Recent changes" on the Family Hub (spec R16, 23 Nov 2026).
 - ☑ Overdue flags: days for each stage as an Administrator setting with no defaults; "Overdue" in the queue and a count on the Overview (spec R30, 23 Nov 2026).
+- ☑ No amount box for a scholarship: it asks for the costs still to be covered and the committee decides; a loan still asks how much to borrow (owner's decision, spec §5.3, 23 Nov 2026). The Rule 15 message to families is in plain words.
 - ☑ After a family corrects a returned application, staff see what it changed, only in what their role may see (spec R8, 23 Nov 2026).
 - ☑ The Verifier is told when the same student has another application going for the same support and year (spec R17, 23 Nov 2026).
 - ☑ Overview page for the Trustee / Treasurer and the Administrator: verified households, people (a minimum, counted from accepted households), applications by status, money approved and paid, and the payments made.

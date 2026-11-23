@@ -137,7 +137,7 @@ function checkPolicy(raw) {
     // Rule 15: High income = loan only
     const isHighIncome = totalAnnualIncome > POLICY.loanOnlyMinIncomePA;
     if (isHighIncome && totalExp <= POLICY.loanOnlyExpenseThreshold) {
-      errors.push(`Rule 15: Annual income ₹${totalAnnualIncome.toLocaleString('en-IN')} > ₹20L. Not eligible for scholarship.`);
+      errors.push(`Rule 15: Your family’s yearly income (₹${totalAnnualIncome.toLocaleString('en-IN')}) is more than ₹20 lakh, so a scholarship is not possible under the rules. A loan may be.`);
     }
 
     // ══════════════════════════════════════════════════════════
@@ -341,6 +341,9 @@ function familyPreview(result) {
     documentItems: result.documentItems,
     emiPerLakh: result.emiPerLakh,
     repayMonths: result.repayMonths,
+    // The family's own figures: costs still to be covered, plus any hostel allowance. For a scholarship this is what is
+    // asked for; the committee decides the amount.
+    stillToCover: (result.netExpenses || 0) + (result.hostelAmount || 0),
   };
 }
 

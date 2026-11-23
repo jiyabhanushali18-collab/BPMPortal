@@ -231,7 +231,7 @@ function Summary({ a, student, docs }) {
     ['Costs for the year', Number(a.totalExpenses) > 0 ? formatAmount(a.totalExpenses) : null],
     ['Tuition fees', Number(a.tuitionFees) > 0 ? formatAmount(a.tuitionFees) : null],
     ['Family’s contribution', Number(a.parentContrib) > 0 ? formatAmount(a.parentContrib) : null],
-    ['Amount you need', Number(a.requestedAmount) > 0 ? formatAmount(a.requestedAmount) : null],
+    ['Amount to borrow', (a.helpType === 'loan' || a.level === 'pg') && Number(a.requestedAmount) > 0 ? formatAmount(a.requestedAmount) : null],
     ['Monthly income', totalMonthlyIncome(a) !== '' ? formatAmount(totalMonthlyIncome(a)) || '₹0' : null],
     ['Achievements', a.achievements ? (a.achievements.length > 60 ? `${a.achievements.slice(0, 60)}…` : a.achievements) : null],
     ['How it will help', a.reason ? (a.reason.length > 60 ? `${a.reason.slice(0, 60)}…` : a.reason) : null],
@@ -424,6 +424,9 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
   // What the costs still need once the family's own money and other scholarships are taken off (the server checks this again)
   const stillNeeded = Math.max(Number(a.totalExpenses || 0) - Number(a.otherScholarship || 0) - (college ? Number(a.parentContrib || 0) : 0), 0);
   const hasConcerns = preview && (!preview.eligible || preview.errors.length > 0);
+  // Only a loan asks for an amount: it is paid back, so the family chooses how much to borrow. For a scholarship the family
+  // asks for the costs still to be covered and the committee decides the amount (owner, 23 Nov 2026).
+  const borrowing = a.helpType === 'loan' || a.level === 'pg' || Boolean(preview?.loanOnly);
 
   // An application still going for the same student and kind of support (the Verifier is told too, spec R17)
   const duplicate = applications.some(
@@ -465,8 +468,9 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
     }
     if (step === LAST) {
       if (!preview) e.preview = 'Please wait while we work out your result.';
-      if (!(Number(a.requestedAmount) > 0)) e.requestedAmount = 'Please enter the amount you need.';
-      else if (Number(a.requestedAmount) > stillNeeded + 100000) e.requestedAmount = `This is far more than the costs you still need to cover (${formatAmount(stillNeeded)}). Please check it.`;
+      if (borrowing && !(Number(a.requestedAmount) > 0)) e.requestedAmount = 'Please enter how much you want to borrow.';
+      else if (borrowing && Number(a.requestedAmount) > stillNeeded + 100000) e.requestedAmount = `This is far more than the costs you still need to cover (${formatAmount(stillNeeded)}). Please check it.`;
+      if (!borrowing && preview && !(preview.stillToCover > 0)) e.requestedAmount = 'Your costs are already covered by what your family pays and other scholarships, so there is nothing left to ask for.';
       if (hasConcerns && !understood) e.understood = 'Please tick the box to continue.';
       if (!editing && !allListed) e.allListed = 'Please tick the box to say everyone who lives in your home is listed.';
       if (!editing && !agreeNotice) e.agreeNotice = 'Please tick the box to agree to the Mandal using these details.';
@@ -501,7 +505,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
         const saved = await updateApplicationAnswers(editApplication.AppID, {
           category: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
           answers: input,
-          requestedAmount: Number(a.requestedAmount),
+          requestedAmount: borrowing ? Number(a.requestedAmount) : undefined,
           courseName: a.course,
           institutionName: a.institution,
         });
@@ -515,7 +519,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
         studentId: Number(a.studentId),
         category: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
         answers: input,
-        requestedAmount: Number(a.requestedAmount),
+        requestedAmount: borrowing ? Number(a.requestedAmount) : undefined,
         courseName: a.course,
         institutionName: a.institution,
         files: toSend,
@@ -1069,17 +1073,29 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
             </p>
           ) : (
             <>
-              <Field
-                id="requestedAmount"
-                label="How much do you need?"
-                error={errors.requestedAmount}
-                hint={stillNeeded > 0 ? `The costs still to be covered, after what the family pays and other scholarships: ${formatAmount(stillNeeded)}.` : undefined}
-                wide
-              >
-                <div className="sm:max-w-xs">
-                  <MoneyInput id="requestedAmount" value={a.requestedAmount} onChange={(v) => set('requestedAmount', v)} error={errors.requestedAmount} hasHint={stillNeeded > 0} />
+              {borrowing ? (
+                <Field
+                  id="requestedAmount"
+                  label="How much do you want to borrow?"
+                  error={errors.requestedAmount}
+                  hint={stillNeeded > 0 ? `Up to the costs still to be covered, after what the family pays and other scholarships: ${formatAmount(stillNeeded)}. A loan is paid back, so ask only for what you need.` : undefined}
+                  wide
+                >
+                  <div className="sm:max-w-xs">
+                    <MoneyInput id="requestedAmount" value={a.requestedAmount} onChange={(v) => set('requestedAmount', v)} error={errors.requestedAmount} hasHint={stillNeeded > 0} />
+                  </div>
+                </Field>
+              ) : (
+                <div className="sm:col-span-2 rounded-lg border border-slate-800 bg-slate-900/60 px-4 py-3" id="requestedAmount" tabIndex={-1}>
+                  <p className="text-sm text-slate-400">Costs still to be covered</p>
+                  <p className="mt-0.5 text-xl font-semibold text-white tabular-nums">{formatAmount(preview.stillToCover) || '₹0'}</p>
+                  <p className="mt-1 text-sm text-slate-300">
+                    Your costs, less what the family pays and other scholarships{preview.stillToCover > stillNeeded ? ', plus the hostel allowance' : ''}.
+                    You don’t need to name an amount: the committee decides how much to give, under the Mandal’s rules.
+                  </p>
+                  {errors.requestedAmount && <p role="alert" className="mt-2 text-sm text-danger-400">{errors.requestedAmount}</p>}
                 </div>
-              </Field>
+              )}
 
               {!preview.eligible && (
                 <p className="sm:col-span-2 text-sm text-slate-300">
