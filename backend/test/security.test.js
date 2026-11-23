@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, NOTICE_VERSION } = require('../models');
+const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
@@ -29,7 +29,7 @@ const MEMBERS = [
   { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 
-let draftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
+let noticeStore, draftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
 const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
 
@@ -201,6 +201,19 @@ beforeEach(() => {
   mock.method(ApplicationDocument, 'deleteMany', async () => ({}));
   mock.method(WorkflowStep, 'deleteMany', async () => ({}));
   mock.method(WorkflowStep, 'updateMany', async () => ({}));
+  // Notices for applicants, like the database: the person's own, newest first
+  noticeStore = [];
+  const noticesFor = (q) => noticeStore.filter((n) => (q.MemberID === undefined || n.MemberID === q.MemberID)
+    && (q.FamilyID === undefined || n.FamilyID === q.FamilyID) && (q.AppID === undefined || n.AppID === q.AppID)
+    && (q.ReadAt !== null || n.ReadAt === null));
+  mock.method(Notice, 'create', async (doc) => { const row = { _id: `n${noticeStore.length + 1}`, At: new Date(Date.now() + noticeStore.length), ReadAt: null, ...doc }; noticeStore.push(row); return row; });
+  mock.method(Notice, 'find', (q) => {
+    const rows = () => noticesFor(q).sort((a, b) => b.At - a.At);
+    return { sort: () => ({ limit: async (n) => rows().slice(0, n), then: (ok, fail) => Promise.resolve(rows()).then(ok, fail) }) };
+  });
+  mock.method(Notice, 'countDocuments', async (q) => noticesFor(q).length);
+  mock.method(Notice, 'updateMany', async (q, update) => { noticesFor(q).forEach((n) => Object.assign(n, update.$set)); return {}; });
+  mock.method(Notice, 'deleteMany', async (q) => { noticeStore = noticeStore.filter((n) => n.FamilyID !== q.FamilyID); return {}; });
   // Half-filled apply forms, one per family
   draftStore = {};
   mock.method(ApplicationDraft, 'findOne', async (q) => draftStore[q.FamilyID] || null);
@@ -2127,6 +2140,49 @@ const iso = (daysAgo = 0) => new Date(Date.now() - daysAgo * 86400000).toISOStri
 const goodPayment = { amount: 10000, paidOn: iso(0), method: 'Bank transfer', reference: 'UTR123456', paidTo: 'Shree Bharapar Vidyalaya' };
 const pay = (user, appId, body) => call('POST', `/api/officer/applications/${appId}/payments`, { headers: asUser(user), body });
 
+// ── Notices for the applicant, in the portal (spec R29, R44, §12.1) ──
+const noticesOf = async (user) => (await call('GET', '/api/notices', { headers: asUser(user) })).json;
+
+test('the applicant is told when it is sent back, not approved, approved in the end, or paid in full; and only then', async () => {
+  // Passed on by the committee to the Trustee: not yet decided, so no notice
+  assert.equal((await review(4, 12, { action: 'approve', approvedAmount: 40000 })).status, 200);
+  assert.equal(noticeStore.length, 0);
+  // Final approval
+  await review(5, 13, { action: 'approve', approvedAmount: 40000 });
+  // Part of the payment: no notice; the rest: paid
+  await pay(5, 14, goodPayment);
+  assert.equal(noticeStore.length, 1);
+  await pay(5, 14, { ...goodPayment, amount: 30000, reference: 'UTR999' });
+  // Sent back, and not approved
+  await review(3, 5, { action: 'return', remarks: 'The marksheet is blurred.' });
+  Object.assign(allApps.find((a) => a.AppID === 12), { HeldBy: 5, HeldByName: 'Tara Trustee' });
+  await review(5, 12, { action: 'reject', remarks: 'Income above the limit.' });
+  assert.deepEqual(noticeStore.map((n) => [n.AppID, n.Kind]), [[13, 'approved'], [14, 'paid'], [5, 'returned'], [12, 'not approved']]);
+  assert.ok(noticeStore.every((n) => n.MemberID === 2 && n.FamilyID === 'FAM-B')); // the applicant, never the family head by default
+});
+
+test('a person sees and marks only their own notices, which never hold the amount or the reason', async () => {
+  await review(3, 5, { action: 'return', remarks: 'The marksheet is blurred.' });
+  await review(5, 13, { action: 'approve', approvedAmount: 40000 });
+  const mine = await noticesOf(2);
+  assert.equal(mine.unread, 2);
+  assert.deepEqual(mine.notices.map((n) => n.Kind), ['approved', 'returned']); // newest first
+  assert.equal(JSON.stringify(mine).includes('blurred') || JSON.stringify(mine).includes('40000'), false);
+  // Another family, someone else in the same household, and staff see none of it
+  for (const user of [1, 7, 3, 5]) assert.deepEqual((await noticesOf(user)).notices, []);
+  // Marking someone else's notices does nothing to them
+  assert.equal((await call('POST', '/api/notices/read', { headers: asUser(1), body: { appId: 5 } })).status, 200);
+  assert.equal((await noticesOf(2)).unread, 2);
+  // Opening one application marks its notices; then all
+  await call('POST', '/api/notices/read', { headers: asUser(2), body: { appId: 5 } });
+  assert.equal((await noticesOf(2)).unread, 1);
+  await call('POST', '/api/notices/read', { headers: asUser(2), body: {} });
+  assert.equal((await noticesOf(2)).unread, 0);
+  assert.equal((await call('POST', '/api/notices/read', { headers: asUser(2), body: { appId: 'x' } })).status, 400);
+  assert.equal((await call('GET', '/api/notices')).status, 401);
+  assert.equal((await call('POST', '/api/notices/read', { body: {} })).status, 401);
+});
+
 test('only the Trustee / Treasurer can record a payment', async () => {
   for (const user of [1, 2, 3, 4, 6]) assert.equal((await pay(user, 14, goodPayment)).status, 403, `user ${user}`);
   assert.equal((await call('POST', '/api/officer/applications/14/payments', { body: goodPayment })).status, 401);
@@ -3049,6 +3105,8 @@ test('a family downloads only its own data, with who it is shared with, and neve
   noteStore.push({ AppID: 4, Text: 'Staff only note', ByRole: 'Verifier' });
   draftStore['FAM-A'] = { FamilyID: 'FAM-A', Step: 2, Answers: { fatherIncome: '30000' }, SavedByName: 'Asha A' };
   draftStore['FAM-B'] = { FamilyID: 'FAM-B', Step: 1, Answers: { reason: 'Family B draft' }, SavedByName: 'Bharat B' };
+  noticeStore.push({ MemberID: 1, FamilyID: 'FAM-A', AppID: 4, AppUID: 'APP-A-4', Kind: 'returned', At: new Date(), ReadAt: null },
+    { MemberID: 2, FamilyID: 'FAM-B', AppID: 5, AppUID: 'APP-B-5', Kind: 'approved', At: new Date(), ReadAt: null });
   const r = await call('GET', '/api/family/my-data', { headers: asUser(1) });
   assert.equal(r.status, 200);
   const data = r.json.data;
@@ -3060,6 +3118,8 @@ test('a family downloads only its own data, with who it is shared with, and neve
   assert.deepEqual(data.unsentApplication.Answers, { fatherIncome: '30000' }); // the half-filled form is theirs too
   assert.equal(text.includes('Child B'), false); // nothing of family B
   assert.equal(text.includes('Family B draft'), false);
+  assert.deepEqual(data.notices.map((n) => n.AppUID), ['APP-A-4']); // its own notices only
+  assert.equal(text.includes('APP-B-5'), false);
   assert.equal(text.includes('Staff only note'), false);
   assert.equal(text.includes('HeldBy'), false); // who works on it stays in the office
   assert.equal((await call('GET', '/api/family/my-data')).status, 401);
@@ -3115,11 +3175,13 @@ test("a family's data is not deleted while an application is going, and when del
 
   allApps.forEach((a) => { if (a.FamilyID === 'FAM-A') a.Status = a.AppID === 4 ? 'Paid' : 'Rejected'; });
   draftStore['FAM-A'] = { FamilyID: 'FAM-A', Step: 1, Answers: {} };
+  noticeStore.push({ MemberID: 1, FamilyID: 'FAM-A', AppID: 4, Kind: 'paid', At: new Date(), ReadAt: null });
   const done = await decide();
   assert.equal(done.status, 200);
   assert.deepEqual(removed.people, { FamilyID: 'FAM-A' });
   assert.deepEqual(removed.accounts, { FamilyID: 'FAM-A' });
   assert.equal(draftStore['FAM-A'], undefined); // the half-filled form goes too
+  assert.equal(noticeStore.some((n) => n.FamilyID === 'FAM-A'), false); // and the notices
   assert.deepEqual(removed.apps.AppID.$in, [7]); // the rejected one goes
   const paid = allApps.find((a) => a.AppID === 4);
   assert.deepEqual(paid.Details, { erased: true }); // the paid one stays, without its answers

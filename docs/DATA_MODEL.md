@@ -8,6 +8,7 @@
 - **FamilyMember:** a person in a household, stored by family ID (no login needed). See "A person's details" below.
 - **Application:** a request for one student (`StudentID`), with a status and step, who holds it (`HeldBy` and the times), its history (an approval made over the year's budget has `OverBudget: true`), `Previous` (the application as last sent in, kept while the family corrects it so staff see what changed; spec R8), and `Details`: the answers as sent (`answers`), the policy result (`result`) and the documents to hand in (`handIn`). `Consent` records the agreement to the privacy notice for this application, in the same shape as the household's.
 - **ApplicationDraft:** the apply form while a family fills it in, one per family (`FamilyID`): `Step`, `Answers` (a flat list of plain values), who saved it last (`SavedBy`, `SavedByName`) and `UpdatedAt`. Never files. Removed when the application is sent, when the family starts over, with the family's data, and by the database 6 months after `UpdatedAt` (a TTL index; spec §5.3, P6).
+- **Notice:** an update for the person who sent an application (`MemberID`, `FamilyID`, `AppID`, `AppUID`, `StudentName`, `Kind`: returned, approved, not approved or paid; `At`, `ReadAt`). Never the amount, income or reason (spec §12.1). Deleted with the family's data.
 - **WorkflowStep:** one row per stage of an application.
 - **ApplicationDocument:** one row per uploaded file; the file itself is in storage (`backend/storage.js`).
 - **Payment:** one row per payment the Trustee / Treasurer records.

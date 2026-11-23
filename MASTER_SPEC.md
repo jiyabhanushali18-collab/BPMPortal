@@ -536,6 +536,8 @@ From the original form [CONFIRMED]: **bank account details** (student or parent)
 - **Channels switched on now** [PROPOSED]: an in-portal notice, and email to the applicant's Google address. Neither needs a new decision. The final channel mix is [UNDECIDED] (Q12).
 - **Privacy** [PROPOSED]: messages say that there is an update and which application it is. Amounts, income and reasons stay in the portal.
 
+*(Built 23 Nov 2026, in the portal only; email is for later: a bell in the top bar shows the applicant's updates, with the number not read yet. Notices are made when an application is sent back, not approved, approved in the end, and paid in full. Not for each part payment, and not when it only moves to the next stage. They say what happened and to which application, never the amount, income or reason. Opening the application marks them read. They are in "Download our data" and deleted with the family's data; how long they are kept otherwise is part of P6.)*
+
 **Events that notify the applicant** [PROPOSED]
 - Submitted
 - Returned for corrections

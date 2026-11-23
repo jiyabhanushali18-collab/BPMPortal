@@ -3,7 +3,7 @@
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
 const router  = express.Router();
-const { AuditLog, FamilyMember, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
+const { AuditLog, Notice, FamilyMember, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
@@ -517,7 +517,7 @@ router.get('/my-data', async (req, res) => {
   try {
     const familyId = req.user.familyId;
     const { forFamily } = require('./applications');
-    const [household, people, accounts, apps, docs, payments, requests, draft] = await Promise.all([
+    const [household, people, accounts, apps, docs, payments, requests, draft, notices] = await Promise.all([
       Household.findOne({ FamilyID: familyId }),
       FamilyMember.find({ FamilyID: familyId }).sort({ FamilyMemberID: 1 }),
       Member.find({ FamilyID: familyId }),
@@ -526,6 +526,7 @@ router.get('/my-data', async (req, res) => {
       Payment.find({ FamilyID: familyId }).sort({ PaidOn: 1 }),
       PrivacyRequest.find({ FamilyID: familyId }).sort({ RequestID: 1 }),
       ApplicationDraft.findOne({ FamilyID: familyId }),
+      Notice.find({ FamilyID: familyId }).sort({ At: 1 }),
     ]);
     const plain = (d) => { const { _id, __v, ...rest } = typeof d.toObject === 'function' ? d.toObject() : d; return rest; };
     res.json({
@@ -551,6 +552,7 @@ router.get('/my-data', async (req, res) => {
         documents: docs.map((d) => ({ AppID: d.AppID, DocType: d.DocType, FileName: d.FileName, Status: d.Status, UploadedAt: d.UploadedAt })),
         payments: payments.map((p) => ({ AppID: p.AppID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo })),
         requests: requests.map(requestForFamily),
+        notices: notices.map((n) => ({ MemberID: n.MemberID, AppUID: n.AppUID, Kind: n.Kind, At: n.At, ReadAt: n.ReadAt })),
         unsentApplication: draft ? { Step: draft.Step, Answers: draft.Answers, SavedByName: draft.SavedByName, UpdatedAt: draft.UpdatedAt } : null,
       },
     });

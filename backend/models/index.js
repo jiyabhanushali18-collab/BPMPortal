@@ -322,6 +322,20 @@ const ApplicationDraftSchema = new mongoose.Schema({
 const DRAFT_KEEP_DAYS = 183;
 ApplicationDraftSchema.index({ UpdatedAt: 1 }, { expireAfterSeconds: DRAFT_KEEP_DAYS * 24 * 60 * 60 });
 
+// ── Notice: an update for the person who sent an application, shown in the portal (spec R29, R44, §12.1) ──
+// It says what happened and to which application, never the amount, the income or the reason: those stay on the
+// application's page. Email can be added later from the same notices.
+const NoticeSchema = new mongoose.Schema({
+  MemberID: { type: Number, required: true, index: true }, // who it is for: the applicant, not the family head (R29)
+  FamilyID: { type: String, required: true, index: true },
+  AppID: { type: Number, required: true },
+  AppUID: { type: String, default: '' },
+  StudentName: { type: String, default: '' },
+  Kind: { type: String, required: true, enum: ['returned', 'approved', 'not approved', 'paid'] },
+  At: { type: Date, default: Date.now },
+  ReadAt: { type: Date, default: null },
+});
+
 const Member = mongoose.model('Member', MemberSchema);
 const Household = mongoose.model('Household', HouseholdSchema);
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
@@ -336,6 +350,7 @@ const StaffNote = mongoose.model('StaffNote', StaffNoteSchema);
 const NoteRead = mongoose.model('NoteRead', NoteReadSchema);
 const TeamMessage = mongoose.model('TeamMessage', TeamMessageSchema);
 const ApplicationDraft = mongoose.model('ApplicationDraft', ApplicationDraftSchema);
+const Notice = mongoose.model('Notice', NoticeSchema);
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
 const NOTICE_VERSION = '2026-11-23';
@@ -343,6 +358,7 @@ const NOTICE_VERSION = '2026-11-23';
 module.exports = {
   NOTICE_VERSION,
   ApplicationDraft,
+  Notice,
   TeamMessage,
   StaffNote,
   NoteRead,

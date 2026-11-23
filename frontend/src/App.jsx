@@ -30,6 +30,7 @@ import { OverviewPage } from './pages/OverviewPage';
 import { TeamChatPage } from './pages/TeamChatPage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
 import { fetchApplication } from './services/applicationService';
+import { markNoticesRead } from './services/noticeService';
 import { isStaffRole } from './utils/roles';
 import { TAB_PATHS, tabOfPath, titleOfPath, applicationPath, reviewPath, memberPath } from './utils/routes';
 import { Spinner } from './components/common/Spinner';
@@ -154,6 +155,8 @@ function EditApplicationRoute({ ctx }) {
 function ApplicationRoute({ ctx }) {
   const navigate = useNavigate();
   const appId = asId(useParams().appId);
+  // Opening an application marks its updates as read
+  useEffect(() => { if (appId) markNoticesRead(appId).catch(() => {}); }, [appId]);
   return (
     <ApplicationPage
       key={appId}

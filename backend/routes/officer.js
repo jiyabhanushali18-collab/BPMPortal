@@ -14,6 +14,7 @@ const mailer = require('../mailer');
 const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
 const H = require('../holds');
+const { notifyApplicant } = require('../notices');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -878,6 +879,10 @@ router.post('/applications/:id/review', async (req, res) => {
     // Refused if someone else saved this application since it was read; then nothing below happens
     await app.save();
     for (const [number, update] of steps) await WorkflowStep.updateOne({ AppID: appId, StepNumber: number }, update);
+    // The applicant is told when it is sent back, decided, or approved in the end; not when it only moves on a stage
+    if (action === 'return') await notifyApplicant(app, 'returned');
+    else if (action === 'reject') await notifyApplicant(app, 'not approved');
+    else if (app.Status === 'Approved') await notifyApplicant(app, 'approved');
 
     // Say where it went next
     let message;
@@ -973,6 +978,7 @@ router.post('/applications/:id/payments', async (req, res) => {
         { AppID: appId, StepNumber: 4 },
         { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: 'Paid in full' }
       );
+      await notifyApplicant(app, 'paid'); // only when paid in full, not for each part
     }
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'payment recorded', Target: app.AppUID,

@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { NoticeBell } from './NoticeBell';
 import { isStaffRole } from '../../utils/roles';
 import { useReviewSummary } from '../../hooks/useReviewSummary';
 import { TAB_PATHS } from '../../utils/routes';
@@ -110,7 +111,8 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
           aria-label="Bharapar SETU, go to the dashboard"
           className="h-14 xl:h-16 flex items-center gap-2.5 flex-shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300"
         >
-          <span className="w-9 h-9 rounded-full bg-on-brand flex items-center justify-center overflow-hidden flex-shrink-0">
+          {/* Left out on the narrowest phones, with the picture on the right, so the bar keeps to one line */}
+          <span className="w-9 h-9 rounded-full bg-on-brand flex items-center justify-center overflow-hidden flex-shrink-0 max-[449px]:hidden">
             <img
               src="/LOGO.png"
               alt=""
@@ -160,7 +162,7 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
               </span>
             )}
             {/* The picture is left out on the narrowest phones, so the bar keeps to one line */}
-            <span className="flex items-center gap-2 max-[399px]:[&>img]:hidden max-[399px]:[&>span[aria-hidden]]:hidden" title={user.Name || 'Member'}>
+            <span className="flex items-center gap-2 max-[449px]:[&>img]:hidden max-[449px]:[&>span[aria-hidden]]:hidden" title={user.Name || 'Member'}>
               {user.Avatar ? (
                 <img
                   src={user.Avatar}
@@ -180,6 +182,8 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
                 {user.Name || 'Member'}
               </span>
             </span>
+
+            {!limited && <NoticeBell refreshKey={refreshKey ?? activeTab} />}
 
             <ThemeToggle onInk />
 
