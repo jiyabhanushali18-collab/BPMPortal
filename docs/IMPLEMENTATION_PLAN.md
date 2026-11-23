@@ -77,6 +77,10 @@ Found in the production review of 23 Nov 2026. Each waits for the owner's decisi
 - ☐ **Health check that checks the database**, so monitoring notices an outage. *Undecided, with the architecture.*
 - ☐ **Automatic tests on GitHub** (GitHub Actions) on every push and pull request. *Later.*
 - ☐ **Plain message when the server cannot be reached.** The website now says "Ensure the server is running on port 3000"; it should say something like "We can't reach the portal right now. Please check your internet and try again." *Small; not decided yet.*
+- ☐ **A staging copy of the site** with its own database, where every change is tried before `production` (Vercel and Render previews, a second Atlas database). *Undecided.*
+- ☐ **Protect the `production` branch on GitHub:** changes only through pull requests, no force-push or deletion, tests must pass. A GitHub setting. *Undecided.*
+- ☐ **Error alerts** (for example Sentry, free plan) for crashes on the server and in the browser, sending no personal data. Would be added to the privacy notice's list of services. *Undecided.*
+- ☐ **Uptime monitoring** (for example UptimeRobot, free): an alert when the portal is down. *Undecided.*
 - ☑ The leftover root `vercel.json` (which pointed Vercel at the backend) was removed (23 Nov 2026).
 
 ## Later, only when needed
