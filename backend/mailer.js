@@ -1,4 +1,4 @@
-// mailer.js — Bharapar SETU — sends email (printed to the console when no SMTP server is set)
+// mailer.js — Bharapar SETU — sends email (skipped, with a note in the log, when no SMTP server is set)
 const nodemailer = require('nodemailer');
 
 let transporter = null;
@@ -16,8 +16,8 @@ function getTransporter() {
 async function sendMail({ to, subject, html, text }) {
   const t = getTransporter();
   if(!t) {
-    console.log('\n📧 EMAIL (console mode):');
-    console.log(`  To: ${to}\n  Subject: ${subject}\n  Body: ${text||subject}\n`);
+    // Never print the address, subject or text: they hold people's names and emails
+    console.log('📧 Email not sent: no SMTP server is set (SMTP_HOST).');
     return { messageId:'console-'+Date.now() };
   }
   return t.sendMail({
