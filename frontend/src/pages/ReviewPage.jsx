@@ -100,7 +100,7 @@ function StaffDocuments({ appId, checklist, documents, canCheck, onChanged, bare
       {needed.length > 0 && (
         <>
           <div
-            className={`${bare ? '' : 'mt-3 '}h-2 rounded-full bg-slate-800 overflow-hidden`}
+            className={`${bare ? '' : 'mt-3 '}h-1.5 rounded-full bg-slate-800 overflow-hidden`}
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={needed.length}
@@ -119,32 +119,27 @@ function StaffDocuments({ appId, checklist, documents, canCheck, onChanged, bare
       {error && <p role="alert" className="mt-3 text-sm text-danger-400">{error}</p>}
       {checklist.length === 0 && <p className="mt-3 text-sm text-slate-400">This application has no document list.</p>}
 
-      <ul className="mt-4 flex flex-col gap-3">
-        {items.map(({ name, files, state }) => {
+      <ul className="mt-4 divide-y divide-slate-800 border-t border-slate-800">
+        {items.filter((i) => i.state !== 'handin').map(({ name, files, state }) => {
           const { label, Icon, tone } = DOC_STATE[state];
           return (
-            <li key={name} className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
-              <div className="flex items-start gap-3">
-                <Icon className={`w-5 h-5 flex-shrink-0 mt-0.5 ${tone}`} aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-slate-100">{name}</p>
-                  <p className={`text-xs ${tone}`}>
-                    {label}
-                    {state === 'handin' && <span className="text-slate-500"> — the family will bring it to the office</span>}
-                  </p>
-                </div>
+            <li key={name} className="py-3">
+              <div className="flex items-baseline gap-3">
+                <Icon className={`w-4 h-4 flex-shrink-0 self-center ${tone}`} strokeWidth={1.75} aria-hidden="true" />
+                <p className="min-w-0 flex-1 text-sm font-medium text-slate-100">{name}</p>
+                <p className={`flex-shrink-0 text-xs ${tone}`}>{label}</p>
               </div>
 
               {files.length > 0 && (
-                <ul className="mt-3 flex flex-col gap-3 pl-8">
+                <ul className="mt-2 flex flex-col gap-2 pl-7">
                   {files.map((file) => {
                     const writing = problem?.docId === file.DocID;
                     return (
                       <li key={file.DocID} className="text-sm">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                           <span className="flex items-center gap-2 min-w-0">
-                            <FileText className="w-4 h-4 flex-shrink-0 text-slate-500" aria-hidden="true" />
-                            <span className="min-w-0 truncate text-slate-300">{file.FileName}</span>
+                            <FileText className="w-4 h-4 flex-shrink-0 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
+                            <span className="min-w-0 truncate text-slate-400">{file.FileName}</span>
                             <span className="text-xs text-slate-500 tabular-nums flex-shrink-0">{formatSize(file.Size)}</span>
                           </span>
                           <span className="flex flex-wrap items-center gap-2 sm:ml-auto">
@@ -198,6 +193,12 @@ function StaffDocuments({ appId, checklist, documents, canCheck, onChanged, bare
           );
         })}
       </ul>
+      {items.some((i) => i.state === 'handin') && (
+        <p className="mt-3 pt-3 border-t border-slate-800 text-xs text-slate-500">
+          <span className="text-slate-400">The family hands these in at the office:</span>{' '}
+          {items.filter((i) => i.state === 'handin').map((i) => i.name).join(', ')}
+        </p>
+      )}
     </section>
   );
 }
@@ -500,7 +501,6 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const isVerifier = role === 'Verifier';
   const showPayment = (canAct && app.CurrentStep === 4) || payments.length > 0 || app.Status === 'Paid';
   const showHold = detail.canTake || hold.HeldByMe || detail.canReassign;
-  const showSide = showDecision || showPayment || showHold;
   const counts = docCounts(docs.checklist, docs.documents);
   const onDocumentChanged = (updated) => {
     setDocs((prev) => ({ ...prev, documents: prev.documents.map((d) => (d.DocID === updated.DocID ? { ...d, ...updated } : d)) }));
@@ -526,104 +526,9 @@ export function ReviewPage({ appId, onBack, onDone }) {
         </div>
       }
     >
-      <div className={`grid grid-cols-1 gap-6 items-start ${showSide ? 'lg:grid-cols-[minmax(0,1fr)_22rem]' : 'lg:grid-cols-[minmax(0,48rem)]'}`}>
-        {/* What the application is about */}
-        <section className="rounded-xl glass-panel overflow-hidden lg:col-start-1 lg:row-start-1" aria-label="Application">
-          <div className="p-5 sm:p-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-            <div className="min-w-0">
-              <p className="text-xs text-slate-500">Application for</p>
-              <h3 className="mt-0.5 text-xl font-semibold text-white">{app.ApplicantName}</h3>
-              <p className="mt-0.5 text-sm text-slate-300">{app.Category} · {app.AcademicYear}</p>
-            </div>
-            <div className="sm:text-right">
-              <p className="text-xs text-slate-500">Amount asked</p>
-              <p className="mt-0.5 text-2xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
-              {Number(app.ApprovedAmount) > 0 && (
-                <p className="mt-0.5 text-sm text-success-300">Approved <span className="font-semibold tabular-nums">{formatAmount(app.ApprovedAmount)}</span></p>
-              )}
-            </div>
-          </div>
-
-          {facts.length > 0 && (
-            <dl className="px-5 sm:px-6 py-4 border-t border-slate-800 grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
-              {facts.map(([label, value]) => (
-                <div key={label} className="min-w-0">
-                  <dt className="text-xs text-slate-500">{label}</dt>
-                  <dd className="mt-0.5 text-slate-100 break-words">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-
-          {writings.length > 0 && (
-            <div className="px-5 sm:px-6 py-4 border-t border-slate-800 flex flex-col gap-4 text-sm">
-              {writings.map(([label, text]) => (
-                <div key={label}>
-                  <h4 className="text-xs text-slate-500">{label}</h4>
-                  <p className="mt-0.5 text-slate-100 whitespace-pre-line break-words">{text}</p>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {app.Eligibility && (
-            <div className="px-5 sm:px-6 py-4 border-t border-slate-800">
-              <div className="flex items-start gap-3">
-                {app.Eligibility.eligible
-                  ? <CheckCircle2 className="w-5 h-5 flex-shrink-0 mt-0.5 text-success-400" aria-hidden="true" />
-                  : <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5 text-warning-400" aria-hidden="true" />}
-                <div className="min-w-0">
-                  <p className="text-sm text-slate-200">
-                    <span className={`font-medium ${app.Eligibility.eligible ? 'text-success-300' : 'text-warning-300'}`}>
-                      {app.Eligibility.eligible ? 'Meets the policy rules' : 'May not meet the policy rules'}
-                    </span>
-                  </p>
-                  {(app.Eligibility.specialCase || app.Eligibility.loanOnly) && (
-                    <p className="mt-1.5 flex flex-wrap gap-1.5">
-                      {app.Eligibility.specialCase && <Badge variant="info" size="sm">Special case: lower-income family</Badge>}
-                      {app.Eligibility.loanOnly && <Badge variant="brand" size="sm">Loan only</Badge>}
-                    </p>
-                  )}
-                </div>
-              </div>
-              {policyLines.length > 0 && (
-                <ul className="mt-3 flex flex-col gap-2 text-sm text-warning-300">
-                  {policyLines.map((line) => (
-                    <li key={line} className="flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {costs.totalExpenses > 0 && (
-            <div className="px-5 sm:px-6 py-4 border-t border-slate-800">
-              <h4 className="text-xs text-slate-500">Costs for the year</h4>
-              <dl className="mt-2 text-sm divide-y divide-slate-800">
-                <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Total costs</dt><dd className="text-slate-100 tabular-nums">{formatAmount(costs.totalExpenses)}</dd></div>
-                {costs.tuitionFees > 0 && (
-                  <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">of which tuition fees</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.tuitionFees)}</dd></div>
-                )}
-                {costs.otherScholarship > 0 && (
-                  <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Other scholarships</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.otherScholarship)}</dd></div>
-                )}
-                {costs.parentContrib > 0 && (
-                  <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Family’s own contribution</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.parentContrib)}</dd></div>
-                )}
-                <div className="py-2 flex justify-between gap-4"><dt className="font-medium text-white">Left to cover</dt><dd className="font-semibold text-white tabular-nums">{formatAmount(toCover) || '₹0'}</dd></div>
-                {costs.hostelMonths > 0 && (
-                  <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Lives away from home</dt><dd className="text-slate-100">{costs.hostelMonths} {costs.hostelMonths === 1 ? 'month' : 'months'} of hostel</dd></div>
-                )}
-              </dl>
-            </div>
-          )}
-        </section>
-
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] gap-6 items-start">
         {/* What has happened, and the documents */}
-        <div className="flex flex-col gap-6 min-w-0 lg:col-start-1 lg:row-start-2">
+        <div className="flex flex-col gap-6 min-w-0 order-2 lg:order-none lg:col-start-1 lg:row-start-1">
           {paidMessage && <Alert type="success" onDismiss={() => setPaidMessage(null)}>{paidMessage}</Alert>}
           {app.SameStudent?.length > 0 && (
             <Alert type="warning">
@@ -676,9 +581,9 @@ export function ReviewPage({ appId, onBack, onDone }) {
           <StaffDiscussion appId={app.AppID} />
         </div>
 
-        {/* What you do: pay, or decide. Beside the rest on a wide screen so it stays in view */}
-        {showSide && (
-          <div className="flex flex-col gap-6 min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:sticky lg:top-4">
+        {/* What you do (pay, or decide) and what the application is about, beside the rest on a wide screen.
+            On a phone this comes first, so the decision is not at the bottom of a long page. */}
+        <div className="flex flex-col gap-6 min-w-0 order-1 lg:order-none lg:col-start-2 lg:row-start-1">
             {showHold && (
               <HoldPanel
                 appId={app.AppID}
@@ -812,8 +717,95 @@ export function ReviewPage({ appId, onBack, onDone }) {
               )}
             </section>
           )}
-          </div>
-        )}
+                {/* What the application is about */}
+            <section className="rounded-xl glass-panel overflow-hidden" aria-label="The application">
+              <div className="px-5 py-4">
+                <p className="text-xs text-slate-500">Amount asked</p>
+                <p className="mt-0.5 text-2xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
+                {Number(app.ApprovedAmount) > 0 && (
+                  <p className="mt-0.5 text-sm text-success-300">Approved <span className="font-semibold tabular-nums">{formatAmount(app.ApprovedAmount)}</span></p>
+                )}
+                <p className="mt-1 text-sm text-slate-400">{app.Category} · {app.AcademicYear}</p>
+              </div>
+
+              {facts.length > 0 && (
+                <dl className="px-5 py-4 border-t border-slate-800 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                  {facts.map(([label, value]) => (
+                    <div key={label} className="min-w-0">
+                      <dt className="text-xs text-slate-500">{label}</dt>
+                      <dd className="mt-0.5 text-slate-100 break-words">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+
+              {writings.length > 0 && (
+                <div className="px-5 py-4 border-t border-slate-800 flex flex-col gap-4 text-sm">
+                  {writings.map(([label, text]) => (
+                    <div key={label}>
+                      <h4 className="text-xs text-slate-500">{label}</h4>
+                      <p className="mt-0.5 text-slate-100 whitespace-pre-line break-words">{text}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {app.Eligibility && (
+                <div className="px-5 py-4 border-t border-slate-800">
+                  <div className="flex items-start gap-3">
+                    {app.Eligibility.eligible
+                      ? <CheckCircle2 className="w-5 h-5 flex-shrink-0 mt-0.5 text-success-400" aria-hidden="true" />
+                      : <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5 text-warning-400" aria-hidden="true" />}
+                    <div className="min-w-0">
+                      <p className="text-sm text-slate-200">
+                        <span className={`font-medium ${app.Eligibility.eligible ? 'text-success-300' : 'text-warning-300'}`}>
+                          {app.Eligibility.eligible ? 'Meets the policy rules' : 'May not meet the policy rules'}
+                        </span>
+                      </p>
+                      {(app.Eligibility.specialCase || app.Eligibility.loanOnly) && (
+                        <p className="mt-1.5 flex flex-wrap gap-1.5">
+                          {app.Eligibility.specialCase && <Badge variant="info" size="sm">Special case: lower-income family</Badge>}
+                          {app.Eligibility.loanOnly && <Badge variant="brand" size="sm">Loan only</Badge>}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {policyLines.length > 0 && (
+                    <ul className="mt-3 flex flex-col gap-2 text-sm text-warning-300">
+                      {policyLines.map((line) => (
+                        <li key={line} className="flex items-start gap-2">
+                          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {costs.totalExpenses > 0 && (
+                <div className="px-5 py-4 border-t border-slate-800">
+                  <h4 className="text-xs text-slate-500">Costs for the year</h4>
+                  <dl className="mt-2 text-sm divide-y divide-slate-800">
+                    <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Total costs</dt><dd className="text-slate-100 tabular-nums">{formatAmount(costs.totalExpenses)}</dd></div>
+                    {costs.tuitionFees > 0 && (
+                      <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">of which tuition fees</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.tuitionFees)}</dd></div>
+                    )}
+                    {costs.otherScholarship > 0 && (
+                      <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Other scholarships</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.otherScholarship)}</dd></div>
+                    )}
+                    {costs.parentContrib > 0 && (
+                      <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Family’s own contribution</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.parentContrib)}</dd></div>
+                    )}
+                    <div className="py-2 flex justify-between gap-4"><dt className="font-medium text-white">Left to cover</dt><dd className="font-semibold text-white tabular-nums">{formatAmount(toCover) || '₹0'}</dd></div>
+                    {costs.hostelMonths > 0 && (
+                      <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Lives away from home</dt><dd className="text-slate-100">{costs.hostelMonths} {costs.hostelMonths === 1 ? 'month' : 'months'} of hostel</dd></div>
+                    )}
+                  </dl>
+                </div>
+              )}
+            </section>
+        </div>
       </div>
     </FormPage>
   );

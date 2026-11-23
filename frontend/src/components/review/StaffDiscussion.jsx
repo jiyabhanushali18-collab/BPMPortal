@@ -1,7 +1,7 @@
 // src/components/review/StaffDiscussion.jsx — The staff discussion on one application (spec R57–R61). Staff only; the family never sees it.
 
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
-import { Lock, Send, MessageSquare, ChevronUp, AlertTriangle } from 'lucide-react';
+import { Lock, Send, MessageSquare, ChevronUp, Check, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { fetchNotes, sendNote } from '../../services/staffService';
 import { ChatMessage } from './ChatMessage';
@@ -9,7 +9,6 @@ import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
 import { Alert } from '../common/Alert';
 import { Spinner } from '../common/Spinner';
-import { fieldCls, labelCls } from '../../utils/formFields';
 import { formatDate } from '../../utils/applications';
 import { ROLE_LABELS } from '../../utils/roles';
 import { dayLabel, followsOn, wantsToSend } from '../../utils/chat';
@@ -80,19 +79,20 @@ export function StaffDiscussion({ appId }) {
   let lastDay = '';
 
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6" aria-label="Staff discussion">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="flex items-center gap-2 text-lg font-semibold text-white">
-            <MessageSquare className="w-5 h-5 text-brand-300" aria-hidden="true" />
-            Staff discussion
-          </h3>
-          <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-300">
-            <Lock className="w-4 h-4 flex-shrink-0 text-slate-400" aria-hidden="true" />
-            About this application only. Families never see it.
-          </p>
-        </div>
-        {waitingForMe > 0 && <Badge variant="warning">{waitingForMe} waiting for your reply</Badge>}
+    <section className="rounded-xl glass-panel p-5" aria-label="Staff discussion">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 className="flex items-center gap-2 text-base font-semibold text-white">
+          <MessageSquare className="w-4 h-4 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
+          Staff discussion
+        </h3>
+        {waitingForMe > 0
+          ? <Badge variant="warning">{waitingForMe} waiting for your reply</Badge>
+          : (
+            <p className="flex items-center gap-1.5 text-xs text-slate-500">
+              <Lock className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              Staff only. Families never see it.
+            </p>
+          )}
       </div>
 
       {!data && !error && (
@@ -113,9 +113,8 @@ export function StaffDiscussion({ appId }) {
       {data && (
         <>
           {notes.length === 0 ? (
-            <p className="mt-5 rounded-lg border border-dashed border-slate-700 px-4 py-5 text-center text-sm text-slate-300">
-              <span className="block font-medium text-white">No messages yet</span>
-              {data.canWrite ? 'Use this to ask a colleague about this application.' : 'Nothing has been written about this application.'}
+            <p className="mt-2 text-sm text-slate-400">
+              {data.canWrite ? 'No messages yet. Ask a colleague about this application here.' : 'Nothing has been written about this application.'}
             </p>
           ) : (
             <>
@@ -186,50 +185,50 @@ export function StaffDiscussion({ appId }) {
           )}
 
           {data.canWrite && (
-            <form onSubmit={send} className="mt-5 border-t border-slate-800 pt-5 flex flex-col gap-3">
-              <div>
-                <label htmlFor="discussion-text" className={labelCls}>Write a message</label>
-                <p className="mb-2 flex items-start gap-2 text-sm font-medium text-warning-300">
-                  <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
-                  Do not type the family’s income here. The committee does not see it.
-                </p>
+            <form onSubmit={send} className="mt-4 flex flex-col gap-2">
+              <label htmlFor="discussion-text" className="sr-only">Write a message</label>
+              {/* One box: the message, then who should answer and Send */}
+              <div className="rounded-xl border border-slate-700 bg-slate-900 transition-colors duration-150 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/30">
                 <textarea
                   id="discussion-text"
-                  rows={3}
+                  rows={2}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => { if (wantsToSend(e)) { e.preventDefault(); send(); } }}
                   maxLength={MAX}
                   aria-describedby="discussion-hint"
-                  placeholder="For example: the fee receipt is hard to read, please check the amount."
-                  className={`${fieldCls} !h-auto min-h-24 py-2.5 resize-y`}
+                  placeholder="For example: the fee receipt is hard to read, please check the amount"
+                  className="block w-full min-h-16 max-h-60 px-3 pt-3 pb-1 resize-y bg-transparent text-base sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
                 />
-              </div>
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <fieldset className="min-w-0">
-                  <legend className="text-xs text-slate-400 mb-1.5">Ask for an answer from (optional)</legend>
-                  <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-2 pb-2">
+                  <fieldset className="min-w-0 flex flex-wrap items-center gap-1">
+                    <legend className="sr-only">Ask for an answer from (optional)</legend>
+                    <span className="px-1 text-xs text-slate-500" aria-hidden="true">Ask</span>
                     {ASK_ROLES.filter((r) => r !== role).map((r) => (
                       <button
                         key={r}
                         type="button"
                         aria-pressed={to === r}
                         onClick={() => setTo(to === r ? '' : r)}
-                        className={`rounded-full border px-4 min-h-11 text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
-                          to === r ? 'border-brand-500 bg-brand-950/60 text-brand-200 font-medium' : 'border-slate-700 text-slate-300 hover:border-slate-500'
+                        className={`inline-flex items-center gap-1 rounded-md px-2 min-h-11 [@media(hover:hover)]:min-h-8 text-xs cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
+                          to === r ? 'bg-brand-950 text-brand-300 font-medium' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'
                         }`}
                       >
-                        {to === r ? '✓ ' : ''}{ROLE_LABELS[r] || r}
+                        {to === r && <Check className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />}
+                        {ROLE_LABELS[r] || r}
                       </button>
                     ))}
-                  </div>
-                </fieldset>
-                <Button type="submit" icon={Send} isLoading={busy} disabled={!text.trim()} className="w-full sm:w-auto">Send</Button>
+                  </fieldset>
+                  <Button type="submit" size="sm" icon={Send} isLoading={busy} disabled={!text.trim()} className="ml-auto">Send</Button>
+                </div>
               </div>
               {problem && <Alert type="error">{problem}</Alert>}
-              <p id="discussion-hint" className="text-xs text-slate-400">
-                Messages cannot be edited or deleted, and they do not replace the written reason the family sees when an application is sent back or not approved.
-                {text.length >= MAX - 200 && <span className="ml-1 tabular-nums">{text.length} / {MAX}</span>}
+              <p id="discussion-hint" className="flex items-start gap-1.5 text-xs text-slate-500">
+                <ShieldAlert className="w-3.5 h-3.5 mt-px flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span>
+                  Never type the family’s income here: the committee does not see it. Messages cannot be edited or deleted, and they do not replace the written reason the family sees.
+                  {text.length >= MAX - 200 && <span className="ml-1 tabular-nums text-slate-400">{text.length} / {MAX}</span>}
+                </span>
               </p>
             </form>
           )}

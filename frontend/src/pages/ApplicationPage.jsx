@@ -29,7 +29,6 @@ import {
   canWithdraw,
   eventPhrase,
 } from '../utils/applications';
-import { getInitials } from '../utils/family';
 import { LEVELS } from '../utils/apply';
 import { prepareFile } from '../utils/files';
 import { Trash2, Lock } from 'lucide-react';
@@ -241,11 +240,6 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
 
   const amount = amountOf(app);
 
-  // The people who have acted on this application, each with the last thing they did
-  const deciders = [];
-  [...(app.History || [])].reverse().forEach((h) => {
-    if (h.ByMemberID && !deciders.some((d) => d.ByMemberID === h.ByMemberID)) deciders.push(h);
-  });
   // Who made the decision, once there is one
   const finalDecision = [...(app.History || [])].reverse().find((h) => h.ByMemberID && ['approved', 'not approved'].includes(h.Action) && (status === 'approved' || status === 'paid' || status === 'rejected'));
 
@@ -259,204 +253,182 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
     Number(app.PaidAmount) > 0 ? ['Paid so far', formatAmount(app.PaidAmount)] : null,
   ].filter(Boolean).filter(([, value]) => value);
 
+  // A short section in the side column
+  const side = 'rounded-xl glass-panel p-5';
+
   return (
     <FormPage
+      wide
       backLabel="Back to applications"
       onBack={onBack}
-      title={`${app.Category}${app.CourseName ? ` — ${app.CourseName}` : ''}`}
-      subtitle={`For ${app.ApplicantName} · ${app.AppUID}`}
+      title={`${app.Category} for ${app.ApplicantName}`}
+      subtitle={<>{app.CourseName && <>{app.CourseName} · </>}<span className="font-mono text-xs">{app.AppUID}</span></>}
       headerExtra={
-        <div className="mt-4 flex items-center gap-3">
-          <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
-          {amount.main && (
-            <span className="text-xl font-semibold text-white tabular-nums">
-              {amount.main} <span className="text-sm font-normal text-slate-400">{amount.note}</span>
-            </span>
-          )}
-          {finalDecision && (
-            <span className="text-sm text-slate-300">
-              {finalDecision.Action === 'approved' ? 'Approved by' : 'Decided by'}{' '}
-              <button
-                type="button"
-                onClick={() => onOpenPerson(finalDecision.ByMemberID)}
-                className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-              >
-                {finalDecision.By}
-              </button>
-            </span>
-          )}
+        <div className="mt-4 flex flex-col gap-5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
+            {amount.main && (
+              <span className="text-lg font-semibold text-white tabular-nums">
+                {amount.main} <span className="text-sm font-normal text-slate-400">{amount.note}</span>
+              </span>
+            )}
+            {finalDecision && (
+              <span className="text-sm text-slate-400">
+                {finalDecision.Action === 'approved' ? 'Approved by' : 'Decided by'}{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenPerson(finalDecision.ByMemberID)}
+                  className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                >
+                  {finalDecision.By}
+                </button>
+              </span>
+            )}
+          </div>
+          {/* Where it has reached, in the header so it is the first thing read */}
+          <div className="max-w-2xl">
+            <ApplicationProgress app={app} />
+            <p className="mt-3 text-sm text-slate-400">{progressMessage(app)}</p>
+          </div>
         </div>
       }
     >
-      {notice && <Alert type="success">{notice}</Alert>}
-      {resent && <Alert type="success">Your application has been sent in again. The office will check it.</Alert>}
-      {withdrawn && <Alert type="success">The application was withdrawn.</Alert>}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-6 items-start">
+        {/* What needs doing, and what was sent */}
+        <div className="min-w-0 flex flex-col gap-6">
+          {notice && <Alert type="success">{notice}</Alert>}
+          {resent && <Alert type="success">Your application has been sent in again. The office will check it.</Alert>}
+          {withdrawn && <Alert type="success">The application was withdrawn.</Alert>}
 
-      {returned && (
-        <section className="rounded-xl border border-warning-900 bg-warning-950/40 p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">The office sent this back to you</h3>
-          {app.Remarks && <p className="mt-2 text-sm text-slate-200">“{app.Remarks}”</p>}
-          <p className="mt-3 text-sm text-slate-300">
-            Fix what is asked, in your answers or in the documents below, then send the application in again.
-          </p>
-          {resendError && <p role="alert" className="mt-3 text-sm text-danger-400">{resendError}</p>}
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button variant="secondary" onClick={() => onEditAnswers?.(app)}>
-              Change my answers
-            </Button>
-            <Button variant="primary" onClick={handleResubmit} isLoading={resending} disabled={!docsComplete}>
-              Send the application in again
-            </Button>
-            {!docsComplete && <span className="text-sm text-slate-400">Add every document first.</span>}
-          </div>
-        </section>
-      )}
+          {returned && (
+            <section className="rounded-xl border border-warning-700/60 bg-warning-950/30 p-5">
+              <h3 className="text-base font-semibold text-white">The office sent this back to you</h3>
+              {app.Remarks && <p className="mt-2 text-sm text-slate-200">“{app.Remarks}”</p>}
+              <p className="mt-2 text-sm text-slate-400">
+                Fix what is asked, in your answers or in the documents below, then send the application in again.
+              </p>
+              {resendError && <p role="alert" className="mt-3 text-sm text-danger-400">{resendError}</p>}
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <Button variant="primary" onClick={handleResubmit} isLoading={resending} disabled={!docsComplete}>
+                  Send the application in again
+                </Button>
+                <Button variant="secondary" onClick={() => onEditAnswers?.(app)}>
+                  Change my answers
+                </Button>
+                {!docsComplete && <span className="text-sm text-slate-400">Add every document first.</span>}
+              </div>
+            </section>
+          )}
 
-      {withOffice && (
-        <section className="rounded-xl glass-panel p-5 sm:p-6">
-          <h3 className="flex items-center gap-2 text-base font-semibold text-white">
-            <Lock className="w-4 h-4 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
-            Sent to the office
-          </h3>
-          <p className="mt-1.5 text-sm text-slate-300">
-            This application cannot be changed now. If the office needs something fixed, it will send the
-            application back to you here.
-          </p>
-        </section>
-      )}
+          {withOffice && (
+            <p className="flex items-start gap-2 rounded-lg border border-slate-800 px-4 py-3 text-sm text-slate-400">
+              <Lock className="w-4 h-4 mt-0.5 flex-shrink-0 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
+              <span><span className="font-medium text-slate-200">Sent to the office.</span> It cannot be changed now. If the office needs something fixed, it will send it back to you here.</span>
+            </p>
+          )}
 
-      {status === 'rejected' && (
-        <section className="rounded-xl border border-danger-900 bg-danger-950/40 p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">This application was not approved</h3>
-          {app.Remarks && <p className="mt-2 text-sm text-slate-200">Reason: “{app.Remarks}”</p>}
-          <p className="mt-2 text-sm text-slate-300">If your situation changes, you can start a new application.</p>
-        </section>
-      )}
+          {status === 'rejected' && (
+            <section className="rounded-xl border border-danger-800/50 bg-danger-950/30 p-5">
+              <h3 className="text-base font-semibold text-white">Not approved</h3>
+              {app.Remarks && <p className="mt-2 text-sm text-slate-200">Reason: “{app.Remarks}”</p>}
+              <p className="mt-2 text-sm text-slate-400">If your situation changes, you can start a new application.</p>
+            </section>
+          )}
 
-      {status === 'withdrawn' && (
-        <section className="rounded-xl border border-slate-800 p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">You withdrew this application</h3>
-          <p className="mt-1.5 text-sm text-slate-300">It cannot be reopened. To apply again, start a new application.</p>
-        </section>
-      )}
+          {status === 'withdrawn' && (
+            <p className="rounded-lg border border-slate-800 px-4 py-3 text-sm text-slate-400">
+              <span className="font-medium text-slate-200">You withdrew this application.</span> It cannot be reopened. To apply again, start a new application.
+            </p>
+          )}
 
-      <section className="rounded-xl glass-panel p-5 sm:p-6">
-        <h3 className="text-base font-semibold text-white mb-5">Progress</h3>
-        <ApplicationProgress app={app} />
-        <p className="mt-5 text-sm text-slate-300">{progressMessage(app)}</p>
-      </section>
+          <ServerDocuments
+            appId={app.AppID}
+            checklist={docs.checklist}
+            documents={docs.documents}
+            canChange={docs.canChange}
+            onChanged={(update) => setDocs((prev) => ({ ...prev, documents: update(prev.documents) }))}
+          />
 
-      {(app.Payments || []).length > 0 && (
-        <section className="rounded-xl glass-panel p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">Payments</h3>
-          <ul className="mt-4 divide-y divide-slate-800">
-            {app.Payments.map((p) => (
-              <li key={p.PaymentID} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
-                <span className="text-lg font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
-                <span className="text-slate-300">
-                  {formatDate(p.PaidOn)} · {p.Method} · paid to {p.PaidTo}
-                </span>
-                <span className="basis-full text-xs text-slate-500">Reference {p.Reference}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+          {(answerRows(app.Details?.answers).length > 0 || app.Details?.answers?.reason) && (
+            <section className="rounded-xl glass-panel p-5">
+              <h3 className="text-base font-semibold text-white">Your answers</h3>
+              <p className="mt-1 text-sm text-slate-400">What you sent with this application. The office does not see your income.</p>
+              <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                {answerRows(app.Details?.answers).map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-slate-500">{label}</dt>
+                    <dd className="text-slate-200 break-words">{value}</dd>
+                  </div>
+                ))}
+                {app.Details?.answers?.reason && (
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs text-slate-500">How this scholarship will help</dt>
+                    <dd className="text-slate-200 whitespace-pre-line break-words">{app.Details.answers.reason}</dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+          )}
+        </div>
 
-      {deciders.length > 0 && (
-        <section className="rounded-xl glass-panel p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">Who looked at this application</h3>
-          <p className="mt-1 text-sm text-slate-400">Open a profile to see who they are and what they decided for your family.</p>
-          <ul className="mt-4 divide-y divide-slate-800">
-            {deciders.map((h) => (
-              <li key={h.ByMemberID} className="py-3 first:pt-0 last:pb-0 flex items-center gap-3">
-                <span className="w-10 h-10 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0 text-sm font-medium" aria-hidden="true">
-                  {getInitials(h.By)}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-white truncate">{h.By}</p>
-                  <p className="text-xs text-slate-400">
-                    {h.RoleTitle} · {eventPhrase(h)} · {formatDate(h.At)}
-                  </p>
+        {/* About it: the facts, the money, who did what */}
+        <aside className="min-w-0 flex flex-col gap-6" aria-label="About this application">
+          <section className={side}>
+            <h3 className="text-sm font-semibold text-white">Details</h3>
+            <dl className="mt-3 flex flex-col gap-3 text-sm">
+              {details.map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-xs text-slate-500">{label}</dt>
+                  <dd className="text-slate-200 break-words">{value}</dd>
                 </div>
-                <Button size="sm" variant="secondary" onClick={() => onOpenPerson(h.ByMemberID)}>View profile</Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+              ))}
+            </dl>
+          </section>
 
-      {(app.History || []).length > 0 && (
-        <section className="rounded-xl glass-panel p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white mb-4">What has happened</h3>
-          <ol className="flex flex-col gap-3 text-sm">
-            {[...app.History].reverse().map((h, i) => (
-              <li key={`${h.At}-${i}`} className="grid grid-cols-[6.5rem_1fr] gap-3">
-                <span className="text-slate-500">{formatDate(h.At)}</span>
-                <span className="text-slate-200">
-                  <Actor h={h} onOpenPerson={onOpenPerson} /> {eventPhrase(h)}
-                  {h.Comment && <span className="block text-slate-400">“{h.Comment}”</span>}
-                </span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+          {(app.Payments || []).length > 0 && (
+            <section className={side}>
+              <h3 className="text-sm font-semibold text-white">Payments</h3>
+              <ul className="mt-3 divide-y divide-slate-800">
+                {app.Payments.map((p) => (
+                  <li key={p.PaymentID} className="py-3 first:pt-0 last:pb-0 text-sm">
+                    <span className="block text-base font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
+                    <span className="block text-slate-400">{formatDate(p.PaidOn)} · {p.Method} · paid to {p.PaidTo}</span>
+                    <span className="block text-xs text-slate-500">Reference <span className="font-mono">{p.Reference}</span></span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-      <ServerDocuments
-        appId={app.AppID}
-        checklist={docs.checklist}
-        documents={docs.documents}
-        canChange={docs.canChange}
-        onChanged={(update) => setDocs((prev) => ({ ...prev, documents: update(prev.documents) }))}
-      />
+          {(app.History || []).length > 0 && (
+            <section className={side}>
+              <h3 className="text-sm font-semibold text-white">What has happened</h3>
+              <p className="mt-0.5 text-xs text-slate-500">Choose a name to see who they are and what they decided for your family.</p>
+              <ol className="mt-3 flex flex-col gap-3 text-sm">
+                {[...app.History].reverse().map((h, i) => (
+                  <li key={`${h.At}-${i}`}>
+                    <span className="block text-xs text-slate-500 tabular-nums">{formatDate(h.At)}</span>
+                    <span className="block text-slate-200">
+                      <Actor h={h} onOpenPerson={onOpenPerson} /> {eventPhrase(h)}
+                    </span>
+                    {h.Comment && <span className="block text-slate-400">“{h.Comment}”</span>}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
 
-      <section className="rounded-xl glass-panel p-5 sm:p-6">
-        <h3 className="text-base font-semibold text-white mb-4">Details</h3>
-        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
-          {details.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-xs text-slate-500">{label}</dt>
-              <dd className="text-slate-200 break-words">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      {(answerRows(app.Details?.answers).length > 0 || app.Details?.answers?.reason) && (
-        <section className="rounded-xl glass-panel p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">Your answers</h3>
-          <p className="mt-1 text-sm text-slate-400">What you sent with this application. The office does not see your income.</p>
-          <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
-            {answerRows(app.Details?.answers).map(([label, value]) => (
-              <div key={label}>
-                <dt className="text-xs text-slate-500">{label}</dt>
-                <dd className="text-slate-200 break-words">{value}</dd>
-              </div>
-            ))}
-            {app.Details?.answers?.reason && (
-              <div className="sm:col-span-2">
-                <dt className="text-xs text-slate-500">How this scholarship will help</dt>
-                <dd className="text-slate-200 whitespace-pre-line break-words">{app.Details.answers.reason}</dd>
-              </div>
-            )}
-          </dl>
-        </section>
-      )}
-
-      {canWithdraw(app) && (
-        <section className="rounded-xl border border-slate-800 p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">Withdraw this application</h3>
-          <p className="mt-1 text-sm text-slate-400 max-w-xl">
-            Do this if it was made by mistake or you no longer need it. It cannot be reopened afterwards, but you can always start a new one.
-          </p>
-          <div className="mt-4">
-            <Button variant="secondary" icon={Trash2} onClick={() => { setWithdrawError(null); setConfirmingWithdraw(true); }}>
-              Withdraw application
-            </Button>
-          </div>
-        </section>
-      )}
+          {canWithdraw(app) && (
+            <section className="px-1">
+              <h3 className="text-sm font-medium text-slate-300">No longer needed?</h3>
+              <p className="mt-0.5 text-xs text-slate-500">Withdrawing cannot be undone, but you can always start a new application.</p>
+              <Button size="sm" variant="ghost" icon={Trash2} className="mt-2 -ml-3" onClick={() => { setWithdrawError(null); setConfirmingWithdraw(true); }}>
+                Withdraw application
+              </Button>
+            </section>
+          )}
+        </aside>
+      </div>
 
       {confirmingWithdraw && (
         <div role="alertdialog" aria-modal="true" aria-labelledby="withdraw-title" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fade-in">

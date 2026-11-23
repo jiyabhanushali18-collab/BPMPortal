@@ -23,9 +23,9 @@ const readSort = () => { try { return localStorage.getItem(SORT_KEY) || 'oldest'
 // One figure in the row under the title: the number, then what it counts
 function Stat({ value, label, tone = 'text-white' }) {
   return (
-    <div className="min-w-[7rem] flex flex-col-reverse">
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className={`text-xl font-semibold tabular-nums ${tone}`}>{value}</dd>
+    <div className="flex flex-col-reverse">
+      <dt className="text-xs text-slate-500 whitespace-nowrap">{label}</dt>
+      <dd className={`text-lg font-semibold tabular-nums ${tone}`}>{value}</dd>
     </div>
   );
 }
@@ -269,11 +269,12 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   return (
     <div className="w-full animate-fade-in">
       <PageHeader
+        compact
         context={ROLE_LABELS[role]}
         title="Review"
         description={ROLE_JOBS[role]}
-        meta={applications && (
-            <dl className="mt-2 flex flex-wrap gap-x-10 gap-y-4">
+        actions={applications && (
+            <dl className="flex flex-wrap gap-x-8 gap-y-3">
               <Stat value={role === 'Trustee' ? list.length - forPayment : list.length} label={role === 'Admin' ? 'applications open' : role === 'Trustee' ? 'waiting for your approval' : 'waiting for you'} />
               {role === 'Verifier' && <Stat value={ready} label="ready to pass on" tone="text-success-300" />}
               {role === 'Trustee' && <Stat value={forPayment} label="waiting for payment" />}
@@ -284,7 +285,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
         )}
       />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
         {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}
         {error && <Alert type="error">{error}</Alert>}
 

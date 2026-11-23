@@ -55,26 +55,26 @@ export function DocumentChecklist({
 
       {items.length === 0 && emptyMessage && <p className="mt-3 text-sm text-slate-400">{emptyMessage}</p>}
       {items.length > 0 && intro && <p className="mt-3 text-sm text-slate-400">{intro}</p>}
+      {/* Said once for every Aadhaar card on the list */}
+      {canChange && items.some((i) => /^aadhaar/i.test(i.name) && !i.inPerson) && (
+        <p className="mt-2 text-xs text-slate-500">
+          A masked Aadhaar card is fine: it shows only the last 4 digits. You can download one from the UIDAI website or the mAadhaar app.
+        </p>
+      )}
 
-      <ul className="mt-4 divide-y divide-slate-800">
-        {items.map(({ name, inPerson, handIn, files, busy, error }) => {
+      <ul className="mt-4 divide-y divide-slate-800 border-t border-slate-800">
+        {items.filter((i) => !i.inPerson).map(({ name, handIn, files, busy, error }) => {
           const state = documentState(files, addedLabel);
           return (
-            <li key={name} className="py-4 first:pt-1 last:pb-0">
+            <li key={name} className="py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-100">{name}</p>
-                  {/^aadhaar/i.test(name) && !inPerson && !handIn && (
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      A masked Aadhaar card is fine: it shows only the last 4 digits. You can download one from the UIDAI website or the mAadhaar app.
-                    </p>
-                  )}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    {inPerson || handIn ? (
-                      <span className="text-xs text-slate-400">Hand this in at the office</span>
-                    ) : (
-                      <Badge variant={state.variant} size="sm">{state.label}</Badge>
-                    )}
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-slate-100">
+                    {name}
+                    {!handIn && <Badge variant={state.variant} size="sm">{state.label}</Badge>}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden">
+                    {handIn && <span className="mt-1 text-xs text-slate-400">You will hand this in at the office</span>}
                     {handIn && canChange && onHandIn && (
                       <button
                         type="button"
@@ -84,7 +84,7 @@ export function DocumentChecklist({
                         Upload it instead
                       </button>
                     )}
-                    {!inPerson && !handIn && files.length === 0 && canChange && onHandIn && (
+                    {!handIn && files.length === 0 && canChange && onHandIn && (
                       <button
                         type="button"
                         onClick={() => onHandIn(name, true)}
@@ -96,13 +96,13 @@ export function DocumentChecklist({
                   </div>
                 </div>
 
-                {!inPerson && !handIn && canChange && (
+                {!handIn && canChange && (
                   <label
-                    className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 text-sm font-medium text-slate-200 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${
-                      anyBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer hover:border-brand-500 hover:text-white'
-                    }`}
+                    className={`flex-shrink-0 inline-flex items-center gap-1.5 px-2.5 min-h-11 [@media(hover:hover)]:min-h-8 rounded-md text-sm text-slate-300 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${
+                      anyBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer hover:bg-slate-800 hover:text-slate-100'
+                    } ${files.length === 0 ? '!text-brand-300 border border-slate-700' : ''}`}
                   >
-                    {busy ? <Spinner size="sm" className="text-current" /> : <Upload className="w-4 h-4" aria-hidden="true" />}
+                    {busy ? <Spinner size="sm" className="text-current" /> : <Upload className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
                     {busy ? 'Adding…' : files.length > 0 ? 'Add another' : 'Add file'}
                     <input
                       type="file"
@@ -122,11 +122,11 @@ export function DocumentChecklist({
               </div>
 
               {files.length > 0 && (
-                <ul className="mt-3 flex flex-col gap-1.5">
+                <ul className="mt-2 flex flex-col gap-1">
                   {files.map((file) => (
                     <li key={file.id} className="flex items-center gap-2 text-sm">
-                      <FileText className="w-4 h-4 flex-shrink-0 text-slate-500" aria-hidden="true" />
-                      <span className="min-w-0 truncate text-slate-300">{file.name}</span>
+                      <FileText className="w-4 h-4 flex-shrink-0 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
+                      <span className="min-w-0 truncate text-slate-400">{file.name}</span>
                       <span className="flex-shrink-0 text-xs text-slate-500 tabular-nums">{formatSize(file.size)}</span>
                       <span className="ml-auto flex-shrink-0 flex items-center gap-1">
                         <button
@@ -161,10 +161,17 @@ export function DocumentChecklist({
         })}
       </ul>
 
-      {items.length > 0 && (
-        <p className="mt-4 pt-4 border-t border-slate-800 text-xs text-slate-400">
+      {/* Papers that are only ever handed in at the office: one line, not a row each */}
+      {hasInPerson && (
+        <p className="py-3 border-t border-slate-800 text-sm text-slate-400">
+          <span className="text-slate-200">Hand these in at the office:</span>{' '}
+          {items.filter((i) => i.inPerson).map((i) => i.name).join(', ')}
+        </p>
+      )}
+
+      {items.length > 0 && canChange && (
+        <p className="pt-3 border-t border-slate-800 text-xs text-slate-500">
           PDF, JPG or PNG, up to 5 MB each. Big photos are made smaller automatically.
-          {hasInPerson && ' Items marked “Hand this in at the office” are not uploaded here.'}
         </p>
       )}
     </section>
