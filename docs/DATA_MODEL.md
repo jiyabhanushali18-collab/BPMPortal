@@ -4,9 +4,9 @@
 
 ## What exists today
 - **Member:** a person who signs in (Google), with a role and a family ID. `TokenVersion` goes up by one on "sign out everywhere", which ends every older sign-in (spec P17).
-- **Household:** one per family: its status with the Mandal (Draft, Pending, Accepted, Not accepted) and who decided, the home address, and the family details from the original form: `BusinessType`, `BusinessAddress`, `RationCard` (colour) and `MemberCount`.
+- **Household:** one per family: its status with the Mandal (Draft, Pending, Accepted, Not accepted) and who decided, the home address, and the family details from the original form: `BusinessType`, `BusinessAddress`, `RationCard` (colour) and `MemberCount`. `Consent` ({ ByMemberID, ByName, At, Version }) records the agreement to the privacy notice when the family was sent to the office (spec P22).
 - **FamilyMember:** a person in a household, stored by family ID (no login needed). See "A person's details" below.
-- **Application:** a request for one student (`StudentID`), with a status and step, who holds it (`HeldBy` and the times), its history, and `Details`: the answers as sent (`answers`), the policy result (`result`) and the documents to hand in (`handIn`).
+- **Application:** a request for one student (`StudentID`), with a status and step, who holds it (`HeldBy` and the times), its history, and `Details`: the answers as sent (`answers`), the policy result (`result`) and the documents to hand in (`handIn`). `Consent` records the agreement to the privacy notice for this application, in the same shape as the household's.
 - **WorkflowStep:** one row per stage of an application.
 - **ApplicationDocument:** one row per uploaded file; the file itself is in storage (`backend/storage.js`).
 - **Payment:** one row per payment the Trustee / Treasurer records.

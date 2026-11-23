@@ -16,6 +16,7 @@ import { Navbar } from './components/layout/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { PortalLandingPage } from './pages/PortalLandingPage';
 import { FamilyHubPage, PrivacyPage } from './pages/FamilyHubPage';
+import { PrivacyNoticePage, NOTICE_PATH } from './pages/PrivacyNoticePage';
 import { ApplicationsHubPage } from './pages/ApplicationsHubPage';
 import { ApplyPage } from './pages/ApplyPage';
 import { ApplicationPage } from './pages/ApplicationPage';
@@ -258,6 +259,10 @@ export default function App() {
 
   // Signed out: the sign-in page. After signing in, the same address opens, so a shared link lands where it should.
   if (!isAuthenticated) {
+    // The privacy notice can be read before signing in
+    if (location.pathname === NOTICE_PATH) {
+      return <div className="min-h-screen bg-slate-950 text-slate-100"><PrivacyNoticePage /></div>;
+    }
     return (
       <AuthLayout>
         <LoginPage />
@@ -320,6 +325,7 @@ export default function App() {
               }
             />
             <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path={NOTICE_PATH} element={<PrivacyNoticePage />} />
 
             <Route path="/applications/new" element={<ApplyRoute ctx={ctx} />} />
             <Route path="/applications/:appId" element={<ApplicationRoute ctx={ctx} />} />

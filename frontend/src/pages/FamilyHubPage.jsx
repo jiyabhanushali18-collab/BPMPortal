@@ -16,6 +16,7 @@ import { Users, UserPlus, ShieldCheck, Download, AlertTriangle, ChevronRight, Ch
 import { formatDate } from '../utils/applications';
 import { Link } from 'react-router-dom';
 import { TAB_PATHS } from '../utils/routes';
+import { NOTICE_PATH } from './PrivacyNoticePage';
 
 // ── How many people are in the family, against the people listed (spec R55a) ──
 // The number is asked in the first person's form, never here. This only points out a difference, and where to fix it.
@@ -296,7 +297,10 @@ export function PrivacyPage() {
       <section className="bg-brand-950 border-b border-brand-900">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
           <h2 className="text-3xl sm:text-4xl font-semibold font-display tracking-tight text-white">Your data and privacy</h2>
-          <p className="mt-2 text-sm text-slate-300">See what the portal holds about your family, ask the office to correct or delete something, and read their replies.</p>
+          <p className="mt-2 text-sm text-slate-300">
+            See what the portal holds about your family, ask the office to correct or delete something, and read their replies.{' '}
+            <Link to={NOTICE_PATH} className="font-medium text-brand-300 hover:underline underline-offset-2">Read the privacy notice</Link>
+          </p>
         </div>
       </section>
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
@@ -315,6 +319,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
   const [allListed, setAllListed] = useState(false);
+  const [agreeNotice, setAgreeNotice] = useState(false); // the privacy notice (spec P22)
   const [registering, setRegistering] = useState(false);
   const [registerError, setRegisterError] = useState(null);
 
@@ -359,10 +364,11 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
     setRegistering(true);
     setRegisterError(null);
     try {
-      const res = await registerHousehold();
+      const res = await registerHousehold({ agreeNotice });
       if (res?.success) {
         setMessage(res.message);
         setAllListed(false);
+        setAgreeNotice(false);
         onRegistrationChange?.();
       } else {
         setRegisterError(res?.message || 'We could not register your family. Please try again.');
@@ -541,8 +547,23 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
                         />
                         <span>Everyone who lives in my home is listed.</span>
                       </label>
+                      <label className="mt-3 flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+                        <input
+                          id="registerAgreeNotice"
+                          type="checkbox"
+                          checked={agreeNotice}
+                          disabled={members.length === 0}
+                          onChange={(e) => setAgreeNotice(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <span>
+                          I have read the{' '}
+                          <a href={NOTICE_PATH} target="_blank" rel="noopener" className={linkCls}>privacy notice</a>{' '}
+                          and agree to the Mandal using my family’s details as it describes.
+                        </span>
+                      </label>
                       {registerError && <p role="alert" className="mt-2 text-sm text-danger-400">{registerError}</p>}
-                      <Button variant="primary" className="mt-3 w-full" onClick={finishRegistration} isLoading={registering} disabled={!allListed || members.length === 0}>
+                      <Button variant="primary" className="mt-3 w-full" onClick={finishRegistration} isLoading={registering} disabled={!allListed || !agreeNotice || members.length === 0}>
                         {status === 'Not accepted' ? 'Send again' : 'Send to the Mandal'}
                       </Button>
                     </Step>

@@ -5,6 +5,8 @@ import { Alert } from '../components/common/Alert';
 import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
 import { DemoAccounts } from '../components/auth/DemoAccounts';
 import { useAuth } from '../hooks/useAuth';
+import { Link } from 'react-router-dom';
+import { NOTICE_PATH } from './PrivacyNoticePage';
 
 export function LoginPage({ onLoginSuccess }) {
   const { authError, setAuthError, signedOutNotice, setSignedOutNotice } = useAuth();
@@ -47,6 +49,11 @@ export function LoginPage({ onLoginSuccess }) {
           </div>
 
           <DemoAccounts />
+
+          <p className="text-center text-xs text-slate-400">
+            How we use your family’s information:{' '}
+            <Link to={NOTICE_PATH} className="font-medium text-brand-300 hover:underline underline-offset-2">Privacy notice</Link>
+          </p>
         </CardBody>
       </Card>
     </div>

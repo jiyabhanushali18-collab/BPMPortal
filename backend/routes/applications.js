@@ -3,7 +3,7 @@
 const express = require('express');
 const router  = express.Router();
 const multer = require('multer');
-const { Application, ApplicationDocument, FamilyMember, Member, WorkflowStep, Payment, getNextSequence } = require('../models');
+const { Application, ApplicationDocument, FamilyMember, Member, WorkflowStep, Payment, getNextSequence, NOTICE_VERSION } = require('../models');
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
@@ -144,6 +144,10 @@ router.post('/submit', readSubmission, async (req, res) => {
     if (body.allListed !== true) {
       return res.status(400).json({ success: false, message: 'Please tick the box to say everyone who lives in your home is listed.' });
     }
+    // Each application has its own agreement to the privacy notice (spec P22)
+    if (body.agreeNotice !== true) {
+      return res.status(400).json({ success: false, message: 'Please tick the box to agree to the Mandal using these details, as the privacy notice says.' });
+    }
     const { courseName, institutionName, remarks } = body;
     const files = req.files || [];
     const docTypes = Array.isArray(body.docTypes) ? body.docTypes : [];
@@ -206,6 +210,7 @@ router.post('/submit', readSubmission, async (req, res) => {
       CurrentStep: 1,
       Remarks: text(remarks, 500),
       Details: { answers: input, result, handIn },
+      Consent: { ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date(), Version: NOTICE_VERSION },
       History: [{ At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Submitted', Action: 'submitted', From: '', To: 'Submitted' }]
     });
 

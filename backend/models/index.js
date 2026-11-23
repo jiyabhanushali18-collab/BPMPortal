@@ -136,6 +136,8 @@ const ApplicationSchema = new mongoose.Schema({
   Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'] },
   CurrentStep: { type: Number, default: 1 },
   Remarks: { type: String, default: '' },
+  // Who agreed, when sending it, to the Mandal using these details as the privacy notice says, and which version (spec P22)
+  Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
   Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers, the eligibility result and the documents to hand in, as submitted
   // Who did what to the application, and when: submitted, sent back, approved and so on
   History: { type: [mongoose.Schema.Types.Mixed], default: [] },
@@ -291,6 +293,8 @@ const HouseholdSchema = new mongoose.Schema({
   BusinessAddress: { type: String, default: '' },
   RationCard: { type: String, default: '' }, // the colour of the ration card
   MemberCount: { type: Number, default: 0 }, // how many people the family says it has
+  // Who agreed to the privacy notice when the family was sent to the office, when, and which version (spec P22)
+  Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
   Reason: { type: String, default: '' }, // shown to the family when not accepted
   DecidedBy: { type: Number },
   DecidedByName: { type: String, default: '' },
@@ -311,7 +315,11 @@ const StaffNote = mongoose.model('StaffNote', StaffNoteSchema);
 const NoteRead = mongoose.model('NoteRead', NoteReadSchema);
 const TeamMessage = mongoose.model('TeamMessage', TeamMessageSchema);
 
+// The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
+const NOTICE_VERSION = '2026-11-23';
+
 module.exports = {
+  NOTICE_VERSION,
   TeamMessage,
   StaffNote,
   NoteRead,

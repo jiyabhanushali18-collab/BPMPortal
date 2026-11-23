@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog } = require('../models');
+const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDocument, WorkflowStep, Setting, AuditLog, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
@@ -335,7 +335,7 @@ async function submitApp(userId, body, { send = 'all', handIn = [], content = PD
   const uploadable = checkPolicy(body.answers || {}).documents.filter((name) => !isInPerson(name));
   const names = send === 'all' ? uploadable : send === 'none' ? [] : send;
   const form = new FormData();
-  form.append('payload', JSON.stringify({ allListed: true, requestedAmount: 20000, ...body, docTypes: names, handIn }));
+  form.append('payload', JSON.stringify({ allListed: true, agreeNotice: true, requestedAmount: 20000, ...body, docTypes: names, handIn }));
   for (const name of names) form.append('files', new Blob([content]), `${name}.pdf`);
   const res = await fetch(`${base}/api/applications/submit`, {
     method: 'POST',
@@ -1321,7 +1321,7 @@ test('only an Administrator can set a designation, and only for people who have 
 
 // ── Registering the household, and being accepted ───────────────
 
-const register = (user, body = { allListed: true }) => call('POST', '/api/family/register', { headers: asUser(user), body });
+const register = (user, body = { allListed: true, agreeNotice: true }) => call('POST', '/api/family/register', { headers: asUser(user), body });
 const standing = (user) => call('GET', '/api/family/registration/status', { headers: asUser(user) });
 
 test('the household status is only ever for the signed-in family', async () => {
@@ -1335,7 +1335,11 @@ const HOME = { house: '12, Shivam Society', street: 'Station Road', area: 'Bhara
 test('registering needs the tick, the person themselves, a mobile number for each adult and the home address, and only counts for your own household', async () => {
   delete households['FAM-A'];
   assert.equal((await register(1, {})).status, 400); // no tick
-  assert.equal((await register(1, { allListed: 'yes' })).status, 400); // must be a real true
+  assert.equal((await register(1, { allListed: 'yes', agreeNotice: true })).status, 400); // must be a real true
+  const noNotice = await register(1, { allListed: true });
+  assert.equal(noNotice.status, 400); // the privacy notice must be agreed to (spec P22)
+  assert.match(noNotice.json.message, /privacy notice/);
+  assert.equal((await register(1, { allListed: true, agreeNotice: 'yes' })).status, 400);
   assert.equal((await register(4)).status, 400); // nobody listed in that household yet
   assert.equal((await register(1)).status, 400); // listed, but not the person themselves (no "Self")
   assert.equal(households['FAM-A'], undefined);
@@ -1353,8 +1357,12 @@ test('registering needs the tick, the person themselves, a mobile number for eac
 
   familyStore.find((m) => m.FamilyMemberID === 11).Mobile = '9876543210';
   households['FAM-A'].MemberCount = 2; // the two people listed (spec R55a)
-  const ok = await register(1, { allListed: true, familyId: 'FAM-B', status: 'Accepted' });
+  const ok = await register(1, { allListed: true, agreeNotice: true, familyId: 'FAM-B', status: 'Accepted' });
   assert.equal(ok.status, 200);
+  // The agreement is recorded from the sign-in, with the notice version, whatever the browser sends
+  assert.equal(households['FAM-A'].Consent.ByMemberID, 1);
+  assert.equal(households['FAM-A'].Consent.Version, NOTICE_VERSION);
+  assert.ok(households['FAM-A'].Consent.At instanceof Date);
   assert.equal(households['FAM-A'].Status, 'Pending'); // waiting for the office, never accepted by the family itself
   assert.equal(households['FAM-C'], undefined); // nothing leaks to other households
   assert.equal((await call('POST', '/api/family/register', { body: { allListed: true } })).status, 401);
@@ -1452,6 +1460,19 @@ test('everyone-is-listed must be ticked on each application', async () => {
   assert.equal(createdApps.length, 0);
   assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers })).status, 200);
   assert.equal(createdApps.length, 1);
+});
+
+test('each application needs its own agreement to the privacy notice, recorded with the version', async () => {
+  for (const agreeNotice of [false, 'yes', undefined]) {
+    const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers, agreeNotice });
+    assert.equal(r.status, 400);
+    assert.match(r.json.message, /privacy notice/);
+  }
+  assert.equal(createdApps.length, 0);
+  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers, consent: { ByMemberID: 99 } })).status, 200);
+  assert.equal(createdApps.length, 1);
+  assert.equal(createdApps[0].Consent.ByMemberID, 1); // from the sign-in, never from the browser
+  assert.equal(createdApps[0].Consent.Version, NOTICE_VERSION);
 });
 
 // ── The Verifier accepts new households ─────────────────────────

@@ -26,6 +26,7 @@ import {
   answersFromApplication,
 } from '../utils/apply';
 import { ArrowLeft, Check } from 'lucide-react';
+import { NOTICE_PATH } from './PrivacyNoticePage';
 
 const STEPS = ['Student and course', 'Money', 'Documents', 'Review'];
 const LAST = STEPS.length;
@@ -321,6 +322,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
   const [previewFailed, setPreviewFailed] = useState(false);
   const [understood, setUnderstood] = useState(false);
   const [allListed, setAllListed] = useState(false); // "everyone who lives in my home is listed"
+  const [agreeNotice, setAgreeNotice] = useState(false); // the privacy notice, for this application (spec P22)
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const { open: openViewer, viewer } = useDocumentViewer();
@@ -432,6 +434,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
       else if (Number(a.requestedAmount) > stillNeeded + 100000) e.requestedAmount = `This is far more than the costs you still need to cover (${formatAmount(stillNeeded)}). Please check it.`;
       if (hasConcerns && !understood) e.understood = 'Please tick the box to continue.';
       if (!editing && !allListed) e.allListed = 'Please tick the box to say everyone who lives in your home is listed.';
+      if (!editing && !agreeNotice) e.agreeNotice = 'Please tick the box to agree to the Mandal using these details.';
     }
     return e;
   };
@@ -481,6 +484,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         files: toSend,
         handIn: handIn,
         allListed,
+        agreeNotice,
       });
       if (res?.success) {
         clearDraft(familyId);
@@ -1096,6 +1100,26 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                     </span>
                   </label>
                   {errors.allListed && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.allListed}</p>}
+                </div>
+              )}
+
+              {!editing && (
+                <div className="sm:col-span-2">
+                  <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+                    <input
+                      id="agreeNotice"
+                      type="checkbox"
+                      checked={agreeNotice}
+                      aria-invalid={Boolean(errors.agreeNotice)}
+                      onChange={(e) => { setAgreeNotice(e.target.checked); setErrors((p) => ({ ...p, agreeNotice: undefined })); }}
+                      className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer"
+                    />
+                    <span>
+                      I agree to the Mandal using these details and documents to decide and pay this application, as the{' '}
+                      <a href={NOTICE_PATH} target="_blank" rel="noopener" className="font-medium text-brand-300 hover:underline underline-offset-2">privacy notice</a> describes.
+                    </span>
+                  </label>
+                  {errors.agreeNotice && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.agreeNotice}</p>}
                 </div>
               )}
 

@@ -3,7 +3,7 @@
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
 const router  = express.Router();
-const { FamilyMember, Application, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence } = require('../models');
+const { FamilyMember, Application, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
@@ -420,6 +420,9 @@ router.post('/register', async (req, res) => {
     if (req.body.allListed !== true) {
       return res.status(400).json({ success: false, message: 'Please tick the box to say everyone who lives in your home is listed.' });
     }
+    if (req.body.agreeNotice !== true) {
+      return res.status(400).json({ success: false, message: 'Please tick the box to say you have read the privacy notice and agree.' });
+    }
     const familyId = req.user.familyId;
     const existing = await Household.findOne({ FamilyID: familyId });
     if (existing && !['Not accepted', 'Draft'].includes(existing.Status)) {
@@ -470,7 +473,13 @@ router.post('/register', async (req, res) => {
     }
     await Household.updateOne(
       { FamilyID: familyId },
-      { $set: { Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name } },
+      {
+        $set: {
+          Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name,
+          // Who agreed to the privacy notice, from the sign-in, and which version (spec P22)
+          Consent: { ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date(), Version: NOTICE_VERSION },
+        },
+      },
       { upsert: true }
     );
     res.json({ success: true, status: 'Pending', message: 'Your family was sent to the Mandal. You can use the portal once it is accepted.' });
@@ -510,6 +519,7 @@ router.get('/my-data', async (req, res) => {
           Status: household.Status, Reason: household.Reason, RegisteredAt: household.RegisteredAt,
           Address: household.Address, BusinessType: household.BusinessType, BusinessAddress: household.BusinessAddress,
           RationCard: household.RationCard, MemberCount: household.MemberCount, DecidedByName: household.DecidedByName, DecidedAt: household.DecidedAt,
+          Consent: household.Consent || null,
         } : null,
         people: people.map(plain),
         applications: apps.map((a) => { const { _id, __v, ...rest } = forFamily(a); return rest; }),

@@ -15,8 +15,8 @@ export async function fetchRegistration() {
 }
 
 // The family says everyone who lives in the home is listed
-export async function registerHousehold() {
-  return apiRequest('/api/family/register', { method: 'POST', body: JSON.stringify({ allListed: true }) });
+export async function registerHousehold({ agreeNotice }) {
+  return apiRequest('/api/family/register', { method: 'POST', body: JSON.stringify({ allListed: true, agreeNotice }) });
 }
 
 // The person who verified (or reviewed) this household, and what they decided for this family
