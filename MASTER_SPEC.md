@@ -611,7 +611,7 @@ These follow the legal checklist the owner shared. A lawyer still has to confirm
 
 ### 13.5 Security additions [CONFIRMED by the owner, 22 Nov 2026; DPDP section 8(5), Rule 6(1)(b) to (e)]
 - **P15 Staff viewing is recorded.** Besides documents (P4), the activity log records each time staff open an application and each time they open the list of new families. A record holds who, when, the role and which application or list; never the personal data itself.
-- **P16 Activity log screen.** An Administrator can read the activity log, newest first, filtered by action. Nothing deletes it; entries are kept for at least one year (Rule 6(1)(e)).
+- **P16 Activity log screen.** An Administrator reads the activity log on its own page (Admin → Activity log), newest first and grouped by day, one row per event: the time to the second, who, the action with its kind (viewed, decision, admin change, security, work), and what it was about. Shown page by page (10 or 25 a page; 10 unless 25 is chosen) with the total, first / previous / numbered / next / last pages; the page and filters are kept in the address. Filters: action, person, and a date range (Indian time). A row opens to show what was recorded about it. "Go live" adds new events every 10 seconds. Nothing deletes it; entries are kept for at least one year (Rule 6(1)(e)).
 - **P17 Sign out everywhere.** Anyone can end every sign-in on every device. An Administrator can do the same for any account. Older sign-ins stop working straight away.
 - **P18 Who may open documents.** An Administrator chooses which staff roles may open uploaded documents. The starting value is every staff role, as before; the Mandal still has to decide the real rule (§7.1.1).
 - **P19** The website sends a full Content-Security-Policy, listing only the outside services it uses (Google sign-in and Google Fonts).
@@ -827,6 +827,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-11-24:**
+- The activity log moved to its own page, laid out like a production log viewer, with pages, person and date filters and a live view (P16).
 - Owner decided: the staff discussion on each application is removed (§7.2.1, R57–R61 withdrawn). Staff use the Team chat with `#APP-…` links instead.
 
 **v0.4.1** (2026-11-15):

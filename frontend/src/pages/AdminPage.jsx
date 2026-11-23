@@ -1,10 +1,12 @@
-// src/pages/AdminPage.jsx — Administrator: roles, limits, families' data requests, privacy settings and the activity log
+// src/pages/AdminPage.jsx — Administrator: roles, limits, families' data requests and privacy settings (the activity log has its own page)
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { Link } from 'react-router-dom';
+import { ChevronRight } from 'lucide-react';
 import {
   fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings,
-  fetchPrivacyRequestsForAdmin, decidePrivacyRequest, fetchActivity, signOutMember,
+  fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember,
 } from '../services/staffService';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -576,68 +578,6 @@ function PrivacyRequests({ onDecided }) {
   );
 }
 
-// ── Activity log (spec P16) ────────────────────────────────────
-function ActivityLog() {
-  const [action, setAction] = useState('');
-  const [entries, setEntries] = useState(null);
-  const [actions, setActions] = useState([]);
-  const [more, setMore] = useState(false);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let ignore = false;
-    setEntries(null);
-    fetchActivity({ action })
-      .then((res) => { if (!ignore) { setEntries(res.entries); setActions(res.actions || []); setMore(res.entries.length === 50); } })
-      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the activity log.'); });
-    return () => { ignore = true; };
-  }, [action]);
-
-  const loadMore = async () => {
-    try {
-      const res = await fetchActivity({ action, before: entries[entries.length - 1].At });
-      setEntries((prev) => [...prev, ...res.entries]);
-      setMore(res.entries.length === 50);
-    } catch (err) {
-      setError(err.message || 'We could not load more.');
-    }
-  };
-
-  return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h3 className="text-base font-semibold text-white">Activity log</h3>
-          <p className="mt-1 text-sm text-slate-400 max-w-2xl">Who did what, newest first. Nothing here can be changed or deleted, and it is kept for at least one year.</p>
-        </div>
-        <div>
-          <label htmlFor="activity-action" className="sr-only">Show only</label>
-          <SelectBox id="activity-action" value={action} onChange={(e) => setAction(e.target.value)} className={`${fieldCls} cursor-pointer`}>
-            <option value="">Everything</option>
-            {actions.map((a) => <option key={a} value={a}>{a}</option>)}
-          </SelectBox>
-        </div>
-      </div>
-      {error && <div className="mt-4"><Alert type="error">{error}</Alert></div>}
-      {!entries && !error && <div className="py-8 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
-      {entries?.length === 0 && <p className="mt-4 text-sm text-slate-400">Nothing recorded yet.</p>}
-      {entries?.length > 0 && (
-        <ul className="mt-4 divide-y divide-slate-800 text-sm">
-          {entries.map((e, i) => (
-            <li key={`${e.At}-${i}`} className="py-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-              <span className="text-slate-500 tabular-nums">{formatDate(e.At)} {new Date(e.At).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-              <span className="font-medium text-slate-100">{e.ByName || `#${e.ByMemberID}`}</span>
-              <span className="text-slate-300">{e.Action}</span>
-              {e.Target && <span className="text-slate-400 break-all">{e.Target}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {more && <div className="mt-3"><Button size="sm" variant="secondary" onClick={loadMore}>Show older</Button></div>}
-    </section>
-  );
-}
-
 export function AdminPage() {
   const { user } = useAuth();
   const [query, setQuery] = useState('');
@@ -777,7 +717,17 @@ export function AdminPage() {
           )}
         </section>
 
-        <ActivityLog />
+        {/* The activity log has its own page */}
+        <Link
+          to="/admin/activity"
+          className="group rounded-xl glass-panel p-5 sm:p-6 flex items-center justify-between gap-4 transition-colors duration-150 hover:border-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+        >
+          <span>
+            <span className="block text-base font-semibold text-white">Activity log</span>
+            <span className="mt-1 block text-sm text-slate-400">Who did what and when: staff opening applications and documents, decisions, role and setting changes. Filter by action, person and date, or watch it live.</span>
+          </span>
+          <ChevronRight className="w-5 h-5 flex-shrink-0 text-slate-500 group-hover:text-slate-300 transition-colors duration-150" strokeWidth={1.75} aria-hidden="true" />
+        </Link>
       </div>
     </div>
   );

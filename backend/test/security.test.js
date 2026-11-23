@@ -3109,13 +3109,48 @@ test('staff opening an application or the new families list is recorded, without
 });
 
 test('only an Administrator reads the activity log', async () => {
-  mock.method(AuditLog, 'find', () => ({ sort: () => ({ limit: async () => auditStore }) }));
+  mock.method(AuditLog, 'find', () => ({ sort: () => ({ skip: () => ({ limit: async () => auditStore }) }) }));
+  mock.method(AuditLog, 'countDocuments', async () => auditStore.length);
   mock.method(AuditLog, 'distinct', async () => ['role changed']);
   for (const user of [1, 3, 4, 5]) assert.equal((await call('GET', '/api/admin/activity', { headers: asUser(user) })).status, 403);
   auditStore.push({ At: new Date(), ByName: 'Ada Admin', ByMemberID: 6, Action: 'role changed', Target: 'X', Detail: {} });
   const r = await call('GET', '/api/admin/activity', { headers: asUser(6) });
   assert.equal(r.status, 200);
   assert.equal(r.json.entries[0].Action, 'role changed');
+});
+
+test('the activity log filters by person, by day (Indian time) and for the live view, and a name is never a pattern', async () => {
+  let seen = null;
+  let skipped = null;
+  let limited = null;
+  mock.method(AuditLog, 'find', (q) => { seen = q; return { sort: () => ({ skip: (n) => { skipped = n; return { limit: async (m) => { limited = m; return []; } }; } }) }; });
+  mock.method(AuditLog, 'countDocuments', async () => 312);
+  mock.method(AuditLog, 'distinct', async () => []);
+  const get = (qs) => call('GET', `/api/admin/activity?${qs}`, { headers: asUser(6) });
+
+  assert.equal((await get('by=Vera')).status, 200);
+  assert.equal(seen.ByName.$regex, 'Vera');
+  assert.equal(seen.ByName.$options, 'i');
+  await get(`by=${encodeURIComponent('.*(a+)+$')}`);
+  assert.equal(seen.ByName.$regex, String.raw`\.\*\(a\+\)\+\$`); // taken as plain text, never as a pattern
+
+  await get('from=2026-11-24&to=2026-11-24');
+  assert.equal(seen.At.$gte.toISOString(), '2026-11-23T18:30:00.000Z'); // midnight in India
+  assert.equal(seen.At.$lte.toISOString(), '2026-11-24T18:29:59.999Z');
+
+  await get('after=2026-11-24T10:00:00.000Z');
+  assert.equal(seen.At.$gt.toISOString(), '2026-11-24T10:00:00.000Z');
+
+  await get('from=not-a-day&after=nonsense&action[$ne]=x');
+  assert.equal(seen.At, undefined); // anything that is not a date or a day is ignored
+  assert.equal(seen.Action, undefined);
+
+  // Page by page, with the total; only the allowed page sizes; nonsense falls back to page 1 of 10
+  const p3 = (await get('page=3&limit=25')).json;
+  assert.deepEqual([skipped, limited, p3.total, p3.page, p3.limit, p3.pages], [50, 25, 312, 3, 25, 13]);
+  const odd = (await get('page=-4&limit=9999')).json;
+  assert.deepEqual([skipped, limited, odd.page, odd.limit], [0, 10, 1, 10]);
+  assert.equal((await get('limit=50')).json.limit, 10); // only 10 or 25 a page
 });
 
 test('sign out everywhere ends older sign-ins, for yourself or by an Administrator', async () => {

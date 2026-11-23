@@ -212,15 +212,52 @@ router.post('/members/:id/sign-out', async (req, res) => {
 
 // ── Activity log (spec P16) ────────────────────────────────────
 // Newest first, 50 at a time, optionally one kind of action. Nothing here can change or delete an entry.
+// Filters, all optional: action (exact), by (part of the person's name), from / to (days, YYYY-MM-DD, both included),
+// before (older than this time, for "show older") and after (newer than this time, for the live view)
+// Page by page: page (from 1) and limit (10 or 25 a page; 10 unless asked). The live view asks only for what came after a time.
+const ACTIVITY_SIZES = [10, 25];
+const ACTIVITY_LIVE_MAX = 100;
+const dateParam = (v) => {
+  if (typeof v !== 'string' || !v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 router.get('/activity', async (req, res) => {
   try {
     const filter = {};
     if (typeof req.query.action === 'string' && req.query.action) filter.Action = req.query.action.slice(0, 60);
-    const before = req.query.before ? new Date(String(req.query.before)) : null;
-    if (before && !Number.isNaN(before.getTime())) filter.At = { $lt: before };
-    const entries = await AuditLog.find(filter).sort({ At: -1 }).limit(50);
-    const actions = await AuditLog.distinct('Action');
-    res.json({ success: true, entries: entries.map((e) => ({ At: e.At, ByName: e.ByName, ByMemberID: e.ByMemberID, Action: e.Action, Target: e.Target, Detail: e.Detail })), actions: [...actions].sort() });
+    if (typeof req.query.by === 'string' && req.query.by.trim()) {
+      filter.ByName = { $regex: escapeRegex(req.query.by.trim().slice(0, 60)), $options: 'i' };
+    }
+    const at = {};
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? dateParam(`${req.query.from}T00:00:00+05:30`) : null;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? dateParam(`${req.query.to}T23:59:59.999+05:30`) : null;
+    if (from) at.$gte = from;
+    if (to) at.$lte = to;
+    const before = dateParam(req.query.before);
+    const after = dateParam(req.query.after);
+    if (before) at.$lt = before;
+    if (after) at.$gt = after;
+    if (Object.keys(at).length) filter.At = at;
+    const limit = ACTIVITY_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
+    const live = Boolean(after);
+    const [entries, total, actions] = await Promise.all([
+      live
+        ? AuditLog.find(filter).sort({ At: -1 }).skip(0).limit(ACTIVITY_LIVE_MAX)
+        : AuditLog.find(filter).sort({ At: -1 }).skip((page - 1) * limit).limit(limit),
+      AuditLog.countDocuments(filter),
+      AuditLog.distinct('Action'),
+    ]);
+    res.json({
+      success: true,
+      entries: entries.map((e) => ({ At: e.At, ByName: e.ByName, ByMemberID: e.ByMemberID, Action: e.Action, Target: e.Target, Detail: e.Detail })),
+      total,
+      page: live ? 1 : page,
+      limit,
+      pages: Math.max(1, Math.ceil(total / limit)),
+      actions: [...actions].sort(),
+    });
   } catch(e) { serverError(res, e); }
 });
 

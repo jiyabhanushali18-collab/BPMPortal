@@ -27,6 +27,7 @@ import { ApproverProfilePage } from './pages/ApproverProfilePage';
 import { ReviewQueuePage } from './pages/ReviewQueuePage';
 import { ReviewPage } from './pages/ReviewPage';
 import { AdminPage } from './pages/AdminPage';
+import { ActivityLogPage } from './pages/ActivityLogPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { TeamChatPage } from './pages/TeamChatPage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
@@ -347,6 +348,7 @@ export default function App() {
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
             <Route path="/overview" element={onlyStaff(user?.Role === 'Trustee' || user?.Role === 'Admin', <OverviewPage />)} />
             <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
+            <Route path="/admin/activity" element={onlyStaff(user?.Role === 'Admin', <ActivityLogPage />)} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
