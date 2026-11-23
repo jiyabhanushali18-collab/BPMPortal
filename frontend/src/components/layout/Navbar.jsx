@@ -2,6 +2,7 @@
 //
 // Wide screens: one row with the name, the tabs and the account controls.
 // Narrower screens: the name and account controls on top, and the tabs in one row below that can be swiped sideways.
+// The words on the account buttons and the person's name show from 768 px, where they fit on one line with the bell.
 
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
@@ -157,7 +158,7 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
         {user && (
           <div className="order-2 xl:order-3 ml-auto h-14 xl:h-16 flex items-center gap-2 flex-shrink-0">
             {user.IsDemo && (
-              <span className="hidden sm:inline text-xs font-medium px-1.5 py-0.5 rounded bg-ink-accent-400 text-ink-950">
+              <span className="hidden md:inline text-xs font-medium px-1.5 py-0.5 rounded bg-ink-accent-400 text-ink-950">
                 Test account
               </span>
             )}
@@ -178,7 +179,7 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
                 </span>
               )}
               {/* The name shows when there is room for it; screen readers always get it */}
-              <span className="sr-only sm:not-sr-only xl:sr-only text-sm font-medium text-ink-50 truncate max-w-[10rem]">
+              <span className="sr-only md:not-sr-only xl:sr-only text-sm font-medium text-ink-50 truncate max-w-[10rem]">
                 {user.Name || 'Member'}
               </span>
             </span>
@@ -193,11 +194,11 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
               aria-current={activeTab === 'privacy' ? 'page' : undefined}
               aria-label={newReply ? 'Your data and privacy, the office has replied' : 'Your data and privacy'}
               title="Your data and privacy"
-              className={`relative inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 xl:w-9 xl:px-0 rounded-xl text-sm font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300
+              className={`relative inline-flex items-center justify-center gap-1.5 h-9 w-9 md:w-auto md:px-3 xl:w-9 xl:px-0 rounded-xl text-sm font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300
                 ${activeTab === 'privacy' ? 'bg-on-brand/15 text-on-brand' : 'text-ink-100 hover:text-on-brand hover:bg-on-brand/10'}`}
             >
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline xl:hidden" aria-hidden="true">Your data</span>
+              <span className="hidden md:inline xl:hidden" aria-hidden="true">Your data</span>
               {newReply && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-ink-accent-400 ring-2 ring-ink-700 dark:ring-ink-900" aria-hidden="true" />}
             </a>
 
@@ -206,10 +207,10 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
               onClick={logout}
               aria-label="Sign out"
               title="Sign out"
-              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 xl:w-9 xl:px-0 rounded-xl text-sm font-medium text-ink-100 hover:text-on-brand hover:bg-on-brand/10 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300"
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 md:w-auto md:px-3 xl:w-9 xl:px-0 rounded-xl text-sm font-medium text-ink-100 hover:text-on-brand hover:bg-on-brand/10 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300"
             >
               <LogOut className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline xl:hidden" aria-hidden="true">Sign out</span>
+              <span className="hidden md:inline xl:hidden" aria-hidden="true">Sign out</span>
             </button>
           </div>
         )}
