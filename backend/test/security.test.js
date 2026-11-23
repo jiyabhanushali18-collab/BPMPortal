@@ -405,6 +405,12 @@ test('another family cannot see or change a half-filled form, and staff do not g
   assert.equal((await call('GET', '/api/applications/draft', { headers: asUser(1) })).status, 403);
 });
 
+test('the database deletes a half-filled form 6 months after it was last changed', () => {
+  const ttl = ApplicationDraft.schema.indexes().find(([fields]) => fields.UpdatedAt === 1);
+  assert.ok(ttl, 'an index on UpdatedAt');
+  assert.equal(ttl[1].expireAfterSeconds, 183 * 24 * 60 * 60);
+});
+
 test('a half-filled form only takes plain answers', async () => {
   for (const body of [
     { step: 0, answers: {} },

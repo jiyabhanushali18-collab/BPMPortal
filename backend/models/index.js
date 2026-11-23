@@ -312,6 +312,10 @@ const ApplicationDraftSchema = new mongoose.Schema({
   SavedByName: { type: String, default: '' },
   UpdatedAt: { type: Date, default: Date.now },
 }, { minimize: false });
+// The database deletes a form nobody has changed for 6 months (spec §5.3, P6). Changing this period on a live database
+// also needs the index changed there (collMod), since an existing index keeps its old period.
+const DRAFT_KEEP_DAYS = 183;
+ApplicationDraftSchema.index({ UpdatedAt: 1 }, { expireAfterSeconds: DRAFT_KEEP_DAYS * 24 * 60 * 60 });
 
 const Member = mongoose.model('Member', MemberSchema);
 const Household = mongoose.model('Household', HouseholdSchema);

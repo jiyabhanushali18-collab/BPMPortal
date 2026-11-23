@@ -112,6 +112,7 @@ export function PrivacyNoticePage() {
             'You can ask us to delete them at any time (see “Your rights” below).',
             'Records of money the trust has paid out are kept as part of the trust’s accounts, which tax and trust law require.',
             'The record of who opened what is kept for at least one year.',
+            'An application you started but did not send is deleted 6 months after it was last changed.',
           ]} />
           <p>When the periods are fixed, we will update this notice.</p>
         </Part>

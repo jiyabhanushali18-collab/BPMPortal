@@ -274,7 +274,7 @@ The extra questions in steps 2 to 4 came back from the original form [CONFIRMED 
 6. Upload the documents.
 7. Review and submit. An acknowledgement with a reference number is issued.
 
-The applicant can save a **draft** at any step. The **applicant** is the person who submits; the **student** is the person the support is for. They can be the same person.
+The applicant can save a **draft** at any step. **[CONFIRMED by the owner, 23 Nov 2026]** The draft is kept on the server (not in the browser), one per family, readable only by that household. It is deleted when the application is sent, when the family starts over, and automatically **6 months after it was last changed** (see P6). The **applicant** is the person who submits; the **student** is the person the support is for. They can be the same person.
 
 ### 5.4 Editing and locking
 - **R5 [CONFIRMED]** Once submitted, an application is **locked**. The applicant cannot edit it.
@@ -595,7 +595,7 @@ Staff never act on their own household (R25).
 - **P3** Uploaded documents are private: they open only for the owning family and authorised staff, via short-lived links.
 - **P4** Every view of a sensitive document by staff is logged.
 - **P5** A user's identity always comes from their signed-in session, never from an ID sent by the browser.
-- **P6** Data retention: [UNDECIDED] (how long applications, documents and closed loans are kept).
+- **P6** Data retention: [UNDECIDED] (how long applications, documents and closed loans are kept). Decided so far: an unsent application form (draft) is deleted 6 months after it was last changed [CONFIRMED by the owner, 23 Nov 2026].
 - **P7** Regular automatic backups. [PROPOSED: daily]
 - **P8** Dangerous admin operations (bulk delete, purge) do not exist in the live portal. The one exception is erasing a single family at its own request (P12), decided by an Administrator and recorded.
 - **P9 [CONFIRMED by the owner, 22 Nov 2026]** The portal never asks for, or stores, an Aadhaar number or the name as on the Aadhaar card: not on the family form and not on the application. Families upload the Aadhaar card as a document, and the Verifier checks it.
