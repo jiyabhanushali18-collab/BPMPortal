@@ -827,6 +827,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-11-24:**
+- Admin → Payments: every payment made, with totals by kind, filters (dates, scholarship or loan, bank transfer or cheque), 10 or 25 a page, and a download for Excel (CSV) of everything that matches. Each download is recorded in the activity log, without the data itself.
 - Families' data requests are handled as an inbox (a list, and the open request with its decision); deleting asks for the family's ID to be typed (P11, P12).
 - The activity log moved to its own page, laid out like a production log viewer, with pages, person and date filters and a live view (P16).
 - Owner decided: the staff discussion on each application is removed (§7.2.1, R57–R61 withdrawn). Staff use the Team chat with `#APP-…` links instead.

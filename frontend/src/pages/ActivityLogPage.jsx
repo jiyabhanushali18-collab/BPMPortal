@@ -37,7 +37,7 @@ function pageList(page, pages) {
 
 const pageBtn = 'min-w-9 h-9 px-2 inline-flex items-center justify-center rounded-md text-sm tabular-nums transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-40 disabled:cursor-default';
 
-function Pager({ page, pages, onGo }) {
+export function Pager({ page, pages, onGo }) {
   if (pages <= 1) return null;
   const arrow = (label, Icon, to, disabled) => (
     <button type="button" className={`${pageBtn} text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:hover:bg-transparent`} onClick={() => onGo(to)} disabled={disabled} aria-label={label}>

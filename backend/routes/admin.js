@@ -2,7 +2,7 @@
 // Staff roles can be given only here, and every change is written to the audit log.
 const express = require('express');
 const router  = express.Router();
-const { Member, Notice, Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog } = require('../models');
+const { Member, Notice, Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog, Payment } = require('../models');
 const storage = require('../storage');
 const { getSetting, setSetting, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
 const { FREE } = require('../holds');
@@ -355,6 +355,107 @@ router.post('/requests/:id/decision', async (req, res) => {
       Detail: { requestId, kind: request.Kind, decision, ...(erased || {}) },
     });
     res.json({ success: true, request: describeRequest(request) });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Payments made, to read and to download for Excel ───────────
+// Filters, all optional: from / to (days, YYYY-MM-DD, Indian time, both included), kind (scholarship or loan) and method
+// (Bank transfer or Cheque). The list comes 10 or 25 at a time, newest first, with the totals of everything that matches.
+// The download holds everything that matches, and each download is recorded in the activity log (it holds names and
+// bank references).
+const PAYMENT_SIZES = [10, 25];
+const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
+const KIND_CATEGORY = { scholarship: 'Scholarship', loan: 'Education Loan' };
+
+async function paymentFilter(query) {
+  const filter = {};
+  const day = (v, end) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? new Date(`${v}T${end ? '23:59:59.999' : '00:00:00'}+05:30`) : null);
+  const from = day(query.from, false);
+  const to = day(query.to, true);
+  if (from || to) filter.PaidOn = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
+  if (PAYMENT_METHODS.includes(query.method)) filter.Method = query.method;
+  if (KIND_CATEGORY[query.kind]) {
+    const apps = await Application.find({ Category: KIND_CATEGORY[query.kind] }).select('AppID');
+    filter.AppID = { $in: apps.map((a) => a.AppID) };
+  }
+  return filter;
+}
+
+// Each payment with the application it paid
+async function describePayments(payments) {
+  const apps = await Application.find({ AppID: { $in: payments.map((p) => p.AppID) } }).select('AppID AppUID ApplicantName Category');
+  const byId = new Map(apps.map((a) => [a.AppID, a]));
+  return payments.map((p) => {
+    const app = byId.get(p.AppID);
+    return {
+      PaymentID: p.PaymentID, AppID: p.AppID, AppUID: app?.AppUID || '', ApplicantName: app?.ApplicantName || '',
+      Kind: app?.Category === 'Education Loan' ? 'Loan' : app ? 'Scholarship' : '', Amount: p.Amount, PaidOn: p.PaidOn,
+      Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo, RecordedByName: p.RecordedByName, RecordedAt: p.RecordedAt,
+    };
+  });
+}
+
+router.get('/payments', async (req, res) => {
+  try {
+    const filter = await paymentFilter(req.query);
+    const limit = PAYMENT_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
+    const [rows, all] = await Promise.all([
+      Payment.find(filter).sort({ PaidOn: -1, PaymentID: -1 }).skip((page - 1) * limit).limit(limit),
+      Payment.find(filter).select('AppID Amount'),
+    ]);
+    // Totals of everything that matches, by kind
+    const kinds = new Map((await Application.find({ AppID: { $in: [...new Set(all.map((p) => p.AppID))] } }).select('AppID Category')).map((a) => [a.AppID, a.Category]));
+    const totals = { amount: 0, count: all.length, scholarship: 0, loan: 0 };
+    for (const p of all) {
+      totals.amount += p.Amount || 0;
+      // A payment whose application no longer exists counts in the total only
+      if (kinds.get(p.AppID) === 'Education Loan') totals.loan += p.Amount || 0;
+      else if (kinds.get(p.AppID) === 'Scholarship') totals.scholarship += p.Amount || 0;
+    }
+    res.json({
+      success: true,
+      payments: await describePayments(rows),
+      totals,
+      page,
+      limit,
+      pages: Math.max(1, Math.ceil(all.length / limit)),
+    });
+  } catch(e) { serverError(res, e); }
+});
+
+// A spreadsheet cell that starts with = + - @ (or a tab or return) could run as a formula in Excel: such text is
+// shown as plain text by starting it with an apostrophe. Every value is quoted.
+const csvCell = (v) => {
+  let text = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+};
+const isoDay = (d) => (d ? new Date(new Date(d).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10) : '');
+
+router.get('/payments/export', async (req, res) => {
+  try {
+    const filter = await paymentFilter(req.query);
+    const payments = await describePayments(await Payment.find(filter).sort({ PaidOn: -1, PaymentID: -1 }));
+    const head = ['Payment no.', 'Paid on', 'Application', 'Student', 'Kind', 'Amount (Rs)', 'Method', 'Reference', 'Paid to', 'Recorded by', 'Recorded on'];
+    const lines = [head.map(csvCell).join(',')];
+    for (const p of payments) {
+      lines.push([
+        p.PaymentID, isoDay(p.PaidOn), p.AppUID, p.ApplicantName, p.Kind, p.Amount, p.Method, p.Reference, p.PaidTo, p.RecordedByName, isoDay(p.RecordedAt),
+      ].map((v, i) => (i === 5 || i === 0 ? String(v ?? '') : csvCell(v))).join(','));
+    }
+    // The file holds names and bank references: who downloaded what is recorded, without the data itself
+    await AuditLog.create({
+      ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'payments downloaded',
+      Detail: { rows: payments.length, from: req.query.from || '', to: req.query.to || '', kind: req.query.kind || '', method: req.query.method || '' },
+    });
+    res.set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="bharapar-setu-payments-${isoDay(new Date())}.csv"`,
+      'Cache-Control': 'no-store',
+    });
+    // The mark at the start tells Excel the file is UTF-8, so names and the rupee sign show correctly
+    res.send(`﻿${lines.join('\r\n')}\r\n`);
   } catch(e) { serverError(res, e); }
 });
 

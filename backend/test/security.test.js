@@ -3396,3 +3396,57 @@ test('an oversized request is refused as too large, and broken JSON as invalid, 
   assert.equal(broken.status, 400);
   assert.doesNotMatch(await broken.text(), /SyntaxError|node_modules|at \w+ \(/);
 });
+
+// ── Payments for the Administrator, and the download for Excel ──
+
+test('only an Administrator lists and downloads payments; the download is safe in Excel and is recorded', async () => {
+  const rows = [
+    { PaymentID: 2, AppID: 14, Amount: 40000, PaidOn: new Date('2026-11-20T06:00:00Z'), Method: 'Cheque', Reference: '=HYPERLINK("http://evil.example","Click")', PaidTo: 'Asha "A" Patel', RecordedByName: 'Tara Trustee', RecordedAt: new Date('2026-11-20T06:00:00Z') },
+    { PaymentID: 1, AppID: 15, Amount: 25000, PaidOn: new Date('2026-11-10T06:00:00Z'), Method: 'Bank transfer', Reference: 'UTR123', PaidTo: 'Ravi B', RecordedByName: 'Tara Trustee', RecordedAt: new Date('2026-11-10T06:00:00Z') },
+  ];
+  const apps = [{ AppID: 14, AppUID: 'APP-26-0014', ApplicantName: 'Child A', Category: 'Scholarship' }, { AppID: 15, AppUID: 'APP-26-0015', ApplicantName: 'Child B', Category: 'Education Loan' }];
+  const seen = [];
+  mock.method(Payment, 'find', (q) => {
+    seen.push(q);
+    const list = q.AppID?.$in ? rows.filter((r) => q.AppID.$in.includes(r.AppID)) : rows;
+    return { select: async () => list, sort: () => ({ skip: () => ({ limit: async () => list }), then: (ok, fail) => Promise.resolve(list).then(ok, fail) }) };
+  });
+  mock.method(Application, 'find', (q) => ({ select: async () => (q.Category ? apps.filter((a) => a.Category === q.Category) : apps.filter((a) => q.AppID.$in.includes(a.AppID))) }));
+
+  for (const user of [1, 3, 4, 5]) {
+    assert.equal((await call('GET', '/api/admin/payments', { headers: asUser(user) })).status, 403);
+    assert.equal((await call('GET', '/api/admin/payments/export', { headers: asUser(user) })).status, 403);
+  }
+
+  const list = (await call('GET', '/api/admin/payments', { headers: asUser(6) })).json;
+  assert.deepEqual(list.totals, { amount: 65000, count: 2, scholarship: 40000, loan: 25000 });
+  assert.equal(list.payments[0].Kind, 'Scholarship');
+  assert.equal(list.payments[1].Kind, 'Loan');
+
+  // Filters: loans only, a method, and days in Indian time
+  await call('GET', '/api/admin/payments?kind=loan&method=Cheque&from=2026-11-01&to=2026-11-30', { headers: asUser(6) });
+  const f = seen.at(-1);
+  assert.deepEqual(f.AppID.$in, [15]);
+  assert.equal(f.Method, 'Cheque');
+  assert.equal(f.PaidOn.$gte.toISOString(), '2026-10-31T18:30:00.000Z');
+  await call('GET', '/api/admin/payments?method=Cash&kind=anything', { headers: asUser(6) });
+  assert.equal(seen.at(-1).Method, undefined);
+  assert.equal(seen.at(-1).AppID, undefined);
+
+  const before = auditStore.length;
+  const res = await fetch(base + '/api/admin/payments/export', { headers: asUser(6) });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/csv/);
+  assert.match(res.headers.get('content-disposition'), /attachment; filename="bharapar-setu-payments-\d{4}-\d{2}-\d{2}\.csv"/);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]); // the UTF-8 mark, so Excel reads names and the rupee sign correctly
+  const csv = bytes.subarray(3).toString('utf8');
+  assert.match(csv, /"Payment no.","Paid on","Application"/);
+  assert.match(csv, /"'=HYPERLINK/); // a formula is kept as plain text, never run
+  assert.match(csv, /"Asha ""A"" Patel"/); // quotes inside a value are doubled
+  assert.match(csv, /,40000,/); // amounts stay numbers, so Excel can add them up
+  const entry = auditStore.slice(before).find((e) => e.Action === 'payments downloaded');
+  assert.equal(entry.ByMemberID, 6);
+  assert.equal(entry.Detail.rows, 2);
+  assert.ok(!JSON.stringify(entry).includes('UTR123')); // the record says what was downloaded, not the data
+});

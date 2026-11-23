@@ -3,9 +3,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
-import { ChevronRight, ChevronLeft, PencilLine, Trash2, MessageSquareWarning } from 'lucide-react';
+import { ChevronRight, ChevronLeft, PencilLine, Trash2, MessageSquareWarning, Download } from 'lucide-react';
+import { Pager } from './ActivityLogPage';
 import {
-  fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings, fetchOverview,
+  fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings, fetchOverview, fetchAdminPayments, downloadPayments,
   fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember,
 } from '../services/staffService';
 import { Badge } from '../components/common/Badge';
@@ -985,11 +986,159 @@ function PrivacyRequests({ onDecided }) {
   );
 }
 
+// ── Payments made, with totals, and the download for Excel ────
+const PAY_SIZES = [10, 25];
+const EMPTY_PAY_FILTERS = { from: '', to: '', kind: '', method: '' };
+
+function PaymentsSection() {
+  const [filters, setFilters] = useState(EMPTY_PAY_FILTERS);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloaded, setDownloaded] = useState(null);
+
+  useEffect(() => {
+    let ignore = false;
+    setLoading(true);
+    fetchAdminPayments({ ...filters, page, limit })
+      .then((res) => { if (!ignore) { setData(res); setError(null); } })
+      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the payments.'); })
+      .finally(() => { if (!ignore) setLoading(false); });
+    return () => { ignore = true; };
+  }, [filters, page, limit]);
+
+  const set = (key) => (e) => { setFilters((f) => ({ ...f, [key]: e.target.value })); setPage(1); setDownloaded(null); };
+  const filtered = Object.values(filters).some(Boolean);
+  const totals = data?.totals || { amount: 0, count: 0, scholarship: 0, loan: 0 };
+  const rows = data?.payments || [];
+  const first = totals.count === 0 ? 0 : (page - 1) * limit + 1;
+  const last = Math.min(totals.count, (page - 1) * limit + rows.length);
+
+  const download = async () => {
+    setDownloading(true);
+    setError(null);
+    try {
+      await downloadPayments(filters);
+      setDownloaded(`Downloaded ${totals.count} ${totals.count === 1 ? 'payment' : 'payments'}. Open the file with Excel or Google Sheets.`);
+    } catch (err) {
+      setError(err.message || 'We could not download the payments.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const stat = (label, value) => (
+    <div className="bg-slate-900 outline outline-1 outline-slate-800 px-4 py-3 min-w-0">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-0.5 text-lg font-semibold text-white tabular-nums">{value}</p>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Filters, and the download of everything they show */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="pay-from" className="block text-xs text-slate-500 mb-1">From</label>
+            <input id="pay-from" type="date" value={filters.from} max={filters.to || undefined} onChange={set('from')} className={`${fieldCls} !h-9 w-full sm:w-40`} />
+          </div>
+          <div>
+            <label htmlFor="pay-to" className="block text-xs text-slate-500 mb-1">To</label>
+            <input id="pay-to" type="date" value={filters.to} min={filters.from || undefined} onChange={set('to')} className={`${fieldCls} !h-9 w-full sm:w-40`} />
+          </div>
+          <div>
+            <label htmlFor="pay-kind" className="block text-xs text-slate-500 mb-1">Kind</label>
+            <SelectBox id="pay-kind" value={filters.kind} onChange={set('kind')} className={`${fieldCls} !h-9 w-full sm:w-36 cursor-pointer`}>
+              <option value="">All</option>
+              <option value="scholarship">Scholarships</option>
+              <option value="loan">Loans</option>
+            </SelectBox>
+          </div>
+          <div>
+            <label htmlFor="pay-method" className="block text-xs text-slate-500 mb-1">Paid by</label>
+            <SelectBox id="pay-method" value={filters.method} onChange={set('method')} className={`${fieldCls} !h-9 w-full sm:w-40 cursor-pointer`}>
+              <option value="">Any way</option>
+              <option value="Bank transfer">Bank transfer</option>
+              <option value="Cheque">Cheque</option>
+            </SelectBox>
+          </div>
+          {filtered && <Button size="sm" variant="ghost" onClick={() => { setFilters(EMPTY_PAY_FILTERS); setPage(1); }}>Clear</Button>}
+        </div>
+        <Button size="sm" variant="secondary" icon={Download} onClick={download} isLoading={downloading} disabled={!totals.count}>
+          Download for Excel
+        </Button>
+      </div>
+
+      {error && <Alert type="error">{error}</Alert>}
+      {downloaded && <Alert type="success" onDismiss={() => setDownloaded(null)}>{downloaded}</Alert>}
+
+      {/* Totals of everything that matches */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-px rounded-lg border border-slate-800 bg-slate-900 overflow-hidden">
+        {stat('Total paid', formatAmount(totals.amount) || '₹0')}
+        {stat('Payments', totals.count.toLocaleString('en-IN'))}
+        {stat('Scholarships', formatAmount(totals.scholarship) || '₹0')}
+        {stat('Loans', formatAmount(totals.loan) || '₹0')}
+      </div>
+
+      <section className="rounded-xl glass-panel overflow-hidden" aria-label="Payments" aria-busy={loading}>
+        <div className="hidden md:grid grid-cols-[7rem_minmax(0,1fr)_6rem_7rem_minmax(0,1fr)] gap-4 px-4 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500">
+          <span>Paid on</span><span>Student</span><span>Kind</span><span className="text-right">Amount</span><span>How, and to whom</span>
+        </div>
+        {!data && loading && <div className="py-12 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+        {data && rows.length === 0 && (
+          <p className="px-4 py-10 text-center text-sm text-slate-400">{filtered ? 'No payment matches these filters.' : 'No payment has been recorded yet.'}</p>
+        )}
+        {rows.length > 0 && (
+          <ul className={`divide-y divide-slate-800/70 transition-opacity duration-150 ${loading ? 'opacity-60' : ''}`}>
+            {rows.map((p) => (
+              <li key={p.PaymentID} className="px-4 py-3 md:grid md:grid-cols-[7rem_minmax(0,1fr)_6rem_7rem_minmax(0,1fr)] md:gap-4 md:items-center flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="text-sm text-slate-300 tabular-nums">{formatDate(p.PaidOn)}</span>
+                <span className="min-w-0 basis-full md:basis-auto">
+                  <span className="block truncate text-sm text-slate-100">{p.ApplicantName || 'Application removed'}</span>
+                  {p.AppUID && <span className="block font-mono text-xs text-slate-500">{p.AppUID}</span>}
+                </span>
+                {p.Kind ? <span><Badge size="sm" variant={p.Kind === 'Loan' ? 'brand' : 'default'}>{p.Kind}</Badge></span> : <span className="hidden md:block" />}
+                <span className="md:text-right text-sm font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
+                <span className="min-w-0 basis-full md:basis-auto text-xs text-slate-400">
+                  <span className="text-slate-300">{p.Method}</span> · <span className="font-mono">{p.Reference}</span>
+                  <span className="block truncate">to {p.PaidTo}{p.RecordedByName && <> · recorded by {p.RecordedByName}</>}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {data && totals.count > 0 && (
+          <div className="px-4 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
+              <span className="tabular-nums">
+                Showing <span className="text-slate-300">{first}–{last}</span> of <span className="text-slate-300">{totals.count}</span>
+              </span>
+              <label className="inline-flex items-center gap-2 whitespace-nowrap">
+                <span>Per page</span>
+                <SelectBox value={String(limit)} onChange={(e) => { setLimit(Number(e.target.value)); setPage(1); }} className={`${fieldCls} !h-8 !w-20 text-xs cursor-pointer`} aria-label="Payments per page">
+                  {PAY_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+                </SelectBox>
+              </label>
+            </div>
+            <Pager page={page} pages={data.pages || 1} onGo={setPage} />
+          </div>
+        )}
+      </section>
+      <p className="text-xs text-slate-500">The download holds every payment that matches the filters, with names and bank references. Each download is recorded in the activity log.</p>
+    </div>
+  );
+}
+
 // One job at a time, each with its own address (/admin/people, /admin/requests …)
 const SECTIONS = [
   { id: 'people', label: 'People and roles', about: 'Who works on applications, and the title families see.' },
   { id: 'requests', label: 'Data requests', about: 'Families asking to correct or delete their data, or complaining. Each answer is recorded.' },
   { id: 'money', label: 'Money', about: 'The approval limit, and the budget for the year.' },
+  { id: 'payments', label: 'Payments', about: 'Every payment made, with totals. Download them for Excel.' },
   { id: 'work', label: 'How work moves', about: 'How long each stage may take, and how applications are shared out.' },
   { id: 'privacy', label: 'Privacy', about: 'Who answers families’ privacy questions, and which roles may open documents.' },
 ];
@@ -1027,6 +1176,7 @@ export function AdminPage() {
       </>
     ),
     privacy: <PrivacySettings onSaved={setMessage} />,
+    payments: <PaymentsSection />,
   }[current.id];
 
   const navItem = 'flex items-center justify-between gap-2 whitespace-nowrap px-3 py-2 rounded-lg text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
@@ -1062,7 +1212,7 @@ export function AdminPage() {
           </ul>
         </nav>
 
-        <div className={`flex-1 min-w-0 flex flex-col gap-6 ${['requests', 'people'].includes(current.id) ? '' : 'max-w-3xl'}`}>
+        <div className={`flex-1 min-w-0 flex flex-col gap-6 ${['requests', 'people', 'payments'].includes(current.id) ? '' : 'max-w-3xl'}`}>
           <div>
             <h2 className="text-lg font-semibold text-white">{current.label}</h2>
             <p className="mt-0.5 text-sm text-slate-400">{current.about}</p>
