@@ -1,11 +1,11 @@
 // src/pages/AdminPage.jsx — Administrator: roles, limits, families' data requests and privacy settings (the activity log has its own page)
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
 import { ChevronRight, ChevronLeft, PencilLine, Trash2, MessageSquareWarning } from 'lucide-react';
 import {
-  fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings,
+  fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings, fetchOverview,
   fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember,
 } from '../services/staffService';
 import { Badge } from '../components/common/Badge';
@@ -253,8 +253,8 @@ function PeopleSection({ meId, onChanged }) {
 
 // How work is shared out (spec R72): days before a quiet application goes back to the shared list, and how many one person holds
 const WORK_FIELDS = [
-  { key: 'holdQuietDays', label: 'Quiet days before it goes back', unit: 'days', max: 30 },
-  { key: 'holdMax', label: 'Most one person can hold', unit: 'applications', max: 50 },
+  { key: 'holdQuietDays', label: 'Quiet days before it goes back', unit: 'days', max: 30, about: 'If the person holding it does nothing for this long, it goes back to the shared list. They get an email the day before.' },
+  { key: 'holdMax', label: 'Most one person can hold', unit: 'apps', max: 50, about: 'How many applications one person can be working on at once.' },
 ];
 
 function WorkSettings({ onSaved }) {
@@ -296,33 +296,24 @@ function WorkSettings({ onSaved }) {
   };
 
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Sharing out the work</h3>
-      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-        One person works on an application at a time. If nobody works on it for the quiet days, it goes back to the shared list,
-        and the person holding it gets an email the day before. These are starting values until the Mandal decides.
-      </p>
-      <div className="mt-4 flex flex-wrap items-end gap-3">
+    <section className="rounded-xl glass-panel" aria-labelledby="work-title">
+      <CardHeader id="work-title" title="Sharing out the work" about="One person works on an application at a time." />
+      <div className="divide-y divide-slate-800 border-t border-slate-800">
         {WORK_FIELDS.map((f) => (
-          <div key={f.key}>
-            <label htmlFor={f.key} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
-            <div className="flex items-center gap-2">
-              <input
-                id={f.key}
-                type="text"
-                inputMode="numeric"
-                value={values[f.key]}
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 2) }))}
-                aria-describedby={`${f.key}-unit`}
-                className={`${fieldCls} w-20 tabular-nums`}
-              />
-              <span id={`${f.key}-unit`} className="text-sm text-slate-400">{f.unit} (1 to {f.max})</span>
-            </div>
-          </div>
+          <SettingRow key={f.key} label={f.label} about={f.about} htmlFor={f.key}>
+            <UnitInput id={f.key} value={values[f.key]} unit={f.unit} digits={2} onChange={(v) => { setValues((x) => ({ ...x, [f.key]: v })); setError(null); }} />
+            <p className="mt-1 text-xs text-slate-500">1 to {f.max}</p>
+          </SettingRow>
         ))}
-        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed}>Save</Button>
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+      <CardFooter
+        note="Starting values, until the Mandal decides."
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { setValues(saved); setError(null); }}
+      />
     </section>
   );
 }
@@ -331,10 +322,10 @@ function WorkSettings({ onSaved }) {
 // An application waiting longer than this at a stage is marked "Overdue" in the queue. Empty means not set: the Mandal
 // has not decided the days, so nothing is flagged.
 const STAGE_FIELDS = [
-  { key: '1', label: 'Document check' },
-  { key: '2', label: 'Committee review' },
-  { key: '3', label: 'Financial approval' },
-  { key: '4', label: 'Disbursement' },
+  { key: '1', label: 'Document check', about: 'The Verifier checks the documents.' },
+  { key: '2', label: 'Committee review', about: 'The committee reviews it and sets the amount.' },
+  { key: '3', label: 'Financial approval', about: 'The Trustee / Treasurer gives final approval.' },
+  { key: '4', label: 'Disbursement', about: 'The Trustee / Treasurer pays.' },
 ];
 const daysOf = (all) => Object.fromEntries(STAGE_FIELDS.map((f) => [f.key, all?.[f.key] ? String(all[f.key]) : '']));
 
@@ -374,35 +365,30 @@ function StageDaysSettings({ onSaved }) {
     }
   };
 
+  const setCount = STAGE_FIELDS.filter((f) => saved[f.key]).length;
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Days for each stage</h3>
-      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-        An application waiting longer than this at a stage is marked “Overdue” in the queue, and counted on the Overview.
-        Counting starts when it reaches the stage. Leave a stage empty until the Mandal decides it.
-      </p>
-      <div className="mt-4 grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
+    <section className="rounded-xl glass-panel" aria-labelledby="stage-title">
+      <CardHeader
+        id="stage-title"
+        title="Days for each stage"
+        about="An application waiting longer than this at a stage is marked “Overdue” in the queue and counted on the Overview. Counting starts when it reaches the stage."
+      />
+      <div className="divide-y divide-slate-800 border-t border-slate-800">
         {STAGE_FIELDS.map((f) => (
-          <div key={f.key}>
-            <label htmlFor={`stage-${f.key}`} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
-            <div className="flex items-center gap-2">
-              <input
-                id={`stage-${f.key}`}
-                type="text"
-                inputMode="numeric"
-                value={values[f.key]}
-                placeholder="Not set"
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
-                aria-describedby={`stage-${f.key}-unit`}
-                className={`${fieldCls} w-24 tabular-nums`}
-              />
-              <span id={`stage-${f.key}-unit`} className="text-sm text-slate-400">days</span>
-            </div>
-          </div>
+          <SettingRow key={f.key} label={f.label} about={f.about} htmlFor={`stage-${f.key}`}>
+            <UnitInput id={`stage-${f.key}`} value={values[f.key]} unit="days" digits={3} placeholder="Not set" onChange={(v) => { setValues((x) => ({ ...x, [f.key]: v })); setError(null); }} />
+          </SettingRow>
         ))}
-        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed} className="col-span-2 sm:col-span-1">Save days</Button>
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+      <CardFooter
+        note={setCount === 0 ? 'None set yet, so nothing is marked overdue. Leave a stage empty until the Mandal decides it.' : 'Leave a stage empty until the Mandal decides it.'}
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { setValues(saved); setError(null); }}
+        label="Save days"
+      />
     </section>
   );
 }
@@ -411,16 +397,117 @@ function StageDaysSettings({ onSaved }) {
 // One amount for scholarships and one for loans, for this academic year or the next. Empty means not set: there is no
 // default, because the Mandal has not decided the amounts.
 const BUDGET_FIELDS = [
-  { key: 'scholarship', label: 'Scholarships' },
-  { key: 'loan', label: 'Loans' },
+  { key: 'scholarship', label: 'Scholarships', about: 'Money given to students, nothing to pay back.' },
+  { key: 'loan', label: 'Loans', about: 'Interest-free education loans, paid back over time.' },
 ];
 const amountText = (v) => (v === undefined || v === null ? '' : String(v));
+
+// One setting in a card: its name and a line about it on the left, the control on the right (below on a phone)
+function SettingRow({ label, about, htmlFor, children, below }) {
+  return (
+    <div className="px-5 py-4 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_14rem] gap-x-6 gap-y-3 sm:items-center">
+      <div className="min-w-0">
+        <label htmlFor={htmlFor} className="block text-sm font-medium text-white">{label}</label>
+        {about && <p className="mt-0.5 text-sm text-slate-400">{about}</p>}
+      </div>
+      <div>{children}</div>
+      {below && <div className="sm:col-span-2">{below}</div>}
+    </div>
+  );
+}
+
+// A card's heading and one line about it
+function CardHeader({ id, title, about }) {
+  return (
+    <div className="px-5 pt-5 pb-4">
+      <h3 id={id} className="text-base font-semibold text-white">{title}</h3>
+      {about && <p className="mt-0.5 text-sm text-slate-400 max-w-xl">{about}</p>}
+    </div>
+  );
+}
+
+// A whole-number box with its unit inside, on the right (days, apps)
+function UnitInput({ id, value, onChange, unit, digits = 3, placeholder }) {
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        value={value}
+        placeholder={placeholder}
+        aria-describedby={`${id}-unit`}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, digits))}
+        className={`${fieldCls} !h-9 w-full pr-14 tabular-nums`}
+      />
+      <span id={`${id}-unit`} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">{unit}</span>
+    </div>
+  );
+}
+
+// A rupee amount box, digits only
+function AmountInput({ id, value, onChange, max = 10 }) {
+  return (
+    <div className="relative">
+      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        value={value}
+        placeholder="Not set"
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, max))}
+        className={`${fieldCls} !h-9 w-full pl-7 tabular-nums`}
+      />
+    </div>
+  );
+}
+
+// The card's last line: what the setting does now, and Save (only when something changed)
+function CardFooter({ note, error, changed, busy, onSave, onReset, label = 'Save' }) {
+  return (
+    <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/30 rounded-b-xl flex flex-wrap items-center justify-between gap-3">
+      <p className={`text-sm ${error ? 'text-danger-400' : 'text-slate-500'}`} role={error ? 'alert' : undefined}>{error || note}</p>
+      <div className="flex items-center gap-2">
+        {changed && <Button size="sm" variant="ghost" onClick={onReset} disabled={busy}>Cancel</Button>}
+        <Button size="sm" variant="primary" onClick={onSave} isLoading={busy} disabled={!changed}>{label}</Button>
+      </div>
+    </div>
+  );
+}
+
+// How much of one budget is used: paid (solid), approved but not paid (lighter), and what is left
+function BudgetUse({ budget, use }) {
+  if (!budget) return null;
+  const paid = use?.paid || 0;
+  const committed = use?.committed || 0;
+  const used = paid + committed;
+  const left = budget - used;
+  const pct = (n) => `${Math.min(100, (n / budget) * 100)}%`;
+  return (
+    <div>
+      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden flex" role="img" aria-label={`${formatAmount(used) || '₹0'} used of ${formatAmount(budget)}`}>
+        <div className="h-full bg-brand-600" style={{ width: pct(paid) }} />
+        <div className="h-full bg-brand-600/40" style={{ width: pct(committed) }} />
+      </div>
+      <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
+        <span className="text-slate-300">{formatAmount(paid) || '₹0'}</span> paid
+        <span aria-hidden="true"> · </span><span className="text-slate-300">{formatAmount(committed) || '₹0'}</span> approved, not yet paid
+        <span aria-hidden="true"> · </span>
+        {left >= 0
+          ? <><span className="text-slate-300">{formatAmount(left) || '₹0'}</span> left</>
+          : <span className="text-warning-300">{formatAmount(-left)} over the budget</span>}
+      </p>
+    </div>
+  );
+}
 
 function BudgetSettings({ onSaved }) {
   const [years, setYears] = useState(null);
   const [amounts, setAmounts] = useState({});
   const [year, setYear] = useState('');
   const [values, setValues] = useState({ scholarship: '', loan: '' });
+  const [use, setUse] = useState(null); // what is used of this year's budget, from the overview
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -437,11 +524,13 @@ function BudgetSettings({ onSaved }) {
         show(s.budget.amounts, s.budget.years[0]);
       })
       .catch(() => {});
+    fetchOverview().then((o) => { if (!ignore) setUse(o.budget || null); }).catch(() => {});
     return () => { ignore = true; };
   }, []);
 
   if (!years) return null;
   const changed = BUDGET_FIELDS.some((f) => values[f.key] !== amountText(amounts[year]?.[f.key]));
+  const usedThisYear = use && use.year === year ? use : null;
 
   const save = async () => {
     setBusy(true);
@@ -465,45 +554,106 @@ function BudgetSettings({ onSaved }) {
   };
 
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Yearly budget</h3>
-      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-        How much the Mandal can give this academic year (June to May). The Trustee / Treasurer and you see what is left on the
-        Overview. Whoever gives the final approval is warned when an amount goes over what is left, but can still approve it.
-        Leave an amount empty until the Mandal decides it.
-      </p>
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div>
-          <label htmlFor="budget-year" className="block text-sm font-medium text-slate-200 mb-1.5">Academic year</label>
-          <select
-            id="budget-year"
-            value={year}
-            onChange={(e) => { setYear(e.target.value); show(amounts, e.target.value); setError(null); }}
-            className={`${fieldCls} w-32`}
-          >
-            {years.map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
+    <section className="rounded-xl glass-panel" aria-labelledby="budget-title">
+      <div className="px-5 pt-5 pb-1 flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 id="budget-title" className="text-base font-semibold text-white">Yearly budget</h3>
+          <p className="mt-0.5 text-sm text-slate-400 max-w-xl">How much the Mandal can give in an academic year (June to May). Leave an amount empty until the Mandal decides it.</p>
         </div>
-        {BUDGET_FIELDS.map((f) => (
-          <div key={f.key}>
-            <label htmlFor={`budget-${f.key}`} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
-              <input
-                id={`budget-${f.key}`}
-                type="text"
-                inputMode="numeric"
-                value={values[f.key]}
-                placeholder="Not set"
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
-                className={`${fieldCls} w-44 pl-7 tabular-nums`}
-              />
-            </div>
-          </div>
-        ))}
-        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed}>Save budget</Button>
+        {/* One year at a time: this one, and the next so it can be ready before June */}
+        <div role="tablist" aria-label="Academic year" className="inline-flex flex-shrink-0 gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+          {years.map((y) => (
+            <button
+              key={y}
+              type="button"
+              role="tab"
+              aria-selected={year === y}
+              onClick={() => { setYear(y); show(amounts, y); setError(null); }}
+              className={`min-h-8 px-3 rounded-md text-sm tabular-nums whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${year === y ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}
+            >
+              {y}
+            </button>
+          ))}
+        </div>
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+      <div className="divide-y divide-slate-800">
+        {BUDGET_FIELDS.map((f) => (
+          <SettingRow
+            key={f.key}
+            label={f.label}
+            about={f.about}
+            htmlFor={`budget-${f.key}`}
+            below={<BudgetUse budget={Number(amounts[year]?.[f.key]) || 0} use={usedThisYear?.[f.key]} />}
+          >
+            <AmountInput id={`budget-${f.key}`} value={values[f.key]} onChange={(v) => { setValues((x) => ({ ...x, [f.key]: v })); setError(null); }} />
+          </SettingRow>
+        ))}
+      </div>
+      <CardFooter
+        note="Going over what is left only warns whoever gives final approval; it does not stop them."
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { show(amounts, year); setError(null); }}
+        label="Save budget"
+      />
+    </section>
+  );
+}
+
+// The amount the committee can approve on its own (spec §8). Empty means every amount also goes to the Trustee / Treasurer.
+function ApprovalLimit({ onSaved }) {
+  const [saved, setSaved] = useState(undefined);
+  const [limit, setLimit] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    fetchSettings()
+      .then((s) => { setSaved(s.approvalThreshold); setLimit(s.approvalThreshold === null ? '' : String(s.approvalThreshold)); })
+      .catch(() => setSaved(null));
+  }, []);
+
+  if (saved === undefined) return null;
+  const changed = String(saved ?? '') !== limit;
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveSettings({ approvalThreshold: limit === '' ? null : Number(limit) });
+      setSaved(res.settings.approvalThreshold);
+      onSaved(res.settings.approvalThreshold === null
+        ? 'The approval limit is cleared. Every amount now goes to the Trustee / Treasurer.'
+        : `The approval limit is now ${formatAmount(res.settings.approvalThreshold)}.`);
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl glass-panel" aria-label="Approval limit">
+      <SettingRow
+        label="Approval limit"
+        about="The committee approves amounts up to this on its own. Above it, the Trustee / Treasurer also has to approve."
+        htmlFor="limit"
+      >
+        <AmountInput id="limit" value={limit} max={9} onChange={(v) => { setLimit(v); setError(null); }} />
+      </SettingRow>
+      <CardFooter
+        note={saved === null
+          ? 'Not set: every amount goes to the Trustee / Treasurer, until the Mandal decides.'
+          : `Now ${formatAmount(saved)}. Clear it to send every amount to the Trustee / Treasurer.`}
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { setLimit(saved === null ? '' : String(saved)); setError(null); }}
+        label="Save limit"
+      />
     </section>
   );
 }
@@ -847,38 +997,15 @@ const SECTIONS = [
 export function AdminPage() {
   const { user } = useAuth();
   const { section } = useParams();
-  const [message, setMessage] = useState(null);
-  const [limit, setLimit] = useState('');
-  const [savedLimit, setSavedLimit] = useState(null);
-  const [limitBusy, setLimitBusy] = useState(false);
-  const [limitError, setLimitError] = useState(null);
-
+  const menuRef = useRef(null);
+  // On a phone the open section may be off to the side of the menu row: bring it into view (only the row moves)
   useEffect(() => {
-    fetchSettings()
-      .then((s) => {
-        setSavedLimit(s.approvalThreshold);
-        setLimit(s.approvalThreshold === null ? '' : String(s.approvalThreshold));
-      })
-      .catch(() => {});
-  }, []);
-
-  const saveLimit = async () => {
-    setLimitBusy(true);
-    setLimitError(null);
-    try {
-      const res = await saveSettings({ approvalThreshold: limit === '' ? null : Number(limit) });
-      setSavedLimit(res.settings.approvalThreshold);
-      setMessage(
-        res.settings.approvalThreshold === null
-          ? 'The approval limit is cleared. Every amount now goes to the Trustee / Treasurer.'
-          : `The approval limit is now ${formatAmount(res.settings.approvalThreshold)}.`
-      );
-    } catch (err) {
-      setLimitError(err.message || 'We could not save this.');
-    } finally {
-      setLimitBusy(false);
-    }
-  };
+    const row = menuRef.current;
+    const open = row?.querySelector('[aria-current="page"]');
+    if (!row || !open || row.scrollWidth <= row.clientWidth) return;
+    row.scrollLeft = Math.max(0, open.offsetLeft - row.offsetLeft - 16);
+  }, [section]);
+  const [message, setMessage] = useState(null);
 
   // Plain /admin opens the first section, so the menu shows where you are
   const current = SECTIONS.find((x) => x.id === section);
@@ -889,34 +1016,7 @@ export function AdminPage() {
     requests: <PrivacyRequests onDecided={setMessage} />,
     money: (
       <>
-        <section className="rounded-xl glass-panel p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">Approval limit</h3>
-          <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-            The committee can approve amounts up to this limit on its own. Above it, the Trustee / Treasurer also has to approve.
-            Until the Mandal decides, leave it empty: every amount then goes to the Trustee / Treasurer.
-          </p>
-          <div className="mt-4 flex flex-wrap items-end gap-3">
-            <div>
-              <label htmlFor="limit" className="block text-sm font-medium text-slate-200 mb-1.5">Limit</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
-                <input
-                  id="limit"
-                  type="text"
-                  inputMode="numeric"
-                  value={limit}
-                  placeholder="Not set"
-                  onChange={(e) => setLimit(e.target.value.replace(/\D/g, '').slice(0, 9))}
-                  className={`${fieldCls} w-48 pl-7 tabular-nums`}
-                />
-              </div>
-            </div>
-            <Button variant="primary" onClick={saveLimit} isLoading={limitBusy} disabled={String(savedLimit ?? '') === limit}>
-              Save limit
-            </Button>
-          </div>
-          {limitError && <p role="alert" className="mt-2 text-sm text-danger-400">{limitError}</p>}
-        </section>
+        <ApprovalLimit onSaved={setMessage} />
         <BudgetSettings onSaved={setMessage} />
       </>
     ),
@@ -942,7 +1042,7 @@ export function AdminPage() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col md:flex-row gap-6 md:gap-10">
         {/* The sections: a list on the left from md up, a row to swipe on a phone */}
         <nav aria-label="Admin sections" className="md:w-52 flex-shrink-0">
-          <ul className="flex md:flex-col gap-1 overflow-x-auto scrollbar-none -mx-1 px-1 pr-8 md:pr-1 fade-right md:[mask-image:none] md:[-webkit-mask-image:none]">
+          <ul ref={menuRef} className="flex md:flex-col gap-1 overflow-x-auto scrollbar-none -mx-1 px-1 pr-8 md:pr-1 fade-right md:[mask-image:none] md:[-webkit-mask-image:none]">
             {SECTIONS.map((x) => (
               <li key={x.id} className="flex-shrink-0">
                 <NavLink
