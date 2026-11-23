@@ -109,6 +109,7 @@ These are not in the original checklist. Each needs a lawyer's or accountant's c
 
 ## Change log
 
+- **23 Nov 2026:** the server's log no longer shows email addresses, names or email text when no email server is set; an unused address that let any staff member read any application's step history (including their own family's) was removed (Rule 6(1)(b); spec P18).
 - **23 Nov 2026:** privacy notice page (open without signing in), and consent when sending the family to the office and on each application, recorded with who, when and the notice version (Act 4 to 6 and 13, Rule 3; spec P22).
 - **22 Nov 2026:** the family's stated number of people must match the people listed before registering, with a reminder on the Family Hub (R55a; helps Act 8(3)).
 - **23 Nov 2026:** data rights (download, requests and replies, sign out on all devices) moved to their own "Your data" page, linked from the top bar on every screen and open before the household is accepted, so they are easy to find (Act 11 to 14).
