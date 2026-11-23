@@ -193,6 +193,86 @@ function WorkSettings({ onSaved }) {
   );
 }
 
+// ── Days for each stage (spec R30) ─────────────────────────────
+// An application waiting longer than this at a stage is marked "Overdue" in the queue. Empty means not set: the Mandal
+// has not decided the days, so nothing is flagged.
+const STAGE_FIELDS = [
+  { key: '1', label: 'Document check' },
+  { key: '2', label: 'Committee review' },
+  { key: '3', label: 'Financial approval' },
+  { key: '4', label: 'Disbursement' },
+];
+const daysOf = (all) => Object.fromEntries(STAGE_FIELDS.map((f) => [f.key, all?.[f.key] ? String(all[f.key]) : '']));
+
+function StageDaysSettings({ onSaved }) {
+  const [values, setValues] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let ignore = false;
+    fetchSettings()
+      .then((s) => { if (!ignore) { setValues(daysOf(s.stageDays)); setSaved(daysOf(s.stageDays)); } })
+      .catch(() => {});
+    return () => { ignore = true; };
+  }, []);
+
+  if (!values) return null;
+  const changed = STAGE_FIELDS.some((f) => values[f.key] !== saved[f.key]);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveSettings({ stageDays: values });
+      const now = daysOf(res.settings.stageDays);
+      setValues(now);
+      setSaved(now);
+      const set = STAGE_FIELDS.filter((f) => now[f.key]);
+      onSaved(set.length > 0
+        ? `Saved. ${set.map((f) => `${f.label}: ${now[f.key]} days`).join(', ')}.`
+        : 'Saved. No stage has a number of days, so nothing is marked overdue.');
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl glass-panel p-5 sm:p-6">
+      <h3 className="text-base font-semibold text-white">Days for each stage</h3>
+      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+        An application waiting longer than this at a stage is marked “Overdue” in the queue, and counted on the Overview.
+        Counting starts when it reaches the stage. Leave a stage empty until the Mandal decides it.
+      </p>
+      <div className="mt-4 grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
+        {STAGE_FIELDS.map((f) => (
+          <div key={f.key}>
+            <label htmlFor={`stage-${f.key}`} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
+            <div className="flex items-center gap-2">
+              <input
+                id={`stage-${f.key}`}
+                type="text"
+                inputMode="numeric"
+                value={values[f.key]}
+                placeholder="Not set"
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
+                aria-describedby={`stage-${f.key}-unit`}
+                className={`${fieldCls} w-24 tabular-nums`}
+              />
+              <span id={`stage-${f.key}-unit`} className="text-sm text-slate-400">days</span>
+            </div>
+          </div>
+        ))}
+        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed} className="col-span-2 sm:col-span-1">Save days</Button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+    </section>
+  );
+}
+
 // ── The yearly budget (spec R32) ───────────────────────────────
 // One amount for scholarships and one for loans, for this academic year or the next. Empty means not set: there is no
 // default, because the Mandal has not decided the amounts.
@@ -648,6 +728,8 @@ export function AdminPage() {
         </section>
 
         <BudgetSettings onSaved={setMessage} />
+
+        <StageDaysSettings onSaved={setMessage} />
 
         <WorkSettings onSaved={setMessage} />
 

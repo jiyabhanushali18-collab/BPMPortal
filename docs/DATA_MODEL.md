@@ -13,8 +13,8 @@
 - **Payment:** one row per payment the Trustee / Treasurer records.
 - **StaffNote, NoteRead, TeamMessage:** the staff discussion on each application, who has read it, and the Team chat. A Team chat message can answer another (`ReplyTo`, a MessageID).
 - **PrivacyRequest:** a family's request about its data (spec P11): `Kind` (correction, erasure, complaint), the text, an optional `AppID`, and the decision (`Status` Open, Done or Not done, `Reply`, who and when). Never edited or removed.
-- **Setting:** values the Administrator changes: the yearly `budget` ({ "2026-27": { scholarship, loan } }, no default), approval limit, hold settings, `privacyContact` ({ name, contact }) and `documentRoles` (which staff roles may open documents).
-- **AuditLog:** who did what, and when. Only ever added to; kept for at least one year. Holds staff opening applications, documents and the new-families list, role and setting changes, decisions on privacy requests and erasures. Never the personal data itself.
+- **Setting:** values the Administrator changes: `stageDays` (days each stage may take before it is overdue, { "1": 7, ... }, no defaults), the yearly `budget` ({ "2026-27": { scholarship, loan } }, no default), approval limit, hold settings, `privacyContact` ({ name, contact }) and `documentRoles` (which staff roles may open documents).
+- **AuditLog:** who did what, and when. Only ever added to; kept for at least one year. Holds staff opening applications, documents and the new-families list, role and setting changes, decisions on privacy requests and erasures. Never the personal data itself. A change a family makes to its own household also has `FamilyID`, so the family sees it under "Recent changes" (spec R16).
 - **Counter:** running numbers for IDs.
 
 ## A person's details (FamilyMember)

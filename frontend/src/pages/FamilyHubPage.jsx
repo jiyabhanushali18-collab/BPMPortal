@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
+import { fetchFamilyMembers, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
 import { signOutEverywhere } from '../services/authService';
 import { Badge } from '../components/common/Badge';
@@ -17,6 +17,41 @@ import { formatDate } from '../utils/applications';
 import { Link } from 'react-router-dom';
 import { TAB_PATHS } from '../utils/routes';
 import { NOTICE_PATH } from './PrivacyNoticePage';
+
+// ── Recent changes (spec R16) ──────────────────────────────────
+// Anyone in the family can change it, so everyone can see who did what, and when. Folded away until opened.
+function changePhrase(c) {
+  return {
+    'family member added': `added ${c.Person}`,
+    'family member edited': `changed ${c.Person}’s details`,
+    'family member removed': `removed ${c.Person}`,
+    'home address changed': 'changed the home address',
+    'family size changed': 'changed the number of people in the family',
+    'family sent to the office': 'sent the family to the Mandal',
+  }[c.Action] || c.Action;
+}
+
+function RecentChanges({ changes }) {
+  if (!changes || changes.length === 0) return null;
+  return (
+    <details className="group mt-4 rounded-xl glass-panel">
+      <summary className="cursor-pointer list-none px-4 sm:px-5 py-3 flex items-center justify-between gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+        <span className="text-sm font-medium text-white">
+          Recent changes <span className="ml-1 font-normal text-slate-400">by people in your family</span>
+        </span>
+        <ChevronRight className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
+      </summary>
+      <ul className="px-4 sm:px-5 pb-4 flex flex-col gap-2.5 text-sm">
+        {changes.map((c, i) => (
+          <li key={`${c.At}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+            <span className="text-slate-200"><span className="font-medium text-white">{c.By}</span> {changePhrase(c)}</span>
+            <span className="text-xs text-slate-500 tabular-nums">{formatDate(c.At)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 // ── How many people are in the family, against the people listed (spec R55a) ──
 // The number is asked in the first person's form, never here. This only points out a difference, and where to fix it.
@@ -315,6 +350,7 @@ export function PrivacyPage() {
 export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifier, onOpenMemberForm, onOpenPerson, notice, onNoticeShown }) {
   const { user } = useAuth();
   const [members, setMembers] = useState([]);
+  const [changes, setChanges] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
@@ -335,6 +371,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
     setError(null);
     try {
       setMembers(await fetchFamilyMembers(familyId));
+      fetchHouseholdChanges().then(setChanges).catch(() => setChanges([]));
     } catch (err) {
       setError(err.message || 'We could not load your family.');
     } finally {
@@ -501,6 +538,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
                   ))}
                 </ul>
               )}
+              <RecentChanges changes={changes} />
             </section>
 
             {/* What to do next, while registering */}

@@ -4,7 +4,7 @@ const express = require('express');
 const router  = express.Router();
 const { Member, Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog } = require('../models');
 const storage = require('../storage');
-const { getSetting, setSetting, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
+const { getSetting, setSetting, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
 const { FREE } = require('../holds');
 const { KINDS, currentAcademicYear } = require('../budget');
 const { serverError } = require('../serverError');
@@ -86,7 +86,10 @@ const budgetYears = () => {
   return [now, `${start}-${String((start + 1) % 100).padStart(2, '0')}`];
 };
 
+const STAGES = ['1', '2', '3', '4'];
+
 const currentSettings = async () => ({
+  stageDays: (await getSetting(STAGE_DAYS, null)) || {},
   budget: { years: budgetYears(), amounts: (await getSetting(BUDGET, null)) || {} },
   approvalThreshold: await getSetting(APPROVAL_THRESHOLD, null),
   holdQuietDays: await getSetting(HOLD_QUIET_DAYS, HOLD_DEFAULTS[HOLD_QUIET_DAYS]),
@@ -133,6 +136,22 @@ router.put('/settings', async (req, res) => {
         return res.status(400).json({ success: false, message: 'Please give both the name and the phone or email, or leave both empty.' });
       }
       changes.push([PRIVACY_CONTACT, name ? { name, contact } : null, null]);
+    }
+    // Days each stage may take before an application is flagged overdue (spec R30): 1 to 365, or empty for "not set"
+    if ('stageDays' in req.body) {
+      const raw = req.body.stageDays;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return res.status(400).json({ success: false, message: 'Please enter the days for each stage.' });
+      const days = {};
+      for (const stage of STAGES) {
+        const v = raw[stage];
+        if (v === undefined || v === null || v === '') continue;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1 || n > 365) {
+          return res.status(400).json({ success: false, message: 'Please enter 1 to 365 days, or leave it empty.' });
+        }
+        days[stage] = n;
+      }
+      changes.push([STAGE_DAYS, days, {}]);
     }
     // The yearly budget (spec R32): one year at a time, an amount for each kind, or empty for "not set"
     if ('budget' in req.body) {

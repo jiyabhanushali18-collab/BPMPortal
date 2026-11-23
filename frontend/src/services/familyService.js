@@ -30,6 +30,12 @@ export async function fetchAddressAndFamily() {
   return { address: data.address || null, family: data.family || {} };
 }
 
+// Who changed what in the household, newest first (spec R16)
+export async function fetchHouseholdChanges() {
+  const data = await apiRequest('/api/family/changes');
+  return data.success ? data.changes || [] : [];
+}
+
 export async function saveAddress(address) {
   return apiRequest('/api/family/address', { method: 'PUT', body: JSON.stringify(address) });
 }

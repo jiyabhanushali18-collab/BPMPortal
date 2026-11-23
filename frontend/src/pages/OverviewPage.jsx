@@ -117,6 +117,11 @@ export function OverviewPage() {
 
             <section className="rounded-xl glass-panel p-5 sm:p-6">
               <h3 className="text-base font-semibold text-white">Applications ({data.applications.total})</h3>
+              {data.applications.overdue > 0 && (
+                <p className="mt-1 text-sm font-medium text-danger-300">
+                  {data.applications.overdue} {data.applications.overdue === 1 ? 'is' : 'are'} overdue: waiting longer than the Mandal allows at their stage.
+                </p>
+              )}
               <ul className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {STATUS_ORDER.filter((s) => data.applications.byStatus[s]).map((s) => (
                   <li key={s}>

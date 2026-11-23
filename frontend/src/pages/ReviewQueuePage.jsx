@@ -143,6 +143,12 @@ function QueueRow({ app, role, onOpen }) {
               {priority.label}
             </p>
           )}
+          {app.Overdue && (
+            <p className="mt-2 flex items-center gap-1.5 text-sm font-medium text-danger-300">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+              Overdue: {app.StageDays} days at this stage, the Mandal allows {app.StageLimit}
+            </p>
+          )}
           {role === 'Verifier' && <div className="mt-1.5"><DocumentProgress app={app} /></div>}
 
           {facts.length > 0 && (

@@ -328,6 +328,32 @@ test("anyone in the household can edit a member, but not another family's", asyn
   assert.equal(bad.status, 400);
 });
 
+test('household changes are recorded and shown only to that household, under "Recent changes"', async () => {
+  // Like the database: the family's entries of the household kinds, newest first
+  mock.method(AuditLog, 'find', (q) => ({
+    sort: () => ({ limit: async (n) => auditStore.filter((e) => e.FamilyID === q.FamilyID && q.Action.$in.includes(e.Action)).reverse().slice(0, n) }),
+  }));
+  const kid = { educationLevel: 'Std 5 to 7', occupation: 'Not working', relation: 'Son', guardianConsent: true };
+  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { ...kid, name: 'New Baby', familyId: 'FAM-B' } })).status, 200);
+  assert.equal((await call('PUT', '/api/family/10', { headers: asUser(7), body: { ...kid, name: 'Child A', dob: '2010-01-01' } })).status, 200);
+  assert.equal((await call('PUT', '/api/family/address', { headers: asUser(7), body: HOME })).status, 200);
+  // A change that is refused is not recorded
+  assert.equal((await call('PUT', '/api/family/20', { headers: asUser(1), body: { ...kid, name: 'Hacked' } })).status, 404);
+
+  const seen = await call('GET', '/api/family/changes', { headers: asUser(1) });
+  assert.equal(seen.status, 200);
+  assert.deepEqual(seen.json.changes.map((c) => [c.By, c.Action, c.Person]), [
+    ['Arun A', 'home address changed', ''],
+    ['Arun A', 'family member edited', 'Child A'],
+    ['You', 'family member added', 'New Baby'], // into the signed-in person's own family, whatever the request said
+  ]);
+  // Never the old or new values
+  assert.equal(JSON.stringify(auditStore.filter((e) => e.FamilyID)).includes('Shivam'), false);
+  // Another family sees none of it, and signed out is refused
+  assert.deepEqual((await call('GET', '/api/family/changes', { headers: asUser(2) })).json.changes, []);
+  assert.equal((await call('GET', '/api/family/changes')).status, 401);
+});
+
 test('a name cannot be sent as a query operator', async () => {
   const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { name: { $ne: null }, relation: 'Son' } });
   assert.equal(r.status, 400);
@@ -1085,6 +1111,43 @@ test('the Verifier is told when the same student has another application going, 
   const passed = await review(3, 5, { action: 'approve' });
   assert.equal(passed.status, 200);
   assert.equal(passed.json.application.CurrentStep, 2);
+});
+
+test('only an Administrator sets the days for each stage, 1 to 365 or not set, and it is logged', async () => {
+  assert.deepEqual((await call('GET', '/api/admin/settings', { headers: asUser(6) })).json.settings.stageDays, {}); // no defaults
+  for (const user of [1, 3, 4, 5]) {
+    assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(user), body: { stageDays: { 1: 7 } } })).status, 403);
+  }
+  for (const bad of [{ 1: 0 }, { 2: 366 }, { 3: 2.5 }, { 4: 'week' }, [7], 'x']) {
+    assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { stageDays: bad } })).status, 400, JSON.stringify(bad));
+  }
+  const set = await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { stageDays: { 1: 7, 2: '14', 3: '', 9: 5 } } });
+  assert.equal(set.status, 200);
+  assert.deepEqual(set.json.settings.stageDays, { 1: 7, 2: 14 }); // empty and unknown stages are left out
+  assert.ok(auditStore.some((e) => e.Action === 'setting changed' && e.Target === 'stageDays'));
+});
+
+test('an application past its stage\'s days is flagged overdue in the queue, counted from when it reached the stage', async () => {
+  const app = allApps.find((a) => a.AppID === 5); // waiting at Document check
+  app.SubmittedDate = new Date(Date.now() - 20 * 86400000);
+  app.History = [{ At: new Date(Date.now() - 9 * 86400000), Action: 'sent in again' }];
+  const row = async () => (await call('GET', '/api/officer/queue', { headers: asUser(3) })).json.applications.find((a) => a.AppID === 5);
+  // No number set: never overdue
+  let r = await row();
+  assert.equal(r.StageDays, 9); // from when it was sent in again, not the first sending
+  assert.equal(r.StageLimit, null);
+  assert.equal(r.Overdue, false);
+  settingsStore.stageDays = { 1: 10 };
+  assert.equal((await row()).Overdue, false);
+  settingsStore.stageDays = { 1: 7 };
+  r = await row();
+  assert.equal(r.Overdue, true);
+  assert.equal(r.StageLimit, 7);
+  // The Overview counts it
+  assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(5) })).json.applications.overdue, 1);
+  // With the family for corrections, it is not the office's delay
+  app.Status = 'Returned for corrections';
+  assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(5) })).json.applications.overdue, 0);
 });
 
 test('the amount cannot be more than was asked, and an amount cut needs a reason', async () => {

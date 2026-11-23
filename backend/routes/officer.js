@@ -7,7 +7,7 @@ const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember,
 const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor } = require('../workflow');
-const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
+const { getSetting, APPROVAL_THRESHOLD, STAGE_DAYS } = require('../settings');
 const { remainingFor, budgetSummary } = require('../budget');
 const { STAFF_ROLES } = require('../middleware/auth');
 const mailer = require('../mailer');
@@ -90,6 +90,22 @@ async function sameStudent(app) {
   return others
     .filter((a) => a.AppID !== app.AppID && (a.AcademicYear || null) === (app.AcademicYear || null))
     .map((a) => ({ AppID: a.AppID, AppUID: a.AppUID, Status: a.Status, CurrentStep: a.CurrentStep, SubmittedDate: a.SubmittedDate }));
+}
+
+// When the application reached the stage it waits at: the last time it was sent in, sent in again, or approved on to it.
+// Taking it, handing it back and part payments do not restart the count.
+function stageSince(app) {
+  const arrived = [...(app.History || [])].reverse().find((h) => ['submitted', 'sent in again', 'approved'].includes(h.Action));
+  return arrived?.At || app.SubmittedDate;
+}
+
+// How many applications waiting for the office are past their stage's days (spec R30)
+async function overdueCount(apps) {
+  const limits = (await getSetting(STAGE_DAYS, null)) || {};
+  return apps.filter((a) => {
+    const limit = limits[String(a.CurrentStep)] ?? null;
+    return limit !== null && roleWaitedFor(a) !== null && daysSince(stageSince(a)) > limit;
+  }).length;
 }
 
 const daysSince = (date) => Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 86400000));
@@ -207,6 +223,14 @@ router.get('/queue', async (req, res) => {
     const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
     const progress = await documentProgress(apps, req.user.memberID);
     const notes = await noteCounts(apps.map((a) => a.AppID), req.user);
+    const limits = (await getSetting(STAGE_DAYS, null)) || {};
+    // Days at this stage, and whether that is more than the Mandal allows for it (spec R30). Nothing is overdue while
+    // the stage has no number set, or while it is with the family rather than the office.
+    const stageTime = (app) => {
+      const days = daysSince(stageSince(app));
+      const limit = limits[String(app.CurrentStep)] ?? null;
+      return { StageDays: days, StageLimit: limit, Overdue: limit !== null && roleWaitedFor(app) !== null && days > limit };
+    };
     const applications = apps.map((app, i) => ({
       ...viewFor(req.user.role, app),
       Notes: notes.get(app.AppID),
@@ -214,6 +238,7 @@ router.get('/queue', async (req, res) => {
       WaitingDays: daysSince(app.SubmittedDate),
       WaitingFor: roleWaitedFor(app),
       Hold: holdView(app, req.user, quietDays),
+      ...stageTime(app),
       ...progress[i],
     }));
     const held = apps.filter((a) => H.holds(a, req.user)).length;
@@ -1018,7 +1043,7 @@ router.get('/overview', async (req, res) => {
         students: confirmed.filter(isStudent).length,
         waiting: people.filter((p) => statusOf.get(p.FamilyID) === 'Pending').length,
       },
-      applications: { total: applications.length, byStatus },
+      applications: { total: applications.length, byStatus, overdue: await overdueCount(applications) },
       // This academic year's budget for each kind of support: set, committed, paid and left (R33)
       budget: await budgetSummary(),
       money: { committed, paid },

@@ -35,6 +35,8 @@ Using the existing application and workflow data.
 - ☑ History of who did what, shown on the review page.
 - ☑ Trustee / Treasurer records each payment (amount, date, method, reference, paid to; in parts if needed). The application is "Paid" when the whole approved amount is paid. Loans wait for the loan offer step (on hold). "Paid to" is free text until the Mandal decides who may be paid (spec R51).
 - ☑ Yearly budget (spec R32–R34): the Administrator sets it; the Overview shows set, committed, paid and left; a final approval over what is left is warned about, not blocked (23 Nov 2026).
+- ☑ Household "Recent changes" on the Family Hub (spec R16, 23 Nov 2026).
+- ☑ Overdue flags: days for each stage as an Administrator setting with no defaults; "Overdue" in the queue and a count on the Overview (spec R30, 23 Nov 2026).
 - ☑ After a family corrects a returned application, staff see what it changed, only in what their role may see (spec R8, 23 Nov 2026).
 - ☑ The Verifier is told when the same student has another application going for the same support and year (spec R17, 23 Nov 2026).
 - ☑ Overview page for the Trustee / Treasurer and the Administrator: verified households, people (a minimum, counted from accepted households), applications by status, money approved and paid, and the payments made.

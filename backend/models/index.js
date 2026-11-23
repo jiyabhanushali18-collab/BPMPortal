@@ -277,6 +277,8 @@ const AuditLogSchema = new mongoose.Schema({
   Action: { type: String, required: true },
   Target: { type: String, default: '' },
   Detail: { type: mongoose.Schema.Types.Mixed, default: {} },
+  // Set on a change a family made to its own household, so the family can see it under "Recent changes" (spec R16)
+  FamilyID: { type: String, index: true },
 });
 
 // A household that has finished registering: everyone who lives in the home is listed (spec R55).

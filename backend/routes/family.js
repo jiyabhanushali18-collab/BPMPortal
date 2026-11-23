@@ -3,7 +3,7 @@
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
 const router  = express.Router();
-const { FamilyMember, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
+const { AuditLog, FamilyMember, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
@@ -388,6 +388,23 @@ router.get('/address', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+// ── Recent changes (spec R16, §13.3) ───────────────────────────
+// Anyone in the household can change it, so each change is written to the activity log with the family's ID: who did
+// what to whom, and when. Never the old or new values, so the log holds as little personal data as possible.
+const HOUSEHOLD_ACTIONS = ['family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
+const recordChange = (req, action, person = '') =>
+  AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person });
+
+router.get('/changes', async (req, res) => {
+  try {
+    const rows = await AuditLog.find({ FamilyID: req.user.familyId, Action: { $in: HOUSEHOLD_ACTIONS } }).sort({ At: -1 }).limit(30);
+    res.json({
+      success: true,
+      changes: rows.map((r) => ({ At: r.At, By: r.ByMemberID === req.user.memberID ? 'You' : r.ByName, Action: r.Action, Person: r.Target })),
+    });
+  } catch(e) { serverError(res, e); }
+});
+
 router.put('/address', async (req, res) => {
   try {
     const cleaned = cleanAddress(req.body);
@@ -396,6 +413,7 @@ router.put('/address', async (req, res) => {
     if (extra.error) return res.status(400).json({ success: false, message: extra.error });
     const set = { ...Object.fromEntries(Object.entries(cleaned.value).map(([field, value]) => [`Address.${field}`, value])), ...extra.value };
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: set }, { upsert: true });
+    await recordChange(req, 'home address changed');
     res.json({ success: true, message: 'The home address was saved.' });
   } catch(e) { serverError(res, e); }
 });
@@ -409,6 +427,7 @@ router.put('/member-count', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Please choose the number of people in your family.' });
     }
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: { MemberCount: count } }, { upsert: true });
+    await recordChange(req, 'family size changed');
     res.json({ success: true, memberCount: count, message: `Saved: ${count} ${count === 1 ? 'person' : 'people'} in your family.` });
   } catch(e) { serverError(res, e); }
 });
@@ -482,6 +501,7 @@ router.post('/register', async (req, res) => {
       },
       { upsert: true }
     );
+    await recordChange(req, 'family sent to the office');
     res.json({ success: true, status: 'Pending', message: 'Your family was sent to the Mandal. You can use the portal once it is accepted.' });
   } catch(e) { serverError(res, e); }
 });
@@ -647,6 +667,7 @@ router.post('/add', async (req, res) => {
       UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
       ...details,
     });
+    await recordChange(req, 'family member added', newMember.Name);
     res.json({ success: true, member: newMember, message: 'Family member added successfully' });
   } catch(e) { serverError(res, e); }
 });
@@ -690,6 +711,7 @@ router.put('/:id', async (req, res) => {
       { new: true }
     );
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
+    await recordChange(req, 'family member edited', member.Name);
 
     res.json({ success: true, member, message: 'Family member updated' });
   } catch(e) { serverError(res, e); }
@@ -710,6 +732,7 @@ router.delete('/:id', async (req, res) => {
 
     const result = await FamilyMember.deleteOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!result.deletedCount) return res.status(404).json({ success: false, message: 'Member not found' });
+    await recordChange(req, 'family member removed', member.Name);
     res.json({ success: true, message: 'Member deleted' });
   } catch(e) { serverError(res, e); }
 });

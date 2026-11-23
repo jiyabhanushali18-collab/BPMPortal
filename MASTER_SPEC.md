@@ -216,7 +216,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
   - A **Verifier** verifies a new household by **phoning** that number and confirming who they are and that everyone in the home is listed. The Verifier sees the adults' mobile numbers (tap to call), the home address, and how many people the family said live in the home next to how many are listed, on the "New families" review; nobody else outside the office sees them. Things worth a second look (an incomplete address, a missing number, a number another family also uses, a different count) are listed at the top. The Verifier accepts the family or sends it back with a reason, and the next family opens straight away [CONFIRMED by the owner, 22 Nov 2026].
   - If the contact does not answer, the Verifier tries another adult listed. If nobody answers the household stays waiting; it is never rejected automatically. The Verifier may choose "Not accepted" with a reason such as "We could not reach you", and the family fixes the number and sends it again. A family may also visit the office.
   - A phone call proves the number works and the person answers, not that they belong to the village; the Verifier uses local knowledge.
-- **R16 [PROPOSED]** Because anyone can edit, **every household change is recorded** (who, what, when) and shown to the household under "Recent changes" (§13.3).
+- **R16 [PROPOSED]** Because anyone can edit, **every household change is recorded** (who, what, when) and shown to the household under "Recent changes" (§13.3). *(Built 23 Nov 2026: adding, editing and removing a person, the home address, the number of people, and sending the family to the office are written to the activity log with the family's ID; the Family Hub shows who did which, to whom, and when. The old and new values are not kept.)*
 - **R19 [PROPOSED]** Once §4.1 is confirmed: a person joins a household only by **invitation** from an existing member (or a manual link by the office). Invites expire and can be cancelled.
 
 ### 4.4 Family head [CONFIRMED]
@@ -506,7 +506,7 @@ From the original form [CONFIRMED]: **bank account details** (student or parent)
 ---
 
 ## 10. Yearly policy, deadlines and budget [PROPOSED]
-- **R30** Each stage has a deadline. Suggested: document check 7 days, committee 14 days, final approval 7 days, payment 7 days. Overdue items are flagged. *(Values [UNDECIDED].)*
+- **R30** Each stage has a deadline. Suggested: document check 7 days, committee 14 days, final approval 7 days, payment 7 days. Overdue items are flagged. *(Values [UNDECIDED].)* *(Built 23 Nov 2026: the days for each stage are an Administrator setting with no defaults; the queue marks an application "Overdue" once it has waited longer than its stage allows, counted from when it reached the stage, and the Overview shows how many. A stage with no number is never flagged.)*
 - **R31 [RETIRED]** Application window. Replaced by R18 (apply at any time).
 - **R32** An Administrator sets the yearly budget for scholarships and for loans. *(Amounts [UNDECIDED].)* *(Built 23 Nov 2026: on the Admin page, for this academic year or the next, with no default; an empty amount means not set.)*
 - **R33** The dashboard shows budget committed (approved or offered, but not paid), paid, and remaining. *(Built 23 Nov 2026: on the Overview for the Trustee / Treasurer and the Administrator, by kind, for this academic year. The Trustee / Treasurer and the Administrator also see what is left on each application.)*
