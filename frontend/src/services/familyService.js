@@ -15,8 +15,8 @@ export async function fetchRegistration() {
 }
 
 // The family says everyone who lives in the home is listed
-export async function registerHousehold() {
-  return apiRequest('/api/family/register', { method: 'POST', body: JSON.stringify({ allListed: true }) });
+export async function registerHousehold({ agreeNotice }) {
+  return apiRequest('/api/family/register', { method: 'POST', body: JSON.stringify({ allListed: true, agreeNotice }) });
 }
 
 // The person who verified (or reviewed) this household, and what they decided for this family
@@ -24,16 +24,16 @@ export async function fetchHouseholdPerson(memberId) {
   return apiRequest(`/api/family/people/${memberId}`);
 }
 
-// The household's one home address (house, street, area, landmark, pincode)
-export async function fetchAddress() {
-  const data = await apiRequest('/api/family/address');
-  return data.address || null;
-}
-
 // The home address together with the family details given with it (business, ration card, number of members)
 export async function fetchAddressAndFamily() {
   const data = await apiRequest('/api/family/address');
   return { address: data.address || null, family: data.family || {} };
+}
+
+// Who changed what in the household, newest first (spec R16)
+export async function fetchHouseholdChanges() {
+  const data = await apiRequest('/api/family/changes');
+  return data.success ? data.changes || [] : [];
 }
 
 export async function saveAddress(address) {
@@ -82,4 +82,16 @@ export async function fetchPrivacyRequests() {
 
 export async function sendPrivacyRequest(body) {
   return apiRequest('/api/family/requests', { method: 'POST', body: JSON.stringify(body) });
+}
+
+// Which office reply this person last saw, on this device only. It only decides whether to show a
+// small "new reply" dot in the top bar; nothing depends on it, so a missing value is fine.
+const repliesSeenKey = (memberId) => `privacy-replies-seen:${memberId}`;
+export const newestReplyAt = (requests) =>
+  (requests || []).filter((r) => r.Reply && r.DecidedAt).map((r) => String(r.DecidedAt)).sort().pop() || '';
+export function lastSeenReplyAt(memberId) {
+  try { return localStorage.getItem(repliesSeenKey(memberId)) || ''; } catch { return ''; }
+}
+export function markRepliesSeen(memberId, at) {
+  try { if (memberId && at) localStorage.setItem(repliesSeenKey(memberId), at); } catch { /* not available, ignore */ }
 }

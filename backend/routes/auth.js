@@ -27,6 +27,7 @@ function userPayload(member, avatar = '') {
     Email: member.Email,
     Mobile: member.Mobile || '',
     Role: member.Role || 'Member',
+    Designation: member.Designation || '', // what a staff member is called in the Mandal, set by an Administrator
     FamilyID: member.FamilyID,
     PreferredLanguage: member.PreferredLanguage || 'en',
     IsBPMMember: member.IsBPMMember,

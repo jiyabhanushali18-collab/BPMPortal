@@ -121,4 +121,47 @@ function viewFor(role, app) {
   };
 }
 
-module.exports = { STAGE_ROLE, RETURNED, roleWaitedFor, afterApproval, viewFor };
+// What the family changed when correcting a returned application (spec R8), in words, limited to what this role may see:
+// both versions go through viewFor, so a figure the role does not see (such as the income) is never compared or shown.
+// null when there is nothing to compare (it was never corrected), an empty list when it was sent in again unchanged.
+const CHANGE_FIELDS = [
+  ['Category', 'Kind of support'],
+  ['AmountRequested', 'Amount asked', 'money'],
+  ['CourseName', 'Course'],
+  ['InstitutionName', 'School or college'],
+  ['MarksPercent', 'Last result', 'percent'],
+  ['Costs.totalExpenses', 'Total costs', 'money'],
+  ['Costs.tuitionFees', 'Tuition fees', 'money'],
+  ['Costs.otherScholarship', 'Other scholarships', 'money'],
+  ['Costs.parentContrib', 'Family’s own contribution', 'money'],
+  ['Costs.hostelMonths', 'Months of hostel'],
+  ['About.board', 'Board'],
+  ['About.streamDetail', 'Stream or faculty'],
+  ['About.courseYears', 'Course length in years'],
+  ['About.resultStatus', 'Result'],
+  ['About.achievements', 'Special achievements or awards'],
+  ['About.reason', 'How this scholarship will help'],
+  ['About.dependents', 'People depending on the income'],
+  ['About.siblingsInCollege', 'Brothers or sisters in college'],
+  ['About.bpmYears', 'Years as a Mandal member'],
+];
+const pick = (obj, path) => path.split('.').reduce((v, key) => (v == null ? undefined : v[key]), obj);
+const blank = (v) => v === undefined || v === null || v === '' || v === 0;
+
+function changesFor(role, app) {
+  const plain = typeof app.toObject === 'function' ? app.toObject() : app;
+  if (!plain.Previous) return null;
+  const before = viewFor(role, { ...plain, ...plain.Previous });
+  const after = viewFor(role, plain);
+  const changes = [];
+  for (const [path, label, kind] of CHANGE_FIELDS) {
+    const from = pick(before, path);
+    const to = pick(after, path);
+    if (from === undefined && to === undefined) continue; // not something this role sees
+    if ((blank(from) && blank(to)) || String(from) === String(to)) continue;
+    changes.push({ label, from: blank(from) ? null : from, to: blank(to) ? null : to, kind: kind || 'text' });
+  }
+  return changes;
+}
+
+module.exports = { STAGE_ROLE, RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor };

@@ -6,13 +6,15 @@ const router  = express.Router();
 const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, StaffNote, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
-const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow');
-const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
+const { RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor } = require('../workflow');
+const { getSetting, APPROVAL_THRESHOLD, STAGE_DAYS } = require('../settings');
+const { remainingFor, budgetSummary } = require('../budget');
 const { STAFF_ROLES } = require('../middleware/auth');
 const mailer = require('../mailer');
 const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
 const H = require('../holds');
+const { notifyApplicant } = require('../notices');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -78,6 +80,33 @@ async function chatCounts(user) {
     TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID }, HiddenAt: null, Mentions: user.memberID }),
   ]);
   return { chatUnread, chatMentions };
+}
+
+// Other applications of the same student, for the same kind of support and the same academic year, that are still
+// going (spec R17). Shown to the Verifier as a warning; nothing is blocked.
+const ACTIVE = ['Submitted', 'In Review', RETURNED, 'Approved'];
+async function sameStudent(app) {
+  if (!app.StudentID) return [];
+  const others = await Application.find({ FamilyID: app.FamilyID, StudentID: app.StudentID, Category: app.Category, Status: { $in: ACTIVE } });
+  return others
+    .filter((a) => a.AppID !== app.AppID && (a.AcademicYear || null) === (app.AcademicYear || null))
+    .map((a) => ({ AppID: a.AppID, AppUID: a.AppUID, Status: a.Status, CurrentStep: a.CurrentStep, SubmittedDate: a.SubmittedDate }));
+}
+
+// When the application reached the stage it waits at: the last time it was sent in, sent in again, or approved on to it.
+// Taking it, handing it back and part payments do not restart the count.
+function stageSince(app) {
+  const arrived = [...(app.History || [])].reverse().find((h) => ['submitted', 'sent in again', 'approved'].includes(h.Action));
+  return arrived?.At || app.SubmittedDate;
+}
+
+// How many applications waiting for the office are past their stage's days (spec R30)
+async function overdueCount(apps) {
+  const limits = (await getSetting(STAGE_DAYS, null)) || {};
+  return apps.filter((a) => {
+    const limit = limits[String(a.CurrentStep)] ?? null;
+    return limit !== null && roleWaitedFor(a) !== null && daysSince(stageSince(a)) > limit;
+  }).length;
 }
 
 const daysSince = (date) => Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 86400000));
@@ -195,6 +224,14 @@ router.get('/queue', async (req, res) => {
     const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
     const progress = await documentProgress(apps, req.user.memberID);
     const notes = await noteCounts(apps.map((a) => a.AppID), req.user);
+    const limits = (await getSetting(STAGE_DAYS, null)) || {};
+    // Days at this stage, and whether that is more than the Mandal allows for it (spec R30). Nothing is overdue while
+    // the stage has no number set, or while it is with the family rather than the office.
+    const stageTime = (app) => {
+      const days = daysSince(stageSince(app));
+      const limit = limits[String(app.CurrentStep)] ?? null;
+      return { StageDays: days, StageLimit: limit, Overdue: limit !== null && roleWaitedFor(app) !== null && days > limit };
+    };
     const applications = apps.map((app, i) => ({
       ...viewFor(req.user.role, app),
       Notes: notes.get(app.AppID),
@@ -202,6 +239,7 @@ router.get('/queue', async (req, res) => {
       WaitingDays: daysSince(app.SubmittedDate),
       WaitingFor: roleWaitedFor(app),
       Hold: holdView(app, req.user, quietDays),
+      ...stageTime(app),
       ...progress[i],
     }));
     const held = apps.filter((a) => H.holds(a, req.user)).length;
@@ -374,9 +412,14 @@ router.get('/applications/:id', async (req, res) => {
     const colleagues = mine || canReassign
       ? (await possibleHolders(app)).filter((m) => m.MemberID !== app.HeldBy).map((m) => ({ MemberID: m.MemberID, Name: m.Name }))
       : [];
+    // The Verifier is told about another application still going for the same student (R17); the Trustee / Treasurer
+    // and the Administrator see what is left in this year's budget for this kind of support (R33, §7.1.1)
+    const extra = { Changes: changesFor(req.user.role, app) }; // what the family changed after it was sent back (R8)
+    if (req.user.role === 'Verifier') extra.SameStudent = await sameStudent(app);
+    if (req.user.role === 'Trustee' || req.user.role === 'Admin') extra.BudgetLeft = await remainingFor(app);
     res.json({
       success: true,
-      application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), PaidAmount: app.PaidAmount || 0, ...progress },
+      application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), PaidAmount: app.PaidAmount || 0, ...progress, ...extra },
       history: app.History || [],
       payments,
       waitingFor,
@@ -491,10 +534,27 @@ const stageOf = (app) => {
 };
 
 // One message as a staff member sees it. A hidden message never carries its text.
-const chatView = (m, user) => {
+// A short quote of the message being answered. A removed message is never quoted.
+const QUOTE_LENGTH = 140;
+const quoteOf = (q) => (q ? {
+  MessageID: q.MessageID, ByName: q.ByName, Hidden: !!q.HiddenAt,
+  Text: q.HiddenAt ? '' : (q.Text.length > QUOTE_LENGTH ? `${q.Text.slice(0, QUOTE_LENGTH).trimEnd()}…` : q.Text),
+} : null);
+
+// The messages these ones answer, looked up once for the whole set
+async function quotesFor(rows) {
+  const ids = [...new Set(rows.map((m) => m.ReplyTo).filter((id) => Number.isInteger(id)))];
+  if (ids.length === 0) return new Map();
+  const found = await TeamMessage.find({ MessageID: { $in: ids } });
+  return new Map(found.map((q) => [q.MessageID, q]));
+}
+
+const chatView = (m, user, quotes = new Map()) => {
   const reported = m.ReportedBy || [];
   return {
     MessageID: m.MessageID, ByName: m.ByName, ByRole: m.ByRole, At: m.At,
+    // What it answers; still shown when the answer itself was removed, so the thread keeps its shape
+    ReplyTo: Number.isInteger(m.ReplyTo) ? (quoteOf(quotes.get(m.ReplyTo)) || { MessageID: m.ReplyTo, ByName: '', Hidden: true, Text: '' }) : null,
     Text: m.HiddenAt ? '' : m.Text,
     Hidden: !!m.HiddenAt,
     Mine: m.ByMemberID === user.memberID,
@@ -539,7 +599,8 @@ router.get('/chat', async (req, res) => {
       hasMore = got.length > size;
       rows = got.slice(0, size).reverse();
     }
-    const out = { success: true, messages: rows.map((m) => chatView(m, req.user)), cases: await chatCases(rows, req.user), hasMore, now: new Date().toISOString() };
+    const quotes = await quotesFor(rows);
+    const out = { success: true, messages: rows.map((m) => chatView(m, req.user, quotes)), cases: await chatCases([...rows, ...quotes.values()], req.user), hasMore, now: new Date().toISOString() };
     if (after === undefined && before === undefined) {
       const read = await NoteRead.findOne({ MemberID: req.user.memberID, AppID: 0 });
       out.lastReadAt = read ? read.ReadAt : null;
@@ -616,6 +677,13 @@ router.post('/chat', chatLimiter, async (req, res) => {
     if (asked.length > 20 || !asked.every((id) => Number.isInteger(id))) {
       return res.status(400).json({ success: false, message: 'Those people cannot be mentioned.' });
     }
+    // A reply names the message it answers; it must be a message that is still there
+    let replyTo = null;
+    if (req.body.replyTo !== undefined && req.body.replyTo !== null) {
+      if (!Number.isInteger(req.body.replyTo)) return res.status(400).json({ success: false, message: 'That message cannot be answered.' });
+      replyTo = await TeamMessage.findOne({ MessageID: req.body.replyTo });
+      if (!replyTo || replyTo.HiddenAt) return res.status(400).json({ success: false, message: 'That message is no longer there to answer.' });
+    }
     let ids = [...new Set(asked)].filter((id) => id !== req.user.memberID);
     let mentioned = [];
     if (ids.length > 0) {
@@ -627,15 +695,24 @@ router.post('/chat', chatLimiter, async (req, res) => {
       mentioned = mentioned.filter((m) => named.has(m.Name));
       ids = mentioned.map((m) => m.MemberID);
     }
+    // The person being answered is told too, as with a mention: the quote shows them in the message
+    if (replyTo && replyTo.ByMemberID !== req.user.memberID && !ids.includes(replyTo.ByMemberID)) {
+      const author = await Member.findOne({ MemberID: replyTo.ByMemberID });
+      if (author && STAFF_ROLES.includes(author.Role)) {
+        ids.push(author.MemberID);
+        mentioned.push(author);
+      }
+    }
     const message = await TeamMessage.create({
       MessageID: await getNextSequence('TeamMessage'),
       ByMemberID: req.user.memberID, ByName: req.user.name, ByRole: req.user.role, Text: text, Mentions: ids,
+      ReplyTo: replyTo ? replyTo.MessageID : null,
     });
     await NoteRead.updateOne({ MemberID: req.user.memberID, AppID: 0 }, { $set: { ReadAt: new Date() } }, { upsert: true });
     // The text itself is not copied into the audit log
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'team message', Target: 'team chat',
-      Detail: { messageId: message.MessageID, mentions: ids.length },
+      Detail: { messageId: message.MessageID, mentions: ids.length, ...(replyTo ? { replyTo: replyTo.MessageID } : {}) },
     });
     alertMentioned(mentioned, req.user);
     res.json({ success: true, message: 'Message sent.' });
@@ -709,6 +786,7 @@ router.post('/applications/:id/review', async (req, res) => {
     const stepName = STEP_NAMES[step - 1];
     const from = app.Status;
     let outcome;
+    let overBudget = false;
     const steps = []; // the stage trail to update, written only once the application itself is saved
 
     if (action === 'approve') {
@@ -742,6 +820,19 @@ router.post('/applications/:id/review', async (req, res) => {
       }
       const threshold = await getSetting(APPROVAL_THRESHOLD, null);
       const next = afterApproval(app, amount, threshold);
+      // A final approval that goes over what is left of this year's budget is warned about, never blocked (R34).
+      // The person approving confirms, and that is recorded. Nothing is compared while no budget is set.
+      if (next.Status === 'Approved' && step !== 1) {
+        const left = await remainingFor(app);
+        overBudget = left !== null && amount > left;
+        if (overBudget && req.body.overBudget !== true) {
+          return res.status(409).json({
+            success: false,
+            code: 'OVER_BUDGET',
+            message: `Approving this goes over what is left of this year's ${app.Category === 'Education Loan' ? 'loan' : 'scholarship'} budget. You can still approve it.`,
+          });
+        }
+      }
       app.CurrentStep = next.CurrentStep;
       app.Status = next.Status;
       outcome = 'approved';
@@ -754,6 +845,7 @@ router.post('/applications/:id/review', async (req, res) => {
       steps.push([next.CurrentStep, { Status: 'In Progress' }]);
     } else if (action === 'return') {
       app.Status = RETURNED;
+      app.Previous = null; // the family's next corrections are compared with what was sent in this time
       outcome = 'sent back';
       steps.push([step, { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     } else {
@@ -777,6 +869,7 @@ router.post('/applications/:id/review', async (req, res) => {
         To: app.Status,
         Amount: app.ApprovedAmount || undefined,
         Comment: remarks,
+        ...(overBudget ? { OverBudget: true } : {}),
       },
     ];
     app.UpdatedAt = new Date();
@@ -786,6 +879,10 @@ router.post('/applications/:id/review', async (req, res) => {
     // Refused if someone else saved this application since it was read; then nothing below happens
     await app.save();
     for (const [number, update] of steps) await WorkflowStep.updateOne({ AppID: appId, StepNumber: number }, update);
+    // The applicant is told when it is sent back, decided, or approved in the end; not when it only moves on a stage
+    if (action === 'return') await notifyApplicant(app, 'returned');
+    else if (action === 'reject') await notifyApplicant(app, 'not approved');
+    else if (app.Status === 'Approved') await notifyApplicant(app, 'approved');
 
     // Say where it went next
     let message;
@@ -881,6 +978,7 @@ router.post('/applications/:id/payments', async (req, res) => {
         { AppID: appId, StepNumber: 4 },
         { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: 'Paid in full' }
       );
+      await notifyApplicant(app, 'paid'); // only when paid in full, not for each part
     }
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'payment recorded', Target: app.AppUID,
@@ -951,19 +1049,11 @@ router.get('/overview', async (req, res) => {
         students: confirmed.filter(isStudent).length,
         waiting: people.filter((p) => statusOf.get(p.FamilyID) === 'Pending').length,
       },
-      applications: { total: applications.length, byStatus },
+      applications: { total: applications.length, byStatus, overdue: await overdueCount(applications) },
+      // This academic year's budget for each kind of support: set, committed, paid and left (R33)
+      budget: await budgetSummary(),
       money: { committed, paid },
     });
-  } catch(e) { serverError(res, e); }
-});
-
-router.get('/stats', async (req, res) => {
-  try {
-    const totalApps = await Application.countDocuments();
-    const approved = await Application.countDocuments({ Status: 'Approved' });
-    const pending = await Application.countDocuments({ Status: { $in: ['Submitted', 'In Review'] } });
-    const rejected = await Application.countDocuments({ Status: 'Rejected' });
-    res.json({ success: true, stats: { totalApps, approved, pending, rejected } });
   } catch(e) { serverError(res, e); }
 });
 

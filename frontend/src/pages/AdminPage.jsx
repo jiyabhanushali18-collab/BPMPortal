@@ -193,6 +193,187 @@ function WorkSettings({ onSaved }) {
   );
 }
 
+// ── Days for each stage (spec R30) ─────────────────────────────
+// An application waiting longer than this at a stage is marked "Overdue" in the queue. Empty means not set: the Mandal
+// has not decided the days, so nothing is flagged.
+const STAGE_FIELDS = [
+  { key: '1', label: 'Document check' },
+  { key: '2', label: 'Committee review' },
+  { key: '3', label: 'Financial approval' },
+  { key: '4', label: 'Disbursement' },
+];
+const daysOf = (all) => Object.fromEntries(STAGE_FIELDS.map((f) => [f.key, all?.[f.key] ? String(all[f.key]) : '']));
+
+function StageDaysSettings({ onSaved }) {
+  const [values, setValues] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let ignore = false;
+    fetchSettings()
+      .then((s) => { if (!ignore) { setValues(daysOf(s.stageDays)); setSaved(daysOf(s.stageDays)); } })
+      .catch(() => {});
+    return () => { ignore = true; };
+  }, []);
+
+  if (!values) return null;
+  const changed = STAGE_FIELDS.some((f) => values[f.key] !== saved[f.key]);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveSettings({ stageDays: values });
+      const now = daysOf(res.settings.stageDays);
+      setValues(now);
+      setSaved(now);
+      const set = STAGE_FIELDS.filter((f) => now[f.key]);
+      onSaved(set.length > 0
+        ? `Saved. ${set.map((f) => `${f.label}: ${now[f.key]} days`).join(', ')}.`
+        : 'Saved. No stage has a number of days, so nothing is marked overdue.');
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl glass-panel p-5 sm:p-6">
+      <h3 className="text-base font-semibold text-white">Days for each stage</h3>
+      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+        An application waiting longer than this at a stage is marked “Overdue” in the queue, and counted on the Overview.
+        Counting starts when it reaches the stage. Leave a stage empty until the Mandal decides it.
+      </p>
+      <div className="mt-4 grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
+        {STAGE_FIELDS.map((f) => (
+          <div key={f.key}>
+            <label htmlFor={`stage-${f.key}`} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
+            <div className="flex items-center gap-2">
+              <input
+                id={`stage-${f.key}`}
+                type="text"
+                inputMode="numeric"
+                value={values[f.key]}
+                placeholder="Not set"
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
+                aria-describedby={`stage-${f.key}-unit`}
+                className={`${fieldCls} w-24 tabular-nums`}
+              />
+              <span id={`stage-${f.key}-unit`} className="text-sm text-slate-400">days</span>
+            </div>
+          </div>
+        ))}
+        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed} className="col-span-2 sm:col-span-1">Save days</Button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+    </section>
+  );
+}
+
+// ── The yearly budget (spec R32) ───────────────────────────────
+// One amount for scholarships and one for loans, for this academic year or the next. Empty means not set: there is no
+// default, because the Mandal has not decided the amounts.
+const BUDGET_FIELDS = [
+  { key: 'scholarship', label: 'Scholarships' },
+  { key: 'loan', label: 'Loans' },
+];
+const amountText = (v) => (v === undefined || v === null ? '' : String(v));
+
+function BudgetSettings({ onSaved }) {
+  const [years, setYears] = useState(null);
+  const [amounts, setAmounts] = useState({});
+  const [year, setYear] = useState('');
+  const [values, setValues] = useState({ scholarship: '', loan: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const show = (all, y) => setValues({ scholarship: amountText(all[y]?.scholarship), loan: amountText(all[y]?.loan) });
+
+  useEffect(() => {
+    let ignore = false;
+    fetchSettings()
+      .then((s) => {
+        if (ignore) return;
+        setYears(s.budget.years);
+        setAmounts(s.budget.amounts);
+        setYear(s.budget.years[0]);
+        show(s.budget.amounts, s.budget.years[0]);
+      })
+      .catch(() => {});
+    return () => { ignore = true; };
+  }, []);
+
+  if (!years) return null;
+  const changed = BUDGET_FIELDS.some((f) => values[f.key] !== amountText(amounts[year]?.[f.key]));
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveSettings({ budget: { year, scholarship: values.scholarship, loan: values.loan } });
+      const saved = res.settings.budget.amounts;
+      setAmounts(saved);
+      show(saved, year);
+      const set = saved[year];
+      onSaved(
+        set
+          ? `The ${year} budget is saved: scholarships ${formatAmount(set.scholarship) || 'not set'}, loans ${formatAmount(set.loan) || 'not set'}.`
+          : `The ${year} budget is cleared.`
+      );
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl glass-panel p-5 sm:p-6">
+      <h3 className="text-base font-semibold text-white">Yearly budget</h3>
+      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+        How much the Mandal can give this academic year (June to May). The Trustee / Treasurer and you see what is left on the
+        Overview. Whoever gives the final approval is warned when an amount goes over what is left, but can still approve it.
+        Leave an amount empty until the Mandal decides it.
+      </p>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor="budget-year" className="block text-sm font-medium text-slate-200 mb-1.5">Academic year</label>
+          <select
+            id="budget-year"
+            value={year}
+            onChange={(e) => { setYear(e.target.value); show(amounts, e.target.value); setError(null); }}
+            className={`${fieldCls} w-32`}
+          >
+            {years.map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </div>
+        {BUDGET_FIELDS.map((f) => (
+          <div key={f.key}>
+            <label htmlFor={`budget-${f.key}`} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
+              <input
+                id={`budget-${f.key}`}
+                type="text"
+                inputMode="numeric"
+                value={values[f.key]}
+                placeholder="Not set"
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
+                className={`${fieldCls} w-44 pl-7 tabular-nums`}
+              />
+            </div>
+          </div>
+        ))}
+        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed}>Save budget</Button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+    </section>
+  );
+}
+
 // ── Privacy settings (spec P13, P18) ───────────────────────────
 const STAFF_ROLES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
 
@@ -545,6 +726,10 @@ export function AdminPage() {
           </div>
           {limitError && <p role="alert" className="mt-2 text-sm text-danger-400">{limitError}</p>}
         </section>
+
+        <BudgetSettings onSaved={setMessage} />
+
+        <StageDaysSettings onSaved={setMessage} />
 
         <WorkSettings onSaved={setMessage} />
 

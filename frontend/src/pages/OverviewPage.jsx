@@ -19,6 +19,27 @@ function Stat({ value, label, note }) {
   );
 }
 
+// One kind of support's budget for the year: what was set, what is approved but not paid, what is paid, and what is left.
+// "Over" is said in words, not only in colour.
+function BudgetRow({ label, b }) {
+  const left = b.remaining;
+  return (
+    <div>
+      <h4 className="text-sm font-medium text-slate-200">{label}</h4>
+      <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Stat value={b.budget === null ? 'Not set' : formatAmount(b.budget) || '₹0'} label="budget" />
+        <Stat value={formatAmount(b.committed) || '₹0'} label="approved, not yet paid" />
+        <Stat value={formatAmount(b.paid) || '₹0'} label="paid" />
+        {left === null
+          ? <Stat value="—" label="left" note="set a budget on the Admin page" />
+          : left < 0
+            ? <Stat value={formatAmount(-left)} label="over the budget" note="approved or paid above it" />
+            : <Stat value={formatAmount(left) || '₹0'} label="left" />}
+      </div>
+    </div>
+  );
+}
+
 const STATUS_ORDER = ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'];
 
 export function OverviewPage() {
@@ -81,8 +102,26 @@ export function OverviewPage() {
               </div>
             </section>
 
+            {data.budget && (
+              <section className="rounded-xl glass-panel p-5 sm:p-6">
+                <h3 className="text-base font-semibold text-white">Budget for {data.budget.year}</h3>
+                <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+                  Applications count in the academic year they were sent in. An Administrator sets the amounts on the Admin page.
+                </p>
+                <div className="mt-4 flex flex-col gap-5">
+                  <BudgetRow label="Scholarships" b={data.budget.scholarship} />
+                  <BudgetRow label="Loans" b={data.budget.loan} />
+                </div>
+              </section>
+            )}
+
             <section className="rounded-xl glass-panel p-5 sm:p-6">
               <h3 className="text-base font-semibold text-white">Applications ({data.applications.total})</h3>
+              {data.applications.overdue > 0 && (
+                <p className="mt-1 text-sm font-medium text-danger-300">
+                  {data.applications.overdue} {data.applications.overdue === 1 ? 'is' : 'are'} overdue: waiting longer than the Mandal allows at their stage.
+                </p>
+              )}
               <ul className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {STATUS_ORDER.filter((s) => data.applications.byStatus[s]).map((s) => (
                   <li key={s}>

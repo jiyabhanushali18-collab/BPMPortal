@@ -15,9 +15,11 @@ import { AuthLayout } from './components/layout/AuthLayout';
 import { Navbar } from './components/layout/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { PortalLandingPage } from './pages/PortalLandingPage';
-import { FamilyHubPage } from './pages/FamilyHubPage';
+import { FamilyHubPage, PrivacyPage } from './pages/FamilyHubPage';
+import { PrivacyNoticePage, NOTICE_PATH } from './pages/PrivacyNoticePage';
 import { ApplicationsHubPage } from './pages/ApplicationsHubPage';
 import { ApplyPage } from './pages/ApplyPage';
+import { AccountPage } from './pages/AccountPage';
 import { ApplicationPage } from './pages/ApplicationPage';
 import { MemberFormPage } from './pages/MemberFormPage';
 import { MemberPage } from './pages/MemberPage';
@@ -29,6 +31,7 @@ import { OverviewPage } from './pages/OverviewPage';
 import { TeamChatPage } from './pages/TeamChatPage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
 import { fetchApplication } from './services/applicationService';
+import { markNoticesRead } from './services/noticeService';
 import { isStaffRole } from './utils/roles';
 import { TAB_PATHS, tabOfPath, titleOfPath, applicationPath, reviewPath, memberPath } from './utils/routes';
 import { Spinner } from './components/common/Spinner';
@@ -153,6 +156,8 @@ function EditApplicationRoute({ ctx }) {
 function ApplicationRoute({ ctx }) {
   const navigate = useNavigate();
   const appId = asId(useParams().appId);
+  // Opening an application marks its updates as read
+  useEffect(() => { if (appId) markNoticesRead(appId).catch(() => {}); }, [appId]);
   return (
     <ApplicationPage
       key={appId}
@@ -258,6 +263,10 @@ export default function App() {
 
   // Signed out: the sign-in page. After signing in, the same address opens, so a shared link lands where it should.
   if (!isAuthenticated) {
+    // The privacy notice can be read before signing in
+    if (location.pathname === NOTICE_PATH) {
+      return <div className="min-h-screen bg-slate-950 text-slate-100"><PrivacyNoticePage /></div>;
+    }
     return (
       <AuthLayout>
         <LoginPage />
@@ -266,7 +275,8 @@ export default function App() {
   }
 
   // Until the household is accepted, only the Family Hub (and the screens that build the household) are open
-  const closed = !waitingToKnow && !accepted && tabOfPath(location.pathname) !== 'family';
+  // "Your data" stays open too: privacy rights do not wait for the family to be accepted
+  const closed = !waitingToKnow && !accepted && !['family', 'privacy', 'account'].includes(tabOfPath(location.pathname));
   const onlyStaff = (allowed, element) => (allowed ? element : <Navigate to="/" replace />);
 
   return (
@@ -318,6 +328,11 @@ export default function App() {
                 />
               }
             />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/account" element={<AccountPage />} />
+            <Route path="/account/:section" element={<AccountPage />} />
+            <Route path={NOTICE_PATH} element={<PrivacyNoticePage />} />
+
             <Route path="/applications/new" element={<ApplyRoute ctx={ctx} />} />
             <Route path="/applications/:appId" element={<ApplicationRoute ctx={ctx} />} />
             <Route path="/applications/:appId/edit" element={<EditApplicationRoute ctx={ctx} />} />

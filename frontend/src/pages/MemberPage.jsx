@@ -170,6 +170,9 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
             ? ['Yes', member.MedInsuranceType, member.MedInsuranceDetails, member.MedInsuranceAmount > 0 && `covers ${formatAmount(member.MedInsuranceAmount)}`].filter(Boolean).join(', ')
             : 'No'],
           ['Life insurance', member.LifeInsuranceAmount > 0 ? formatAmount(member.LifeInsuranceAmount) : ''],
+          ...(!isAdultPerson(member.DOB, member.Relation) ? [['Parent or guardian consent', member.GuardianConsent?.At
+            ? `Given by ${member.GuardianConsent.ByName} on ${formatDate(member.GuardianConsent.At)}`
+            : '']] : []),
         ]}
       />
 
@@ -222,7 +225,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
                 </div>
                 <div className="flex items-center gap-3">
                   {amountOf(app).main && <span className="text-sm font-semibold text-white tabular-nums">{amountOf(app).main}</span>}
-                  <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status)}</Badge>
+                  <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
                 </div>
               </li>
             ))}

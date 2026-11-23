@@ -210,12 +210,13 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
   - Verifiers see names, relations, ages and gender of the people listed; never income or other private details.
   - *Why:* the Mandal needs to know who lives in the village and that a household is real before it can see or ask for anything. A person missing from the household cannot be a student on an application, so people are added when they need the portal.
   - *Not decided yet:* how to find people a family forgot to list, and warnings for a mobile number or a name and date of birth that appears in two households.
+- **R55a [CONFIRMED by the owner, 22 Nov 2026] The family says how many people it has, and the list must match.** The number is the **first question on the first person's form** (the person marked Self), before their own details: how many people are in the family, counting themselves and anyone studying or working away from home. It is not asked anywhere else; to change it, the family edits that person. Whenever the number and the people listed differ, the Family Hub points it out ("You said 5 people are in your family, but only 4 are listed"), with **Add family member** and **Correct the number** (which opens that person's form), and shows "4 of 5". [Changed by the owner, 22 Nov 2026.] The family cannot be sent to the office until the number is given and matches the list (checked on the server). After the family is accepted, the reminder still shows but blocks nothing. When applying, the "everyone is listed" tick shows how many people are listed.
 - **R56 [CONFIRMED] Who is the contact, and how a household is verified.**
   - The **contact** for a household is the person marked "You" (who registered). Notices about an application go to the person who sent it in.
   - A **Verifier** verifies a new household by **phoning** that number and confirming who they are and that everyone in the home is listed. The Verifier sees the adults' mobile numbers (tap to call), the home address, and how many people the family said live in the home next to how many are listed, on the "New families" review; nobody else outside the office sees them. Things worth a second look (an incomplete address, a missing number, a number another family also uses, a different count) are listed at the top. The Verifier accepts the family or sends it back with a reason, and the next family opens straight away [CONFIRMED by the owner, 22 Nov 2026].
   - If the contact does not answer, the Verifier tries another adult listed. If nobody answers the household stays waiting; it is never rejected automatically. The Verifier may choose "Not accepted" with a reason such as "We could not reach you", and the family fixes the number and sends it again. A family may also visit the office.
   - A phone call proves the number works and the person answers, not that they belong to the village; the Verifier uses local knowledge.
-- **R16 [PROPOSED]** Because anyone can edit, **every household change is recorded** (who, what, when) and shown to the household under "Recent changes" (§13.3).
+- **R16 [PROPOSED]** Because anyone can edit, **every household change is recorded** (who, what, when) and shown to the household under "Recent changes" (§13.3). *(Built 23 Nov 2026: adding, editing and removing a person, the home address, the number of people, and sending the family to the office are written to the activity log with the family's ID; the Family Hub shows who did which, to whom, and when. The old and new values are not kept.)*
 - **R19 [PROPOSED]** Once §4.1 is confirmed: a person joins a household only by **invitation** from an existing member (or a manual link by the office). Invites expire and can be cancelled.
 
 ### 4.4 Family head [CONFIRMED]
@@ -250,7 +251,7 @@ Once a household is verified, it stays verified. Only a **new** student or a **c
 - **R2 [RETIRED]** Application window. Replaced by R18.
 - **R3 [CONFIRMED]** **Any member of the household can create and submit an application.** Being the family head is not required.
 - **R4 [RETIRED]** One active application per student per category per year. Replaced by R18 and R17.
-- **R17 [PROPOSED]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission.
+- **R17 [PROPOSED]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission. *(Built 23 Nov 2026: "still going" means submitted, in review, returned for corrections, or approved and not yet paid. The family sees the warning when applying; the Verifier sees the other application numbers on the review page.)*
 - **R18 [CONFIRMED]** **Applications can be submitted at any time of year, with no limit on how many.**
 
 ### 5.2 Categories
@@ -273,13 +274,15 @@ The extra questions in steps 2 to 4 came back from the original form [CONFIRMED 
 6. Upload the documents.
 7. Review and submit. An acknowledgement with a reference number is issued.
 
-The applicant can save a **draft** at any step. The **applicant** is the person who submits; the **student** is the person the support is for. They can be the same person.
+**The amount [CONFIRMED by the owner, 23 Nov 2026].** For a **scholarship** the family does **not** name an amount. It asks for the **costs still to be covered** (total costs, less the family's own contribution and other scholarships, plus any hostel allowance), which the portal works out and shows, and the committee decides how much to give, never more than that. A reason is needed when it gives less. For a **loan** the family says **how much it wants to borrow**, up to the costs still to be covered, because a loan is paid back.
+
+The applicant can save a **draft** at any step. **[CONFIRMED by the owner, 23 Nov 2026]** The draft is kept on the server (not in the browser), one per family, readable only by that household. It is deleted when the application is sent, when the family starts over, and automatically **6 months after it was last changed** (see P6). The **applicant** is the person who submits; the **student** is the person the support is for. They can be the same person.
 
 ### 5.4 Editing and locking
 - **R5 [CONFIRMED]** Once submitted, an application is **locked**. The applicant cannot edit it.
 - **R6 [CONFIRMED]** Authorised staff can **return it for corrections** with a written note. The applicant can then edit and resubmit.
 - **R7 [PROPOSED]** Only the fields or documents named in the return note need changing, but the applicant may edit any field while it is returned. *(Built so far: while returned, the family can change the documents and send the application in again. Editing the other answers is not built yet.)*
-- **R8 [PROPOSED]** Every submission is stored as a version, so staff can see what changed between submissions.
+- **R8 [PROPOSED]** Every submission is stored as a version, so staff can see what changed between submissions. *(Built 23 Nov 2026, in a simpler form: the version last sent in is kept when the family starts correcting a returned application, and staff see "What the family changed", limited to what their role may see. It is replaced when the application is sent back again.)*
 - **R9 [PROPOSED]** The applicant can **withdraw** an application at any point before a decision. A withdrawn application cannot be reopened; a new one must be created. For a loan offer, the applicant declines it instead (R26). *(Built: a family can withdraw an application that is submitted, in review or returned, with an optional reason. A decided application cannot be withdrawn.)*
 
 ---
@@ -331,7 +334,7 @@ Families see four simple stages. **The layout is confirmed. The remaining stage 
 | 3. Financial approval | Awaiting final approval, Offer made, Approved | Committee / Trustee *(see §8)* |
 | 4. Disbursement | Paid, Closed | Trustee / Treasurer |
 
-> The current frontend shows "Submitted / Scrutiny / Trustee sign-off / Disbursement", and the backend uses different step names. Both must be aligned to this table.
+> The website and the server both use these four names (23 Nov 2026). While an application is with staff, its status reads "Submitted" at Document check, "Committee review" at step 2 and "Awaiting final approval" at step 3.
 
 ### 6.4 Transition rules
 - **R20 [CONFIRMED]** Only staff can move an application between statuses. The exceptions are submit, resubmit, withdraw, and accept/decline a loan offer, which only the applicant does.
@@ -402,6 +405,7 @@ A place where all staff (Verifier, Committee, Trustee and Administrator) talk to
 
 - **R66 [PROPOSED]** **Reporting a message.** Any staff member can report a message written by someone else because it contains private details. Only an Administrator sees how many reports a message has, and can **hide** it. A hidden message shows "Removed by an administrator because it contained private details" and its text is no longer sent to anyone. The original is kept for the record, not shown. Reporting and hiding are recorded in the audit log without the text. This is the only exception to R65 (messages cannot be deleted). Mandal to confirm.
 - **R67 [PROPOSED]** **Alerts for a mention.** A staff member who is mentioned in the Team chat gets an email saying who mentioned them and that they should open the Team tab. The email never contains the message. At most one such email is sent to a person every 15 minutes. If their account has no email, or email is not set up, only the badge is shown. Phone (push) alerts are not built; they come with the notification phase (§12).
+- **R67a [CONFIRMED by the owner, 22 Nov 2026]** **Replies.** Any staff member can reply to any message, their own included. The reply shows a short quote of the message it answers, and choosing the quote jumps to it. The person being answered is told as if mentioned (R67). A removed message (R66) cannot be answered and is never quoted. An application in a message (R64) shows as a link with the student's name, its number and its stage.
 - The chat shows the latest 100 messages, an older set of 50 on request ("Load earlier messages"), and refreshes by fetching only what is new.
 
 ### 7.3 Conflict of interest
@@ -476,7 +480,7 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 - **Rule 8:** the parent's contribution must come from their own funds, not from other scholarships or community funds (shown as a warning).
 - **Rule 7A(iii):** hostel allowance of ₹1,500 per month for students in Std 7 and above who study away from home. It is added on top of the grant.
 - **Rule 7B(iv):** ATKT promotion at Diploma / Graduation: the committee *may* reject. Shown as a warning, not an automatic rejection. *(The current code treats it as a blocking error; confirm with the Mandal.)*
-- **Eligible amount** = the lowest of: net expenses, the policy limit, and the amount requested. The hostel allowance is then added, and the total is capped at the amount requested.
+- **Eligible amount** = the lowest of: net expenses, the policy limit, and the amount requested. The hostel allowance is then added, and the total is capped at the amount requested. *(For a scholarship the amount requested is the costs still to be covered, §5.3, so the cap is the family's own costs.)*
 
 ### 9.5 Loans
 - **Rule 16:** repayment of ₹3,000 per month per ₹1 lakh, over 3 years (36 instalments). Repayment starts after the course is completed or the student starts earning.
@@ -504,11 +508,11 @@ From the original form [CONFIRMED]: **bank account details** (student or parent)
 ---
 
 ## 10. Yearly policy, deadlines and budget [PROPOSED]
-- **R30** Each stage has a deadline. Suggested: document check 7 days, committee 14 days, final approval 7 days, payment 7 days. Overdue items are flagged. *(Values [UNDECIDED].)*
+- **R30** Each stage has a deadline. Suggested: document check 7 days, committee 14 days, final approval 7 days, payment 7 days. Overdue items are flagged. *(Values [UNDECIDED].)* *(Built 23 Nov 2026: the days for each stage are an Administrator setting with no defaults; the queue marks an application "Overdue" once it has waited longer than its stage allows, counted from when it reached the stage, and the Overview shows how many. A stage with no number is never flagged.)*
 - **R31 [RETIRED]** Application window. Replaced by R18 (apply at any time).
-- **R32** An Administrator sets the yearly budget for scholarships and for loans. *(Amounts [UNDECIDED].)*
-- **R33** The dashboard shows budget committed (approved or offered, but not paid), paid, and remaining.
-- **R34** An approval that would exceed the remaining budget shows a warning. It is not blocked.
+- **R32** An Administrator sets the yearly budget for scholarships and for loans. *(Amounts [UNDECIDED].)* *(Built 23 Nov 2026: on the Admin page, for this academic year or the next, with no default; an empty amount means not set.)*
+- **R33** The dashboard shows budget committed (approved or offered, but not paid), paid, and remaining. *(Built 23 Nov 2026: on the Overview for the Trustee / Treasurer and the Administrator, by kind, for this academic year. The Trustee / Treasurer and the Administrator also see what is left on each application.)*
+- **R34** An approval that would exceed the remaining budget shows a warning. It is not blocked. *(Built 23 Nov 2026: on the final approval, whoever gives it (Committee within the limit, or Trustee / Treasurer) is warned and can choose "Approve anyway", which is recorded in the history. The Committee's warning shows no budget figures. Nothing warns while no budget is set.)*
 - **R35** At year end, open applications are not deleted; they stay in their academic year.
 
 > **Note:** with no window and no cap (R18), requests arrive in any order throughout the year. The budget warning (R34) becomes the main safeguard. Should the Mandal later want a window or a cap, that is a policy decision and a separate change.
@@ -531,6 +535,8 @@ From the original form [CONFIRMED]: **bank account details** (student or parent)
 - **R44 [CONFIRMED]** The first release builds the **notification service** itself: one place that sends a message when something happens, which can use more than one channel. **WhatsApp is the next phase** and plugs into the same service.
 - **Channels switched on now** [PROPOSED]: an in-portal notice, and email to the applicant's Google address. Neither needs a new decision. The final channel mix is [UNDECIDED] (Q12).
 - **Privacy** [PROPOSED]: messages say that there is an update and which application it is. Amounts, income and reasons stay in the portal.
+
+*(Built 23 Nov 2026, in the portal only; email is for later: a bell in the top bar shows the applicant's updates, with the number not read yet. Notices are made when an application is sent back, not approved, approved in the end, and paid in full. Not for each part payment, and not when it only moves to the next stage. They say what happened and to which application, never the amount, income or reason. Opening the application marks them read. They are in "Download our data" and deleted with the family's data; how long they are kept otherwise is part of P6.)*
 
 **Events that notify the applicant** [PROPOSED]
 - Submitted
@@ -593,18 +599,21 @@ Staff never act on their own household (R25).
 - **P3** Uploaded documents are private: they open only for the owning family and authorised staff, via short-lived links.
 - **P4** Every view of a sensitive document by staff is logged.
 - **P5** A user's identity always comes from their signed-in session, never from an ID sent by the browser.
-- **P6** Data retention: [UNDECIDED] (how long applications, documents and closed loans are kept).
+- **P6** Data retention: [UNDECIDED] (how long applications, documents and closed loans are kept). Decided so far: an unsent application form (draft) is deleted 6 months after it was last changed [CONFIRMED by the owner, 23 Nov 2026].
 - **P7** Regular automatic backups. [PROPOSED: daily]
 - **P8** Dangerous admin operations (bulk delete, purge) do not exist in the live portal. The one exception is erasing a single family at its own request (P12), decided by an Administrator and recorded.
 - **P9 [CONFIRMED by the owner, 22 Nov 2026]** The portal never asks for, or stores, an Aadhaar number or the name as on the Aadhaar card: not on the family form and not on the application. Families upload the Aadhaar card as a document, and the Verifier checks it.
 
 ### 13.4 Family data rights [CONFIRMED by the owner, 22 Nov 2026; DPDP Act sections 8(9), 8(10), 11 to 13, Rule 9]
 These follow the legal checklist the owner shared. A lawyer still has to confirm what applies to the Mandal.
-- **P10 Your data.** On the Family Hub, anyone in the family can download everything the portal holds about the family (people, home address and family details, applications with their answers, the list of documents, payments, and its own requests) as one file. The page also says who the data is shared with: the Mandal's staff by role, and the services that host the portal.
+- **P10 Your data.** On the "Your data" page (a link in the top bar on every screen, open even before the household is accepted; moved off the Family Hub by the owner, 23 Nov 2026), anyone in the family can download everything the portal holds about the family (people, home address and family details, applications with their answers, the list of documents, payments, and its own requests) as one file. The page also says who the data is shared with: the Mandal's staff by role, and the services that host the portal.
 - **P11 Requests.** Anyone in the family can send the office a request: **correct something** (for a locked application, naming it), **delete our data** (this also withdraws consent), or **a complaint** about how the data is used. Each request has a status (Open, Done, Not done) and a written reply. A request is never edited or removed.
 - **P12 Deleting a family's data.** An Administrator decides; the reply is required when it is not done. It cannot be done while an application is still going (sent, in review, returned or approved), or when a loan has been paid out. When done, the portal removes the people, the home address and family details, the sign-in accounts, every uploaded document, and every application that was not paid. Paid applications and their payments are kept as financial records, with their answers and documents removed. Whether those records may be kept, and for how long, is for a lawyer to confirm (Q-P1).
 - **P13 Privacy contact.** An Administrator sets the name and the phone or email of the person who answers privacy questions. Families see it with their data and requests. Until it is set, families are told to contact the Mandal office.
 - **P14** An Administrator never decides a request from their own family.
+- **P21 [CONFIRMED by the owner, 22 Nov 2026; DPDP Act s.9, Rule 10] Parent or guardian consent for children.** When a child under 18 is added (or an older record of one is edited), the signed-in family member ticks that they are the child's parent or guardian and agree to the Mandal keeping the child's details and using them to register the family and to decide applications for the child. The portal records who agreed (from the sign-in), when, and the version of the wording; it is asked once per child and never changed afterwards. A family cannot be sent to the office while a child has no consent, and no application can be made for such a child. The person marked Self must be 18 or over, which is checked when the family is sent to the office, so that an adult is responsible. Whether this counts as "verifiable" consent under Rule 10 is for a lawyer to confirm (Q-P2).
+
+- **P22 [CONFIRMED by the owner, 23 Nov 2026; DPDP Act s.5, s.6, Rule 3] Privacy notice and consent.** A privacy notice page in plain English, open without signing in and linked from the sign-in page and the "Your data" page, says what is collected, why, who sees it (by role, and the services that run the portal), how long it is kept (not decided yet, P6: the notice says so), the family's rights, the privacy contact (P13), and that a person may complain to the Data Protection Board. Each version has a date. Sending the family to the office needs an unticked box, "I have read the privacy notice and agree", and each new application needs a one-line agreement too; the server refuses without it and records who agreed (from the sign-in), when, and the notice version. Sending an application in again after corrections does not ask again. Families registered before this was built have no consent recorded: whether to ask them again is an open question (Q-P3).
 
 ### 13.5 Security additions [CONFIRMED by the owner, 22 Nov 2026; DPDP section 8(5), Rule 6(1)(b) to (e)]
 - **P15 Staff viewing is recorded.** Besides documents (P4), the activity log records each time staff open an application and each time they open the list of new families. A record holds who, when, the role and which application or list; never the personal data itself.

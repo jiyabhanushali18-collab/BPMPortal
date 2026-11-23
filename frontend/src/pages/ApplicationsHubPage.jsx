@@ -70,7 +70,7 @@ function FinishedRow({ app, onOpen }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:flex-shrink-0 pl-12 sm:pl-0">
         <Badge variant={statusVariant(app.Status)} size="sm">
           <Icon className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
-          {statusLabel(app.Status)}
+          {statusLabel(app.Status, app.CurrentStep)}
         </Badge>
         {amount.main && (
           <p className="sm:text-right">
@@ -300,7 +300,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
                     </div>
                     <Badge variant={statusVariant(app.Status)} size="sm" className="flex-shrink-0">
                       <Icon className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
-                      {statusLabel(app.Status)}
+                      {statusLabel(app.Status, app.CurrentStep)}
                     </Badge>
                   </div>
 

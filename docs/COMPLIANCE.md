@@ -1,0 +1,120 @@
+# Bharapar SETU — Data protection and legal checklist
+
+**Last updated:** 22 Nov 2026 · **Kept up to date:** every change to privacy, security or what the portal collects updates this file, in the same commit.
+
+This maps each legal requirement to what the portal does today. It is a technical status, not legal advice: an Indian lawyer still has to confirm which rules apply to the Mandal (a trust that also gives loans) and whether what is built is enough. Requirement numbers in the "Portal" column refer to `MASTER_SPEC.md`.
+
+**Key:** ✅ done · 🟡 partly done · ❌ not done yet · 📋 not code (trustees, lawyer or hosting)
+
+---
+
+## 1. Digital Personal Data Protection Act, 2023
+
+| Section | What it asks | Status | What the portal does, or what is missing | Portal |
+|---|---|---|---|---|
+| 2(f) | A child is anyone under 18 | ✅ | Under-18s are treated as children: no mobile or email asked, and a parent's or guardian's consent is recorded for each | §4.2, P21 |
+| 2(i) | Who is the Data Fiduciary (responsible for the data) | 📋 | Trustees to confirm the Mandal is the responsible body | — |
+| 4(1) | A lawful reason for using personal data (consent or a legitimate use) | ✅ | Consent, ticked when the family is sent to the office and again on each application (see 6) | P22 |
+| 5(1) | A notice saying what data is collected and why, before collecting it | 🟡 | A privacy notice page, open without signing in and linked from the sign-in page, the "Your data" page and both consent boxes. Missing: families who registered before 23 Nov 2026 have not agreed to it yet; the trustees and lawyer to check the wording; how long records are kept is still to be decided (P6) | P22 |
+| 6(1), 6(3) | Consent that is free, specific, informed, clear and in plain language | ✅ | An unticked box when sending the family to the office and a line on each application; the server refuses without it and records who (from the sign-in), when and the notice version | P22 |
+| 8(2) | Service providers that hold the data only under a contract | 📋 | Signed data agreements needed with MongoDB Atlas, Render, Vercel, Google and the email service | — |
+| 8(3) | Data used for decisions is complete, accurate and consistent | 🟡 | Done: the family says how many people it has and cannot register until the list matches; the Verifier phones every family; documents are checked one by one; applications lock and are sent back for fixing; families can ask for corrections. Missing: a "check your details are correct" step before sending, and flagging details more than a year old | §4.5, R42, R55a, P11 |
+| 8(5) | Reasonable security safeguards | 🟡 | Done: sign-in on every route, role-based access checked on the server, 30-minute sign-out (browser and server), sign out everywhere, website security policy, HTTPS, database encrypted at rest by Atlas, no Aadhaar numbers stored. Missing: **uploaded documents may be on the server's own disk, unencrypted** (check `STORAGE_DRIVER` on Render); backups | P15–P20 |
+| 8(6) | Tell the Board and the people affected after a data breach | ❌ | A written breach plan and a way to email the affected families: not built yet | — |
+| 8(7) | Delete data when consent is withdrawn or it is no longer needed, unless the law requires keeping it | 🟡 | Done: deletion on request, decided by an Administrator; paid records kept as financial records. Missing: automatic deletion of old refused and withdrawn applications after a period the Mandal chooses | P12 |
+| 8(9) | Publish a contact for data questions | ✅ | The Administrator sets a privacy contact and families see it. **The real name and contact still need entering on the live site** | P13 |
+| 8(10), 13 | A working way to raise complaints, answered by the Mandal | ✅ | Families send complaints from the "Your data" page (top bar, every screen), which also shows a dot when the office has replied; an Administrator answers and the answer is recorded. Not yet: emails when a request arrives and when it is answered | P11 |
+| 13 | After the Mandal's own process, a person may complain to the Data Protection Board | ✅ | The privacy notice says so | P22 |
+| 9(1) | Verifiable consent of a parent or guardian before using a child's data | ✅ | The signed-in family member confirms they are the child's parent or guardian; who, when and the wording version are recorded once per child. Registering and applying wait for it; the person marked Self must be 18 or over. **Lawyer to confirm this is "verifiable" enough (Q-P2)** | P21 |
+| 9(3) | No tracking, behavioural monitoring or targeted advertising of children | ✅ | The portal has no tracking, analytics or advertising of any kind | — |
+| 11(1) | A summary of a person's data, and who it is shared with | ✅ | "Download our data" on the "Your data" page, with the "shared with" list | P10 |
+| 12(1)–(3) | Correct, complete, update and erase data | ✅ | Families edit their own details, ask for corrections to sent applications, and ask for deletion | P11, P12 |
+| 16 | The government may restrict transfers to some countries | 📋 | The database and server are in Singapore, which is not restricted today. Lawyer to confirm no other law requires India | — |
+| 33, Schedule | Penalties (up to ₹250 crore for weak security, ₹200 crore for breaches or children's data) | — | Maximum amounts, not automatic fines | — |
+
+## 2. DPDP Rules, 2025
+
+| Rule | What it asks | Status | What the portal does, or what is missing | Portal |
+|---|---|---|---|---|
+| 3 | A notice that stands on its own, in plain language, listing the data and purposes | 🟡 | The privacy notice page lists the data, the purposes, who sees it, the services used, the rights, the contact and the Board. Missing: the retention periods (P6), and a check of the wording by the trustees and lawyer | P22 |
+| 6(1)(a) | Encryption, masking or similar | 🟡 | HTTPS everywhere; database encrypted at rest; no Aadhaar numbers; masked Aadhaar cards recommended. Missing: encrypted document storage | P9, R42a |
+| 6(1)(b) | Control who can reach the data | ✅ | Each role sees only what its step needs; staff never see their own family's applications; an Administrator chooses which roles may open documents | P18 |
+| 6(1)(c) | Logs and monitoring of access | ✅ | Staff opening applications, documents and the new-families list is recorded; the Administrator reads the activity log | P15, P16 |
+| 6(1)(d) | Backups so the service can continue | 📋 | Turn on MongoDB Atlas backups and test a restore | P20 |
+| 6(1)(e) | Keep security logs for one year | ✅ | The activity log is never deleted | P16 |
+| 6(1)(f) | Contract terms with service providers | 📋 | Same as Act 8(2) | — |
+| 7(1), 7(2) | Tell affected people without delay; tell the Board without delay and give details within 72 hours | ❌ | Breach plan and email tool not built yet | — |
+| 8(3) | One year minimum retention, only for the Seventh Schedule purposes | 📋 | Do not treat this as "keep everything a year". The Mandal decides how long applications and documents are kept | P6 |
+| 9 | Publish who answers data questions | ✅ | Same as Act 8(9) | P13 |
+| 10 | Verifiable parental consent, and checking the parent is an adult | ✅ | Same as Act 9(1). The adult check is the person marked Self, at registration | P21 |
+
+## 3. Aadhaar (Sharing of Information) Regulations, 2016 — Regulation 6
+
+| What it asks | Status | What the portal does |
+|---|---|---|
+| Never publish or display an Aadhaar number | ✅ | The portal never asks for or stores an Aadhaar number, anywhere |
+| Keep records with Aadhaar numbers secure and confidential | 🟡 | Uploaded Aadhaar cards may show the number. They open only for the family and allowed staff, and each opening is recorded. Missing: encrypted document storage |
+| Never make such records public unless the number is blacked out | ✅ | Documents are never public |
+| Send Aadhaar numbers over the internet only encrypted | ✅ | Everything travels over HTTPS; families are told a masked card (last 4 digits only) is fine |
+
+## 4. CERT-In Directions, 28 April 2022
+
+Whether these apply to the Mandal depends on its legal form: **lawyer first**.
+
+| Direction | What it asks | Status |
+|---|---|---|
+| (ii) | Report certain cyber incidents to CERT-In within 6 hours | 📋 Part of the breach plan, if it applies |
+| (iii) | Name a point of contact for CERT-In | 📋 |
+| (iv) | Keep system logs for 180 days, inside India | 📋 The server is in Singapore and its logs are kept only briefly. If this applies, logs (and possibly the database) need to move to India (Mumbai) |
+
+---
+
+## 5. Other laws and rules found
+
+These are not in the original checklist. Each needs a lawyer's or accountant's confirmation.
+
+| Law or rule | Why it may matter | What it would mean for the portal |
+|---|---|---|
+| **IT Act s.43A and the SPDI Rules, 2011** | Until the DPDP Act fully replaces them (most sources say 13 May 2027), they ask a *body corporate* handling sensitive data (financial details, medical records) to publish a privacy policy and keep reasonable security. A trust may not count as a body corporate | If they apply: publish the privacy notice now rather than in 2027 |
+| **Income Tax Rule 17AA** (trusts registered under s.12A / 12AB or approved under 10(23C)) | Books of account and supporting documents, including records of loans and how income was applied, must be kept for **10 years** | Supports keeping paid applications and payments after a family asks for deletion (Q-P1). Set the retention for financial records to at least 10 years |
+| **The state Public Trusts Act** (Gujarat or Maharashtra, wherever the Mandal is registered) | Trusts must keep accounts and records for audit | Same: financial records must be kept |
+| **Money-lending laws** (for example the Gujarat Money-Lenders Act, 2011) and RBI rules | The Mandal gives education loans. Whether a trust giving interest-free loans to its own community needs a licence is a legal question | No code change; lawyer to confirm before loans go live |
+| **Google API Services: user data policy** | The portal signs people in with Google. For a public app, Google asks for a privacy policy link on the sign-in consent screen, on the portal's own domain, describing how Google data is used | The privacy notice page doubles as this link. Add it in the Google Cloud console |
+| **Rights of Persons with Disabilities Act, 2016** | Services offered to the public should be accessible | The portal already aims for keyboard use, visible focus, labelled fields and good contrast (project rule) |
+
+## 6. Open questions for the lawyer
+
+- **Q-P1:** May paid applications and payments be kept after a family asks for its data to be deleted? (Rule 17AA and the Public Trusts Act suggest yes, for 10 years.)
+- **Q-P2:** Is the parent's or guardian's tick, by a signed-in adult and followed by the Verifier's phone call, "verifiable" consent under Rule 10?
+- **Q-P3:** Families registered before 23 Nov 2026 have no recorded consent to the privacy notice. Must they be asked to agree before they use the portal again?
+- Is the Mandal the Data Fiduciary, and does it count as a body corporate (SPDI Rules) or a CERT-In entity?
+- May the data stay in Singapore, or should it move to Mumbai?
+- Does giving education loans need a money-lending licence?
+- Does the "educational institution" exemption apply? (Probably not: it is for institutions, not organisations that fund education.)
+
+## 7. Dates
+
+- **13 Nov 2025:** the Board and some institutional provisions began.
+- **13 Nov 2026:** some further provisions began (including s.6(9) on consent managers, which the portal does not use).
+- **13 May 2027:** most duties begin (Sections 4 to 17), and IT Act s.43A is expected to end.
+
+## 8. What to do next
+
+1. **Owner:** check `STORAGE_DRIVER` on Render; turn on Atlas backups and test a restore; enter the real privacy contact on the live site.
+2. **Owner and lawyer:** read the privacy notice wording; decide whether families registered before 23 Nov 2026 must agree to it (for example on their next sign-in).
+3. **Build:** the breach plan and the email tool; emails for privacy requests.
+4. **Build:** the "check your details" step; retention, once the Mandal chooses the periods (financial records at least 10 years).
+5. **Build, if storage is local:** move documents to private, encrypted cloud storage.
+6. **Trustees and lawyer:** supplier agreements, the questions in section 6.
+
+## Change log
+
+- **23 Nov 2026:** notices in the portal for the person who sent an application (sent back, approved, not approved, paid in full). Each holds only the application number, the student's name, what happened and when: never the amount, income or reason. Only that person sees them; they are in "Download our data" and deleted with the family's data. How long they are kept otherwise is part of P6. No email is sent.
+- **23 Nov 2026:** changes a family makes to its own household (people added, edited or removed, the address, the number of people, sending it to the office) are written to the activity log and shown to that family under "Recent changes" (spec R16). Only who, what kind of change, whose name and when: never the old or new values. Like the rest of the activity log, these entries are kept (Rule 6(1)(e)), so the names in them stay after a family's data is deleted; the lawyer may want to confirm this (Q-P1).
+- **23 Nov 2026:** when a family corrects a returned application, the answers as first sent are kept so staff see what changed (spec R8). Each role is shown only changes to what it may already see (never the income to the Committee). The copy is replaced when the application is sent back again, is in "Download our data", and is deleted with the family's data.
+- **23 Nov 2026:** the half-filled apply form (with the family's income) is kept on the server, not in the browser, so nothing stays on a shared phone after signing out; old browser copies are removed. Only the family reads it; it is in "Download our data" and is deleted with the family's data and when the application is sent. An unsent form is deleted automatically 6 months after it was last changed (owner's decision, P6), and the privacy notice says so (Rule 6(1)(a) and (b); Act 8(7), 11).
+- **23 Nov 2026:** the server's log no longer shows email addresses, names or email text when no email server is set; an unused address that let any staff member read any application's step history (including their own family's) was removed (Rule 6(1)(b); spec P18).
+- **23 Nov 2026:** privacy notice page (open without signing in), and consent when sending the family to the office and on each application, recorded with who, when and the notice version (Act 4 to 6 and 13, Rule 3; spec P22).
+- **22 Nov 2026:** the family's stated number of people must match the people listed before registering, with a reminder on the Family Hub (R55a; helps Act 8(3)).
+- **23 Nov 2026:** data rights (download, requests and replies, sign out on all devices) moved to their own "Your data" page, linked from the top bar on every screen and open before the household is accepted, so they are easy to find (Act 11 to 14).
+- **22 Nov 2026:** first version. Built today: no Aadhaar numbers anywhere; masked Aadhaar note; data download, requests and deletion; privacy contact; staff access logging and activity log; sign out everywhere; document roles setting; website security policy; server-side 30-minute sign-out; parent or guardian consent for children.

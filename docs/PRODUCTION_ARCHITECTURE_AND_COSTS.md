@@ -326,7 +326,7 @@ Developer branch ──pull request──▶ CI runs (tests, lint, build)
 | Frontend lint and build | GitHub Actions |
 | Dependency alerts | GitHub Dependabot |
 
-Deploys happen from the Git branch on both Vercel and Render, so there is nothing to install on a server. The existing root `vercel.json` still points at the backend and should be cleaned up so the two hosts do not conflict (to review).
+Deploys happen from the Git branch on both Vercel and Render, so there is nothing to install on a server. The old root `vercel.json`, which pointed Vercel at the backend, was removed (23 Nov 2026); Vercel uses `frontend/vercel.json`.
 
 ### 7.3 Ongoing maintenance
 

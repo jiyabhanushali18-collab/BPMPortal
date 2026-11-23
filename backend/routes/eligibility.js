@@ -137,7 +137,7 @@ function checkPolicy(raw) {
     // Rule 15: High income = loan only
     const isHighIncome = totalAnnualIncome > POLICY.loanOnlyMinIncomePA;
     if (isHighIncome && totalExp <= POLICY.loanOnlyExpenseThreshold) {
-      errors.push(`Rule 15: Annual income ₹${totalAnnualIncome.toLocaleString('en-IN')} > ₹20L. Not eligible for scholarship.`);
+      errors.push(`Rule 15: Your family’s yearly income (₹${totalAnnualIncome.toLocaleString('en-IN')}) is more than ₹20 lakh, so a scholarship is not possible under the rules. A loan may be.`);
     }
 
     // ══════════════════════════════════════════════════════════
@@ -341,6 +341,9 @@ function familyPreview(result) {
     documentItems: result.documentItems,
     emiPerLakh: result.emiPerLakh,
     repayMonths: result.repayMonths,
+    // The family's own figures: costs still to be covered, plus any hostel allowance. For a scholarship this is what is
+    // asked for; the committee decides the amount.
+    stillToCover: (result.netExpenses || 0) + (result.hostelAmount || 0),
   };
 }
 
@@ -349,36 +352,6 @@ router.post('/check-policy', (req, res) => {
     res.json(familyPreview(checkPolicy(req.body || {})));
   } catch (e) { serverError(res, e); }
 });
-
-// Keep backward-compatible aliases
-router.post('/check-loan', (req, res) => {
-  const { fatherIncome=0,motherIncome=0,otherIncome=0,dependents=0,siblingsInCollege=0,amount } = req.body;
-  const grossMonthly = +fatherIncome + +motherIncome + +otherIncome;
-  const TIERS = [
-    {label:'Fully Eligible',maxIncome:100000,maxLoan:1000000,badge:'green'},
-    {label:'Eligible',maxIncome:250000,maxLoan:750000,badge:'green'},
-    {label:'Partially Eligible',maxIncome:450000,maxLoan:400000,badge:'orange'},
-    {label:'Not Eligible',maxIncome:Infinity,maxLoan:0,badge:'red'},
-  ];
-  const burden = (+dependents*2000)+(+siblingsInCollege*5000);
-  const adj = Math.max(0,grossMonthly-burden)*12;
-  const tier = TIERS.find(t=>adj<t.maxIncome);
-  let emi = null;
-  if(amount && tier.maxLoan>0){const a=Math.min(+amount,tier.maxLoan);emi={amount:a,emi:Math.round((a/100000)*3000),label:`EMI ₹${Math.round((a/100000)*3000).toLocaleString('en-IN')}/mo × 36mo`};}
-  res.json({success:true,result:{grossMonthly,adjustedAnnual:adj,tier:tier.label,maxLoan:tier.maxLoan,badge:tier.badge,documents:[],emi}});
-});
-
-router.post('/check', (req,res)=>{ req.url='/check-loan'; router.handle(req,res,()=>{}); });
-
-router.get('/tiers',(req,res)=>res.json({success:true,
-  scholarshipBands:[
-    {label:'Std 1–8',maxGrant:20000},
-    {label:'Std 9–12',maxGrant:30000,specialGrant:75000},
-    {label:'Diploma / Graduation Commerce/Arts',maxGrant:50000},
-    {label:'Graduation Science/Engineering/Medical',maxGrant:100000},
-    {label:'PG / Professional',maxGrant:0,loanOnly:true,maxLoan:200000}
-  ],
-}));
 
 module.exports = router;
 module.exports.checkPolicy = checkPolicy;

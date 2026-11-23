@@ -4,16 +4,18 @@
 
 ## What exists today
 - **Member:** a person who signs in (Google), with a role and a family ID. `TokenVersion` goes up by one on "sign out everywhere", which ends every older sign-in (spec P17).
-- **Household:** one per family: its status with the Mandal (Draft, Pending, Accepted, Not accepted) and who decided, the home address, and the family details from the original form: `BusinessType`, `BusinessAddress`, `RationCard` (colour) and `MemberCount`.
+- **Household:** one per family: its status with the Mandal (Draft, Pending, Accepted, Not accepted) and who decided, the home address, and the family details from the original form: `BusinessType`, `BusinessAddress`, `RationCard` (colour) and `MemberCount`. `Consent` ({ ByMemberID, ByName, At, Version }) records the agreement to the privacy notice when the family was sent to the office (spec P22).
 - **FamilyMember:** a person in a household, stored by family ID (no login needed). See "A person's details" below.
-- **Application:** a request for one student (`StudentID`), with a status and step, who holds it (`HeldBy` and the times), its history, and `Details`: the answers as sent (`answers`), the policy result (`result`) and the documents to hand in (`handIn`).
+- **Application:** a request for one student (`StudentID`), with a status and step, who holds it (`HeldBy` and the times), its history (an approval made over the year's budget has `OverBudget: true`), `Previous` (the application as last sent in, kept while the family corrects it so staff see what changed; spec R8), and `Details`: the answers as sent (`answers`), the policy result (`result`) and the documents to hand in (`handIn`). `Consent` records the agreement to the privacy notice for this application, in the same shape as the household's.
+- **ApplicationDraft:** the apply form while a family fills it in, one per family (`FamilyID`): `Step`, `Answers` (a flat list of plain values), who saved it last (`SavedBy`, `SavedByName`) and `UpdatedAt`. Never files. Removed when the application is sent, when the family starts over, with the family's data, and by the database 6 months after `UpdatedAt` (a TTL index; spec §5.3, P6).
+- **Notice:** an update for the person who sent an application (`MemberID`, `FamilyID`, `AppID`, `AppUID`, `StudentName`, `Kind`: returned, approved, not approved or paid; `At`, `ReadAt`). Never the amount, income or reason (spec §12.1). Deleted with the family's data.
 - **WorkflowStep:** one row per stage of an application.
 - **ApplicationDocument:** one row per uploaded file; the file itself is in storage (`backend/storage.js`).
 - **Payment:** one row per payment the Trustee / Treasurer records.
-- **StaffNote, NoteRead, TeamMessage:** the staff discussion on each application, who has read it, and the Team chat.
+- **StaffNote, NoteRead, TeamMessage:** the staff discussion on each application, who has read it, and the Team chat. A Team chat message can answer another (`ReplyTo`, a MessageID).
 - **PrivacyRequest:** a family's request about its data (spec P11): `Kind` (correction, erasure, complaint), the text, an optional `AppID`, and the decision (`Status` Open, Done or Not done, `Reply`, who and when). Never edited or removed.
-- **Setting:** values the Administrator changes: approval limit, hold settings, `privacyContact` ({ name, contact }) and `documentRoles` (which staff roles may open documents).
-- **AuditLog:** who did what, and when. Only ever added to; kept for at least one year. Holds staff opening applications, documents and the new-families list, role and setting changes, decisions on privacy requests and erasures. Never the personal data itself.
+- **Setting:** values the Administrator changes: `stageDays` (days each stage may take before it is overdue, { "1": 7, ... }, no defaults), the yearly `budget` ({ "2026-27": { scholarship, loan } }, no default), approval limit, hold settings, `privacyContact` ({ name, contact }) and `documentRoles` (which staff roles may open documents).
+- **AuditLog:** who did what, and when. Only ever added to; kept for at least one year. Holds staff opening applications, documents and the new-families list, role and setting changes, decisions on privacy requests and erasures. Never the personal data itself. A change a family makes to its own household also has `FamilyID`, so the family sees it under "Recent changes" (spec R16).
 - **Counter:** running numbers for IDs.
 
 ## A person's details (FamilyMember)
@@ -21,6 +23,7 @@
 - **Adults only:** `Mobile` (or another family member's, `MobileShared`), `Email` (required), `MaritalStatus` (`IsMarried` is kept in step for older screens).
 - **Students only:** `SchoolCollege`, `Education` (studying now), and optional `Board`, `CurrentClass`, `Stream`, `ResultStatus`, `LastResultPct` (empty stays empty), `InHostel`.
 - **Earners only:** `AnnualIncome`.
+- **Children under 18 only:** `GuardianConsent` (`ByMemberID`, `ByName`, `At`, `Version`): who agreed, as parent or guardian, and when (spec P21). Set once, never changed.
 - **Addresses:** `SameAddress`, or their own `Address`; an optional `TempAddress` (`HasTempAddress`). Every address has house, street, area, landmark, city, state and PIN code.
 - **Never stored:** an Aadhaar number or the name as on the Aadhaar card (spec P9). Families upload the Aadhaar card as a document instead.
 
@@ -33,7 +36,7 @@ Staff see the answers through `viewFor` in `backend/workflow.js`: never the inco
 | Needed for | Change |
 |---|---|
 | Invite by email | Add a small invitation record (email, family, expiry) |
-| Consent (Step 5 of `IMPLEMENTATION_PLAN.md`, not built) | Record who agreed, when, and which version of the notice, at registration and for each child under 18 |
+| Consent (Step 5 of `IMPLEMENTATION_PLAN.md`, not built) | Record who agreed, when, and which version of the notice, at registration and on each application. (Children's consent is built: `GuardianConsent`.) |
 | Deleting old records after a set time (not built) | An Administrator setting for how long refused and withdrawn applications are kept |
 
 ## Later, only if needed

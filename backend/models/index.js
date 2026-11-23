@@ -93,6 +93,11 @@ const FamilyMemberSchema = new mongoose.Schema({
   Stream: { type: String, default: '' },
   LastResultPct: { type: Number, default: null },
   InHostel: { type: Boolean, default: false },
+  // A child under 18: who agreed, as the child's parent or guardian, to the Mandal using these details (spec P21; DPDP s.9, Rule 10)
+  GuardianConsent: {
+    type: { ByMemberID: Number, ByName: String, At: Date, Version: String },
+    default: null,
+  },
   // Anyone, all optional
   Hobby: { type: String, default: '' },
   Ambition: { type: String, default: '' },
@@ -131,7 +136,12 @@ const ApplicationSchema = new mongoose.Schema({
   Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'] },
   CurrentStep: { type: Number, default: 1 },
   Remarks: { type: String, default: '' },
+  // Who agreed, when sending it, to the Mandal using these details as the privacy notice says, and which version (spec P22)
+  Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
   Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers, the eligibility result and the documents to hand in, as submitted
+  // The application as it was last sent in, kept when the family starts correcting it after it was sent back, so staff
+  // can see what changed (spec R8): the kind, course, school, marks, amount and Details. Cleared when it is sent back again.
+  Previous: { type: mongoose.Schema.Types.Mixed, default: null },
   // Who did what to the application, and when: submitted, sent back, approved and so on
   History: { type: [mongoose.Schema.Types.Mixed], default: [] },
   SubmittedDate: { type: Date, default: Date.now },
@@ -226,7 +236,8 @@ const TeamMessageSchema = new mongoose.Schema({
   ByName: { type: String, default: '' },
   ByRole: { type: String, required: true }, // the role when it was written
   Text: { type: String, required: true },
-  Mentions: { type: [Number], default: [] }, // MemberIDs of staff mentioned with @
+  Mentions: { type: [Number], default: [] }, // MemberIDs of staff mentioned with @, or whose message this replies to
+  ReplyTo: { type: Number, default: null }, // MessageID of the message this one answers
   ReportedBy: { type: [Number], default: [] }, // staff who reported it for private details (spec R66)
   HiddenAt: { type: Date }, // set when an Administrator hid it; the text is then never sent to anyone
   HiddenByName: { type: String, default: '' },
@@ -266,6 +277,8 @@ const AuditLogSchema = new mongoose.Schema({
   Action: { type: String, required: true },
   Target: { type: String, default: '' },
   Detail: { type: mongoose.Schema.Types.Mixed, default: {} },
+  // Set on a change a family made to its own household, so the family can see it under "Recent changes" (spec R16)
+  FamilyID: { type: String, index: true },
 });
 
 // A household that has finished registering: everyone who lives in the home is listed (spec R55).
@@ -285,10 +298,42 @@ const HouseholdSchema = new mongoose.Schema({
   BusinessAddress: { type: String, default: '' },
   RationCard: { type: String, default: '' }, // the colour of the ration card
   MemberCount: { type: Number, default: 0 }, // how many people the family says it has
+  // Who agreed to the privacy notice when the family was sent to the office, when, and which version (spec P22)
+  Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
   Reason: { type: String, default: '' }, // shown to the family when not accepted
   DecidedBy: { type: Number },
   DecidedByName: { type: String, default: '' },
   DecidedAt: { type: Date },
+});
+
+// ── Application draft: the apply form as the family fills it in, before it is sent (spec §5.1) ──
+// One per family, read and changed only by that family. It holds the answers and the step, never files, and goes
+// when the application is sent or the family starts over.
+const ApplicationDraftSchema = new mongoose.Schema({
+  FamilyID: { type: String, required: true, unique: true },
+  Step: { type: Number, default: 1 },
+  Answers: { type: mongoose.Schema.Types.Mixed, default: {} },
+  SavedBy: { type: Number }, // MemberID of the person who saved it last
+  SavedByName: { type: String, default: '' },
+  UpdatedAt: { type: Date, default: Date.now },
+}, { minimize: false });
+// The database deletes a form nobody has changed for 6 months (spec §5.3, P6). Changing this period on a live database
+// also needs the index changed there (collMod), since an existing index keeps its old period.
+const DRAFT_KEEP_DAYS = 183;
+ApplicationDraftSchema.index({ UpdatedAt: 1 }, { expireAfterSeconds: DRAFT_KEEP_DAYS * 24 * 60 * 60 });
+
+// ── Notice: an update for the person who sent an application, shown in the portal (spec R29, R44, §12.1) ──
+// It says what happened and to which application, never the amount, the income or the reason: those stay on the
+// application's page. Email can be added later from the same notices.
+const NoticeSchema = new mongoose.Schema({
+  MemberID: { type: Number, required: true, index: true }, // who it is for: the applicant, not the family head (R29)
+  FamilyID: { type: String, required: true, index: true },
+  AppID: { type: Number, required: true },
+  AppUID: { type: String, default: '' },
+  StudentName: { type: String, default: '' },
+  Kind: { type: String, required: true, enum: ['returned', 'approved', 'not approved', 'paid'] },
+  At: { type: Date, default: Date.now },
+  ReadAt: { type: Date, default: null },
 });
 
 const Member = mongoose.model('Member', MemberSchema);
@@ -304,8 +349,16 @@ const PrivacyRequest = mongoose.model('PrivacyRequest', PrivacyRequestSchema);
 const StaffNote = mongoose.model('StaffNote', StaffNoteSchema);
 const NoteRead = mongoose.model('NoteRead', NoteReadSchema);
 const TeamMessage = mongoose.model('TeamMessage', TeamMessageSchema);
+const ApplicationDraft = mongoose.model('ApplicationDraft', ApplicationDraftSchema);
+const Notice = mongoose.model('Notice', NoticeSchema);
+
+// The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
+const NOTICE_VERSION = '2026-11-23';
 
 module.exports = {
+  NOTICE_VERSION,
+  ApplicationDraft,
+  Notice,
   TeamMessage,
   StaffNote,
   NoteRead,

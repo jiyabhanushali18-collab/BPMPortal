@@ -2,21 +2,24 @@
 //
 // Wide screens: one row with the name, the tabs and the account controls.
 // Narrower screens: the name and account controls on top, and the tabs in one row below that can be swiped sideways.
+// On the right only two controls: the bell, and the person's own menu (their data, light or dark mode, signing out).
 
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
-import { ThemeToggle } from '../common/ThemeToggle';
+import { NoticeBell } from './NoticeBell';
+import { AccountMenu } from './AccountMenu';
 import { isStaffRole } from '../../utils/roles';
 import { useReviewSummary } from '../../hooks/useReviewSummary';
 import { TAB_PATHS } from '../../utils/routes';
-import { LogOut, User as UserIcon } from 'lucide-react';
+import { fetchPrivacyRequests, newestReplyAt, lastSeenReplyAt } from '../../services/familyService';
 
-// A count on a tab; very large numbers are shortened so the tab keeps its size
+// A count on a tab, kept quiet so the saffron line under the open tab stays the one strong mark; very large numbers are
+// shortened so the tab keeps its size
 function Count({ value, label }) {
   return (
     <>
       <span
-        className="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-ink-accent-400 px-1.5 py-px text-xs font-semibold leading-5 text-ink-950 tabular-nums"
+        className="ml-2 inline-flex min-w-[1.25rem] justify-center rounded-full bg-on-brand/15 px-1.5 py-px text-xs font-semibold leading-5 text-on-brand tabular-nums"
         aria-hidden="true"
       >
         {value > 99 ? '99+' : value}
@@ -65,6 +68,17 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
     onTabChange?.(id);
   };
 
+  // A new reply from the office to a privacy request, not seen yet on this device
+  const [newReply, setNewReply] = useState(false);
+  useEffect(() => {
+    if (!user?.FamilyID || activeTab === 'privacy') { setNewReply(false); return undefined; }
+    let live = true;
+    fetchPrivacyRequests()
+      .then((r) => { if (live) setNewReply(newestReplyAt(r.requests) > lastSeenReplyAt(user.MemberID)); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [user?.FamilyID, user?.MemberID, activeTab]);
+
   const waitingTotal = (summary?.waiting || 0) + (summary?.householdsWaiting || 0);
 
   const allItems = [
@@ -89,8 +103,8 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
   };
 
   return (
-    <nav className={`w-full bg-ink-700 dark:bg-ink-900 border-b border-ink-accent-500/60 ${className}`} aria-label="Primary navigation">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-wrap xl:flex-nowrap items-center gap-x-4">
+    <nav className={`w-full bg-ink-700 dark:bg-ink-900 border-b border-on-brand/10 ${className}`} aria-label="Primary navigation">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-wrap xl:flex-nowrap items-center gap-x-6">
         {/* Name */}
         <a
           href={TAB_PATHS.home}
@@ -113,73 +127,46 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
           </span>
         </a>
 
-        {/* Tabs: their own row below xl (swiped sideways if they do not fit), in the middle from xl up */}
+        {/* Tabs: their own row below xl, flush with the bar's bottom edge (swiped sideways if they do not fit), in the
+            middle from xl up. The open tab has a saffron line on the bottom edge. */}
         <ul
           ref={rowRef}
-          className={`order-3 xl:order-2 w-full xl:w-auto xl:flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-none pb-2 xl:pb-0 ${moreRight ? 'fade-right' : ''}`}
+          className={`order-3 xl:order-2 w-full xl:w-auto xl:flex-1 min-w-0 flex items-stretch -mx-3 xl:mx-0 overflow-x-auto scrollbar-none ${moreRight ? 'fade-right' : ''}`}
         >
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
-              <li key={item.id} className="relative flex-shrink-0">
+              <li key={item.id} className="relative flex-shrink-0 flex">
                 <a
                   ref={isActive ? activeRef : undefined}
                   href={TAB_PATHS[item.id]}
                   onClick={(e) => goTo(e, item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`inline-flex items-center h-9 px-2.5 sm:px-3 rounded-lg text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer
+                  className={`relative inline-flex items-center h-11 xl:h-16 px-3 text-sm whitespace-nowrap transition-colors duration-150 cursor-pointer
                     focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-accent-300
-                    ${isActive ? 'bg-on-brand/15 text-on-brand' : 'text-ink-100 hover:text-on-brand hover:bg-on-brand/10'}`}
+                    ${isActive ? 'font-semibold text-on-brand' : 'font-medium text-ink-200 hover:text-on-brand'}`}
                 >
                   {item.label}
                   {countFor(item.id)}
+                  {isActive && <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-t-full bg-ink-accent-400" aria-hidden="true" />}
                 </a>
               </li>
             );
           })}
         </ul>
 
-        {/* Account */}
+        {/* The two controls on the right: updates, and the person's own menu */}
         {user && (
-          <div className="order-2 xl:order-3 ml-auto h-14 xl:h-16 flex items-center gap-2 flex-shrink-0">
-            {user.IsDemo && (
-              <span className="hidden sm:inline text-xs font-medium px-1.5 py-0.5 rounded bg-ink-accent-400 text-ink-950">
-                Test account
-              </span>
-            )}
-            <span className="flex items-center gap-2" title={user.Name || 'Member'}>
-              {user.Avatar ? (
-                <img
-                  src={user.Avatar}
-                  alt=""
-                  width={32}
-                  height={32}
-                  className="w-8 h-8 rounded-full object-cover ring-2 ring-on-brand/25"
-                  loading="lazy"
-                />
-              ) : (
-                <span className="w-8 h-8 rounded-full bg-ink-accent-400 flex items-center justify-center text-xs font-bold text-ink-950" aria-hidden="true">
-                  {user.Name ? user.Name.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4" />}
-                </span>
-              )}
-              {/* The name shows when there is room for it; screen readers always get it */}
-              <span className="sr-only sm:not-sr-only xl:sr-only text-sm font-medium text-ink-50 truncate max-w-[10rem]">
-                {user.Name || 'Member'}
-              </span>
-            </span>
-
-            <ThemeToggle onInk />
-
-            <button
-              type="button"
-              onClick={logout}
-              aria-label="Sign out"
-              title="Sign out"
-              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 xl:w-9 xl:px-0 rounded-xl text-sm font-medium text-ink-100 hover:text-on-brand hover:bg-on-brand/10 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300"
-            >
-              <LogOut className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline xl:hidden" aria-hidden="true">Sign out</span>
-            </button>
+          <div className="order-2 xl:order-3 ml-auto h-14 xl:h-16 flex items-center gap-1.5 flex-shrink-0">
+            {!limited && <NoticeBell refreshKey={refreshKey ?? activeTab} />}
+            <AccountMenu
+              user={user}
+              newReply={newReply}
+              privacyOpen={activeTab === 'privacy' || activeTab === 'account'}
+              onAccount={() => onTabChange?.('account')}
+              onPrivacy={() => onTabChange?.('privacy')}
+              onSignOut={logout}
+            />
           </div>
         )}
       </div>

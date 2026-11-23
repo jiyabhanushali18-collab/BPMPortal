@@ -161,7 +161,7 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
                           <span className="-mt-1 text-xs text-slate-500">{amountOf(latestApp).note}</span>
                         </>
                       )}
-                      <Badge variant={statusVariant(latestApp.Status)} size="sm">{statusLabel(latestApp.Status)}</Badge>
+                      <Badge variant={statusVariant(latestApp.Status)} size="sm">{statusLabel(latestApp.Status, latestApp.CurrentStep)}</Badge>
                     </div>
                   </div>
 

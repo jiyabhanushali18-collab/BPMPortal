@@ -3,12 +3,13 @@
 const express = require('express');
 const router  = express.Router();
 const multer = require('multer');
-const { Application, ApplicationDocument, FamilyMember, Member, WorkflowStep, Payment, getNextSequence } = require('../models');
+const { Application, ApplicationDraft, ApplicationDocument, FamilyMember, Member, WorkflowStep, Payment, getNextSequence, NOTICE_VERSION } = require('../models');
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
-const { isStaff } = require('../middleware/auth');
+const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
+const { currentAcademicYear } = require('../budget');
 
 // Every application of the signed-in person's household, so a spouse sees what the other spouse sent in
 router.get('/', async (req, res) => {
@@ -16,6 +17,61 @@ router.get('/', async (req, res) => {
     const found = await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 });
     const uploaded = await ApplicationDocument.find({ AppID: { $in: found.map((a) => a.AppID) } }).select('AppID DocType');
     res.json({ success: true, applications: found.map((a) => forFamily(withDocumentCounts(a, uploaded))) });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── The half-filled apply form, kept on the server so it follows the family to another device and is not left in
+// the browser after signing out. Only the signed-in person's own household reads or changes it.
+const DRAFT_STEPS = 4;
+const DRAFT_KEYS = 60;
+const DRAFT_TEXT = 4000;
+
+// The answers are stored as given, but only as a flat list of short names and plain values, so nothing odd reaches the
+// database. They are checked properly when the application is sent.
+function cleanDraftAnswers(answers) {
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return null;
+  const entries = Object.entries(answers);
+  if (entries.length > DRAFT_KEYS) return null;
+  const clean = {};
+  for (const [key, value] of entries) {
+    if (!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(key)) return null;
+    const plain = value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+      || (typeof value === 'string' && value.length <= DRAFT_TEXT);
+    if (!plain) return null;
+    clean[key] = value;
+  }
+  return clean;
+}
+
+const draftForFamily = (d) => d && ({ Step: d.Step, Answers: d.Answers || {}, SavedByName: d.SavedByName, UpdatedAt: d.UpdatedAt });
+
+router.get('/draft', async (req, res) => {
+  try {
+    const draft = await ApplicationDraft.findOne({ FamilyID: req.user.familyId });
+    res.json({ success: true, draft: draftForFamily(draft) || null });
+  } catch(e) { serverError(res, e); }
+});
+
+router.put('/draft', async (req, res) => {
+  try {
+    const step = Number(req.body?.step);
+    const answers = cleanDraftAnswers(req.body?.answers);
+    if (!Number.isInteger(step) || step < 1 || step > DRAFT_STEPS || !answers) {
+      return res.status(400).json({ success: false, message: 'We could not save your answers.' });
+    }
+    await ApplicationDraft.updateOne(
+      { FamilyID: req.user.familyId },
+      { $set: { Step: step, Answers: answers, SavedBy: req.user.memberID, SavedByName: req.user.name, UpdatedAt: new Date() } },
+      { upsert: true }
+    );
+    res.json({ success: true });
+  } catch(e) { serverError(res, e); }
+});
+
+router.delete('/draft', async (req, res) => {
+  try {
+    await ApplicationDraft.deleteOne({ FamilyID: req.user.familyId });
+    res.json({ success: true });
   } catch(e) { serverError(res, e); }
 });
 
@@ -33,12 +89,6 @@ function withDocumentCounts(app, uploaded) {
   return { ...plain, DocsRequired: required.length, DocsUploaded: required.filter((name) => types.has(name)).length };
 }
 
-// Academic year runs June to May, e.g. "2026-27"
-function currentAcademicYear(now = new Date()) {
-  const start = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
-  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
-}
-
 // What the family may see of an application's history: what happened, when, and who decided (name and role, so the
 // family can open their profile). The reason is shown when it was sent back, not approved or withdrawn; the notes
 // staff make when approving stay inside the office.
@@ -52,7 +102,7 @@ function forFamily(app) {
   const decided = FIGURE_SHOWN.includes(plain.Status);
   const result = plain.Details?.result || {};
   // Which staff member is working on it stays inside the office
-  const { HeldBy, HeldByName, HeldSince, HeldActiveAt, ReleaseWarnedAt, ...rest } = plain;
+  const { HeldBy, HeldByName, HeldSince, HeldActiveAt, ReleaseWarnedAt, Previous, ...rest } = plain;
   return {
     ...rest,
     ApprovedAmount: decided ? plain.ApprovedAmount : 0,
@@ -93,6 +143,10 @@ async function computeApplication(body, familyId) {
   // The student must be someone in the caller's own household
   const student = await FamilyMember.findOne({ FamilyMemberID: parseInt(studentId), FamilyID: familyId });
   if (!student) return { error: { status: 400, message: 'Please choose a student from your family.' } };
+  // A child's details are used only with a parent's or guardian's consent (spec P21)
+  if (!isAdult(student.DOB, student.Relation) && !student.GuardianConsent?.At) {
+    return { error: { status: 400, message: `Please open ${student.Name} in the Family Hub and confirm you are their parent or guardian first.` } };
+  }
 
   // Work out the result on the server, so it never depends on what the browser says it is
   const input = { ...cleanInput(answers), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
@@ -102,19 +156,30 @@ async function computeApplication(body, familyId) {
   if (input.appType === 'Scholarship' && input.eduLevel !== 'pg' && !input.reason) {
     return { error: { status: 400, message: 'Please say how this scholarship will help.' } };
   }
-  // The family says how much it needs. The policy amount is the committee's to weigh, so it is not used here;
-  // the only limit is what the family's own costs still need (costs, less what it pays and other scholarships, plus any hostel allowance).
-  const asked = Math.round(Math.max(parseFloat(requestedAmount) || 0, 0));
-  if (!(asked > 0)) return { error: { status: 400, message: 'Please enter the amount you need.' } };
+  // What the family's own costs still need: costs, less what it pays and other scholarships, plus any hostel allowance.
+  // The policy amount is the committee's to weigh, so it is not used here.
   const probe = checkPolicy({ ...input, requestedAmount: 0 });
   const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
-  if (asked > stillNeeded) {
-    return { error: { status: 400, message: `The amount cannot be more than the costs still to be covered (₹${stillNeeded.toLocaleString('en-IN')}).` } };
-  }
-  const amount = asked;
-  const result = checkPolicy({ ...input, requestedAmount: amount });
   // Post-graduation is loan only, whatever was chosen
-  const isLoan = result.loanOnly || input.appType === 'Loan';
+  const isLoan = probe.loanOnly || input.appType === 'Loan';
+  let amount;
+  if (isLoan) {
+    // A loan is paid back, so the family says how much it wants to borrow, up to what its costs still need
+    const asked = Math.round(Math.max(parseFloat(requestedAmount) || 0, 0));
+    if (!(asked > 0)) return { error: { status: 400, message: 'Please enter how much you want to borrow.' } };
+    if (asked > stillNeeded) {
+      return { error: { status: 400, message: `The amount cannot be more than the costs still to be covered (₹${stillNeeded.toLocaleString('en-IN')}).` } };
+    }
+    amount = asked;
+  } else {
+    // A scholarship: the family does not name an amount (owner, 23 Nov 2026; spec §5.3). It asks for what its costs still
+    // need, and the committee decides how much to give, never more than that. Anything the browser sends is ignored.
+    if (!(stillNeeded > 0)) {
+      return { error: { status: 400, message: 'Your costs are already covered by what your family pays and other scholarships, so there is nothing left to ask for.' } };
+    }
+    amount = stillNeeded;
+  }
+  const result = checkPolicy({ ...input, requestedAmount: amount });
   return { student, input, amount, result, isLoan };
 }
 
@@ -138,6 +203,10 @@ router.post('/submit', readSubmission, async (req, res) => {
     // Only an accepted household gets this far; it must also say again that everyone is listed (spec R55)
     if (body.allListed !== true) {
       return res.status(400).json({ success: false, message: 'Please tick the box to say everyone who lives in your home is listed.' });
+    }
+    // Each application has its own agreement to the privacy notice (spec P22)
+    if (body.agreeNotice !== true) {
+      return res.status(400).json({ success: false, message: 'Please tick the box to agree to the Mandal using these details, as the privacy notice says.' });
     }
     const { courseName, institutionName, remarks } = body;
     const files = req.files || [];
@@ -201,6 +270,7 @@ router.post('/submit', readSubmission, async (req, res) => {
       CurrentStep: 1,
       Remarks: text(remarks, 500),
       Details: { answers: input, result, handIn },
+      Consent: { ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date(), Version: NOTICE_VERSION },
       History: [{ At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Submitted', Action: 'submitted', From: '', To: 'Submitted' }]
     });
 
@@ -221,6 +291,9 @@ router.post('/submit', readSubmission, async (req, res) => {
     await WorkflowStep.insertMany(STEPS.map((name, i) => ({
       AppID: appId, StepNumber: i + 1, StepName: name, Status: i === 0 ? 'In Progress' : 'Pending',
     })));
+
+    // The half-filled form is no longer needed (a failure here must not undo the application)
+    await ApplicationDraft.deleteOne({ FamilyID: req.user.familyId }).catch(() => {});
 
     res.json({ success: true, application: forFamily(app), message: `Application ${appUid} submitted successfully!` });
   } catch(e) {
@@ -316,6 +389,14 @@ router.put('/:id/answers', async (req, res) => {
     const uploadable = result.documents.filter((name) => !isInPerson(name));
     const handIn = (app.Details?.handIn || []).filter((name) => uploadable.includes(name));
 
+    // The first change after it was sent back keeps a copy of what was sent in, so staff can see what changed (spec R8)
+    if (!app.Previous) {
+      app.Previous = {
+        Category: app.Category, CourseName: app.CourseName, InstitutionName: app.InstitutionName,
+        MarksPercent: app.MarksPercent, AmountRequested: app.AmountRequested, Details: app.Details, At: new Date(),
+      };
+      app.markModified?.('Previous');
+    }
     app.Category = isLoan ? 'Education Loan' : 'Scholarship';
     app.CourseName = text(req.body.courseName);
     app.InstitutionName = text(req.body.institutionName);
@@ -392,21 +473,6 @@ router.get('/:id', async (req, res) => {
       application: forFamily(withDocumentCounts(app, uploaded)),
       payments: paid.map((p) => ({ PaymentID: p.PaymentID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, PaidTo: p.PaidTo, Reference: p.Reference })),
     });
-  } catch(e) { serverError(res, e); }
-});
-
-router.get('/:id/workflow', async (req, res) => {
-  try {
-    const appId = parseInt(req.params.id);
-    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
-
-    const app = await Application.findOne({ AppID: appId });
-    if (!app || (app.FamilyID !== req.user.familyId && !isStaff(req.user.role))) {
-      return res.status(404).json({ success: false, message: 'Application not found' });
-    }
-
-    const steps = await WorkflowStep.find({ AppID: appId }).sort({ StepNumber: 1 });
-    res.json({ success: true, steps });
   } catch(e) { serverError(res, e); }
 });
 

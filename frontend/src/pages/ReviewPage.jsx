@@ -219,13 +219,53 @@ function staffPhrase(h) {
     case 'not approved': return 'did not approve it';
     case 'paid': return `paid${amount}, which completes the payment`;
     case 'part paid': return `paid${amount}, part of the amount`;
-    case 'approved':
+    case 'approved': {
+      // An approval made knowing it went over the year's budget says so (spec R34)
+      const over = h.OverBudget ? ', over the budget' : '';
       if (h.Stage === 'Document check') return 'checked the documents and passed it to the committee';
-      if (h.Stage === 'Committee review') return `approved${amount}`;
-      if (h.Stage === 'Financial approval') return `gave final approval for${amount}`;
-      return `approved${amount}`;
+      if (h.Stage === 'Committee review') return `approved${amount}${over}`;
+      if (h.Stage === 'Financial approval') return `gave final approval for${amount}${over}`;
+      return `approved${amount}${over}`;
+    }
     default: return h.Action;
   }
+}
+
+// What the family changed when correcting the application after it was sent back (spec R8). The server only sends
+// changes to what this role may see.
+const RESULT_WORDS_SHORT = { known: 'Result known', awaited: 'Result awaited', first: 'First year, no earlier result' };
+function changeValue(c, v) {
+  if (v === null || v === undefined) return 'Not given';
+  if (c.kind === 'money') return formatAmount(v) || '₹0';
+  if (c.kind === 'percent') return `${v}%`;
+  if (c.label === 'Result') return RESULT_WORDS_SHORT[v] || String(v);
+  return String(v);
+}
+
+function ChangesCard({ changes }) {
+  return (
+    <section className="rounded-xl glass-panel p-5 sm:p-6" aria-labelledby="changes-title">
+      <h3 id="changes-title" className="text-base font-semibold text-white">What the family changed</h3>
+      <p className="mt-1 text-sm text-slate-400">Since it was sent back to them.</p>
+      {changes.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-300">No answers were changed. Check the documents and the reason it was sent back.</p>
+      ) : (
+        <dl className="mt-3 divide-y divide-slate-800 text-sm">
+          {changes.map((c) => (
+            <div key={c.label} className="py-2.5 first:pt-0 last:pb-0">
+              <dt className="text-xs text-slate-500">{c.label}</dt>
+              <dd className="mt-0.5 break-words">
+                <span className="text-slate-400 line-through decoration-slate-600">{changeValue(c, c.from)}</span>
+                <span className="sr-only"> changed to </span>
+                <span className="text-slate-500" aria-hidden="true"> → </span>
+                <span className="font-medium text-white">{changeValue(c, c.to)}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
 }
 
 const TIMELINE_ICON = {
@@ -342,6 +382,8 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
+  // The server's warning that this approval goes over the year's budget; the person can still approve (spec R34)
+  const [budgetWarning, setBudgetWarning] = useState(null);
   const [paidMessage, setPaidMessage] = useState(null);
   const [mode, setMode] = useState(null); // while a reason is being written: 'return' or 'reject'
 
@@ -384,8 +426,9 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const decidesAmount = canAct && (app.CurrentStep === 2 || app.CurrentStep === 3);
   const lowerThanAsked = decidesAmount && Number(amount) > 0 && Number(amount) < app.AmountRequested;
 
-  const act = async (action) => {
+  const act = async (action, { anyway = false } = {}) => {
     setActionError(null);
+    setBudgetWarning(null);
     if (action !== 'approve' && !note.trim()) {
       setActionError(action === 'return' ? 'Please say what the family needs to fix.' : 'Please give the reason. The family will read it.');
       return;
@@ -404,10 +447,12 @@ export function ReviewPage({ appId, onBack, onDone }) {
         action,
         remarks: note,
         approvedAmount: decidesAmount && action === 'approve' ? Number(amount) : undefined,
+        ...(anyway ? { overBudget: true } : {}),
       });
       onDone(`${app.AppUID}: ${res.message}`);
     } catch (err) {
-      setActionError(err.message || 'We could not save your decision.');
+      if (err.data?.code === 'OVER_BUDGET') setBudgetWarning(err.message);
+      else setActionError(err.message || 'We could not save your decision.');
     } finally {
       setBusy(null);
     }
@@ -431,6 +476,11 @@ export function ReviewPage({ appId, onBack, onDone }) {
     about.dependents ? ['People depending on the income', String(about.dependents)] : null,
     about.siblingsInCollege ? ['Brothers or sisters in college', String(about.siblingsInCollege)] : null,
     about.bpmYears ? ['Years as a Mandal member', `${about.bpmYears} (as the family says; not checked)`] : null,
+    // Only the Trustee / Treasurer and the Administrator are sent this (spec §7.1.1)
+    'BudgetLeft' in app
+      ? [`Left in the ${app.AcademicYear} ${app.Category === 'Education Loan' ? 'loan' : 'scholarship'} budget`,
+        app.BudgetLeft === null ? 'No budget set' : app.BudgetLeft < 0 ? `${formatAmount(-app.BudgetLeft)} over` : formatAmount(app.BudgetLeft) || '₹0']
+      : null,
   ].filter(Boolean);
   // Longer answers in the family's own words
   const writings = [
@@ -469,7 +519,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
       headerExtra={
         <div className="mt-4">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status)}</Badge>
+            <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
             {withOffice && <span className="text-sm text-slate-400">{waiting}</span>}
           </div>
           <div className="mt-5 max-w-2xl"><ApplicationProgress app={app} /></div>
@@ -575,6 +625,14 @@ export function ReviewPage({ appId, onBack, onDone }) {
         {/* What has happened, and the documents */}
         <div className="flex flex-col gap-6 min-w-0 lg:col-start-1 lg:row-start-2">
           {paidMessage && <Alert type="success" onDismiss={() => setPaidMessage(null)}>{paidMessage}</Alert>}
+          {app.SameStudent?.length > 0 && (
+            <Alert type="warning">
+              {app.ApplicantName} has {app.SameStudent.length === 1 ? 'another application' : `${app.SameStudent.length} other applications`} going
+              for {app.Category === 'Education Loan' ? 'a loan' : 'a scholarship'} in {app.AcademicYear}:{' '}
+              {app.SameStudent.map((o) => `${o.AppUID} (${statusLabel(o.Status, o.CurrentStep)})`).join(', ')}.
+              Please check it is not the same request twice. You can still pass this one on.
+            </Alert>
+          )}
           {!canAct && waitingFor === role && hold.HeldByName && !hold.HeldByMe && (
             <Alert type="info">
               {hold.HeldByName} is working on this application. You can read it and write in the staff discussion below, but only they can act on it.
@@ -588,6 +646,8 @@ export function ReviewPage({ appId, onBack, onDone }) {
           {!canAct && !waitingFor && app.Status === 'Returned for corrections' && (
             <Alert type="info">This application is with the family for corrections.</Alert>
           )}
+
+          {Array.isArray(app.Changes) && <ChangesCard changes={app.Changes} />}
 
           {!isVerifier && app.Eligibility?.Calculation && <CalculationCard how={app.Eligibility.Calculation} asked={app.AmountRequested} />}
 
@@ -666,7 +726,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
                     autoComplete="off"
                     placeholder="Enter the amount"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value.replace(/\D/g, '').slice(0, 9))}
+                    onChange={(e) => { setAmount(e.target.value.replace(/\D/g, '').slice(0, 9)); setBudgetWarning(null); }}
                     className={`${fieldCls} h-11 pl-7 tabular-nums`}
                   />
                 </div>
@@ -715,6 +775,20 @@ export function ReviewPage({ appId, onBack, onDone }) {
                 </p>
               )}
               {actionError && <p role="alert" className="mt-3 text-sm text-danger-400">{actionError}</p>}
+              {budgetWarning && (
+                <div role="alert" className="mt-4 rounded-lg border border-warning-800/60 bg-warning-950/40 p-3">
+                  <p className="flex items-start gap-2 text-sm text-warning-200">
+                    <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{budgetWarning}</span>
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button variant="primary" size="sm" onClick={() => act('approve', { anyway: true })} isLoading={busy === 'approve'} disabled={busy !== null}>
+                      Approve anyway
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setBudgetWarning(null)} disabled={busy !== null}>Not now</Button>
+                  </div>
+                </div>
+              )}
 
               {!mode ? (
                 <div className="mt-4 flex flex-col gap-2">

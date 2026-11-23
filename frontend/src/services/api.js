@@ -65,7 +65,7 @@ export async function apiRequest(endpoint, options = {}) {
       throw new Error('Request timed out. Please check your network connection.');
     }
     if (error.message && error.message.includes('Failed to fetch')) {
-      throw new Error('Cannot connect to backend server. Ensure the server is running on port 3000.');
+      throw new Error('We can’t reach the portal right now. Please check your internet and try again.');
     }
     throw error;
   }

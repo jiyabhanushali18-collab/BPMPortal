@@ -2,20 +2,138 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest } from '../services/familyService';
+import { fetchFamilyMembers, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
 import { signOutEverywhere } from '../services/authService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
 import { fieldCls, labelCls } from '../utils/formFields';
-import { FamilyMemberCard } from '../components/family/FamilyMemberCard';
-import { isStudentMember, getFamilyHead, sortMembers, missingDetails } from '../utils/family';
-import { Card, CardBody } from '../components/common/Card';
+import { isStudentMember, getFamilyHead, sortMembers, missingDetails, ageLabel, getInitials, isSelfRelation } from '../utils/family';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
-import { Users, UserPlus, ShieldCheck, Download } from 'lucide-react';
+import { Users, UserPlus, ShieldCheck, Download, AlertTriangle, ChevronRight, Check, Clock, LogOut, MessageSquare, CornerUpLeft } from 'lucide-react';
 import { formatDate } from '../utils/applications';
+import { Link } from 'react-router-dom';
+import { TAB_PATHS } from '../utils/routes';
+import { NOTICE_PATH } from './PrivacyNoticePage';
+
+// ── Recent changes (spec R16) ──────────────────────────────────
+// Anyone in the family can change it, so everyone can see who did what, and when. Folded away until opened.
+function changePhrase(c) {
+  return {
+    'family member added': `added ${c.Person}`,
+    'family member edited': `changed ${c.Person}’s details`,
+    'family member removed': `removed ${c.Person}`,
+    'home address changed': 'changed the home address',
+    'family size changed': 'changed the number of people in the family',
+    'family sent to the office': 'sent the family to the Mandal',
+  }[c.Action] || c.Action;
+}
+
+function RecentChanges({ changes }) {
+  if (!changes || changes.length === 0) return null;
+  return (
+    <details className="group mt-4 rounded-xl glass-panel">
+      <summary className="cursor-pointer list-none px-4 sm:px-5 py-3 flex items-center justify-between gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+        <span className="text-sm font-medium text-white">
+          Recent changes <span className="ml-1 font-normal text-slate-400">by people in your family</span>
+        </span>
+        <ChevronRight className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
+      </summary>
+      <ul className="px-4 sm:px-5 pb-4 flex flex-col gap-2.5 text-sm">
+        {changes.map((c, i) => (
+          <li key={`${c.At}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+            <span className="text-slate-200"><span className="font-medium text-white">{c.By}</span> {changePhrase(c)}</span>
+            <span className="text-xs text-slate-500 tabular-nums">{formatDate(c.At)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+// ── How many people are in the family, against the people listed (spec R55a) ──
+// The number is asked in the first person's form, never here. This only points out a difference, and where to fix it.
+function MemberCountCheck({ said, listed, onAdd, onChangeNumber }) {
+  const missing = said - listed;
+  const text = !said
+    ? 'Please say how many people are in your family. Open your own details to add it.'
+    : missing > 0
+      ? `You said ${said} people are in your family, but ${listed === 1 ? 'only 1 is' : `only ${listed} are`} listed. Add the missing ${missing === 1 ? 'person' : `${missing} people`}, or correct the number in your own details.`
+      : `You listed ${listed} people, but said ${said} ${said === 1 ? 'is' : 'are'} in your family. Correct the number in your own details, or remove anyone listed by mistake.`;
+
+  return (
+    <div>
+      <p className="text-sm text-slate-300">{text}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {missing > 0 && <Button size="sm" variant="secondary" icon={UserPlus} onClick={onAdd}>Add family member</Button>}
+        {onChangeNumber && <Button size="sm" variant="ghost" onClick={onChangeNumber}>{said ? 'Correct the number' : 'Add the number'}</Button>}
+      </div>
+    </div>
+  );
+}
+
+// One person as one row. The whole row opens the person; everything else is on their own page.
+function PersonRow({ member, isHead, onOpen }) {
+  const student = isStudentMember(member);
+  const you = isSelfRelation(member.Relation);
+  const relation = you ? 'You' : (member.Relation || '').replace(/\s*\(.*\)$/, '');
+  const tags = [isHead && 'Family head', student && 'Student'].filter(Boolean);
+  const detail = student
+    ? [member.SchoolCollege, member.Education && `studying ${member.Education}`].filter(Boolean).join(', ')
+    : [member.Occupation, member.EducationLevel && `education: ${member.EducationLevel}`].filter(Boolean).join(', ');
+  const missing = missingDetails(member);
+
+  return (
+    <li className="relative group px-4 sm:px-5 py-3.5 flex items-center gap-3 transition-colors hover:bg-slate-800/40 focus-within:bg-slate-800/40">
+      <span className="w-10 h-10 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center shrink-0 text-sm font-medium" aria-hidden="true">
+        {getInitials(member.Name)}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-baseline gap-x-2">
+          <button
+            type="button"
+            onClick={() => onOpen(member)}
+            className="text-left text-sm font-medium text-white group-hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 after:absolute after:inset-0"
+          >
+            {member.Name}
+          </button>
+          <span className="text-sm text-slate-400">{[relation, ageLabel(member.DOB)].filter(Boolean).join(', ')}</span>
+          {tags.length > 0 && <span className="text-xs text-brand-300">{tags.join(' · ')}</span>}
+        </p>
+        {detail && <p className="text-sm text-slate-400 truncate">{detail}</p>}
+        {missing.length > 0 && (
+          <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-warning-300">
+            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+            Add {missing.join(' and ')}
+          </p>
+        )}
+      </div>
+      <ChevronRight className="w-4 h-4 shrink-0 text-slate-500" aria-hidden="true" />
+    </li>
+  );
+}
+
+// A numbered step of the registration, with a tick once it is done
+function Step({ n, title, done, children }) {
+  return (
+    <li className="relative pl-10">
+      <span
+        className={`absolute left-0 top-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-medium tabular-nums ${
+          done ? 'bg-success-950 text-success-300 ring-1 ring-success-800' : 'bg-slate-800 text-slate-300 ring-1 ring-slate-700'
+        }`}
+        aria-hidden="true"
+      >
+        {done ? <Check className="w-4 h-4" /> : n}
+      </span>
+      <h4 className="pt-1 text-sm font-medium text-white">
+        {title}{done && <span className="sr-only"> (done)</span>}
+      </h4>
+      {children && <div className="mt-2">{children}</div>}
+    </li>
+  );
+}
 
 // ── Your data and privacy (spec §13.4) ─────────────────────────
 const REQUEST_KINDS = [
@@ -27,7 +145,7 @@ const KIND_LABEL = Object.fromEntries(REQUEST_KINDS.map(([k, label]) => [k, labe
 const STATUS_SHOWN = { Open: ['Waiting for the office', 'brand'], Done: ['Done', 'success'], 'Not done': ['Not done', 'warning'] };
 
 function PrivacyPanel() {
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
   const [requests, setRequests] = useState(null);
   const [contact, setContact] = useState(null);
   const [apps, setApps] = useState([]);
@@ -37,12 +155,17 @@ function PrivacyPanel() {
   const [busy, setBusy] = useState(null); // 'download' | 'send' | 'signout'
   const [error, setError] = useState(null);
   const [sent, setSent] = useState(null);
+  const [showForm, setShowForm] = useState(false); // the request form opens only when asked for
 
   const load = useCallback(() => {
     fetchPrivacyRequests()
-      .then((r) => { setRequests(r.requests); setContact(r.privacyContact); })
+      .then((r) => {
+        setRequests(r.requests);
+        setContact(r.privacyContact);
+        markRepliesSeen(user?.MemberID, newestReplyAt(r.requests)); // the replies are on screen now
+      })
       .catch(() => setRequests([]));
-  }, []);
+  }, [user?.MemberID]);
   useEffect(() => {
     load();
     fetchApplications().then(setApps).catch(() => setApps([])); // none until the family is accepted
@@ -79,6 +202,7 @@ function PrivacyPanel() {
     try {
       const res = await sendPrivacyRequest({ kind, text, appId: kind === 'correction' && appId ? Number(appId) : undefined });
       setSent(res.message || 'Your request was sent to the office.');
+      setShowForm(false);
       setKind('');
       setAppId('');
       setText('');
@@ -102,68 +226,92 @@ function PrivacyPanel() {
     }
   };
 
+  const action = 'w-full flex items-center gap-3 px-4 sm:px-5 py-3.5 text-left text-sm text-slate-200 transition-colors hover:bg-slate-800/40 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400';
+
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6" aria-labelledby="privacy-title">
-      <h3 id="privacy-title" className="text-base font-semibold text-white">Your data and privacy</h3>
-      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-        Download everything the portal holds about your family, ask the office to correct or delete it, or make a complaint.
-      </p>
-      <p className="mt-2 text-sm text-slate-300">
+    <section aria-label="Your data and privacy" className="flex flex-col gap-3">
+      <p className="text-sm text-slate-400">
         Questions about your data:{' '}
-        {contact ? <span className="font-medium text-white">{contact.name}, {contact.contact}</span> : <span>please contact the Mandal office.</span>}
+        {contact ? <span className="text-slate-200">{contact.name}, {contact.contact}</span> : 'please contact the Mandal office'}
       </p>
 
-      <div className="mt-4 flex flex-wrap gap-3">
-        <Button variant="secondary" icon={Download} onClick={download} isLoading={busy === 'download'}>Download our data</Button>
-        <Button variant="ghost" onClick={signOutAll} isLoading={busy === 'signout'}>Sign out on all devices</Button>
+      <div className="rounded-xl glass-panel overflow-hidden divide-y divide-slate-800">
+        <button type="button" className={action} onClick={download} disabled={busy === 'download'}>
+          <Download className="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <span className="flex-1">
+            <span className="block">{busy === 'download' ? 'Getting your data…' : 'Download our data'}</span>
+            <span className="block text-xs text-slate-400">Everything the portal holds about your family, and who it is shared with</span>
+          </span>
+        </button>
+        <button type="button" className={action} onClick={() => { setShowForm((v) => !v); setSent(null); }} aria-expanded={showForm} aria-controls="privacy-form">
+          <MessageSquare className="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <span className="flex-1">
+            <span className="block">Ask the office to correct or delete something, or make a complaint</span>
+            <span className="block text-xs text-slate-400">The office replies here</span>
+          </span>
+          <ChevronRight className={`w-4 h-4 shrink-0 text-slate-500 transition-transform ${showForm ? 'rotate-90' : ''}`} aria-hidden="true" />
+        </button>
+
+        {showForm && (
+          <form id="privacy-form" onSubmit={send} noValidate className="px-4 sm:px-5 py-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 bg-slate-950/30">
+            <div>
+              <label htmlFor="privacy-kind" className={labelCls}>What is it about?</label>
+              <SelectBox id="privacy-kind" value={kind} onChange={(e) => { setKind(e.target.value); setError(null); }} className={fieldCls}>
+                <option value="">Choose one</option>
+                {REQUEST_KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </SelectBox>
+              {kind && <p className="mt-1.5 text-xs text-slate-400">{REQUEST_KINDS.find(([k]) => k === kind)[2]}</p>}
+            </div>
+            {kind === 'correction' && apps.length > 0 && (
+              <div>
+                <label htmlFor="privacy-app" className={labelCls}>Which application? <span className="font-normal text-slate-500">(optional)</span></label>
+                <SelectBox id="privacy-app" value={appId} onChange={(e) => setAppId(e.target.value)} className={fieldCls}>
+                  <option value="">Not about one application</option>
+                  {apps.map((a) => <option key={a.AppID} value={a.AppID}>{a.AppUID}, {a.ApplicantName}</option>)}
+                </SelectBox>
+              </div>
+            )}
+            <div className="sm:col-span-2">
+              <label htmlFor="privacy-text" className={labelCls}>What would you like the office to do?</label>
+              <textarea id="privacy-text" rows={3} maxLength={2000} value={text} onChange={(e) => { setText(e.target.value); setError(null); }} className={`${fieldCls} !h-auto py-2`} />
+            </div>
+            <div className="sm:col-span-2 flex flex-wrap gap-2">
+              <Button type="submit" variant="primary" isLoading={busy === 'send'}>Send request</Button>
+              <Button variant="ghost" onClick={() => { setShowForm(false); setError(null); }} disabled={busy === 'send'}>Cancel</Button>
+            </div>
+          </form>
+        )}
+
+        <button type="button" className={action} onClick={signOutAll} disabled={busy === 'signout'}>
+          <LogOut className="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <span className="flex-1">
+            <span className="block">{busy === 'signout' ? 'Signing out…' : 'Sign out on all devices'}</span>
+            <span className="block text-xs text-slate-400">For example after using a shared or lost phone</span>
+          </span>
+        </button>
       </div>
 
-      <form onSubmit={send} noValidate className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 max-w-3xl">
-        <div>
-          <label htmlFor="privacy-kind" className={labelCls}>What is it about?</label>
-          <SelectBox id="privacy-kind" value={kind} onChange={(e) => { setKind(e.target.value); setError(null); }} className={fieldCls}>
-            <option value="">Choose one</option>
-            {REQUEST_KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </SelectBox>
-          {kind && <p className="mt-1.5 text-xs text-slate-400">{REQUEST_KINDS.find(([k]) => k === kind)[2]}</p>}
-        </div>
-        {kind === 'correction' && apps.length > 0 && (
-          <div>
-            <label htmlFor="privacy-app" className={labelCls}>Which application? <span className="font-normal text-slate-500">(optional)</span></label>
-            <SelectBox id="privacy-app" value={appId} onChange={(e) => setAppId(e.target.value)} className={fieldCls}>
-              <option value="">Not about one application</option>
-              {apps.map((a) => <option key={a.AppID} value={a.AppID}>{a.AppUID}, {a.ApplicantName}</option>)}
-            </SelectBox>
-          </div>
-        )}
-        <div className="sm:col-span-2">
-          <label htmlFor="privacy-text" className={labelCls}>What would you like the office to do?</label>
-          <textarea id="privacy-text" rows={3} maxLength={2000} value={text} onChange={(e) => { setText(e.target.value); setError(null); }} className={`${fieldCls} !h-auto py-2`} />
-        </div>
-        {error && <p role="alert" className="sm:col-span-2 text-sm text-danger-400">{error}</p>}
-        {sent && <p role="status" className="sm:col-span-2 text-sm text-success-300">{sent}</p>}
-        <div className="sm:col-span-2">
-          <Button type="submit" variant="primary" isLoading={busy === 'send'}>Send request</Button>
-        </div>
-      </form>
+      {error && <p role="alert" className="text-sm text-danger-400">{error}</p>}
+      {sent && <p role="status" className="text-sm text-success-300">{sent}</p>}
 
       {requests && requests.length > 0 && (
-        <div className="mt-6">
-          <h4 className="text-sm font-semibold text-white">Your requests</h4>
-          <ul className="mt-2 divide-y divide-slate-800">
+        <div className="rounded-xl glass-panel">
+          <h4 className="px-4 sm:px-5 pt-4 pb-2 text-sm font-medium text-white">Your requests</h4>
+          <ul className="divide-y divide-slate-800">
             {requests.map((r) => {
               const [label, variant] = STATUS_SHOWN[r.Status] || [r.Status, 'default'];
               return (
-                <li key={r.RequestID} className="py-3">
+                <li key={r.RequestID} className="px-4 sm:px-5 py-3">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="text-sm font-medium text-slate-100">{KIND_LABEL[r.Kind] || r.Kind}</span>
+                    <span className="text-sm text-slate-100">{KIND_LABEL[r.Kind] || r.Kind}</span>
                     <Badge variant={variant} size="sm">{label}</Badge>
                     <span className="text-xs text-slate-500">{formatDate(r.At)}, by {r.ByName}</span>
                   </div>
                   <p className="mt-1 text-sm text-slate-300 break-words">{r.Text}</p>
                   {r.Reply && (
-                    <p className="mt-1 text-sm text-slate-300 break-words">
-                      <span className="text-slate-500">Reply{r.DecidedByName ? ` from ${r.DecidedByName}` : ''}: </span>{r.Reply}
+                    <p className="mt-1.5 flex items-start gap-1.5 text-sm text-slate-300 break-words">
+                      <CornerUpLeft className="w-4 h-4 mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />
+                      <span><span className="text-slate-400">{r.DecidedByName ? `${r.DecidedByName}: ` : 'Reply: '}</span>{r.Reply}</span>
                     </p>
                   )}
                 </li>
@@ -176,13 +324,38 @@ function PrivacyPanel() {
   );
 }
 
+// ── The "Your data" page, opened from the top bar ──
+export function PrivacyPage() {
+  const { user } = useAuth();
+  return (
+    <div className="w-full animate-fade-in">
+      <section className="bg-brand-950 border-b border-brand-900">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
+          <h2 className="text-3xl sm:text-4xl font-semibold font-display tracking-tight text-white">Your data and privacy</h2>
+          <p className="mt-2 text-sm text-slate-300">
+            See what the portal holds about your family, ask the office to correct or delete something, and read their replies.{' '}
+            <Link to={NOTICE_PATH} className="font-medium text-brand-300 hover:underline underline-offset-2">Read the privacy notice</Link>
+          </p>
+        </div>
+      </section>
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
+        {user?.FamilyID ? <PrivacyPanel /> : (
+          <Alert type="warning">Your account is not linked to a family yet. Please sign out and sign in again, and if this stays, tell the Mandal office.</Alert>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifier, onOpenMemberForm, onOpenPerson, notice, onNoticeShown }) {
   const { user } = useAuth();
   const [members, setMembers] = useState([]);
+  const [changes, setChanges] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
   const [allListed, setAllListed] = useState(false);
+  const [agreeNotice, setAgreeNotice] = useState(false); // the privacy notice (spec P22)
   const [registering, setRegistering] = useState(false);
   const [registerError, setRegisterError] = useState(null);
 
@@ -198,6 +371,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
     setError(null);
     try {
       setMembers(await fetchFamilyMembers(familyId));
+      fetchHouseholdChanges().then(setChanges).catch(() => setChanges([]));
     } catch (err) {
       setError(err.message || 'We could not load your family.');
     } finally {
@@ -208,6 +382,11 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
   useEffect(() => {
     loadMembers();
   }, [loadMembers]);
+
+  // The family's status and stated size may have changed on another screen (for example the first person's form)
+  useEffect(() => {
+    onRegistrationChange?.();
+  }, [onRegistrationChange]);
 
   // A message from another page (for example "Riya was added to your family."), shown once
   useEffect(() => {
@@ -222,10 +401,11 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
     setRegistering(true);
     setRegisterError(null);
     try {
-      const res = await registerHousehold();
+      const res = await registerHousehold({ agreeNotice });
       if (res?.success) {
         setMessage(res.message);
         setAllListed(false);
+        setAgreeNotice(false);
         onRegistrationChange?.();
       } else {
         setRegisterError(res?.message || 'We could not register your family. Please try again.');
@@ -238,147 +418,67 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
   };
 
   const status = registration?.status || 'None';
+  const registered = status === 'Accepted' || status === 'Pending';
 
   const head = getFamilyHead(members);
   const ordered = sortMembers(members);
   const studentCount = members.filter(isStudentMember).length;
   const needDetails = members.filter((m) => missingDetails(m).length > 0).length;
-  const summary = [
-    { label: members.length === 1 ? 'member' : 'members', value: members.length },
-    { label: studentCount === 1 ? 'student' : 'students', value: studentCount },
-  ];
+  const said = registration?.memberCount || 0;
+  const countOff = said > 0 ? said !== members.length : !registered;
+  const decider = registration?.decidedBy;
+  const openDecider = () => onOpenVerifier?.(decider.MemberID);
+  const linkCls = 'font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
+
+  // Where the family stands, in one line under the title
+  const standing = {
+    Accepted: { Icon: ShieldCheck, tone: 'text-success-300', text: <>Verified{decider && <> by <button type="button" onClick={openDecider} className={linkCls}>{decider.Name}</button></>}{registration?.decidedAt && <> on {formatDate(registration.decidedAt)}</>}</> },
+    Pending: { Icon: Clock, tone: 'text-brand-300', text: 'Sent to the Mandal, waiting to be checked' },
+    'Not accepted': { Icon: AlertTriangle, tone: 'text-warning-300', text: 'Sent back by the Mandal, please fix and send again' },
+    None: { Icon: Clock, tone: 'text-slate-300', text: 'Not registered yet' },
+  }[status] || null;
+
+  // The number lives in the details of the person marked Self, so that is where it is corrected
+  const selfMember = members.find((m) => isSelfRelation(m.Relation));
+  const countCheck = (
+    <MemberCountCheck
+      said={said}
+      listed={members.length}
+      onAdd={() => onOpenMemberForm?.(null)}
+      onChangeNumber={selfMember ? () => onOpenMemberForm?.(selfMember) : null}
+    />
+  );
 
   return (
     <div className="w-full animate-fade-in">
-      {/* Header band */}
       <section className="bg-brand-950 border-b border-brand-900">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div className="min-w-0">
-            {familyId && <p className="text-sm font-medium text-brand-300">Family ID {familyId}</p>}
-            <h2 className="mt-1 text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">
-              Family Hub
-            </h2>
-            {!isLoading && members.length > 0 && (
-              <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                {summary.map((s) => (
-                  <div key={s.label} className="flex items-baseline gap-1.5">
-                    <dd className="font-semibold text-slate-100 tabular-nums">{s.value}</dd>
-                    <dt className="text-slate-400">{s.label}</dt>
-                  </div>
-                ))}
-                {needDetails > 0 && (
-                  <div className="flex items-baseline gap-1.5">
-                    <dd className="font-semibold text-warning-400 tabular-nums">{needDetails}</dd>
-                    <dt className="text-slate-400">{needDetails === 1 ? 'needs a few details' : 'need a few details'}</dt>
-                  </div>
+            {familyId && <p className="text-sm text-brand-300">Family ID <span className="font-mono">{familyId}</span></p>}
+            <h2 className="mt-1 text-3xl sm:text-4xl font-semibold font-display tracking-tight text-white">Family Hub</h2>
+            {familyId && !isLoading && standing && (
+              <p className={`mt-3 flex flex-wrap items-center gap-x-1.5 text-sm ${standing.tone}`}>
+                <standing.Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="text-slate-200">{standing.text}</span>
+                {status === 'Accepted' && decider && (
+                  <span className="text-slate-400">({decider.Designation || decider.RoleTitle})</span>
                 )}
-              </dl>
+              </p>
             )}
           </div>
-
-          <Button
-            variant="primary"
-            icon={UserPlus}
-            onClick={() => onOpenMemberForm?.(null)}
-            disabled={!familyId}
-            className="flex-shrink-0 self-start md:self-auto"
-          >
+          <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} disabled={!familyId} className="shrink-0 self-start md:self-auto">
             Add family member
           </Button>
         </div>
       </section>
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-8">
         {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}
-
         {error && (
           <Alert type="error" onDismiss={() => setError(null)}>
             {error}{' '}
             <button type="button" onClick={loadMembers} className="underline cursor-pointer font-medium">Try again</button>
           </Alert>
-        )}
-
-        {familyId && !isLoading && status === 'Accepted' && registration.decidedBy && (
-          <div className="rounded-xl border border-success-800 bg-success-950/40 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <span className="flex items-center gap-2 font-semibold text-success-300">
-              <ShieldCheck className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
-              Your family is verified
-            </span>
-            <p className="flex-1 min-w-[14rem] text-sm text-slate-300">
-              Checked and accepted by{' '}
-              <button
-                type="button"
-                onClick={() => onOpenVerifier?.(registration.decidedBy.MemberID)}
-                className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-              >
-                {registration.decidedBy.Name}
-              </button>
-              <span className="text-slate-400"> ({registration.decidedBy.Designation || registration.decidedBy.RoleTitle})</span>
-              {registration.decidedAt && <> on {formatDate(registration.decidedAt)}</>}.
-            </p>
-            <Button size="sm" variant="secondary" onClick={() => onOpenVerifier?.(registration.decidedBy.MemberID)}>View profile</Button>
-          </div>
-        )}
-
-        {familyId && !isLoading && status === 'Pending' && (
-          <Card glass className="p-5 sm:p-6">
-            <h3 className="text-base font-semibold text-white">Waiting for the Mandal to accept your family</h3>
-            <p className="mt-1 text-sm text-slate-300 max-w-2xl">
-              The office is checking the people you listed. You will be able to use the rest of the portal as soon as it is accepted.
-              You can still add or correct people here while you wait.
-            </p>
-            <div className="mt-4">
-              <Button variant="secondary" onClick={onRegistrationChange}>Check again</Button>
-            </div>
-          </Card>
-        )}
-
-        {familyId && !isLoading && (status === 'None' || status === 'Not accepted') && (
-          <Card glass className="p-5 sm:p-6">
-            <h3 className="text-base font-semibold text-white">
-              {status === 'Not accepted' ? 'Your family was not accepted yet' : 'Register your family'}
-            </h3>
-            {status === 'Not accepted' ? (
-              <>
-                <p className="mt-1 text-sm text-slate-300 max-w-2xl">
-                  {registration.decidedBy ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenVerifier?.(registration.decidedBy.MemberID)}
-                      className="font-medium text-brand-300 hover:text-brand-200 hover:underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                    >
-                      {registration.decidedBy.Name}
-                    </button>
-                  ) : 'The office'}{' '}
-                  gave this reason: <span className="font-medium text-white">“{registration.reason}”</span>
-                </p>
-                <p className="mt-1 text-sm text-slate-300 max-w-2xl">Please fix your family list below, then send it again.</p>
-              </>
-            ) : (
-              <p className="mt-1 text-sm text-slate-300 max-w-2xl">
-                Add yourself first (relation “Self”), then everyone else who lives in your home. The Mandal then checks your family,
-                and you can use the rest of the portal once it is accepted.
-              </p>
-            )}
-            <label className="mt-4 flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
-              <input
-                id="registerAllListed"
-                type="checkbox"
-                checked={allListed}
-                disabled={members.length === 0}
-                onChange={(e) => setAllListed(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer disabled:cursor-not-allowed"
-              />
-              <span>Everyone who lives in my home is listed below.</span>
-            </label>
-            {members.length === 0 && <p className="mt-2 text-xs text-slate-400">Add at least yourself to continue.</p>}
-            {registerError && <p role="alert" className="mt-2 text-sm text-danger-400">{registerError}</p>}
-            <div className="mt-4">
-              <Button variant="primary" onClick={finishRegistration} isLoading={registering} disabled={!allListed || members.length === 0}>
-                {status === 'Not accepted' ? 'Send again' : 'Finish registration'}
-              </Button>
-            </div>
-          </Card>
         )}
 
         {!familyId ? (
@@ -390,39 +490,136 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
             <Spinner size="lg" className="text-brand-400" />
             <p className="text-sm text-slate-400">Loading your family…</p>
           </div>
-        ) : members.length === 0 && !error ? (
-          <Card glass className="py-14 px-6 text-center">
-            <CardBody className="max-w-md mx-auto flex flex-col items-center gap-4">
-              <div className="w-14 h-14 rounded-full bg-brand-950 text-brand-300 flex items-center justify-center" aria-hidden="true">
-                <Users className="w-7 h-7" aria-hidden="true" />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white mb-1 text-balance">
-                  No family members yet
-                </h3>
-                <p className="text-sm text-slate-400 leading-relaxed">
-                  Start with yourself, then add your spouse, children and other dependents.
-                </p>
-              </div>
-              <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} className="mt-2">
-                Add first member
-              </Button>
-            </CardBody>
-          </Card>
         ) : (
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" aria-label="Family members">
-            {ordered.map((m) => (
-              <FamilyMemberCard
-                key={m.FamilyMemberID || m._id}
-                member={m}
-                isHead={head?.FamilyMemberID === m.FamilyMemberID}
-                onOpen={(person) => onOpenPerson?.(person)}
-              />
-            ))}
-          </section>
+          <div className={registered ? 'flex flex-col gap-4' : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_21rem] gap-6 items-start'}>
+            {/* While waiting, one slim line above the list */}
+            {status === 'Pending' && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl glass-panel px-4 py-3">
+                <p className="flex-1 min-w-[14rem] text-sm text-slate-400">
+                  <span className="font-medium text-white">The office is checking your family</span> and may phone you. You can still add or correct people while you wait.
+                </p>
+                <Button size="sm" variant="secondary" onClick={onRegistrationChange}>Check again</Button>
+              </div>
+            )}
+
+            {/* The people in the family */}
+            <section aria-labelledby="people-title" className={registered ? '' : 'order-2 lg:order-none'}>
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h3 id="people-title" className="text-base font-medium text-white">
+                  People{' '}
+                  <span className="ml-1 text-sm font-normal text-slate-400 tabular-nums">
+                    {said > 0 ? `${members.length} of ${said}` : members.length}
+                  </span>
+                </h3>
+                {members.length > 0 && (
+                  <p className="text-sm text-slate-400">
+                    {studentCount} {studentCount === 1 ? 'student' : 'students'}
+                    {needDetails > 0 && <span className="text-warning-300">, {needDetails} {needDetails === 1 ? 'needs' : 'need'} a few details</span>}
+                  </p>
+                )}
+              </div>
+
+              {/* After registering, a wrong count is a quiet reminder that blocks nothing */}
+              {registered && members.length > 0 && countOff && (
+                <div className="mb-3 rounded-xl border border-warning-900 bg-warning-950/30 px-4 sm:px-5 py-3">{countCheck}</div>
+              )}
+
+              {members.length === 0 && !error ? (
+                <div className="rounded-xl glass-panel px-6 py-12 text-center">
+                  <Users className="mx-auto w-6 h-6 text-slate-500" aria-hidden="true" />
+                  <h4 className="mt-3 text-base font-medium text-white">No family members yet</h4>
+                  <p className="mt-1 text-sm text-slate-400">Start with yourself, then add your spouse, children and anyone else in your family.</p>
+                  <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} className="mt-5">Add yourself first</Button>
+                </div>
+              ) : (
+                <ul className="rounded-xl glass-panel overflow-hidden divide-y divide-slate-800" aria-label="Family members">
+                  {ordered.map((m) => (
+                    <PersonRow key={m.FamilyMemberID || m._id} member={m} isHead={head?.FamilyMemberID === m.FamilyMemberID} onOpen={(person) => onOpenPerson?.(person)} />
+                  ))}
+                </ul>
+              )}
+              <RecentChanges changes={changes} />
+            </section>
+
+            {/* What to do next, while registering */}
+            {!registered && (
+            <aside className="order-1 lg:order-none" aria-label="Registration">
+              {!registered && (
+                <section className="rounded-xl glass-panel p-5" aria-labelledby="register-title">
+                  <h3 id="register-title" className="text-base font-medium text-white">
+                    {status === 'Not accepted' ? 'Fix and send again' : 'Register your family'}
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-400">The Mandal checks your family once. After that you can use the rest of the portal.</p>
+
+                  {status === 'Not accepted' && (
+                    <blockquote className="mt-4 border-l-2 border-warning-500 pl-3 text-sm text-slate-200">
+                      “{registration.reason}”
+                      <footer className="mt-1 text-xs text-slate-400">
+                        {decider ? <button type="button" onClick={openDecider} className={linkCls}>{decider.Name}</button> : 'The office'}
+                      </footer>
+                    </blockquote>
+                  )}
+
+                  <ol className="mt-5 flex flex-col gap-5">
+                    <Step n={1} title="Add everyone in your family" done={members.length > 0 && said > 0 && !countOff}>
+                      {members.length === 0
+                        ? <p className="text-sm text-slate-400">Start with yourself (relation “Self”), then everyone else.</p>
+                        : countOff
+                          ? countCheck
+                          : <p className="text-sm text-slate-400 tabular-nums">{members.length} of {said} added</p>}
+                    </Step>
+                    <Step n={2} title="Fill in everyone’s details" done={members.length > 0 && needDetails === 0}>
+                      {needDetails > 0 && (
+                        <p className="text-sm text-warning-300">{needDetails} {needDetails === 1 ? 'person needs' : 'people need'} a few details. Open them from the list.</p>
+                      )}
+                    </Step>
+                    <Step n={3} title="Send it to the Mandal">
+                      <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+                        <input
+                          id="registerAllListed"
+                          type="checkbox"
+                          checked={allListed}
+                          disabled={members.length === 0}
+                          onChange={(e) => setAllListed(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <span>Everyone who lives in my home is listed.</span>
+                      </label>
+                      <label className="mt-3 flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+                        <input
+                          id="registerAgreeNotice"
+                          type="checkbox"
+                          checked={agreeNotice}
+                          disabled={members.length === 0}
+                          onChange={(e) => setAgreeNotice(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <span>
+                          I have read the{' '}
+                          <a href={NOTICE_PATH} target="_blank" rel="noopener" className={linkCls}>privacy notice</a>{' '}
+                          and agree to the Mandal using my family’s details as it describes.
+                        </span>
+                      </label>
+                      {registerError && <p role="alert" className="mt-2 text-sm text-danger-400">{registerError}</p>}
+                      <Button variant="primary" className="mt-3 w-full" onClick={finishRegistration} isLoading={registering} disabled={!allListed || !agreeNotice || members.length === 0}>
+                        {status === 'Not accepted' ? 'Send again' : 'Send to the Mandal'}
+                      </Button>
+                    </Step>
+                  </ol>
+                </section>
+              )}
+
+            </aside>
+            )}
+          </div>
         )}
 
-        {familyId && <PrivacyPanel />}
+        {familyId && (
+          <p className="text-sm text-slate-400">
+            Questions about your data?{' '}
+            <Link to={TAB_PATHS.privacy} className={linkCls}>Your data and privacy</Link>
+          </p>
+        )}
       </div>
     </div>
   );

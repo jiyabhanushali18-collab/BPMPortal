@@ -1,6 +1,6 @@
 // src/pages/ApplyPage.jsx — Guided application: student and course, money, result
 
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { FormPage, FormSection } from '../components/layout/FormPage';
 import { Button } from '../components/common/Button';
 import { SelectBox } from '../components/common/FormControls';
@@ -8,10 +8,11 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { DocumentChecklist } from '../components/applications/DocumentChecklist';
-import { submitApplication, updateApplicationAnswers, checkEligibility, fetchApplications } from '../services/applicationService';
+import { submitApplication, updateApplicationAnswers, checkEligibility, fetchApplications, fetchDraft, saveDraft, deleteDraft } from '../services/applicationService';
 import { fetchFamilyMembers } from '../services/familyService';
 import { formatAmount, normalizeStatus } from '../utils/applications';
 import { prepareFile } from '../utils/files';
+import { getStoredToken } from '../utils/storage';
 import { isStudentMember } from '../utils/family';
 import { BOARDS, OCCUPATIONS, STREAMS } from '../utils/education';
 import {
@@ -26,6 +27,7 @@ import {
   answersFromApplication,
 } from '../utils/apply';
 import { ArrowLeft, Check } from 'lucide-react';
+import { NOTICE_PATH } from './PrivacyNoticePage';
 
 const STEPS = ['Student and course', 'Money', 'Documents', 'Review'];
 const LAST = STEPS.length;
@@ -68,16 +70,15 @@ const emptyAnswers = {
   bpmYears: '', // only recorded: Mandal membership (Rule 1) is on hold, so nothing checks it
 };
 
-// Answers are kept in the browser as the family goes, so leaving the page loses nothing
-const draftKey = (familyId) => `bpm-apply-draft-${familyId}`;
-function loadDraft(familyId) {
-  try { return JSON.parse(localStorage.getItem(draftKey(familyId))); } catch { return null; }
-}
-function saveDraft(familyId, draft) {
-  try { localStorage.setItem(draftKey(familyId), JSON.stringify(draft)); } catch { /* storage unavailable */ }
-}
-function clearDraft(familyId) {
-  try { localStorage.removeItem(draftKey(familyId)); } catch { /* storage unavailable */ }
+// Answers are saved on the server as the family goes (not in the browser), so leaving the page or changing device
+// loses nothing, and nothing is left behind on a shared phone. Saved a moment after typing stops, and at most every
+// 10 seconds, so a family typing for a long time stays well inside the portal's limits.
+const SAVE_AFTER_MS = 3000;
+const SAVE_EVERY_MS = 10000;
+
+// Earlier versions kept the answers in the browser. Remove any copy left there.
+function removeBrowserCopy(familyId) {
+  try { localStorage.removeItem(`bpm-apply-draft-${familyId}`); } catch { /* storage unavailable */ }
 }
 
 // Choose a student and fill in what we already know about them
@@ -102,11 +103,10 @@ function withStudent(base, members, studentId) {
 }
 
 // Where the form starts: the saved answers, or a fresh form with the student chosen if we can tell who it is for
-function startingPoint(familyId, members, initialStudentId) {
-  const draft = loadDraft(familyId);
+function startingPoint(draft, members, initialStudentId) {
   const wanted = initialStudentId ? String(initialStudentId) : null;
-  if (draft?.answers && (!wanted || draft.answers.studentId === wanted)) {
-    return { answers: { ...emptyAnswers, ...draft.answers }, step: draft.step || 1, restored: true };
+  if (draft?.Answers && (!wanted || draft.Answers.studentId === wanted)) {
+    return { answers: { ...emptyAnswers, ...draft.Answers }, step: draft.Step || 1, restored: true };
   }
   const students = members.filter(isStudentMember);
   const first = wanted || (students.length === 1 ? students[0].FamilyMemberID : null);
@@ -231,7 +231,7 @@ function Summary({ a, student, docs }) {
     ['Costs for the year', Number(a.totalExpenses) > 0 ? formatAmount(a.totalExpenses) : null],
     ['Tuition fees', Number(a.tuitionFees) > 0 ? formatAmount(a.tuitionFees) : null],
     ['Family’s contribution', Number(a.parentContrib) > 0 ? formatAmount(a.parentContrib) : null],
-    ['Amount you need', Number(a.requestedAmount) > 0 ? formatAmount(a.requestedAmount) : null],
+    ['Amount to borrow', (a.helpType === 'loan' || a.level === 'pg') && Number(a.requestedAmount) > 0 ? formatAmount(a.requestedAmount) : null],
     ['Monthly income', totalMonthlyIncome(a) !== '' ? formatAmount(totalMonthlyIncome(a)) || '₹0' : null],
     ['Achievements', a.achievements ? (a.achievements.length > 60 ? `${a.achievements.slice(0, 60)}…` : a.achievements) : null],
     ['How it will help', a.reason ? (a.reason.length > 60 ? `${a.reason.slice(0, 60)}…` : a.reason) : null],
@@ -260,19 +260,27 @@ function Summary({ a, student, docs }) {
 export function ApplyPage({ familyId, initialStudentId = null, editApplication = null, onBack, onSubmitted }) {
   const [familyMembers, setFamilyMembers] = useState(null);
   const [applications, setApplications] = useState([]);
+  const [draft, setDraft] = useState(null);
   const [loadError, setLoadError] = useState(null);
 
   useEffect(() => {
     let ignore = false;
-    Promise.all([fetchFamilyMembers(familyId), fetchApplications().catch(() => [])])
-      .then(([members, apps]) => {
+    removeBrowserCopy(familyId);
+    Promise.all([
+      fetchFamilyMembers(familyId),
+      fetchApplications().catch(() => []),
+      // Correcting a sent application never uses the half-filled form
+      editApplication ? null : fetchDraft().catch(() => null),
+    ])
+      .then(([members, apps, saved]) => {
         if (ignore) return;
-        setFamilyMembers(members);
+        setDraft(saved);
         setApplications(apps);
+        setFamilyMembers(members);
       })
       .catch((err) => { if (!ignore) setLoadError(err.message || 'We could not load your family.'); });
     return () => { ignore = true; };
-  }, [familyId]);
+  }, [familyId, editApplication]);
 
   if (loadError || !familyMembers) {
     return (
@@ -291,9 +299,9 @@ export function ApplyPage({ familyId, initialStudentId = null, editApplication =
 
   return (
     <ApplyForm
-      familyId={familyId}
       familyMembers={familyMembers}
       applications={applications}
+      draft={draft}
       initialStudentId={initialStudentId}
       editApplication={editApplication}
       onBack={onBack}
@@ -302,13 +310,13 @@ export function ApplyPage({ familyId, initialStudentId = null, editApplication =
   );
 }
 
-function ApplyForm({ familyId, familyMembers, applications, initialStudentId, editApplication, onBack, onSubmitted }) {
+function ApplyForm({ familyMembers, applications, draft, initialStudentId, editApplication, onBack, onSubmitted }) {
   // Correcting a returned application uses the same form: the student is fixed and the documents are fixed on the application page
   const editing = Boolean(editApplication);
   const [initial] = useState(() =>
     editApplication
       ? { answers: answersFromApplication(editApplication), step: 1, restored: false }
-      : startingPoint(familyId, familyMembers, initialStudentId)
+      : startingPoint(draft, familyMembers, initialStudentId)
   );
   const stepNumbers = editing ? [1, 2, STEPS.length] : STEPS.map((_, i) => i + 1);
   const nextStep = (n) => (editing && n === 2 ? LAST : n + 1);
@@ -321,6 +329,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
   const [previewFailed, setPreviewFailed] = useState(false);
   const [understood, setUnderstood] = useState(false);
   const [allListed, setAllListed] = useState(false); // "everyone who lives in my home is listed"
+  const [agreeNotice, setAgreeNotice] = useState(false); // the privacy notice, for this application (spec P22)
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const { open: openViewer, viewer } = useDocumentViewer();
@@ -339,9 +348,37 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
   );
   const student = familyMembers.find((m) => String(m.FamilyMemberID) === a.studentId);
 
+  // Saving the half-filled form: what is waiting to be saved, the timer, when it was last sent, and the save in flight
+  const unsaved = useRef(null);
+  const saveTimer = useRef(null);
+  const lastSaved = useRef(0);
+  const saving = useRef(Promise.resolve());
+  const saveNow = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const next = unsaved.current;
+    // Nothing to save, or signed out (the session has ended, so the answers stay only on this screen)
+    if (!next || !getStoredToken()) return;
+    unsaved.current = null;
+    lastSaved.current = Date.now();
+    saving.current = saveDraft(next).catch(() => { /* kept on screen; the next change tries again */ });
+  }, []);
+  // Forget anything waiting, and let a save already sent finish, before the form is sent or started over
+  const stopSaving = async () => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    unsaved.current = null;
+    await saving.current;
+  };
+
   useEffect(() => {
-    if (touched.current && !editing) saveDraft(familyId, { step, answers: a });
-  }, [familyId, step, a, editing]);
+    if (!touched.current || editing) return;
+    unsaved.current = { step, answers: a };
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(saveNow, Math.max(SAVE_AFTER_MS, lastSaved.current + SAVE_EVERY_MS - Date.now()));
+  }, [step, a, editing, saveNow]);
+  // Leaving the form saves what has not been saved yet
+  useEffect(() => saveNow, [saveNow]);
 
   const input = useMemo(() => toEligibilityInput(a), [a]);
 
@@ -387,13 +424,16 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
   // What the costs still need once the family's own money and other scholarships are taken off (the server checks this again)
   const stillNeeded = Math.max(Number(a.totalExpenses || 0) - Number(a.otherScholarship || 0) - (college ? Number(a.parentContrib || 0) : 0), 0);
   const hasConcerns = preview && (!preview.eligible || preview.errors.length > 0);
+  // Only a loan asks for an amount: it is paid back, so the family chooses how much to borrow. For a scholarship the family
+  // asks for the costs still to be covered and the committee decides the amount (owner, 23 Nov 2026).
+  const borrowing = a.helpType === 'loan' || a.level === 'pg' || Boolean(preview?.loanOnly);
 
-  // An open application for the same student and kind of support
+  // An application still going for the same student and kind of support (the Verifier is told too, spec R17)
   const duplicate = applications.some(
     (x) =>
       String(x.StudentID) === a.studentId &&
       (x.Category === 'Education Loan') === (a.helpType === 'loan' || a.level === 'pg') &&
-      ['submitted', 'review'].includes(normalizeStatus(x.Status))
+      ['submitted', 'review', 'returned', 'approved'].includes(normalizeStatus(x.Status))
   );
 
   const validate = () => {
@@ -428,10 +468,12 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
     }
     if (step === LAST) {
       if (!preview) e.preview = 'Please wait while we work out your result.';
-      if (!(Number(a.requestedAmount) > 0)) e.requestedAmount = 'Please enter the amount you need.';
-      else if (Number(a.requestedAmount) > stillNeeded + 100000) e.requestedAmount = `This is far more than the costs you still need to cover (${formatAmount(stillNeeded)}). Please check it.`;
+      if (borrowing && !(Number(a.requestedAmount) > 0)) e.requestedAmount = 'Please enter how much you want to borrow.';
+      else if (borrowing && Number(a.requestedAmount) > stillNeeded + 100000) e.requestedAmount = `This is far more than the costs you still need to cover (${formatAmount(stillNeeded)}). Please check it.`;
+      if (!borrowing && preview && !(preview.stillToCover > 0)) e.requestedAmount = 'Your costs are already covered by what your family pays and other scholarships, so there is nothing left to ask for.';
       if (hasConcerns && !understood) e.understood = 'Please tick the box to continue.';
       if (!editing && !allListed) e.allListed = 'Please tick the box to say everyone who lives in your home is listed.';
+      if (!editing && !agreeNotice) e.agreeNotice = 'Please tick the box to agree to the Mandal using these details.';
     }
     return e;
   };
@@ -463,7 +505,7 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         const saved = await updateApplicationAnswers(editApplication.AppID, {
           category: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
           answers: input,
-          requestedAmount: Number(a.requestedAmount),
+          requestedAmount: borrowing ? Number(a.requestedAmount) : undefined,
           courseName: a.course,
           institutionName: a.institution,
         });
@@ -471,32 +513,43 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         else setSubmitError(saved?.message || 'We could not save your changes. Please try again.');
         return;
       }
+      // The server removes the half-filled form once the application is in, so no late save may bring it back
+      await stopSaving();
       const res = await submitApplication({
         studentId: Number(a.studentId),
         category: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
         answers: input,
-        requestedAmount: Number(a.requestedAmount),
+        requestedAmount: borrowing ? Number(a.requestedAmount) : undefined,
         courseName: a.course,
         institutionName: a.institution,
         files: toSend,
         handIn: handIn,
         allListed,
+        agreeNotice,
       });
       if (res?.success) {
-        clearDraft(familyId);
         onSubmitted?.(res.application);
       } else {
         setSubmitError(res?.message || 'We could not submit your application. Please try again.');
+        keepSaving();
       }
     } catch (err) {
       setSubmitError(err.message || 'We could not submit your application. Please try again.');
+      if (!editing) keepSaving();
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const startOver = () => {
-    clearDraft(familyId);
+  // Not sent after all: keep the answers saved
+  const keepSaving = () => {
+    unsaved.current = { step, answers: a };
+    saveNow();
+  };
+
+  const startOver = async () => {
+    await stopSaving();
+    deleteDraft().catch(() => { /* nothing saved yet, or offline: the next change saves the fresh form */ });
     touched.current = false;
     const only = familyMembers.filter(isStudentMember);
     setA(only.length === 1 ? withStudent(emptyAnswers, familyMembers, only[0].FamilyMemberID) : emptyAnswers);
@@ -1020,17 +1073,29 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
             </p>
           ) : (
             <>
-              <Field
-                id="requestedAmount"
-                label="How much do you need?"
-                error={errors.requestedAmount}
-                hint={stillNeeded > 0 ? `The costs still to be covered, after what the family pays and other scholarships: ${formatAmount(stillNeeded)}.` : undefined}
-                wide
-              >
-                <div className="sm:max-w-xs">
-                  <MoneyInput id="requestedAmount" value={a.requestedAmount} onChange={(v) => set('requestedAmount', v)} error={errors.requestedAmount} hasHint={stillNeeded > 0} />
+              {borrowing ? (
+                <Field
+                  id="requestedAmount"
+                  label="How much do you want to borrow?"
+                  error={errors.requestedAmount}
+                  hint={stillNeeded > 0 ? `Up to the costs still to be covered, after what the family pays and other scholarships: ${formatAmount(stillNeeded)}. A loan is paid back, so ask only for what you need.` : undefined}
+                  wide
+                >
+                  <div className="sm:max-w-xs">
+                    <MoneyInput id="requestedAmount" value={a.requestedAmount} onChange={(v) => set('requestedAmount', v)} error={errors.requestedAmount} hasHint={stillNeeded > 0} />
+                  </div>
+                </Field>
+              ) : (
+                <div className="sm:col-span-2 rounded-lg border border-slate-800 bg-slate-900/60 px-4 py-3" id="requestedAmount" tabIndex={-1}>
+                  <p className="text-sm text-slate-400">Costs still to be covered</p>
+                  <p className="mt-0.5 text-xl font-semibold text-white tabular-nums">{formatAmount(preview.stillToCover) || '₹0'}</p>
+                  <p className="mt-1 text-sm text-slate-300">
+                    Your costs, less what the family pays and other scholarships{preview.stillToCover > stillNeeded ? ', plus the hostel allowance' : ''}.
+                    You don’t need to name an amount: the committee decides how much to give, under the Mandal’s rules.
+                  </p>
+                  {errors.requestedAmount && <p role="alert" className="mt-2 text-sm text-danger-400">{errors.requestedAmount}</p>}
                 </div>
-              </Field>
+              )}
 
               {!preview.eligible && (
                 <p className="sm:col-span-2 text-sm text-slate-300">
@@ -1089,10 +1154,33 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
                     />
                     <span>
                       Everyone who lives in my home is listed.
-                      <span className="block text-xs text-slate-400">Check the Family Hub if you are not sure. You can add anyone who is missing before you send this.</span>
+                      <span className="block text-xs text-slate-400">
+                        Your family has <span className="text-slate-200 tabular-nums">{familyMembers.length} {familyMembers.length === 1 ? 'person' : 'people'}</span> listed.
+                        Check the Family Hub if you are not sure. You can add anyone who is missing before you send this.
+                      </span>
                     </span>
                   </label>
                   {errors.allListed && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.allListed}</p>}
+                </div>
+              )}
+
+              {!editing && (
+                <div className="sm:col-span-2">
+                  <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+                    <input
+                      id="agreeNotice"
+                      type="checkbox"
+                      checked={agreeNotice}
+                      aria-invalid={Boolean(errors.agreeNotice)}
+                      onChange={(e) => { setAgreeNotice(e.target.checked); setErrors((p) => ({ ...p, agreeNotice: undefined })); }}
+                      className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer"
+                    />
+                    <span>
+                      I agree to the Mandal using these details and documents to decide and pay this application, as the{' '}
+                      <a href={NOTICE_PATH} target="_blank" rel="noopener" className="font-medium text-brand-300 hover:underline underline-offset-2">privacy notice</a> describes.
+                    </span>
+                  </label>
+                  {errors.agreeNotice && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.agreeNotice}</p>}
                 </div>
               )}
 

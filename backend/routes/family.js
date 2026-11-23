@@ -3,7 +3,7 @@
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
 const router  = express.Router();
-const { FamilyMember, Application, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence } = require('../models');
+const { AuditLog, Notice, FamilyMember, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
@@ -213,6 +213,18 @@ async function mobileFor(body, details, familyId, selfId = null) {
   return { value: { Mobile: mobile, MobileShared: false } };
 }
 
+// Parent or guardian consent for a child under 18 (spec P21; DPDP Act s.9, Rule 10). Asked once per child and kept;
+// who agreed and when come from the sign-in, never from the browser. That an adult is responsible is checked when the
+// family is sent to the office: the person marked Self must be 18 or over (see /register).
+const GUARDIAN_CONSENT_VERSION = '2026-11-22';
+async function guardianConsentFor(body, details, familyId, user, existing = null) {
+  if (isAdult(details.DOB, details.Relation)) return { value: {} };
+  if (isSelf(details.Relation)) return { error: 'The person marked Self registers the family, so they must be 18 or over.' };
+  if (existing?.GuardianConsent?.At) return { value: {} }; // already given; it stays as it was
+  if (body.guardianConsent !== true) return { error: 'Please confirm that you are this child\u2019s parent or guardian.' };
+  return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION } } };
+}
+
 const sameName = (familyId, name) => ({
   FamilyID: familyId,
   Name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' },
@@ -260,6 +272,8 @@ router.get('/registration/status', async (req, res) => {
       // Who decided, and when, once it has been decided
       decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,
       decidedAt: household && ['Accepted', 'Not accepted'].includes(household.Status) ? household.DecidedAt || null : null,
+      // How many people the family says are in it, to compare with the people listed (spec R55a). 0 = not said yet.
+      memberCount: household?.MemberCount || 0,
     });
   } catch(e) { serverError(res, e); }
 });
@@ -374,6 +388,23 @@ router.get('/address', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+// ── Recent changes (spec R16, §13.3) ───────────────────────────
+// Anyone in the household can change it, so each change is written to the activity log with the family's ID: who did
+// what to whom, and when. Never the old or new values, so the log holds as little personal data as possible.
+const HOUSEHOLD_ACTIONS = ['family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
+const recordChange = (req, action, person = '') =>
+  AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person });
+
+router.get('/changes', async (req, res) => {
+  try {
+    const rows = await AuditLog.find({ FamilyID: req.user.familyId, Action: { $in: HOUSEHOLD_ACTIONS } }).sort({ At: -1 }).limit(30);
+    res.json({
+      success: true,
+      changes: rows.map((r) => ({ At: r.At, By: r.ByMemberID === req.user.memberID ? 'You' : r.ByName, Action: r.Action, Person: r.Target })),
+    });
+  } catch(e) { serverError(res, e); }
+});
+
 router.put('/address', async (req, res) => {
   try {
     const cleaned = cleanAddress(req.body);
@@ -382,7 +413,22 @@ router.put('/address', async (req, res) => {
     if (extra.error) return res.status(400).json({ success: false, message: extra.error });
     const set = { ...Object.fromEntries(Object.entries(cleaned.value).map(([field, value]) => [`Address.${field}`, value])), ...extra.value };
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: set }, { upsert: true });
+    await recordChange(req, 'home address changed');
     res.json({ success: true, message: 'The home address was saved.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// How many people are in the family, including anyone studying or working away (spec R55a). Anyone in the family can
+// correct it; it is compared with the people listed before the family is sent to the office.
+router.put('/member-count', async (req, res) => {
+  try {
+    const count = Number(req.body.memberCount);
+    if (!Number.isInteger(count) || count < 1 || count > 30) {
+      return res.status(400).json({ success: false, message: 'Please choose the number of people in your family.' });
+    }
+    await Household.updateOne({ FamilyID: req.user.familyId }, { $set: { MemberCount: count } }, { upsert: true });
+    await recordChange(req, 'family size changed');
+    res.json({ success: true, memberCount: count, message: `Saved: ${count} ${count === 1 ? 'person' : 'people'} in your family.` });
   } catch(e) { serverError(res, e); }
 });
 
@@ -392,6 +438,9 @@ router.post('/register', async (req, res) => {
   try {
     if (req.body.allListed !== true) {
       return res.status(400).json({ success: false, message: 'Please tick the box to say everyone who lives in your home is listed.' });
+    }
+    if (req.body.agreeNotice !== true) {
+      return res.status(400).json({ success: false, message: 'Please tick the box to say you have read the privacy notice and agree.' });
     }
     const familyId = req.user.familyId;
     const existing = await Household.findOne({ FamilyID: familyId });
@@ -420,11 +469,39 @@ router.post('/register', async (req, res) => {
     if (noEmail.length > 0) {
       return res.status(400).json({ success: false, message: `Please add an email address for ${noEmail.map((m) => m.Name).join(', ')}.` });
     }
+    const self = people.find((m) => isSelf(m.Relation));
+    if (!isAdult(self.DOB, self.Relation)) {
+      return res.status(400).json({ success: false, message: 'The person marked Self registers the family, so they must be 18 or over.' });
+    }
+    const noConsent = people.filter((m) => !isAdult(m.DOB, m.Relation) && !m.GuardianConsent?.At);
+    if (noConsent.length > 0) {
+      return res.status(400).json({ success: false, message: `Please open ${noConsent.map((m) => m.Name).join(', ')} and confirm you are their parent or guardian.` });
+    }
+    // The number the family gave and the people listed must agree, so nobody is left out by mistake (spec R55a)
+    const said = existing?.MemberCount || 0;
+    if (!said) {
+      return res.status(400).json({ success: false, message: 'Please say how many people are in your family, including anyone studying or working away.' });
+    }
+    if (said !== people.length) {
+      return res.status(400).json({
+        success: false,
+        message: said > people.length
+          ? `You said ${said} people are in your family, but ${people.length} ${people.length === 1 ? 'is' : 'are'} listed. Please add the missing ${said - people.length === 1 ? 'person' : 'people'}, or change the number.`
+          : `You listed ${people.length} people, but said ${said} are in your family. Please change the number, or remove anyone listed by mistake.`,
+      });
+    }
     await Household.updateOne(
       { FamilyID: familyId },
-      { $set: { Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name } },
+      {
+        $set: {
+          Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name,
+          // Who agreed to the privacy notice, from the sign-in, and which version (spec P22)
+          Consent: { ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date(), Version: NOTICE_VERSION },
+        },
+      },
       { upsert: true }
     );
+    await recordChange(req, 'family sent to the office');
     res.json({ success: true, status: 'Pending', message: 'Your family was sent to the Mandal. You can use the portal once it is accepted.' });
   } catch(e) { serverError(res, e); }
 });
@@ -440,7 +517,7 @@ router.get('/my-data', async (req, res) => {
   try {
     const familyId = req.user.familyId;
     const { forFamily } = require('./applications');
-    const [household, people, accounts, apps, docs, payments, requests] = await Promise.all([
+    const [household, people, accounts, apps, docs, payments, requests, draft, notices] = await Promise.all([
       Household.findOne({ FamilyID: familyId }),
       FamilyMember.find({ FamilyID: familyId }).sort({ FamilyMemberID: 1 }),
       Member.find({ FamilyID: familyId }),
@@ -448,6 +525,8 @@ router.get('/my-data', async (req, res) => {
       ApplicationDocument.find({ FamilyID: familyId }).sort({ DocID: 1 }),
       Payment.find({ FamilyID: familyId }).sort({ PaidOn: 1 }),
       PrivacyRequest.find({ FamilyID: familyId }).sort({ RequestID: 1 }),
+      ApplicationDraft.findOne({ FamilyID: familyId }),
+      Notice.find({ FamilyID: familyId }).sort({ At: 1 }),
     ]);
     const plain = (d) => { const { _id, __v, ...rest } = typeof d.toObject === 'function' ? d.toObject() : d; return rest; };
     res.json({
@@ -462,12 +541,19 @@ router.get('/my-data', async (req, res) => {
           Status: household.Status, Reason: household.Reason, RegisteredAt: household.RegisteredAt,
           Address: household.Address, BusinessType: household.BusinessType, BusinessAddress: household.BusinessAddress,
           RationCard: household.RationCard, MemberCount: household.MemberCount, DecidedByName: household.DecidedByName, DecidedAt: household.DecidedAt,
+          Consent: household.Consent || null,
         } : null,
         people: people.map(plain),
-        applications: apps.map((a) => { const { _id, __v, ...rest } = forFamily(a); return rest; }),
+        // Each application, and the answers as first sent if the family corrected it after it was sent back (their own data)
+        applications: apps.map((a) => {
+          const { _id, __v, ...rest } = forFamily(a);
+          return a.Previous?.Details?.answers ? { ...rest, AnswersBeforeCorrection: a.Previous.Details.answers } : rest;
+        }),
         documents: docs.map((d) => ({ AppID: d.AppID, DocType: d.DocType, FileName: d.FileName, Status: d.Status, UploadedAt: d.UploadedAt })),
         payments: payments.map((p) => ({ AppID: p.AppID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo })),
         requests: requests.map(requestForFamily),
+        notices: notices.map((n) => ({ MemberID: n.MemberID, AppUID: n.AppUID, Kind: n.Kind, At: n.At, ReadAt: n.ReadAt })),
+        unsentApplication: draft ? { Step: draft.Step, Answers: draft.Answers, SavedByName: draft.SavedByName, UpdatedAt: draft.UpdatedAt } : null,
       },
     });
   } catch(e) { serverError(res, e); }
@@ -566,6 +652,9 @@ router.post('/add', async (req, res) => {
     const temp = tempAddressChoice(req.body);
     if (temp.error) return res.status(400).json({ success: false, message: temp.error });
     Object.assign(details, temp.value);
+    const consent = await guardianConsentFor(req.body, details, familyId, req.user);
+    if (consent.error) return res.status(400).json({ success: false, message: consent.error });
+    Object.assign(details, consent.value);
 
     if (await FamilyMember.findOne(sameName(familyId, details.Name))) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
@@ -580,6 +669,7 @@ router.post('/add', async (req, res) => {
       UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
       ...details,
     });
+    await recordChange(req, 'family member added', newMember.Name);
     res.json({ success: true, member: newMember, message: 'Family member added successfully' });
   } catch(e) { serverError(res, e); }
 });
@@ -605,6 +695,9 @@ router.put('/:id', async (req, res) => {
     const temp = tempAddressChoice(req.body);
     if (temp.error) return res.status(400).json({ success: false, message: temp.error });
     Object.assign(details, temp.value);
+    const consent = await guardianConsentFor(req.body, details, familyId, req.user, existing);
+    if (consent.error) return res.status(400).json({ success: false, message: consent.error });
+    Object.assign(details, consent.value);
 
     if (await FamilyMember.findOne({ ...sameName(familyId, details.Name), FamilyMemberID: { $ne: id } })) {
       return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
@@ -620,6 +713,7 @@ router.put('/:id', async (req, res) => {
       { new: true }
     );
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
+    await recordChange(req, 'family member edited', member.Name);
 
     res.json({ success: true, member, message: 'Family member updated' });
   } catch(e) { serverError(res, e); }
@@ -640,6 +734,7 @@ router.delete('/:id', async (req, res) => {
 
     const result = await FamilyMember.deleteOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!result.deletedCount) return res.status(404).json({ success: false, message: 'Member not found' });
+    await recordChange(req, 'family member removed', member.Name);
     res.json({ success: true, message: 'Member deleted' });
   } catch(e) { serverError(res, e); }
 });
