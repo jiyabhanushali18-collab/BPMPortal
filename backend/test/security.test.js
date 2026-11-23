@@ -254,9 +254,6 @@ test('signed-out requests are refused everywhere', async () => {
     ['GET', '/api/applications'],
     ['POST', '/api/applications/4/withdraw'],
     ['POST', '/api/applications/submit'],
-    ['GET', '/api/applications/5/workflow'],
-    ['GET', '/api/members/1'],
-    ['GET', '/api/dashboard/1'],
     ['POST', '/api/eligibility/check-policy'],
     ['GET', '/api/officer/applications'],
     ['GET', '/api/auth/me'],
@@ -586,16 +583,18 @@ test('the family is never sent the amount the policy allows, or how it was worke
   assert.equal(JSON.stringify(r.json).includes('75,000'), false); // not even in the rules text for this case
 });
 
-test('family A cannot see the progress of family B\'s application', async () => {
-  const r = await call('GET', '/api/applications/5/workflow', { headers: asUser(1) });
-  assert.equal(r.status, 404);
-  const mine = await call('GET', '/api/applications/5/workflow', { headers: asUser(2) });
-  assert.equal(mine.status, 200);
-});
-
-test('a family\'s dashboard and profile are private', async () => {
-  assert.equal((await call('GET', '/api/dashboard/2', { headers: asUser(1) })).status, 403);
-  assert.equal((await call('GET', '/api/members/2', { headers: asUser(1) })).status, 403);
+test('old addresses nobody uses are gone', async () => {
+  for (const [method, path] of [
+    ['GET', '/api/applications/5/workflow'],
+    ['GET', '/api/members/2'],
+    ['GET', '/api/dashboard/2'],
+    ['POST', '/api/eligibility/check-loan'],
+    ['POST', '/api/eligibility/check'],
+    ['GET', '/api/eligibility/tiers'],
+    ['GET', '/api/officer/stats'],
+  ]) {
+    assert.equal((await call(method, path, { headers: asUser(3) })).status, 404, `${method} ${path}`);
+  }
 });
 
 test('only staff can use the officer routes, and never on their own family', async () => {
@@ -1440,8 +1439,6 @@ test('until the office accepts the household, a family can see and do nothing bu
       ['GET', '/api/applications/4/documents'],
       ['POST', '/api/applications/submit'],
       ['POST', '/api/eligibility/check-policy'],
-      ['GET', '/api/dashboard/1'],
-      ['GET', '/api/members/1'],
     ]) {
       const r = await call(method, path, { headers: asUser(1) });
       assert.equal(r.status, 403, `${status}: ${method} ${path}`);
@@ -1451,7 +1448,7 @@ test('until the office accepts the household, a family can see and do nothing bu
   }
   households['FAM-A'] = { FamilyID: 'FAM-A', Status: 'Accepted' };
   assert.equal((await call('GET', '/api/applications', { headers: asUser(1) })).status, 200);
-  for (const staff of [3, 4, 5, 6]) assert.equal((await call('GET', '/api/applications/5/workflow', { headers: asUser(staff) })).status, 200); // staff are not held back
+  for (const staff of [3, 4, 5, 6]) assert.equal((await call('GET', '/api/officer/queue', { headers: asUser(staff) })).status, 200); // staff are not held back
 });
 
 test('everyone-is-listed must be ticked on each application', async () => {

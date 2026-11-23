@@ -24,12 +24,6 @@ export async function fetchHouseholdPerson(memberId) {
   return apiRequest(`/api/family/people/${memberId}`);
 }
 
-// The household's one home address (house, street, area, landmark, pincode)
-export async function fetchAddress() {
-  const data = await apiRequest('/api/family/address');
-  return data.address || null;
-}
-
 // The home address together with the family details given with it (business, ration card, number of members)
 export async function fetchAddressAndFamily() {
   const data = await apiRequest('/api/family/address');

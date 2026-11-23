@@ -2,9 +2,6 @@
 
 import { formatDate } from './applications';
 
-// The badge colour for each role, so a person looks the same everywhere
-export const ROLE_BADGE = { Verifier: 'info', Committee: 'brand', Trustee: 'accent', Admin: 'admin' };
-
 export const chatTime = (at) => new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
 // "Today" and "Yesterday" read faster than a full date

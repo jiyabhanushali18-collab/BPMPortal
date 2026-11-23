@@ -31,11 +31,3 @@ export function CardHeader({ children, className = '' }) {
 export function CardBody({ children, className = '' }) {
   return <div className={`p-6 ${className}`}>{children}</div>;
 }
-
-export function CardFooter({ children, className = '' }) {
-  return (
-    <div className={`p-6 border-t border-slate-800/80 bg-slate-950/30 rounded-b-2xl ${className}`}>
-      {children}
-    </div>
-  );
-}

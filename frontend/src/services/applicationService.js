@@ -18,12 +18,6 @@ export async function withdrawApplication(appId, reason = '') {
   return apiRequest(`/api/applications/${appId}/withdraw`, { method: 'POST', body: JSON.stringify({ reason }) });
 }
 
-export async function fetchApplicationWorkflow(appId) {
-  if (!appId) return [];
-  const data = await apiRequest(`/api/applications/${appId}/workflow`);
-  return data.success ? data.steps || [] : [];
-}
-
 // What the Mandal's policy allows for these answers (used for the live estimate and the result)
 export async function checkEligibility(answers) {
   return apiRequest('/api/eligibility/check-policy', {

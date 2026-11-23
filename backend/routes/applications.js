@@ -7,7 +7,6 @@ const { Application, ApplicationDocument, FamilyMember, Member, WorkflowStep, Pa
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
-const { isStaff } = require('../middleware/auth');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
 
@@ -402,21 +401,6 @@ router.get('/:id', async (req, res) => {
       application: forFamily(withDocumentCounts(app, uploaded)),
       payments: paid.map((p) => ({ PaymentID: p.PaymentID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, PaidTo: p.PaidTo, Reference: p.Reference })),
     });
-  } catch(e) { serverError(res, e); }
-});
-
-router.get('/:id/workflow', async (req, res) => {
-  try {
-    const appId = parseInt(req.params.id);
-    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
-
-    const app = await Application.findOne({ AppID: appId });
-    if (!app || (app.FamilyID !== req.user.familyId && !isStaff(req.user.role))) {
-      return res.status(404).json({ success: false, message: 'Application not found' });
-    }
-
-    const steps = await WorkflowStep.find({ AppID: appId }).sort({ StepNumber: 1 });
-    res.json({ success: true, steps });
   } catch(e) { serverError(res, e); }
 });
 
