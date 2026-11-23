@@ -3,7 +3,7 @@
 // Keeps the bar to two controls on the right: this and the bell.
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, LogOut, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
+import { ChevronDown, LogOut, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
 import { ROLE_LABELS } from '../../utils/roles';
 
@@ -74,8 +74,8 @@ export function AccountMenu({ user, onAccount, onPrivacy, onSignOut, newReply = 
           </div>
           <div className="py-1.5">
             <button type="button" className={itemCls} onClick={() => choose(onAccount)}>
-              <UserRound className="w-4 h-4 text-slate-400" aria-hidden="true" />
-              <span className="flex-1">Your account</span>
+              <Settings className="w-4 h-4 text-slate-400" aria-hidden="true" />
+              <span className="flex-1">Settings</span>
             </button>
             <button type="button" className={itemCls} onClick={() => choose(onPrivacy)}>
               <ShieldCheck className="w-4 h-4 text-slate-400" aria-hidden="true" />

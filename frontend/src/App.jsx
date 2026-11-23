@@ -330,6 +330,7 @@ export default function App() {
             />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/account" element={<AccountPage />} />
+            <Route path="/account/:section" element={<AccountPage />} />
             <Route path={NOTICE_PATH} element={<PrivacyNoticePage />} />
 
             <Route path="/applications/new" element={<ApplyRoute ctx={ctx} />} />

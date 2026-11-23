@@ -27,7 +27,7 @@ const TITLES = {
   overview: 'Overview',
   admin: 'Admin',
   privacy: 'Your data',
-  account: 'Your account',
+  account: 'Settings',
 };
 
 export const titleOfPath = (pathname) => `${TITLES[tabOfPath(pathname)]} · Bharapar SETU`;
