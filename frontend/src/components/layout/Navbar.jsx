@@ -31,7 +31,7 @@ function Count({ value, label }) {
 
 // `limited`: the household is not accepted yet, so the family can only use the Family Hub
 export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = false, className = '' }) {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   // How many applications are waiting for this reviewer; refreshed whenever they move between tabs
   const summary = useReviewSummary(user, refreshKey ?? activeTab);
   const rowRef = useRef(null);
@@ -70,14 +70,15 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
 
   // A new reply from the office to a privacy request, not seen yet on this device
   const [newReply, setNewReply] = useState(false);
+  const onPrivacy = refreshKey === TAB_PATHS.privacy; // Settings, Privacy: the replies are on screen
   useEffect(() => {
-    if (!user?.FamilyID || activeTab === 'privacy') { setNewReply(false); return undefined; }
+    if (!user?.FamilyID || onPrivacy) { setNewReply(false); return undefined; }
     let live = true;
     fetchPrivacyRequests()
       .then((r) => { if (live) setNewReply(newestReplyAt(r.requests) > lastSeenReplyAt(user.MemberID)); })
       .catch(() => {});
     return () => { live = false; };
-  }, [user?.FamilyID, user?.MemberID, activeTab]);
+  }, [user?.FamilyID, user?.MemberID, activeTab, onPrivacy]);
 
   const waitingTotal = (summary?.waiting || 0) + (summary?.householdsWaiting || 0);
 
@@ -162,10 +163,9 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
             <AccountMenu
               user={user}
               newReply={newReply}
-              privacyOpen={activeTab === 'privacy' || activeTab === 'account'}
-              onAccount={() => onTabChange?.('account')}
-              onPrivacy={() => onTabChange?.('privacy')}
-              onSignOut={logout}
+              settingsOpen={activeTab === 'account'}
+              // A new reply from the office opens Settings straight at Privacy, where the reply is
+              onAccount={() => onTabChange?.(newReply ? 'privacy' : 'account')}
             />
           </div>
         )}

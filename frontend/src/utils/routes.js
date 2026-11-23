@@ -8,7 +8,7 @@ export const TAB_PATHS = {
   team: '/team',
   overview: '/overview',
   admin: '/admin',
-  privacy: '/privacy',
+  privacy: '/account/privacy', // Settings, Privacy; '/privacy' still leads there
   account: '/account',
 };
 

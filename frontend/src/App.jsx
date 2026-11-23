@@ -15,7 +15,7 @@ import { AuthLayout } from './components/layout/AuthLayout';
 import { Navbar } from './components/layout/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { PortalLandingPage } from './pages/PortalLandingPage';
-import { FamilyHubPage, PrivacyPage } from './pages/FamilyHubPage';
+import { FamilyHubPage } from './pages/FamilyHubPage';
 import { PrivacyNoticePage, NOTICE_PATH } from './pages/PrivacyNoticePage';
 import { ApplicationsHubPage } from './pages/ApplicationsHubPage';
 import { ApplyPage } from './pages/ApplyPage';
@@ -328,7 +328,8 @@ export default function App() {
                 />
               }
             />
-            <Route path="/privacy" element={<PrivacyPage />} />
+            {/* "Your data and privacy" is in Settings now; the old address still leads there */}
+            <Route path="/privacy" element={<Navigate to={TAB_PATHS.privacy} replace />} />
             <Route path="/account" element={<AccountPage />} />
             <Route path="/account/:section" element={<AccountPage />} />
             <Route path={NOTICE_PATH} element={<PrivacyNoticePage />} />

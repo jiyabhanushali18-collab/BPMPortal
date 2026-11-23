@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchFamilyMembers, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
-import { signOutEverywhere } from '../services/authService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
 import { fieldCls, labelCls } from '../utils/formFields';
@@ -12,7 +11,7 @@ import { isStudentMember, getFamilyHead, sortMembers, missingDetails, ageLabel, 
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
-import { Users, UserPlus, ShieldCheck, Download, AlertTriangle, ChevronRight, Check, Clock, LogOut, MessageSquare, CornerUpLeft } from 'lucide-react';
+import { Users, UserPlus, ShieldCheck, Download, AlertTriangle, ChevronRight, Check, Clock, MessageSquare, CornerUpLeft } from 'lucide-react';
 import { formatDate } from '../utils/applications';
 import { Link } from 'react-router-dom';
 import { TAB_PATHS } from '../utils/routes';
@@ -144,15 +143,14 @@ const REQUEST_KINDS = [
 const KIND_LABEL = Object.fromEntries(REQUEST_KINDS.map(([k, label]) => [k, label]));
 const STATUS_SHOWN = { Open: ['Waiting for the office', 'brand'], Done: ['Done', 'success'], 'Not done': ['Not done', 'warning'] };
 
-function PrivacyPanel() {
-  const { user, logout } = useAuth();
+export function PrivacyPanel() {
+  const { user } = useAuth();
   const [requests, setRequests] = useState(null);
-  const [contact, setContact] = useState(null);
   const [apps, setApps] = useState([]);
   const [kind, setKind] = useState('');
   const [appId, setAppId] = useState('');
   const [text, setText] = useState('');
-  const [busy, setBusy] = useState(null); // 'download' | 'send' | 'signout'
+  const [busy, setBusy] = useState(null); // 'download' | 'send'
   const [error, setError] = useState(null);
   const [sent, setSent] = useState(null);
   const [showForm, setShowForm] = useState(false); // the request form opens only when asked for
@@ -161,7 +159,6 @@ function PrivacyPanel() {
     fetchPrivacyRequests()
       .then((r) => {
         setRequests(r.requests);
-        setContact(r.privacyContact);
         markRepliesSeen(user?.MemberID, newestReplyAt(r.requests)); // the replies are on screen now
       })
       .catch(() => setRequests([]));
@@ -214,26 +211,10 @@ function PrivacyPanel() {
     }
   };
 
-  const signOutAll = async () => {
-    setBusy('signout');
-    setError(null);
-    try {
-      await signOutEverywhere();
-      logout();
-    } catch (err) {
-      setError(err.message || 'We could not do this. Please try again.');
-      setBusy(null);
-    }
-  };
-
   const action = 'w-full flex items-center gap-3 px-4 sm:px-5 py-3.5 text-left text-sm text-slate-200 transition-colors hover:bg-slate-800/40 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400';
 
   return (
     <section aria-label="Your data and privacy" className="flex flex-col gap-3">
-      <p className="text-sm text-slate-400">
-        Questions about your data:{' '}
-        {contact ? <span className="text-slate-200">{contact.name}, {contact.contact}</span> : 'please contact the Mandal office'}
-      </p>
 
       <div className="rounded-xl glass-panel overflow-hidden divide-y divide-slate-800">
         <button type="button" className={action} onClick={download} disabled={busy === 'download'}>
@@ -282,13 +263,6 @@ function PrivacyPanel() {
           </form>
         )}
 
-        <button type="button" className={action} onClick={signOutAll} disabled={busy === 'signout'}>
-          <LogOut className="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
-          <span className="flex-1">
-            <span className="block">{busy === 'signout' ? 'Signing out…' : 'Sign out on all devices'}</span>
-            <span className="block text-xs text-slate-400">For example after using a shared or lost phone</span>
-          </span>
-        </button>
       </div>
 
       {error && <p role="alert" className="text-sm text-danger-400">{error}</p>}
@@ -321,29 +295,6 @@ function PrivacyPanel() {
         </div>
       )}
     </section>
-  );
-}
-
-// ── The "Your data" page, opened from the top bar ──
-export function PrivacyPage() {
-  const { user } = useAuth();
-  return (
-    <div className="w-full animate-fade-in">
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-          <h2 className="text-3xl sm:text-4xl font-semibold font-display tracking-tight text-white">Your data and privacy</h2>
-          <p className="mt-2 text-sm text-slate-300">
-            See what the portal holds about your family, ask the office to correct or delete something, and read their replies.{' '}
-            <Link to={NOTICE_PATH} className="font-medium text-brand-300 hover:underline underline-offset-2">Read the privacy notice</Link>
-          </p>
-        </div>
-      </section>
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-        {user?.FamilyID ? <PrivacyPanel /> : (
-          <Alert type="warning">Your account is not linked to a family yet. Please sign out and sign in again, and if this stays, tell the Mandal office.</Alert>
-        )}
-      </div>
-    </div>
   );
 }
 

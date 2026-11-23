@@ -14,6 +14,7 @@ import { Button } from '../components/common/Button';
 import { ROLE_LABELS, isStaffRole } from '../utils/roles';
 import { TAB_PATHS } from '../utils/routes';
 import { NOTICE_PATH } from './PrivacyNoticePage';
+import { PrivacyPanel } from './FamilyHubPage';
 
 const SECTIONS = [
   { id: 'profile', label: 'Profile' },
@@ -120,6 +121,9 @@ function Account() {
     <>
       <Row label="Signing in" hint="With your Google account. There is no password to remember here.">Google</Row>
       <Row label="Automatic sign-out" hint="To keep your family’s details safe on a shared phone">After 30 minutes without use</Row>
+      <Row label="Sign out" hint="Sign out on this device">
+        <Button variant="secondary" size="sm" onClick={logout}>Sign out</Button>
+      </Row>
       <Row label="Sign out on every device" hint="Used a shared or lost phone? This signs you out everywhere, including here.">
         <Button variant="secondary" size="sm" onClick={signOutAll} isLoading={busy}>Sign out everywhere</Button>
       </Row>
@@ -137,16 +141,22 @@ function Notifications() {
   );
 }
 
+// Your family's data: download it, ask the office to correct or delete something, and read the replies (spec P10, P11)
 function Privacy() {
+  const { user } = useAuth();
   const [contact, setContact] = useState(undefined);
   useEffect(() => {
+    if (!user?.FamilyID) { setContact(null); return; }
     fetchPrivacyRequests().then((r) => setContact(r.privacyContact || null)).catch(() => setContact(null));
-  }, []);
+  }, [user?.FamilyID]);
   return (
     <>
-      <Row label="Your data and privacy" hint="Download your family’s data, see who it is shared with, or ask for a correction or deletion">
-        <Link to={TAB_PATHS.privacy} className={linkButton}>Open</Link>
-      </Row>
+      <div className="py-4">
+        <p className="mb-3 text-sm text-slate-400">See what the portal holds about your family, ask the office to correct or delete something, and read their replies.</p>
+        {user?.FamilyID
+          ? <PrivacyPanel />
+          : <p className="text-sm text-slate-400">Your account is not linked to a family yet, so there is no family data to show.</p>}
+      </div>
       <Row label="Questions about your data" hint="The person the Mandal has named to answer them">
         {contact === undefined ? '' : contact ? `${contact.name}, ${contact.contact}` : <span className="text-slate-400">The Mandal office</span>}
       </Row>
