@@ -71,6 +71,8 @@ export function clearSession() {
     localStorage.removeItem(STORAGE_KEYS.USER);
     localStorage.removeItem(STORAGE_KEYS.LAST_ACTIVE);
     localStorage.removeItem('ks_remember'); // the old "Remember me" choice, no longer used
+    // Half-filled apply forms that older versions kept in the browser (they are on the server now)
+    Object.keys(localStorage).filter((key) => key.startsWith('bpm-apply-draft-')).forEach((key) => localStorage.removeItem(key));
   } catch (err) {
     console.error('Failed to clear session storage:', err);
   }

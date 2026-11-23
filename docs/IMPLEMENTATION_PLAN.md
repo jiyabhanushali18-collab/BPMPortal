@@ -18,7 +18,7 @@ Using the existing family and application data.
 - ☑ Anyone in a household can add, edit and remove members.
 - ☑ Date of birth for adults; the "head" label shown by age.
 - ☑ Stage names match everywhere (Document check, Committee review, Financial approval, Disbursement).
-- ☑ The guided application form (4 steps, pre-filled, live estimate), using the eligibility rules in the backend. ☑ Document upload, as step 3 of the apply flow (sent together with the application); local folder storage for now, R2 later. Server-side drafts still to do.
+- ☑ The guided application form (4 steps, pre-filled, live estimate), using the eligibility rules in the backend. ☑ Document upload, as step 3 of the apply flow (sent together with the application); local folder storage for now, R2 later. ☑ The half-filled form is saved on the server as the family goes (not in the browser), so it follows them to another device and nothing is left on a shared phone (23 Nov 2026). How long an unsent form is kept is still to decide (P6).
 - ☑ Submitted applications are locked (including their documents); staff can return one with a reason, and the family fixes the answers and the documents and sends it in again.
 - ☑ Applications show the right stages and status names: the four stages of spec §6.3 everywhere, and "Committee review" or "Awaiting final approval" instead of "In review" (23 Nov 2026).
 - Invite by email, when you're ready for it.

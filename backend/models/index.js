@@ -301,6 +301,18 @@ const HouseholdSchema = new mongoose.Schema({
   DecidedAt: { type: Date },
 });
 
+// ── Application draft: the apply form as the family fills it in, before it is sent (spec §5.1) ──
+// One per family, read and changed only by that family. It holds the answers and the step, never files, and goes
+// when the application is sent or the family starts over.
+const ApplicationDraftSchema = new mongoose.Schema({
+  FamilyID: { type: String, required: true, unique: true },
+  Step: { type: Number, default: 1 },
+  Answers: { type: mongoose.Schema.Types.Mixed, default: {} },
+  SavedBy: { type: Number }, // MemberID of the person who saved it last
+  SavedByName: { type: String, default: '' },
+  UpdatedAt: { type: Date, default: Date.now },
+}, { minimize: false });
+
 const Member = mongoose.model('Member', MemberSchema);
 const Household = mongoose.model('Household', HouseholdSchema);
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
@@ -314,12 +326,14 @@ const PrivacyRequest = mongoose.model('PrivacyRequest', PrivacyRequestSchema);
 const StaffNote = mongoose.model('StaffNote', StaffNoteSchema);
 const NoteRead = mongoose.model('NoteRead', NoteReadSchema);
 const TeamMessage = mongoose.model('TeamMessage', TeamMessageSchema);
+const ApplicationDraft = mongoose.model('ApplicationDraft', ApplicationDraftSchema);
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
 const NOTICE_VERSION = '2026-11-23';
 
 module.exports = {
   NOTICE_VERSION,
+  ApplicationDraft,
   TeamMessage,
   StaffNote,
   NoteRead,

@@ -8,6 +8,20 @@ export async function fetchApplications() {
   return data.success ? data.applications || [] : [];
 }
 
+// The household's half-filled apply form, kept on the server (null when there is none)
+export async function fetchDraft() {
+  const data = await apiRequest('/api/applications/draft');
+  return data.success ? data.draft || null : null;
+}
+
+export async function saveDraft(draft) {
+  return apiRequest('/api/applications/draft', { method: 'PUT', body: JSON.stringify(draft) });
+}
+
+export async function deleteDraft() {
+  return apiRequest('/api/applications/draft', { method: 'DELETE' });
+}
+
 // Who decided on this family's application, and what they decided for the family
 export async function fetchApproverProfile(appId, memberId) {
   return apiRequest(`/api/applications/${appId}/people/${memberId}`);

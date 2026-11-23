@@ -1,6 +1,6 @@
 // src/pages/ApplyPage.jsx — Guided application: student and course, money, result
 
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { FormPage, FormSection } from '../components/layout/FormPage';
 import { Button } from '../components/common/Button';
 import { SelectBox } from '../components/common/FormControls';
@@ -8,10 +8,11 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { DocumentChecklist } from '../components/applications/DocumentChecklist';
-import { submitApplication, updateApplicationAnswers, checkEligibility, fetchApplications } from '../services/applicationService';
+import { submitApplication, updateApplicationAnswers, checkEligibility, fetchApplications, fetchDraft, saveDraft, deleteDraft } from '../services/applicationService';
 import { fetchFamilyMembers } from '../services/familyService';
 import { formatAmount, normalizeStatus } from '../utils/applications';
 import { prepareFile } from '../utils/files';
+import { getStoredToken } from '../utils/storage';
 import { isStudentMember } from '../utils/family';
 import { BOARDS, OCCUPATIONS, STREAMS } from '../utils/education';
 import {
@@ -69,16 +70,15 @@ const emptyAnswers = {
   bpmYears: '', // only recorded: Mandal membership (Rule 1) is on hold, so nothing checks it
 };
 
-// Answers are kept in the browser as the family goes, so leaving the page loses nothing
-const draftKey = (familyId) => `bpm-apply-draft-${familyId}`;
-function loadDraft(familyId) {
-  try { return JSON.parse(localStorage.getItem(draftKey(familyId))); } catch { return null; }
-}
-function saveDraft(familyId, draft) {
-  try { localStorage.setItem(draftKey(familyId), JSON.stringify(draft)); } catch { /* storage unavailable */ }
-}
-function clearDraft(familyId) {
-  try { localStorage.removeItem(draftKey(familyId)); } catch { /* storage unavailable */ }
+// Answers are saved on the server as the family goes (not in the browser), so leaving the page or changing device
+// loses nothing, and nothing is left behind on a shared phone. Saved a moment after typing stops, and at most every
+// 10 seconds, so a family typing for a long time stays well inside the portal's limits.
+const SAVE_AFTER_MS = 3000;
+const SAVE_EVERY_MS = 10000;
+
+// Earlier versions kept the answers in the browser. Remove any copy left there.
+function removeBrowserCopy(familyId) {
+  try { localStorage.removeItem(`bpm-apply-draft-${familyId}`); } catch { /* storage unavailable */ }
 }
 
 // Choose a student and fill in what we already know about them
@@ -103,11 +103,10 @@ function withStudent(base, members, studentId) {
 }
 
 // Where the form starts: the saved answers, or a fresh form with the student chosen if we can tell who it is for
-function startingPoint(familyId, members, initialStudentId) {
-  const draft = loadDraft(familyId);
+function startingPoint(draft, members, initialStudentId) {
   const wanted = initialStudentId ? String(initialStudentId) : null;
-  if (draft?.answers && (!wanted || draft.answers.studentId === wanted)) {
-    return { answers: { ...emptyAnswers, ...draft.answers }, step: draft.step || 1, restored: true };
+  if (draft?.Answers && (!wanted || draft.Answers.studentId === wanted)) {
+    return { answers: { ...emptyAnswers, ...draft.Answers }, step: draft.Step || 1, restored: true };
   }
   const students = members.filter(isStudentMember);
   const first = wanted || (students.length === 1 ? students[0].FamilyMemberID : null);
@@ -261,19 +260,27 @@ function Summary({ a, student, docs }) {
 export function ApplyPage({ familyId, initialStudentId = null, editApplication = null, onBack, onSubmitted }) {
   const [familyMembers, setFamilyMembers] = useState(null);
   const [applications, setApplications] = useState([]);
+  const [draft, setDraft] = useState(null);
   const [loadError, setLoadError] = useState(null);
 
   useEffect(() => {
     let ignore = false;
-    Promise.all([fetchFamilyMembers(familyId), fetchApplications().catch(() => [])])
-      .then(([members, apps]) => {
+    removeBrowserCopy(familyId);
+    Promise.all([
+      fetchFamilyMembers(familyId),
+      fetchApplications().catch(() => []),
+      // Correcting a sent application never uses the half-filled form
+      editApplication ? null : fetchDraft().catch(() => null),
+    ])
+      .then(([members, apps, saved]) => {
         if (ignore) return;
-        setFamilyMembers(members);
+        setDraft(saved);
         setApplications(apps);
+        setFamilyMembers(members);
       })
       .catch((err) => { if (!ignore) setLoadError(err.message || 'We could not load your family.'); });
     return () => { ignore = true; };
-  }, [familyId]);
+  }, [familyId, editApplication]);
 
   if (loadError || !familyMembers) {
     return (
@@ -292,9 +299,9 @@ export function ApplyPage({ familyId, initialStudentId = null, editApplication =
 
   return (
     <ApplyForm
-      familyId={familyId}
       familyMembers={familyMembers}
       applications={applications}
+      draft={draft}
       initialStudentId={initialStudentId}
       editApplication={editApplication}
       onBack={onBack}
@@ -303,13 +310,13 @@ export function ApplyPage({ familyId, initialStudentId = null, editApplication =
   );
 }
 
-function ApplyForm({ familyId, familyMembers, applications, initialStudentId, editApplication, onBack, onSubmitted }) {
+function ApplyForm({ familyMembers, applications, draft, initialStudentId, editApplication, onBack, onSubmitted }) {
   // Correcting a returned application uses the same form: the student is fixed and the documents are fixed on the application page
   const editing = Boolean(editApplication);
   const [initial] = useState(() =>
     editApplication
       ? { answers: answersFromApplication(editApplication), step: 1, restored: false }
-      : startingPoint(familyId, familyMembers, initialStudentId)
+      : startingPoint(draft, familyMembers, initialStudentId)
   );
   const stepNumbers = editing ? [1, 2, STEPS.length] : STEPS.map((_, i) => i + 1);
   const nextStep = (n) => (editing && n === 2 ? LAST : n + 1);
@@ -341,9 +348,37 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
   );
   const student = familyMembers.find((m) => String(m.FamilyMemberID) === a.studentId);
 
+  // Saving the half-filled form: what is waiting to be saved, the timer, when it was last sent, and the save in flight
+  const unsaved = useRef(null);
+  const saveTimer = useRef(null);
+  const lastSaved = useRef(0);
+  const saving = useRef(Promise.resolve());
+  const saveNow = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const next = unsaved.current;
+    // Nothing to save, or signed out (the session has ended, so the answers stay only on this screen)
+    if (!next || !getStoredToken()) return;
+    unsaved.current = null;
+    lastSaved.current = Date.now();
+    saving.current = saveDraft(next).catch(() => { /* kept on screen; the next change tries again */ });
+  }, []);
+  // Forget anything waiting, and let a save already sent finish, before the form is sent or started over
+  const stopSaving = async () => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    unsaved.current = null;
+    await saving.current;
+  };
+
   useEffect(() => {
-    if (touched.current && !editing) saveDraft(familyId, { step, answers: a });
-  }, [familyId, step, a, editing]);
+    if (!touched.current || editing) return;
+    unsaved.current = { step, answers: a };
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(saveNow, Math.max(SAVE_AFTER_MS, lastSaved.current + SAVE_EVERY_MS - Date.now()));
+  }, [step, a, editing, saveNow]);
+  // Leaving the form saves what has not been saved yet
+  useEffect(() => saveNow, [saveNow]);
 
   const input = useMemo(() => toEligibilityInput(a), [a]);
 
@@ -474,6 +509,8 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         else setSubmitError(saved?.message || 'We could not save your changes. Please try again.');
         return;
       }
+      // The server removes the half-filled form once the application is in, so no late save may bring it back
+      await stopSaving();
       const res = await submitApplication({
         studentId: Number(a.studentId),
         category: a.helpType === 'loan' ? 'Loan' : 'Scholarship',
@@ -487,20 +524,28 @@ function ApplyForm({ familyId, familyMembers, applications, initialStudentId, ed
         agreeNotice,
       });
       if (res?.success) {
-        clearDraft(familyId);
         onSubmitted?.(res.application);
       } else {
         setSubmitError(res?.message || 'We could not submit your application. Please try again.');
+        keepSaving();
       }
     } catch (err) {
       setSubmitError(err.message || 'We could not submit your application. Please try again.');
+      if (!editing) keepSaving();
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const startOver = () => {
-    clearDraft(familyId);
+  // Not sent after all: keep the answers saved
+  const keepSaving = () => {
+    unsaved.current = { step, answers: a };
+    saveNow();
+  };
+
+  const startOver = async () => {
+    await stopSaving();
+    deleteDraft().catch(() => { /* nothing saved yet, or offline: the next change saves the fresh form */ });
     touched.current = false;
     const only = familyMembers.filter(isStudentMember);
     setA(only.length === 1 ? withStudent(emptyAnswers, familyMembers, only[0].FamilyMemberID) : emptyAnswers);

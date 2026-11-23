@@ -3,7 +3,7 @@
 const express = require('express');
 const router  = express.Router();
 const multer = require('multer');
-const { Application, ApplicationDocument, FamilyMember, Member, WorkflowStep, Payment, getNextSequence, NOTICE_VERSION } = require('../models');
+const { Application, ApplicationDraft, ApplicationDocument, FamilyMember, Member, WorkflowStep, Payment, getNextSequence, NOTICE_VERSION } = require('../models');
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
@@ -16,6 +16,61 @@ router.get('/', async (req, res) => {
     const found = await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 });
     const uploaded = await ApplicationDocument.find({ AppID: { $in: found.map((a) => a.AppID) } }).select('AppID DocType');
     res.json({ success: true, applications: found.map((a) => forFamily(withDocumentCounts(a, uploaded))) });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── The half-filled apply form, kept on the server so it follows the family to another device and is not left in
+// the browser after signing out. Only the signed-in person's own household reads or changes it.
+const DRAFT_STEPS = 4;
+const DRAFT_KEYS = 60;
+const DRAFT_TEXT = 4000;
+
+// The answers are stored as given, but only as a flat list of short names and plain values, so nothing odd reaches the
+// database. They are checked properly when the application is sent.
+function cleanDraftAnswers(answers) {
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return null;
+  const entries = Object.entries(answers);
+  if (entries.length > DRAFT_KEYS) return null;
+  const clean = {};
+  for (const [key, value] of entries) {
+    if (!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(key)) return null;
+    const plain = value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+      || (typeof value === 'string' && value.length <= DRAFT_TEXT);
+    if (!plain) return null;
+    clean[key] = value;
+  }
+  return clean;
+}
+
+const draftForFamily = (d) => d && ({ Step: d.Step, Answers: d.Answers || {}, SavedByName: d.SavedByName, UpdatedAt: d.UpdatedAt });
+
+router.get('/draft', async (req, res) => {
+  try {
+    const draft = await ApplicationDraft.findOne({ FamilyID: req.user.familyId });
+    res.json({ success: true, draft: draftForFamily(draft) || null });
+  } catch(e) { serverError(res, e); }
+});
+
+router.put('/draft', async (req, res) => {
+  try {
+    const step = Number(req.body?.step);
+    const answers = cleanDraftAnswers(req.body?.answers);
+    if (!Number.isInteger(step) || step < 1 || step > DRAFT_STEPS || !answers) {
+      return res.status(400).json({ success: false, message: 'We could not save your answers.' });
+    }
+    await ApplicationDraft.updateOne(
+      { FamilyID: req.user.familyId },
+      { $set: { Step: step, Answers: answers, SavedBy: req.user.memberID, SavedByName: req.user.name, UpdatedAt: new Date() } },
+      { upsert: true }
+    );
+    res.json({ success: true });
+  } catch(e) { serverError(res, e); }
+});
+
+router.delete('/draft', async (req, res) => {
+  try {
+    await ApplicationDraft.deleteOne({ FamilyID: req.user.familyId });
+    res.json({ success: true });
   } catch(e) { serverError(res, e); }
 });
 
@@ -230,6 +285,9 @@ router.post('/submit', readSubmission, async (req, res) => {
     await WorkflowStep.insertMany(STEPS.map((name, i) => ({
       AppID: appId, StepNumber: i + 1, StepName: name, Status: i === 0 ? 'In Progress' : 'Pending',
     })));
+
+    // The half-filled form is no longer needed (a failure here must not undo the application)
+    await ApplicationDraft.deleteOne({ FamilyID: req.user.familyId }).catch(() => {});
 
     res.json({ success: true, application: forFamily(app), message: `Application ${appUid} submitted successfully!` });
   } catch(e) {
