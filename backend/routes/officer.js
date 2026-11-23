@@ -991,14 +991,4 @@ router.get('/overview', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
-router.get('/stats', async (req, res) => {
-  try {
-    const totalApps = await Application.countDocuments();
-    const approved = await Application.countDocuments({ Status: 'Approved' });
-    const pending = await Application.countDocuments({ Status: { $in: ['Submitted', 'In Review'] } });
-    const rejected = await Application.countDocuments({ Status: 'Rejected' });
-    res.json({ success: true, stats: { totalApps, approved, pending, rejected } });
-  } catch(e) { serverError(res, e); }
-});
-
 module.exports = router;

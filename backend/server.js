@@ -54,12 +54,10 @@ if (process.env.NODE_ENV !== 'test') connectDB();
 
 // Everything except sign-in and the health check needs a signed-in user.
 app.use('/api/auth',         require('./routes/auth'));   // /me checks the session itself
-app.use('/api/members',      verifyToken, perUser, requireAcceptedHousehold, require('./routes/members'));
 app.use('/api/family',       verifyToken, perUser, require('./routes/family'));
 app.use('/api/applications', verifyToken, perUser, requireAcceptedHousehold, require('./routes/applications'));
 app.use('/api/applications', verifyToken, perUser, requireAcceptedHousehold, require('./routes/documents'));
 app.use('/api/eligibility',  verifyToken, perUser, requireAcceptedHousehold, require('./routes/eligibility'));
-app.use('/api/dashboard',    verifyToken, perUser, requireAcceptedHousehold, require('./routes/dashboard'));
 app.use('/api/officer',      verifyToken, perUser, requireStaff, require('./routes/officer'));
 app.use('/api/admin',        verifyToken, perUser, requireAdmin, require('./routes/admin'));
 
