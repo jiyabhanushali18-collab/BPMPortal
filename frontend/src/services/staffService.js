@@ -1,6 +1,6 @@
 // src/services/staffService.js — The staff side and the Administrator screens
 
-import { apiRequest } from './api';
+import { apiRequest, apiBlob } from './api';
 
 // How many applications are waiting for the signed-in role
 export async function fetchSummary() {
@@ -44,16 +44,6 @@ export async function fetchQueue() {
 // One application as the signed-in staff member may see it
 export async function fetchStaffApplication(appId) {
   return apiRequest(`/api/officer/applications/${appId}`);
-}
-
-// The staff discussion on one application. Reading it marks it as read for the signed-in staff member.
-export async function fetchNotes(appId) {
-  return apiRequest(`/api/officer/applications/${appId}/notes`);
-}
-
-// body: { text, askRole } — askRole is optional
-export async function sendNote(appId, body) {
-  return apiRequest(`/api/officer/applications/${appId}/notes`, { method: 'POST', body: JSON.stringify(body) });
 }
 
 // The team chat for all staff: the people in it, the messages, and sending one
@@ -122,9 +112,10 @@ export async function checkDocument(appId, docId, body) {
   return apiRequest(`/api/applications/${appId}/documents/${docId}`, { method: 'PATCH', body: JSON.stringify(body) });
 }
 
-export async function fetchPeople(query = '') {
-  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}`);
-  return data.members || [];
+// kind: 'staff' or 'family' (or empty for everyone). Gives { members (up to 50), matching, counts: { staff, family } }.
+export async function fetchPeople(query = '', kind = '') {
+  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}${kind ? `&kind=${kind}` : ''}`);
+  return { members: data.members || [], matching: data.matching ?? (data.members || []).length, counts: data.counts || null };
 }
 
 export async function changeRole(memberId, role) {
@@ -153,6 +144,27 @@ export async function fetchPrivacyRequestsForAdmin(status = 'Open') {
 
 export async function decidePrivacyRequest(requestId, decision, reply = '') {
   return apiRequest(`/api/admin/requests/${requestId}/decision`, { method: 'POST', body: JSON.stringify({ decision, reply }) });
+}
+
+// Administrator: payments made, 10 or 25 at a time with totals. params: from, to, kind, method, page, limit
+const paymentQuery = (params) => new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+export async function fetchAdminPayments(params = {}) {
+  const q = paymentQuery(params);
+  return apiRequest(`/api/admin/payments${q ? `?${q}` : ''}`);
+}
+
+// Administrator: everything that matches the filters, as a file Excel opens (recorded in the activity log)
+export async function downloadPayments(params = {}) {
+  const q = paymentQuery({ ...params, page: '', limit: '' });
+  const blob = await apiBlob(`/api/admin/payments/export${q ? `?${q}` : ''}`);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `bharapar-setu-payments-${new Date().toLocaleDateString('en-CA')}.csv`; // today, YYYY-MM-DD, on this device
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // Administrator: the activity log, newest first (spec P16)

@@ -15,7 +15,7 @@ import { AuthLayout } from './components/layout/AuthLayout';
 import { Navbar } from './components/layout/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { PortalLandingPage } from './pages/PortalLandingPage';
-import { FamilyHubPage, PrivacyPage } from './pages/FamilyHubPage';
+import { FamilyHubPage } from './pages/FamilyHubPage';
 import { PrivacyNoticePage, NOTICE_PATH } from './pages/PrivacyNoticePage';
 import { ApplicationsHubPage } from './pages/ApplicationsHubPage';
 import { ApplyPage } from './pages/ApplyPage';
@@ -27,6 +27,7 @@ import { ApproverProfilePage } from './pages/ApproverProfilePage';
 import { ReviewQueuePage } from './pages/ReviewQueuePage';
 import { ReviewPage } from './pages/ReviewPage';
 import { AdminPage } from './pages/AdminPage';
+import { ActivityLogPage } from './pages/ActivityLogPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { TeamChatPage } from './pages/TeamChatPage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
@@ -328,7 +329,8 @@ export default function App() {
                 />
               }
             />
-            <Route path="/privacy" element={<PrivacyPage />} />
+            {/* "Your data and privacy" is in Settings now; the old address still leads there */}
+            <Route path="/privacy" element={<Navigate to={TAB_PATHS.privacy} replace />} />
             <Route path="/account" element={<AccountPage />} />
             <Route path="/account/:section" element={<AccountPage />} />
             <Route path={NOTICE_PATH} element={<PrivacyNoticePage />} />
@@ -346,6 +348,8 @@ export default function App() {
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
             <Route path="/overview" element={onlyStaff(user?.Role === 'Trustee' || user?.Role === 'Admin', <OverviewPage />)} />
             <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
+            <Route path="/admin/:section" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
+            <Route path="/admin/activity" element={onlyStaff(user?.Role === 'Admin', <ActivityLogPage />)} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

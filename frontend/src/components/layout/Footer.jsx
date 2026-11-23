@@ -1,20 +1,20 @@
-// src/components/layout/Footer.jsx
+// src/components/layout/Footer.jsx — The sign-in page's last line
+
+import { Link } from 'react-router-dom';
+import { NOTICE_PATH } from '../../pages/PrivacyNoticePage';
 
 export function Footer({ className = '' }) {
   const year = new Date().getFullYear();
 
   return (
-    <footer className={`text-center text-xs text-slate-400 select-none ${className}`}>
-      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mb-1.5">
-        <span>© {year} Shree Bharapar Pragati Mandal</span>
-        <span className="text-slate-700">•</span>
-        <span>KutumbSeva v4.1</span>
-        <span className="text-slate-700">•</span>
-        <span className="text-brand-400">Policy 2023-24</span>
-      </div>
-      <p className="text-[11px] text-slate-400">
-        Empowering education, scholarships, welfare loans & community progression.
-      </p>
+    <footer className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-slate-500 ${className}`}>
+      <span>© {year} Shree Bharapar Pragati Mandal</span>
+      <span className="flex flex-wrap gap-x-4 gap-y-1">
+        <span>Policy 2023–24</span>
+        <Link to={NOTICE_PATH} className="text-slate-400 hover:text-slate-100 transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+          Privacy notice
+        </Link>
+      </span>
     </footer>
   );
 }

@@ -60,7 +60,7 @@ export function ApproverProfilePage({ appId, memberId, onBack, onOpenApplication
       headerExtra={
         <div className="mt-4 flex items-center gap-3">
           <span
-            className="w-11 h-11 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center text-sm font-semibold"
+            className="w-11 h-11 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-sm font-medium"
             aria-hidden="true"
           >
             {getInitials(person.Name)}

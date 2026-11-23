@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { fetchPrivacyRequests } from '../services/familyService';
 import { formatDate } from '../utils/applications';
+import { PageHeader } from '../components/layout/PageHeader';
 
 export const NOTICE_VERSION = '2026-11-23';
 export const NOTICE_PATH = '/privacy/notice';
@@ -31,7 +32,7 @@ function List({ items }) {
 }
 
 const WHO_SEES = [
-  ['Your own family', 'Everything about your family, on the Family Hub and the “Your data” page.'],
+  ['Your own family', 'Everything about your family, on the Family Hub and in Settings, under Privacy.'],
   ['Verifier (office volunteer)', 'The people in your family, their contact details and your documents, to check that your family and documents are real. They may phone you.'],
   ['Education Committee', 'Your applications and their documents, when an application reaches them, to decide it.'],
   ['Trustee / Treasurer', 'Applications that are approved, the amounts and the bank details, to make the payment.'],
@@ -50,17 +51,13 @@ export function PrivacyNoticePage() {
 
   return (
     <div className="w-full animate-fade-in">
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-          <p className="text-sm text-brand-300">Shree Bharapar Pragati Mandal</p>
-          <h2 className="mt-1 text-3xl sm:text-4xl font-semibold font-display tracking-tight text-white">Privacy notice</h2>
-          <p className="mt-2 text-sm text-slate-300">
-            How we use your family’s information on Bharapar SETU. Version of {formatDate(NOTICE_VERSION)}.
-          </p>
-        </div>
-      </section>
+      <PageHeader
+        context="Shree Bharapar Pragati Mandal"
+        title="Privacy notice"
+        description={`How we use your family’s information on Bharapar SETU. Version of ${formatDate(NOTICE_VERSION)}.`}
+      />
 
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6 [&>*]:max-w-3xl">
         <p className="text-base leading-relaxed text-slate-200">
           Shree Bharapar Pragati Mandal is a trust. It runs this portal so that families can register and apply for education scholarships and loans.
           The Mandal decides how your information is used, and is responsible for it.
@@ -133,9 +130,9 @@ export function PrivacyNoticePage() {
             'Sign out on every device, for example after using a shared or lost phone.',
           ]} />
           <p>
-            You can do all of this on the{' '}
-            {user ? <Link to="/privacy" className="font-medium text-brand-300 hover:underline underline-offset-2">Your data</Link> : '“Your data”'}{' '}
-            page, which you open from the top of every screen once signed in. The office replies there.
+            You can do all of this in{' '}
+            {user ? <Link to="/account/privacy" className="font-medium text-brand-300 hover:underline underline-offset-2">Settings, under Privacy</Link> : 'Settings, under Privacy'},
+            which you open from your picture at the top of every screen once signed in. The office replies there.
           </p>
         </Part>
 
@@ -150,7 +147,7 @@ export function PrivacyNoticePage() {
           <p>
             Ask us first:{' '}
             {contact ? <span className="text-slate-100">{contact.name}, {contact.contact}</span> : <span className="text-slate-100">the Mandal office</span>}.
-            You can also send a complaint from the “Your data” page.
+            You can also send a complaint from Settings, under Privacy.
           </p>
           <p>
             If you are not happy with our answer, you can complain to the <span className="text-slate-100">Data Protection Board of India</span>,

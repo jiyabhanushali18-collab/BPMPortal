@@ -1,4 +1,4 @@
-// src/utils/chat.js — Small helpers shared by the Team chat and the Staff discussion
+// src/utils/chat.js — Small helpers for the Team chat
 
 import { formatDate } from './applications';
 
@@ -13,12 +13,12 @@ export function dayLabel(at) {
   return day;
 }
 
-// A message follows on from the one before it when the same person wrote both, within five minutes on the same day
+// A message follows on from the one before it when the same person wrote both, within ten minutes on the same day
 export function followsOn(prev, cur) {
   return !!prev
     && prev.name === cur.name
     && prev.role === cur.role
-    && new Date(cur.at) - new Date(prev.at) < 5 * 60 * 1000
+    && new Date(cur.at) - new Date(prev.at) < 10 * 60 * 1000
     && formatDate(prev.at) === formatDate(cur.at);
 }
 

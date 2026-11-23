@@ -2,8 +2,8 @@
 
 export const fieldCls =
   'w-full h-11 px-3 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100' +
-  ' placeholder:text-slate-500 transition-colors' +
-  ' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:border-brand-500';
+  ' placeholder:text-slate-500 transition-colors duration-150 hover:border-slate-600' +
+  ' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 focus-visible:border-brand-500';
 export const errorCls = ' !border-danger-500';
 export const labelCls = 'block text-sm font-medium text-slate-200 mb-1.5';
 

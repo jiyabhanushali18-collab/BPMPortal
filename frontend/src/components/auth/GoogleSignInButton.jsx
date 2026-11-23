@@ -5,7 +5,7 @@ import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '../../hooks/useAuth';
 import { Spinner } from '../common/Spinner';
 import { Alert } from '../common/Alert';
-import { ShieldCheck, Info } from 'lucide-react';
+import { Info } from 'lucide-react';
 
 export function GoogleSignInButton({ onSuccess, className = '' }) {
   const { login, isAuthenticating } = useAuth();
@@ -43,9 +43,9 @@ export function GoogleSignInButton({ onSuccess, className = '' }) {
       )}
 
       {isAuthenticating ? (
-        <div className="w-full flex items-center justify-center gap-3 py-3.5 px-4 rounded-xl bg-slate-800/80 border border-slate-700/80 text-brand-300 font-medium text-sm animate-pulse">
+        <div className="w-full flex items-center justify-center gap-3 h-11 px-4 rounded-lg border border-slate-700 text-slate-300 text-sm" role="status">
           <Spinner size="sm" className="text-brand-400" />
-          <span>Verifying Google account with server…</span>
+          <span>Signing you in…</span>
         </div>
       ) : isPlaceholderClientId ? (
         <div className="w-full flex flex-col gap-3">
@@ -75,10 +75,7 @@ export function GoogleSignInButton({ onSuccess, className = '' }) {
         </div>
       )}
 
-      <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 select-none">
-        <ShieldCheck className="w-4 h-4 text-success-400" />
-        <span>Authenticated directly via Google Identity Services</span>
-      </div>
+      <p className="text-xs text-slate-500 text-center">There is no separate password. Google confirms it is you.</p>
     </div>
   );
 }

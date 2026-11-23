@@ -20,10 +20,10 @@ import {
   progressMessage,
   formatDate,
 } from '../utils/applications';
-import { FileText, Plus, Clock, CheckCircle2, AlertTriangle, XCircle, MinusCircle } from 'lucide-react';
-import { getInitials } from '../utils/family';
+import { FileText, Plus, Clock, CheckCircle2, AlertTriangle, XCircle, MinusCircle, ChevronRight } from 'lucide-react';
 import { timeAgo } from '../utils/queue';
 import { SelectBox } from '../components/common/FormControls';
+import { PageHeader } from '../components/layout/PageHeader';
 
 // The icon beside each status. Colour belongs to the status badge, and to the one box that asks the family to act.
 const ICON = { submitted: Clock, review: Clock, returned: AlertTriangle, rejected: XCircle, approved: CheckCircle2, paid: CheckCircle2, withdrawn: MinusCircle };
@@ -41,44 +41,44 @@ function FinishedRow({ app, onOpen }) {
   const updated = app.UpdatedAt && new Date(app.UpdatedAt) > new Date(app.SubmittedDate) ? timeAgo(app.UpdatedAt) : null;
   const reason = status === 'rejected' ? (reasonOf(app) || progressMessage(app)) : '';
   return (
-    <article className="relative rounded-xl glass-panel px-4 sm:px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4 transition-colors hover:border-brand-700 focus-within:ring-2 focus-within:ring-brand-400">
+    <article className="group relative rounded-xl glass-panel px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6 transition-colors duration-150 hover:border-slate-700 focus-within:ring-2 focus-within:ring-brand-400">
       <div className="flex items-start gap-3 min-w-0 flex-1">
-        <span className="w-9 h-9 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-xs font-semibold" aria-hidden="true">
-          {getInitials(app.ApplicantName)}
-        </span>
         <div className="min-w-0">
-          <h3 className="text-base font-semibold">
+          <h3 className="text-base font-medium">
             <button
               type="button"
               onClick={() => onOpen?.(app)}
-              className="text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl"
+              className="text-left text-white group-hover:text-brand-300 cursor-pointer rounded transition-colors duration-150 focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl"
             >
               {app.Category} for {app.ApplicantName}
             </button>
           </h3>
           {(app.CourseName || app.InstitutionName) && (
-            <p className="text-sm text-slate-300">{[app.CourseName, app.InstitutionName].filter(Boolean).join(' · ')}</p>
+            <p className="mt-0.5 text-sm text-slate-400">{[app.CourseName, app.InstitutionName].filter(Boolean).join(' · ')}</p>
           )}
           {reason && (
             <p className="mt-1 text-sm text-slate-200">
               <span className="text-slate-400">Reason: </span>{reasonOf(app) ? `“${reason}”` : reason}
             </p>
           )}
-          <p className="mt-0.5 text-xs text-slate-400">{[app.AppUID, filed && `Sent ${filed}`, updated && `Updated ${updated}`].filter(Boolean).join(' · ')}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {app.AppUID && <span className="font-mono">{app.AppUID}</span>}
+            {[filed && `Sent ${filed}`, updated && `Updated ${updated}`].filter(Boolean).map((t) => <Fragment key={t}><span aria-hidden="true"> · </span>{t}</Fragment>)}
+          </p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:flex-shrink-0 pl-12 sm:pl-0">
-        <Badge variant={statusVariant(app.Status)} size="sm">
-          <Icon className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
-          {statusLabel(app.Status, app.CurrentStep)}
-        </Badge>
+      <div className="flex flex-wrap items-center gap-4 sm:flex-shrink-0">
         {amount.main && (
           <p className="sm:text-right">
-            <span className="text-base font-semibold text-white tabular-nums">{amount.main}</span>
-            <span className="ml-1.5 sm:ml-0 sm:block text-xs text-slate-400">{amount.note}</span>
+            <span className="block text-base font-semibold text-white tabular-nums">{amount.main}</span>
+            <span className="block text-xs text-slate-500">{amount.note}</span>
           </p>
         )}
-        <Button size="sm" variant="secondary" onClick={() => onOpen?.(app)} className="relative z-10 min-h-11">View details</Button>
+        <Badge variant={statusVariant(app.Status)} size="sm">
+          <Icon className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+          {statusLabel(app.Status, app.CurrentStep)}
+        </Badge>
+        <ChevronRight className="hidden sm:block w-4 h-4 text-slate-600 group-hover:text-slate-400 transition-colors duration-150" strokeWidth={1.75} aria-hidden="true" />
       </div>
     </article>
   );
@@ -139,28 +139,22 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
 
   return (
     <div className="w-full animate-fade-in">
-      {/* Header band */}
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
-          <div className="min-w-0">
-            {user?.FamilyID && <p className="text-sm font-medium text-brand-300">Family ID {user.FamilyID}</p>}
-            <h2 className="mt-1 text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">
-              Applications
-            </h2>
-            <p className="mt-2 text-sm text-slate-300 max-w-xl">Everyone in your family sees the same list.</p>
-            {!isLoading && counts.attention > 0 && (
-              <p className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-warning-300">
-                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-                {counts.attention === 1 ? '1 application needs your action' : `${counts.attention} applications need your action`}
-              </p>
-            )}
-          </div>
-
-          <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)} className="flex-shrink-0 self-start md:self-auto">
+      <PageHeader
+        context={user?.FamilyID && <>Family ID <span className="font-mono text-slate-400">{user.FamilyID}</span></>}
+        title="Applications"
+        description="Everyone in your family sees the same list."
+        meta={!isLoading && counts.attention > 0 && (
+          <span className="inline-flex items-center gap-1.5 font-medium text-warning-300">
+            <AlertTriangle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            {counts.attention === 1 ? '1 application needs your action' : `${counts.attention} applications need your action`}
+          </span>
+        )}
+        actions={
+          <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)}>
             New application
           </Button>
-        </div>
-      </section>
+        }
+      />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-4">
         {successMsg && <Alert type="success" onDismiss={() => setSuccessMsg(null)}>{successMsg}</Alert>}
@@ -174,20 +168,20 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
         {/* Filters, only when there is something to filter */}
         {!isLoading && applications.length > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Show applications">
+            <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1" role="group" aria-label="Show applications">
               {FILTERS.filter((f) => f.id === 'all' || counts[f.id] > 0).map((f) => (
                 <button
                   key={f.id}
                   type="button"
                   onClick={() => setFilter(f.id)}
                   aria-pressed={filter === f.id}
-                  className={`min-h-11 px-4 rounded-full text-sm border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
+                  className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
                     filter === f.id
-                      ? 'bg-brand-600 border-brand-600 text-on-brand font-medium'
-                      : 'border-slate-700 text-slate-300 hover:border-brand-500 hover:text-white'
+                      ? 'bg-slate-800 text-white font-medium'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
-                  {f.label} <span className="tabular-nums opacity-80">{counts[f.id]}</span>
+                  {f.label} <span className="ml-0.5 tabular-nums text-slate-500">{counts[f.id]}</span>
                 </button>
               ))}
             </div>
@@ -224,11 +218,11 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
         ) : applications.length === 0 ? (
           <Card glass className="rounded-xl py-14 px-6 text-center">
             <CardBody className="max-w-md mx-auto flex flex-col items-center gap-4">
-              <div className="w-14 h-14 rounded-full bg-brand-950 text-brand-300 flex items-center justify-center" aria-hidden="true">
-                <FileText className="w-7 h-7" aria-hidden="true" />
+              <div className="w-12 h-12 rounded-xl bg-slate-800 text-slate-400 flex items-center justify-center" aria-hidden="true">
+                <FileText className="w-6 h-6" strokeWidth={1.5} aria-hidden="true" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-white mb-1 text-balance">No applications yet</h3>
+                <h3 className="text-base font-semibold text-white mb-1 text-balance">No applications yet</h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
                   Apply for an education loan or a merit scholarship for any student in your family.
                 </p>
@@ -258,13 +252,10 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
             const updated = app.UpdatedAt && new Date(app.UpdatedAt) > new Date(app.SubmittedDate) ? timeAgo(app.UpdatedAt) : null;
             const finished = filterOf(app) === 'closed';
             const firstFinished = finished && index > 0 && filterOf(shown[index - 1]) !== 'closed';
-            // The box says something new only when the family has to act, or when there is an amount to show;
-            // anywhere else it would repeat the badge and the step line above it
-            const hasNote = attention || amount.main;
             if (finished) {
               return (
                 <Fragment key={app.AppID || app.AppUID}>
-                  {firstFinished && <h3 className="mt-4 text-sm font-medium text-slate-300">Finished</h3>}
+                  {firstFinished && <h3 className="mt-6 text-sm font-medium text-slate-400">Finished</h3>}
                   <FinishedRow app={app} onOpen={onOpenApplication} />
                 </Fragment>
               );
@@ -272,78 +263,58 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
             return (
               <article
                 key={app.AppID || app.AppUID}
-                className={`relative rounded-xl glass-panel ${attention ? 'ring-1 ring-warning-600' : ''} transition-colors hover:border-brand-700 focus-within:ring-2 focus-within:ring-brand-400`}
+                className={`group relative rounded-xl glass-panel px-5 py-4 flex flex-col gap-4 transition-colors duration-150 hover:border-slate-700 focus-within:ring-2 focus-within:ring-brand-400 ${attention ? '!border-warning-700/60' : ''}`}
               >
-                <div className="px-5 sm:px-6 pt-5 pb-5 flex flex-col gap-4">
-                  <div className="flex flex-col-reverse items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <span
-                        className="w-11 h-11 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-sm font-semibold"
-                        aria-hidden="true"
+                {/* What it is, and where it stands */}
+                <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-medium">
+                      <button
+                        type="button"
+                        onClick={() => onOpenApplication?.(app)}
+                        className="text-left text-white group-hover:text-brand-300 cursor-pointer rounded transition-colors duration-150 focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl"
                       >
-                        {getInitials(app.ApplicantName)}
-                      </span>
-                      <div className="min-w-0">
-                        <h3 className="text-lg font-semibold">
-                          <button
-                            type="button"
-                            onClick={() => onOpenApplication?.(app)}
-                            className="text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl"
-                          >
-                            {app.Category} for {app.ApplicantName}
-                          </button>
-                        </h3>
-                        {(app.CourseName || app.InstitutionName) && (
-                          <p className="mt-0.5 text-sm text-slate-300">{[app.CourseName, app.InstitutionName].filter(Boolean).join(' · ')}</p>
-                        )}
-                      </div>
-                    </div>
-                    <Badge variant={statusVariant(app.Status)} size="sm" className="flex-shrink-0">
-                      <Icon className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
-                      {statusLabel(app.Status, app.CurrentStep)}
-                    </Badge>
+                        {app.Category} for {app.ApplicantName}
+                      </button>
+                    </h3>
+                    {(app.CourseName || app.InstitutionName) && (
+                      <p className="mt-0.5 text-sm text-slate-400">{[app.CourseName, app.InstitutionName].filter(Boolean).join(' · ')}</p>
+                    )}
                   </div>
-
-                  <ApplicationStepBar app={app} />
-
-                  {hasNote && (
-                    <div className={`rounded-lg border px-4 py-3 flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4 ${attention ? 'border-warning-800 bg-warning-950/40' : 'border-slate-800 bg-slate-950/40'}`}>
-                      <div className="min-w-0 text-sm">
-                        <p className={attention ? 'font-medium text-warning-300' : 'text-slate-300'}>{progressMessage(app)}</p>
-                        {reason && (
-                          <p className="mt-1 text-slate-200">
-                            <span className="text-slate-400">The office says: </span>“{reason}”
-                          </p>
-                        )}
-                      </div>
-                      {amount.main && (
-                        <div className="flex-shrink-0 sm:text-right">
-                          <p className="text-xl font-semibold text-white tabular-nums">{amount.main}</p>
-                          <p className="text-xs text-slate-400">{amount.note}</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="px-5 sm:px-6 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
-                  <div className="min-w-0 text-slate-400">
-                    {app.AppUID && (
-                      <p className="font-medium text-slate-200">
-                        <span className="font-normal text-slate-400">Reference </span>{app.AppUID}
+                  <div className="flex items-center gap-4">
+                    {amount.main && (
+                      <p className="text-right">
+                        <span className="block text-base font-semibold text-white tabular-nums">{amount.main}</span>
+                        <span className="block text-xs text-slate-500">{amount.note}</span>
                       </p>
                     )}
-                    <p>{[filed && `Sent ${filed}`, updated && `Updated ${updated}`].filter(Boolean).join(' · ')}</p>
+                    <Badge variant={statusVariant(app.Status)} size="sm" className="flex-shrink-0">
+                      <Icon className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                      {statusLabel(app.Status, app.CurrentStep)}
+                    </Badge>
+                    <ChevronRight className="hidden sm:block w-4 h-4 text-slate-600 group-hover:text-slate-400 transition-colors duration-150" strokeWidth={1.75} aria-hidden="true" />
                   </div>
-                  <Button
-                    size="sm"
-                    variant={attention ? 'primary' : 'secondary'}
-                    onClick={() => onOpenApplication?.(app)}
-                    className="relative z-10"
-                  >
-                    {attention ? 'Fix and send again' : 'View details'}
-                  </Button>
                 </div>
+
+                <ApplicationStepBar app={app} />
+                {/* After approval the stage alone does not say it: whether payment is still being arranged, or part paid */}
+                {status === 'approved' && <p className="-mt-2 text-sm text-slate-300">{progressMessage(app)}</p>}
+
+                {/* Only when the family has to act: what the office asked, and the way to fix it */}
+                {attention && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-950/30 px-4 py-3">
+                    <p className="min-w-0 text-sm text-slate-200">
+                      <span className="font-medium text-warning-300">Sent back. </span>
+                      {reason ? <>The office says: “{reason}”</> : progressMessage(app)}
+                    </p>
+                    <Button size="sm" variant="primary" onClick={() => onOpenApplication?.(app)} className="relative z-10">Fix and send again</Button>
+                  </div>
+                )}
+
+                <p className="text-xs text-slate-500">
+                  {app.AppUID && <span className="font-mono">{app.AppUID}</span>}
+                  {[filed && `Sent ${filed}`, updated && `Updated ${updated}`].filter(Boolean).map((t) => <Fragment key={t}><span aria-hidden="true"> · </span>{t}</Fragment>)}
+                </p>
               </article>
             );
           })

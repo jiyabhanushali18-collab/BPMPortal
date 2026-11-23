@@ -41,7 +41,7 @@ export function HoldPanel({ appId, hold, canTake, canReassign, colleagues, onCha
 
   if (canTake) {
     return (
-      <section className="rounded-xl border border-brand-900 bg-brand-950/40 p-5 sm:p-6">
+      <section className="rounded-xl border border-brand-600/50 bg-slate-900 p-5 sm:p-6">
         <h3 className="text-base font-semibold text-white">Nobody is working on this yet</h3>
         <p className="mt-1 text-sm text-slate-300">Take it to check and decide. While it is yours, nobody else can act on it.</p>
         <Button className="mt-4 w-full" variant="primary" onClick={() => run('take', () => takeApplication(appId))} isLoading={busy === 'take'}>
@@ -54,7 +54,7 @@ export function HoldPanel({ appId, hold, canTake, canReassign, colleagues, onCha
 
   if (hold?.HeldByMe) {
     return (
-      <section className="rounded-xl border border-brand-900 bg-brand-950/40 p-5 sm:p-6">
+      <section className="rounded-xl border border-brand-600/50 bg-slate-900 p-5 sm:p-6">
         <h3 className="text-base font-semibold text-white">This one is yours</h3>
         {hold.ReleasesOn && (
           <p className="mt-1 text-sm text-slate-300">
@@ -87,7 +87,7 @@ export function HoldPanel({ appId, hold, canTake, canReassign, colleagues, onCha
 
   if (canReassign) {
     return (
-      <section className="rounded-xl border border-brand-900 bg-brand-950/40 p-5 sm:p-6">
+      <section className="rounded-xl border border-brand-600/50 bg-slate-900 p-5 sm:p-6">
         <h3 className="text-base font-semibold text-white">Who is working on it</h3>
         <p className="mt-1 text-sm text-slate-300">
           {hold?.HeldByName

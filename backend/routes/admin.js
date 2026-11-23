@@ -2,7 +2,7 @@
 // Staff roles can be given only here, and every change is written to the audit log.
 const express = require('express');
 const router  = express.Router();
-const { Member, Notice, Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog } = require('../models');
+const { Member, Notice, Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog, Payment } = require('../models');
 const storage = require('../storage');
 const { getSetting, setSetting, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
 const { FREE } = require('../holds');
@@ -14,12 +14,23 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const describe = (m) => ({ MemberID: m.MemberID, Name: m.Name, Email: m.Email, Role: m.Role, Designation: m.Designation || '', FamilyID: m.FamilyID });
 
+// Everyone who has signed in, 50 at a time. kind: 'staff' (any staff role) or 'family' (family members); q searches
+// names and emails as plain text. The counts say how many there are of each, so the list can say what it leaves out.
+const STAFF_ONLY = { Role: { $in: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
+const FAMILY_ONLY = { Role: { $nin: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
 router.get('/members', async (req, res) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
-    const filter = q ? { $or: [{ Name: { $regex: escapeRegex(q), $options: 'i' } }, { Email: { $regex: escapeRegex(q), $options: 'i' } }] } : {};
-    const members = await Member.find(filter).sort({ MemberID: 1 }).limit(50);
-    res.json({ success: true, members: members.map(describe) });
+    const search = q ? { $or: [{ Name: { $regex: escapeRegex(q), $options: 'i' } }, { Email: { $regex: escapeRegex(q), $options: 'i' } }] } : {};
+    const kind = req.query.kind === 'staff' ? STAFF_ONLY : req.query.kind === 'family' ? FAMILY_ONLY : {};
+    const filter = { ...search, ...kind };
+    const [members, matching, staff, family] = await Promise.all([
+      Member.find(filter).sort({ Role: 1, Name: 1 }).limit(50),
+      Member.countDocuments(filter),
+      Member.countDocuments({ ...search, ...STAFF_ONLY }),
+      Member.countDocuments({ ...search, ...FAMILY_ONLY }),
+    ]);
+    res.json({ success: true, members: members.map(describe), matching, counts: { staff, family } });
   } catch(e) { serverError(res, e); }
 });
 
@@ -212,15 +223,52 @@ router.post('/members/:id/sign-out', async (req, res) => {
 
 // ── Activity log (spec P16) ────────────────────────────────────
 // Newest first, 50 at a time, optionally one kind of action. Nothing here can change or delete an entry.
+// Filters, all optional: action (exact), by (part of the person's name), from / to (days, YYYY-MM-DD, both included),
+// before (older than this time, for "show older") and after (newer than this time, for the live view)
+// Page by page: page (from 1) and limit (10 or 25 a page; 10 unless asked). The live view asks only for what came after a time.
+const ACTIVITY_SIZES = [10, 25];
+const ACTIVITY_LIVE_MAX = 100;
+const dateParam = (v) => {
+  if (typeof v !== 'string' || !v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 router.get('/activity', async (req, res) => {
   try {
     const filter = {};
     if (typeof req.query.action === 'string' && req.query.action) filter.Action = req.query.action.slice(0, 60);
-    const before = req.query.before ? new Date(String(req.query.before)) : null;
-    if (before && !Number.isNaN(before.getTime())) filter.At = { $lt: before };
-    const entries = await AuditLog.find(filter).sort({ At: -1 }).limit(50);
-    const actions = await AuditLog.distinct('Action');
-    res.json({ success: true, entries: entries.map((e) => ({ At: e.At, ByName: e.ByName, ByMemberID: e.ByMemberID, Action: e.Action, Target: e.Target, Detail: e.Detail })), actions: [...actions].sort() });
+    if (typeof req.query.by === 'string' && req.query.by.trim()) {
+      filter.ByName = { $regex: escapeRegex(req.query.by.trim().slice(0, 60)), $options: 'i' };
+    }
+    const at = {};
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? dateParam(`${req.query.from}T00:00:00+05:30`) : null;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? dateParam(`${req.query.to}T23:59:59.999+05:30`) : null;
+    if (from) at.$gte = from;
+    if (to) at.$lte = to;
+    const before = dateParam(req.query.before);
+    const after = dateParam(req.query.after);
+    if (before) at.$lt = before;
+    if (after) at.$gt = after;
+    if (Object.keys(at).length) filter.At = at;
+    const limit = ACTIVITY_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
+    const live = Boolean(after);
+    const [entries, total, actions] = await Promise.all([
+      live
+        ? AuditLog.find(filter).sort({ At: -1 }).skip(0).limit(ACTIVITY_LIVE_MAX)
+        : AuditLog.find(filter).sort({ At: -1 }).skip((page - 1) * limit).limit(limit),
+      AuditLog.countDocuments(filter),
+      AuditLog.distinct('Action'),
+    ]);
+    res.json({
+      success: true,
+      entries: entries.map((e) => ({ At: e.At, ByName: e.ByName, ByMemberID: e.ByMemberID, Action: e.Action, Target: e.Target, Detail: e.Detail })),
+      total,
+      page: live ? 1 : page,
+      limit,
+      pages: Math.max(1, Math.ceil(total / limit)),
+      actions: [...actions].sort(),
+    });
   } catch(e) { serverError(res, e); }
 });
 
@@ -307,6 +355,107 @@ router.post('/requests/:id/decision', async (req, res) => {
       Detail: { requestId, kind: request.Kind, decision, ...(erased || {}) },
     });
     res.json({ success: true, request: describeRequest(request) });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Payments made, to read and to download for Excel ───────────
+// Filters, all optional: from / to (days, YYYY-MM-DD, Indian time, both included), kind (scholarship or loan) and method
+// (Bank transfer or Cheque). The list comes 10 or 25 at a time, newest first, with the totals of everything that matches.
+// The download holds everything that matches, and each download is recorded in the activity log (it holds names and
+// bank references).
+const PAYMENT_SIZES = [10, 25];
+const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
+const KIND_CATEGORY = { scholarship: 'Scholarship', loan: 'Education Loan' };
+
+async function paymentFilter(query) {
+  const filter = {};
+  const day = (v, end) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? new Date(`${v}T${end ? '23:59:59.999' : '00:00:00'}+05:30`) : null);
+  const from = day(query.from, false);
+  const to = day(query.to, true);
+  if (from || to) filter.PaidOn = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
+  if (PAYMENT_METHODS.includes(query.method)) filter.Method = query.method;
+  if (KIND_CATEGORY[query.kind]) {
+    const apps = await Application.find({ Category: KIND_CATEGORY[query.kind] }).select('AppID');
+    filter.AppID = { $in: apps.map((a) => a.AppID) };
+  }
+  return filter;
+}
+
+// Each payment with the application it paid
+async function describePayments(payments) {
+  const apps = await Application.find({ AppID: { $in: payments.map((p) => p.AppID) } }).select('AppID AppUID ApplicantName Category');
+  const byId = new Map(apps.map((a) => [a.AppID, a]));
+  return payments.map((p) => {
+    const app = byId.get(p.AppID);
+    return {
+      PaymentID: p.PaymentID, AppID: p.AppID, AppUID: app?.AppUID || '', ApplicantName: app?.ApplicantName || '',
+      Kind: app?.Category === 'Education Loan' ? 'Loan' : app ? 'Scholarship' : '', Amount: p.Amount, PaidOn: p.PaidOn,
+      Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo, RecordedByName: p.RecordedByName, RecordedAt: p.RecordedAt,
+    };
+  });
+}
+
+router.get('/payments', async (req, res) => {
+  try {
+    const filter = await paymentFilter(req.query);
+    const limit = PAYMENT_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
+    const [rows, all] = await Promise.all([
+      Payment.find(filter).sort({ PaidOn: -1, PaymentID: -1 }).skip((page - 1) * limit).limit(limit),
+      Payment.find(filter).select('AppID Amount'),
+    ]);
+    // Totals of everything that matches, by kind
+    const kinds = new Map((await Application.find({ AppID: { $in: [...new Set(all.map((p) => p.AppID))] } }).select('AppID Category')).map((a) => [a.AppID, a.Category]));
+    const totals = { amount: 0, count: all.length, scholarship: 0, loan: 0 };
+    for (const p of all) {
+      totals.amount += p.Amount || 0;
+      // A payment whose application no longer exists counts in the total only
+      if (kinds.get(p.AppID) === 'Education Loan') totals.loan += p.Amount || 0;
+      else if (kinds.get(p.AppID) === 'Scholarship') totals.scholarship += p.Amount || 0;
+    }
+    res.json({
+      success: true,
+      payments: await describePayments(rows),
+      totals,
+      page,
+      limit,
+      pages: Math.max(1, Math.ceil(all.length / limit)),
+    });
+  } catch(e) { serverError(res, e); }
+});
+
+// A spreadsheet cell that starts with = + - @ (or a tab or return) could run as a formula in Excel: such text is
+// shown as plain text by starting it with an apostrophe. Every value is quoted.
+const csvCell = (v) => {
+  let text = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+};
+const isoDay = (d) => (d ? new Date(new Date(d).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10) : '');
+
+router.get('/payments/export', async (req, res) => {
+  try {
+    const filter = await paymentFilter(req.query);
+    const payments = await describePayments(await Payment.find(filter).sort({ PaidOn: -1, PaymentID: -1 }));
+    const head = ['Payment no.', 'Paid on', 'Application', 'Student', 'Kind', 'Amount (Rs)', 'Method', 'Reference', 'Paid to', 'Recorded by', 'Recorded on'];
+    const lines = [head.map(csvCell).join(',')];
+    for (const p of payments) {
+      lines.push([
+        p.PaymentID, isoDay(p.PaidOn), p.AppUID, p.ApplicantName, p.Kind, p.Amount, p.Method, p.Reference, p.PaidTo, p.RecordedByName, isoDay(p.RecordedAt),
+      ].map((v, i) => (i === 5 || i === 0 ? String(v ?? '') : csvCell(v))).join(','));
+    }
+    // The file holds names and bank references: who downloaded what is recorded, without the data itself
+    await AuditLog.create({
+      ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'payments downloaded',
+      Detail: { rows: payments.length, from: req.query.from || '', to: req.query.to || '', kind: req.query.kind || '', method: req.query.method || '' },
+    });
+    res.set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="bharapar-setu-payments-${isoDay(new Date())}.csv"`,
+      'Cache-Control': 'no-store',
+    });
+    // The mark at the start tells Excel the file is UTF-8, so names and the rupee sign show correctly
+    res.send(`﻿${lines.join('\r\n')}\r\n`);
   } catch(e) { serverError(res, e); }
 });
 

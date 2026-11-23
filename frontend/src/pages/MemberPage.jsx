@@ -130,7 +130,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
       headerExtra={
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-3">
           <span
-            className="w-11 h-11 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center text-sm font-semibold"
+            className="w-11 h-11 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-sm font-medium"
             aria-hidden="true"
           >
             {getInitials(member.Name)}

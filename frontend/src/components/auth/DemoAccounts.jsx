@@ -30,7 +30,7 @@ export function DemoAccounts() {
   return (
     <section className="rounded-lg border border-dashed border-slate-700 p-4" aria-labelledby="demo-accounts-title">
       <div className="flex items-center gap-2">
-        <FlaskConical className="w-4 h-4 text-accent-400" aria-hidden="true" />
+        <FlaskConical className="w-4 h-4 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
         <h3 id="demo-accounts-title" className="text-sm font-semibold text-white">Test accounts</h3>
       </div>
       <p className="mt-1 text-xs text-slate-400">
@@ -48,11 +48,11 @@ export function DemoAccounts() {
                     type="button"
                     disabled={isAuthenticating}
                     onClick={() => loginAsDemo(a.MemberID)}
-                    className="w-full text-left rounded-lg border border-slate-800 hover:border-brand-500 hover:bg-brand-950/30 px-3 py-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                    className="w-full text-left rounded-lg border border-slate-800 hover:bg-slate-800 px-3 py-2 transition-colors duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                   >
                     <span className="flex items-baseline justify-between gap-3">
                       <span className="text-sm font-medium text-slate-100">{a.Name}</span>
-                      <span className="text-xs text-brand-300 flex-shrink-0">{ROLE_LABELS[a.Role]}</span>
+                      <span className="text-xs text-slate-500 flex-shrink-0">{ROLE_LABELS[a.Role]}</span>
                     </span>
                     {a.Note && <span className="mt-0.5 block text-xs text-slate-400">{a.Note}</span>}
                   </button>

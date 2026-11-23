@@ -13,17 +13,19 @@ import { fieldCls } from '../utils/formFields';
 import { formatAmount, formatDate } from '../utils/applications';
 import { documentState, filtersFor, sortsFor, sortApplications, timeAgo } from '../utils/queue';
 import { ROLE_LABELS, ROLE_JOBS } from '../utils/roles';
-import { Inbox, MessageSquare, Clock, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, History, UserCheck, User } from 'lucide-react';
+import { Inbox, Clock, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, History, UserCheck, User } from 'lucide-react';
 import { Button } from '../components/common/Button';
+import { PageHeader } from '../components/layout/PageHeader';
 
 const SORT_KEY = 'ks_queue_sort';
 const readSort = () => { try { return localStorage.getItem(SORT_KEY) || 'oldest'; } catch { return 'oldest'; } };
 
+// One figure in the row under the title: the number, then what it counts
 function Stat({ value, label, tone = 'text-white' }) {
   return (
-    <div className="min-w-[7rem]">
-      <dd className={`text-2xl font-medium tabular-nums ${tone}`}>{value}</dd>
-      <dt className="text-xs text-slate-400">{label}</dt>
+    <div className="flex flex-col-reverse">
+      <dt className="text-xs text-slate-500 whitespace-nowrap">{label}</dt>
+      <dd className={`text-lg font-semibold tabular-nums ${tone}`}>{value}</dd>
     </div>
   );
 }
@@ -86,11 +88,6 @@ function rowFacts(app, role) {
   if (app.Hold?.HeldByMe) facts.push({ key: 'hold', Icon: UserCheck, text: 'Yours', tone: 'text-brand-300' });
   else if (app.Hold?.HeldByName) facts.push({ key: 'hold', Icon: User, text: `With ${app.Hold.HeldByName}` });
   if (app.Eligibility?.specialCase) facts.push({ key: 'special', text: 'Special case: lower-income family' });
-  if (app.Notes?.total > 0) {
-    if (app.Notes.waiting > 0) facts.push({ key: 'wait', Icon: MessageSquare, text: `${app.Notes.waiting} waiting for your reply`, tone: 'text-warning-300' });
-    if (app.Notes.unread > 0) facts.push({ key: 'unread', Icon: MessageSquare, text: `${app.Notes.unread} new ${app.Notes.unread === 1 ? 'message' : 'messages'}`, tone: 'text-info-300' });
-    if (app.Notes.waiting === 0 && app.Notes.unread === 0) facts.push({ key: 'notes', Icon: MessageSquare, text: `${app.Notes.total} ${app.Notes.total === 1 ? 'message' : 'messages'}` });
-  }
   const approved = app.Status === 'Approved';
   if (approved && app.ApprovedAmount > 0) {
     const remaining = Math.max(0, (app.ApprovedAmount || 0) - (app.PaidAmount || 0));
@@ -266,13 +263,13 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
 
   return (
     <div className="w-full animate-fade-in">
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
-          <p className="text-sm font-medium text-brand-300">{ROLE_LABELS[role]}</p>
-          <h2 className="mt-1 text-3xl sm:text-4xl font-semibold font-display tracking-tight text-white">Review</h2>
-          <p className="mt-2 text-sm text-slate-400 max-w-xl">{ROLE_JOBS[role]}</p>
-          {applications && (
-            <dl className="mt-6 flex flex-wrap gap-x-8 gap-y-4">
+      <PageHeader
+        compact
+        context={ROLE_LABELS[role]}
+        title="Review"
+        description={ROLE_JOBS[role]}
+        actions={applications && (
+            <dl className="flex flex-wrap gap-x-8 gap-y-3">
               <Stat value={role === 'Trustee' ? list.length - forPayment : list.length} label={role === 'Admin' ? 'applications open' : role === 'Trustee' ? 'waiting for your approval' : 'waiting for you'} />
               {role === 'Verifier' && <Stat value={ready} label="ready to pass on" tone="text-success-300" />}
               {role === 'Trustee' && <Stat value={forPayment} label="waiting for payment" />}
@@ -280,11 +277,10 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
               {households.length > 0 && <Stat value={households.length} label={households.length === 1 ? 'new family' : 'new families'} />}
               {oldest > 0 && <Stat value={`${oldest} ${oldest === 1 ? 'day' : 'days'}`} label="the longest wait" tone={oldest >= 7 ? 'text-warning-300' : 'text-white'} />}
             </dl>
-          )}
-        </div>
-      </section>
+        )}
+      />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
         {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}
         {error && <Alert type="error">{error}</Alert>}
 

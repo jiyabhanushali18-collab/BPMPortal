@@ -1205,10 +1205,23 @@ test('only an Administrator can see people, give roles or change settings', asyn
     assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(user), body: { approvalThreshold: 1 } })).status, 403);
   }
   assert.equal((await call('GET', '/api/admin/members')).status, 401);
+  // Like the database: staff are the four staff roles, families everyone else
+  const STAFF = ['Verifier', 'Committee', 'Trustee', 'Admin'];
+  const kindRows = (q) => MEMBERS.filter((m) => (q.Role?.$in ? STAFF.includes(m.Role) : q.Role?.$nin ? !STAFF.includes(m.Role) : true));
+  mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => kindRows(q) }) }));
+  mock.method(Member, 'countDocuments', async (q) => kindRows(q).length);
   const list = await call('GET', '/api/admin/members', { headers: asUser(6) });
   assert.equal(list.status, 200);
   assert.equal(list.json.members.length, MEMBERS.length);
   assert.equal(list.json.members[0].save, undefined);
+  const staffCount = MEMBERS.filter((m) => STAFF.includes(m.Role)).length;
+  assert.deepEqual(list.json.counts, { staff: staffCount, family: MEMBERS.length - staffCount });
+  // Only staff, or only families
+  const staff = (await call('GET', '/api/admin/members?kind=staff', { headers: asUser(6) })).json;
+  assert.ok(staff.members.length > 0 && staff.members.every((m) => STAFF.includes(m.Role)));
+  assert.equal(staff.matching, staffCount);
+  const families = (await call('GET', '/api/admin/members?kind=family', { headers: asUser(6) })).json;
+  assert.ok(families.members.every((m) => !STAFF.includes(m.Role)));
 });
 
 test('an Administrator gives a role, it is recorded, and nobody changes their own', async () => {
@@ -2444,116 +2457,8 @@ test('once approved, the family sees the approved figure and the amounts in its 
   assert.equal(seen.History[0].Amount, 40000);
 });
 
-// ── Staff discussion (spec R57–R61) ────────────────────────────
-const notesOf = (user, appId) => call('GET', `/api/officer/applications/${appId}/notes`, { headers: asUser(user) });
-const say = (user, appId, body) => call('POST', `/api/officer/applications/${appId}/notes`, { headers: asUser(user), body });
+// Lets emails and other work started without waiting finish before checking
 const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
-
-test('the Verifier, Committee and Trustee all read and write one thread, and who wrote it comes from the sign-in', async () => {
-  const first = await say(3, 12, { text: 'Income certificate is faint but readable.', ByName: 'Someone Else', ByRole: 'Trustee', byMemberID: 5 });
-  assert.equal(first.status, 200);
-  assert.equal((await say(4, 12, { text: 'Seen it, fine by me.' })).status, 200);
-  for (const user of [3, 4, 5, 6]) {
-    const { status, json } = await notesOf(user, 12);
-    assert.equal(status, 200);
-    assert.deepEqual(json.notes.map((n) => [n.ByName, n.ByRole]), [['Vera Verifier', 'Verifier'], ['Carl Committee', 'Committee']]);
-  }
-  assert.equal((await notesOf(3, 12)).json.notes[0].Mine, true);
-  assert.equal((await notesOf(4, 12)).json.notes[0].Mine, false);
-});
-
-test("a family never reaches the staff discussion, and staff never reach their own household's", async () => {
-  for (const user of [1, 2]) {
-    assert.equal((await notesOf(user, 12)).status, 403);
-    assert.equal((await say(user, 12, { text: 'hello' })).status, 403);
-  }
-  assert.equal((await call('GET', '/api/officer/applications/12/notes')).status, 401);
-  // application 6 belongs to the Verifier's own household
-  assert.equal((await notesOf(3, 6)).status, 404);
-  assert.equal((await say(3, 6, { text: 'hello' })).status, 404);
-  assert.equal(noteStore.length, 0);
-});
-
-test('nothing from the staff discussion is in what the family is sent', async () => {
-  await say(3, 5, { text: 'secret staff remark about this family' });
-  const own = await call('GET', '/api/applications/5', { headers: asUser(2) });
-  assert.equal(own.status, 200);
-  assert.ok(!JSON.stringify(own.json).includes('secret staff remark'));
-  const list = await call('GET', '/api/applications', { headers: asUser(2) });
-  assert.ok(!JSON.stringify(list.json).includes('secret staff remark'));
-});
-
-test('the Administrator can read the discussion but not write in it', async () => {
-  assert.equal((await say(6, 12, { text: 'hello' })).status, 403);
-  await say(4, 12, { text: 'hello' });
-  const { json } = await notesOf(6, 12);
-  assert.equal(json.notes.length, 1);
-  assert.equal(json.canWrite, false);
-  assert.equal((await notesOf(4, 12)).json.canWrite, true);
-});
-
-test('a message needs text, has a length limit, and can only ask another staff role', async () => {
-  assert.equal((await say(4, 12, { text: '   ' })).status, 400);
-  assert.equal((await say(4, 12, {})).status, 400);
-  assert.equal((await say(4, 12, { text: 'x'.repeat(1001) })).status, 400);
-  assert.equal((await say(4, 12, { text: 'x'.repeat(1000) })).status, 200);
-  assert.equal((await say(4, 12, { text: 'hi', askRole: 'Committee' })).status, 400);
-  assert.equal((await say(4, 12, { text: 'hi', askRole: 'Admin' })).status, 400);
-  assert.equal((await say(4, 12, { text: 'hi', askRole: 'Member' })).status, 400);
-  assert.equal((await say(4, 12, { text: 'hi', askRole: 'Trustee' })).status, 200);
-  assert.equal((await call('GET', '/api/officer/applications/abc/notes', { headers: asUser(4) })).status, 400);
-});
-
-test('a question waits for the role it was asked of until someone of that role writes', async () => {
-  const queueNotes = async (user, appId) => (await call('GET', '/api/officer/queue', { headers: asUser(user) })).json.applications.find((a) => a.AppID === appId)?.Notes;
-  await say(3, 12, { text: 'Please look at the income figure again.', askRole: 'Committee' });
-  assert.deepEqual(await queueNotes(4, 12), { total: 1, unread: 1, waiting: 1 });
-  // the Trustee is not the one asked, and the writer never waits on their own question
-  assert.equal((await notesOf(5, 12)).json.notes.length, 1);
-  assert.equal((await notesOf(3, 12)).json.notes[0].AnsweredAt, null);
-  await pause();
-  assert.equal((await say(4, 12, { text: 'Checked, it is fine.' })).status, 200);
-  const { json } = await notesOf(3, 12);
-  assert.ok(json.notes[0].AnsweredAt);
-  assert.equal(json.notes[0].AnsweredByName, 'Carl Committee');
-  assert.equal((await queueNotes(4, 12)).waiting, 0);
-});
-
-test('opening the thread clears the unread count, and your own messages are never unread for you', async () => {
-  const unread = async (user) => (await call('GET', '/api/officer/queue', { headers: asUser(user) })).json.applications.find((a) => a.AppID === 12).Notes.unread;
-  await say(3, 12, { text: 'one' });
-  await say(5, 12, { text: 'two' });
-  await pause();
-  assert.equal(await unread(4), 2);
-  assert.equal(await unread(6), 2);
-  await notesOf(4, 12);
-  assert.equal(await unread(4), 0);
-  assert.equal(await unread(6), 2);
-  await say(4, 12, { text: 'three' });
-  assert.equal(await unread(4), 0);
-  await pause();
-  await say(5, 12, { text: 'four' });
-  await pause();
-  assert.equal(await unread(4), 1);
-});
-
-test('a closed application keeps its discussion readable but takes no new messages', async () => {
-  await say(5, 14, { text: 'Paying this week.' });
-  allApps.find((a) => a.AppID === 14).Status = 'Paid';
-  const { json } = await notesOf(5, 14);
-  assert.equal(json.notes.length, 1);
-  assert.equal(json.closed, true);
-  assert.equal(json.canWrite, false);
-  assert.equal((await say(5, 14, { text: 'More' })).status, 409);
-});
-
-test('posting a message is recorded without its text', async () => {
-  await say(4, 12, { text: 'private remark', askRole: 'Trustee' });
-  const entry = auditStore.find((e) => e.Action === 'staff message');
-  assert.equal(entry.ByMemberID, 4);
-  assert.equal(entry.Detail.askRole, 'Trustee');
-  assert.ok(!JSON.stringify(entry).includes('private remark'));
-});
 
 // ── Team chat (spec R62–R65) ───────────────────────────────────
 const chatOf = (user) => call('GET', '/api/officer/chat', { headers: asUser(user) });
@@ -2929,7 +2834,6 @@ test('only the person holding an application acts on it; colleagues can read it 
     }
     assert.equal(appById(5).HeldBy, 3);
     assert.equal(appById(5).Status, 'Submitted');
-    assert.equal((await call('POST', '/api/officer/applications/5/notes', { headers: asUser(8), body: { text: 'I know this family, the papers look fine.' } })).status, 200);
     const mine = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
     assert.equal(mine.json.canAct, true);
     assert.ok(mine.json.hold.ReleasesOn);
@@ -3014,11 +2918,6 @@ test('after the quiet days the holder is reminded once, then the application goe
   await call('GET', '/api/officer/queue', { headers: asUser(3) });
   await pause();
   assert.equal(sentMail.length, 1, 'reminded only once');
-
-  // Working on it starts the days again
-  await call('POST', '/api/officer/applications/5/notes', { headers: asUser(3), body: { text: 'Waiting for the family to call back.' } });
-  assert.ok(Date.now() - appById(5).HeldActiveAt < 5000);
-  assert.equal(appById(5).ReleaseWarnedAt, null);
 
   appById(5).HeldActiveAt = new Date(Date.now() - 3.5 * day);
   await call('GET', '/api/officer/queue', { headers: asUser(4) });
@@ -3223,13 +3122,48 @@ test('staff opening an application or the new families list is recorded, without
 });
 
 test('only an Administrator reads the activity log', async () => {
-  mock.method(AuditLog, 'find', () => ({ sort: () => ({ limit: async () => auditStore }) }));
+  mock.method(AuditLog, 'find', () => ({ sort: () => ({ skip: () => ({ limit: async () => auditStore }) }) }));
+  mock.method(AuditLog, 'countDocuments', async () => auditStore.length);
   mock.method(AuditLog, 'distinct', async () => ['role changed']);
   for (const user of [1, 3, 4, 5]) assert.equal((await call('GET', '/api/admin/activity', { headers: asUser(user) })).status, 403);
   auditStore.push({ At: new Date(), ByName: 'Ada Admin', ByMemberID: 6, Action: 'role changed', Target: 'X', Detail: {} });
   const r = await call('GET', '/api/admin/activity', { headers: asUser(6) });
   assert.equal(r.status, 200);
   assert.equal(r.json.entries[0].Action, 'role changed');
+});
+
+test('the activity log filters by person, by day (Indian time) and for the live view, and a name is never a pattern', async () => {
+  let seen = null;
+  let skipped = null;
+  let limited = null;
+  mock.method(AuditLog, 'find', (q) => { seen = q; return { sort: () => ({ skip: (n) => { skipped = n; return { limit: async (m) => { limited = m; return []; } }; } }) }; });
+  mock.method(AuditLog, 'countDocuments', async () => 312);
+  mock.method(AuditLog, 'distinct', async () => []);
+  const get = (qs) => call('GET', `/api/admin/activity?${qs}`, { headers: asUser(6) });
+
+  assert.equal((await get('by=Vera')).status, 200);
+  assert.equal(seen.ByName.$regex, 'Vera');
+  assert.equal(seen.ByName.$options, 'i');
+  await get(`by=${encodeURIComponent('.*(a+)+$')}`);
+  assert.equal(seen.ByName.$regex, String.raw`\.\*\(a\+\)\+\$`); // taken as plain text, never as a pattern
+
+  await get('from=2026-11-24&to=2026-11-24');
+  assert.equal(seen.At.$gte.toISOString(), '2026-11-23T18:30:00.000Z'); // midnight in India
+  assert.equal(seen.At.$lte.toISOString(), '2026-11-24T18:29:59.999Z');
+
+  await get('after=2026-11-24T10:00:00.000Z');
+  assert.equal(seen.At.$gt.toISOString(), '2026-11-24T10:00:00.000Z');
+
+  await get('from=not-a-day&after=nonsense&action[$ne]=x');
+  assert.equal(seen.At, undefined); // anything that is not a date or a day is ignored
+  assert.equal(seen.Action, undefined);
+
+  // Page by page, with the total; only the allowed page sizes; nonsense falls back to page 1 of 10
+  const p3 = (await get('page=3&limit=25')).json;
+  assert.deepEqual([skipped, limited, p3.total, p3.page, p3.limit, p3.pages], [50, 25, 312, 3, 25, 13]);
+  const odd = (await get('page=-4&limit=9999')).json;
+  assert.deepEqual([skipped, limited, odd.page, odd.limit], [0, 10, 1, 10]);
+  assert.equal((await get('limit=50')).json.limit, 10); // only 10 or 25 a page
 });
 
 test('sign out everywhere ends older sign-ins, for yourself or by an Administrator', async () => {
@@ -3450,4 +3384,69 @@ test('the number is checked, saved only for your own family, and sent back with 
   assert.notEqual(households['FAM-B'].MemberCount, 5);
   assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(1) })).json.memberCount, 5);
   assert.equal((await call('PUT', '/api/family/member-count', { body: { memberCount: 3 } })).status, 401);
+});
+
+// ── Requests that are too big or not valid JSON are refused plainly, not treated as server faults ──
+
+test('an oversized request is refused as too large, and broken JSON as invalid, never as a server fault', async () => {
+  const send = (raw) => fetch(base + '/api/family/address', { method: 'PUT', headers: { ...asUser(1), 'Content-Type': 'application/json' }, body: raw });
+  const big = await send(JSON.stringify({ house: 'x'.repeat(300000) }));
+  assert.equal(big.status, 413);
+  const broken = await send('{"house":');
+  assert.equal(broken.status, 400);
+  assert.doesNotMatch(await broken.text(), /SyntaxError|node_modules|at \w+ \(/);
+});
+
+// ── Payments for the Administrator, and the download for Excel ──
+
+test('only an Administrator lists and downloads payments; the download is safe in Excel and is recorded', async () => {
+  const rows = [
+    { PaymentID: 2, AppID: 14, Amount: 40000, PaidOn: new Date('2026-11-20T06:00:00Z'), Method: 'Cheque', Reference: '=HYPERLINK("http://evil.example","Click")', PaidTo: 'Asha "A" Patel', RecordedByName: 'Tara Trustee', RecordedAt: new Date('2026-11-20T06:00:00Z') },
+    { PaymentID: 1, AppID: 15, Amount: 25000, PaidOn: new Date('2026-11-10T06:00:00Z'), Method: 'Bank transfer', Reference: 'UTR123', PaidTo: 'Ravi B', RecordedByName: 'Tara Trustee', RecordedAt: new Date('2026-11-10T06:00:00Z') },
+  ];
+  const apps = [{ AppID: 14, AppUID: 'APP-26-0014', ApplicantName: 'Child A', Category: 'Scholarship' }, { AppID: 15, AppUID: 'APP-26-0015', ApplicantName: 'Child B', Category: 'Education Loan' }];
+  const seen = [];
+  mock.method(Payment, 'find', (q) => {
+    seen.push(q);
+    const list = q.AppID?.$in ? rows.filter((r) => q.AppID.$in.includes(r.AppID)) : rows;
+    return { select: async () => list, sort: () => ({ skip: () => ({ limit: async () => list }), then: (ok, fail) => Promise.resolve(list).then(ok, fail) }) };
+  });
+  mock.method(Application, 'find', (q) => ({ select: async () => (q.Category ? apps.filter((a) => a.Category === q.Category) : apps.filter((a) => q.AppID.$in.includes(a.AppID))) }));
+
+  for (const user of [1, 3, 4, 5]) {
+    assert.equal((await call('GET', '/api/admin/payments', { headers: asUser(user) })).status, 403);
+    assert.equal((await call('GET', '/api/admin/payments/export', { headers: asUser(user) })).status, 403);
+  }
+
+  const list = (await call('GET', '/api/admin/payments', { headers: asUser(6) })).json;
+  assert.deepEqual(list.totals, { amount: 65000, count: 2, scholarship: 40000, loan: 25000 });
+  assert.equal(list.payments[0].Kind, 'Scholarship');
+  assert.equal(list.payments[1].Kind, 'Loan');
+
+  // Filters: loans only, a method, and days in Indian time
+  await call('GET', '/api/admin/payments?kind=loan&method=Cheque&from=2026-11-01&to=2026-11-30', { headers: asUser(6) });
+  const f = seen.at(-1);
+  assert.deepEqual(f.AppID.$in, [15]);
+  assert.equal(f.Method, 'Cheque');
+  assert.equal(f.PaidOn.$gte.toISOString(), '2026-10-31T18:30:00.000Z');
+  await call('GET', '/api/admin/payments?method=Cash&kind=anything', { headers: asUser(6) });
+  assert.equal(seen.at(-1).Method, undefined);
+  assert.equal(seen.at(-1).AppID, undefined);
+
+  const before = auditStore.length;
+  const res = await fetch(base + '/api/admin/payments/export', { headers: asUser(6) });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/csv/);
+  assert.match(res.headers.get('content-disposition'), /attachment; filename="bharapar-setu-payments-\d{4}-\d{2}-\d{2}\.csv"/);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]); // the UTF-8 mark, so Excel reads names and the rupee sign correctly
+  const csv = bytes.subarray(3).toString('utf8');
+  assert.match(csv, /"Payment no.","Paid on","Application"/);
+  assert.match(csv, /"'=HYPERLINK/); // a formula is kept as plain text, never run
+  assert.match(csv, /"Asha ""A"" Patel"/); // quotes inside a value are doubled
+  assert.match(csv, /,40000,/); // amounts stay numbers, so Excel can add them up
+  const entry = auditStore.slice(before).find((e) => e.Action === 'payments downloaded');
+  assert.equal(entry.ByMemberID, 6);
+  assert.equal(entry.Detail.rows, 2);
+  assert.ok(!JSON.stringify(entry).includes('UTR123')); // the record says what was downloaded, not the data
 });

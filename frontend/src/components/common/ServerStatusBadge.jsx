@@ -1,47 +1,17 @@
-// src/components/common/ServerStatusBadge.jsx
+// src/components/common/ServerStatusBadge.jsx — Says so when the portal's server cannot be reached (it can be asleep
+// for a minute on the free hosting). Shows nothing while everything works.
 
 import { useServerStatus } from '../../hooks/useServerStatus';
-import { Wifi, WifiOff } from 'lucide-react';
+import { WifiOff } from 'lucide-react';
 
-export function ServerStatusBadge({ onInk = false, className = '' }) {
+export function ServerStatusBadge({ className = '' }) {
   const { isOnline } = useServerStatus(15000);
-  // On the ink band, read the raw ramps so the dot stays bright in light mode too
-  const dot = isOnline
-    ? (onInk ? 'bg-[rgb(var(--success-400))]' : 'bg-success-500')
-    : (onInk ? 'bg-[rgb(var(--warning-400))]' : 'bg-warning-500');
-  const iconTone = onInk ? '' : isOnline ? 'text-success-400' : 'text-warning-400';
+  if (isOnline) return null;
 
   return (
-    <div
-      className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
-        onInk
-          ? 'bg-on-brand/10 text-ink-50 border-on-brand/20'
-          : isOnline
-            ? 'bg-success-950/40 text-success-300 border-success-800/50'
-            : 'bg-warning-950/50 text-warning-300 border-warning-800/60'
-      } ${className}`}
-      title={isOnline ? 'Backend API connected (Port 3000)' : 'Backend API offline — run `npm run dev` in backend'}
-    >
-      <span className="relative flex h-2 w-2">
-        {isOnline && (
-          <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${dot} opacity-75`}></span>
-        )}
-        <span
-          className={`relative inline-flex rounded-full h-2 w-2 ${dot}`}
-        ></span>
-      </span>
-
-      {isOnline ? (
-        <span className="flex items-center gap-1">
-          <Wifi className={`w-3 h-3 ${iconTone}`} />
-          <span>Server Connected</span>
-        </span>
-      ) : (
-        <span className="flex items-center gap-1">
-          <WifiOff className={`w-3 h-3 ${iconTone}`} />
-          <span>Server Offline</span>
-        </span>
-      )}
-    </div>
+    <p role="status" className={`inline-flex items-center gap-2 rounded-md border border-warning-800/50 bg-warning-950/40 px-3 py-1.5 text-sm text-warning-300 ${className}`}>
+      <WifiOff className="w-4 h-4 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      The portal is waking up. Please wait a moment and try again.
+    </p>
   );
 }

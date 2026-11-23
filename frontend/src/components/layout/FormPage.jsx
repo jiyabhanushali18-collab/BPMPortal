@@ -5,19 +5,19 @@ import { ArrowLeft } from 'lucide-react';
 export function FormPage({ backLabel, onBack, title, subtitle, headerExtra, aside, wide = false, actions, children }) {
   return (
     <div className="w-full animate-fade-in">
-      {/* Header band, same style as the other pages */}
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-6">
+      {/* Page header: back link, title, one line of context (the same pattern as PageHeader) */}
+      <section className="border-b border-slate-800">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-6">
           <button
             type="button"
             onClick={onBack}
-            className="-ml-2 px-2 py-1 inline-flex items-center gap-1.5 rounded-lg text-sm text-brand-300 hover:text-brand-200 hover:bg-brand-900/50 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+            className="-ml-2 h-8 px-2 inline-flex items-center gap-1.5 rounded-lg text-sm text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             {backLabel}
           </button>
-          <h2 className="mt-3 text-2xl sm:text-3xl font-bold font-display tracking-tight text-white">{title}</h2>
-          {subtitle && <p className="mt-1.5 text-sm text-slate-400 max-w-xl">{subtitle}</p>}
+          <h1 className="mt-3 text-2xl sm:text-[28px] sm:leading-9 font-semibold text-white">{title}</h1>
+          {subtitle && <p className="mt-2 text-sm text-slate-400 max-w-xl">{subtitle}</p>}
           {headerExtra}
         </div>
       </section>

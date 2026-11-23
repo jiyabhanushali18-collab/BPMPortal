@@ -95,8 +95,12 @@ export default {
       // TYPOGRAPHY
       // ─────────────────────────────────────────────────────────
       fontFamily: {
-        display: ['Outfit', 'sans-serif'],
-        sans: ['"Plus Jakarta Sans"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+        // One family for the whole interface (it has a matching Gujarati face, Noto Sans Gujarati).
+        // `display` is kept as a name so older markup still works; it is the same family.
+        sans:    ['"Noto Sans"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
+        display: ['"Noto Sans"', 'system-ui', 'sans-serif'],
+        // Application IDs and stage dates only
+        mono:    ['"IBM Plex Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
 
       // ─────────────────────────────────────────────────────────
@@ -114,8 +118,9 @@ export default {
       // ANIMATIONS
       // ─────────────────────────────────────────────────────────
       animation: {
-        'fade-in':      'fadeIn 0.4s ease-out',
-        'slide-up':     'slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1)',
+        // One easing curve; one short entrance for a page, nothing that loops
+        'fade-in':      'fadeIn 0.3s cubic-bezier(0.22, 1, 0.36, 1)',
+        'slide-up':     'slideUp 0.4s cubic-bezier(0.22, 1, 0.36, 1)',
         'pulse-subtle': 'pulseSubtle 3s infinite ease-in-out',
       },
       keyframes: {
@@ -124,7 +129,7 @@ export default {
           '100%': { opacity: '1' },
         },
         slideUp: {
-          '0%':   { opacity: '0', transform: 'translateY(16px)' },
+          '0%':   { opacity: '0', transform: 'translateY(8px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
         pulseSubtle: {

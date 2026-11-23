@@ -132,7 +132,9 @@ router.get('/dev-accounts', async (req, res) => {
 router.post('/dev-login', async (req, res) => {
   if (!devLoginEnabled()) return res.status(404).json({ success: false, message: 'Not found' });
   try {
-    const member = await Member.findOne({ MemberID: parseInt(req.body.memberId), IsDemo: true });
+    const memberId = Number(req.body.memberId);
+    if (!Number.isInteger(memberId) || memberId < 1) return res.status(404).json({ success: false, message: 'That is not a test account.' });
+    const member = await Member.findOne({ MemberID: memberId, IsDemo: true });
     if (!member) return res.status(404).json({ success: false, message: 'That is not a test account.' });
     const token = sessionFor(member);
     res.json({ success: true, token, user: userPayload(member), message: `Signed in as ${member.Name} (test account)` });

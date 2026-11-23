@@ -76,7 +76,7 @@ export function PaymentPanel({ app, payments, canPay, onRecorded }) {
 
   return (
     <section
-      className={`rounded-xl p-5 sm:p-6 ${action ? 'border border-brand-900 bg-brand-950/40' : 'glass-panel'}`}
+      className={`rounded-xl p-5 sm:p-6 ${action ? 'border border-brand-600/50 bg-slate-900' : 'glass-panel'}`}
       aria-label="Payment"
     >
       <div className="flex items-center justify-between gap-3">
@@ -98,13 +98,13 @@ export function PaymentPanel({ app, payments, canPay, onRecorded }) {
           aria-valuenow={percent}
           aria-label="Share of the approved amount that has been paid"
         >
-          <div className="h-full bg-success-500 transition-all" style={{ width: `${percent}%` }} />
+          <div className="h-full bg-success-500" style={{ width: `${percent}%` }} />
         </div>
       )}
 
       {payments.length > 0 && (
         <div className="mt-5">
-          <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">Payments made</h4>
+          <h4 className="text-xs text-slate-500">Payments made</h4>
           <ul className="mt-2 flex flex-col gap-2">
             {payments.map((p) => (
               <li key={p.PaymentID} className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 text-sm">

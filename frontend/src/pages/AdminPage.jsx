@@ -1,10 +1,13 @@
-// src/pages/AdminPage.jsx — Administrator: roles, limits, families' data requests, privacy settings and the activity log
+// src/pages/AdminPage.jsx — Administrator: roles, limits, families' data requests and privacy settings (the activity log has its own page)
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
+import { ChevronRight, ChevronLeft, PencilLine, Trash2, MessageSquareWarning, Download } from 'lucide-react';
+import { Pager } from './ActivityLogPage';
 import {
-  fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings,
-  fetchPrivacyRequestsForAdmin, decidePrivacyRequest, fetchActivity, signOutMember,
+  fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings, fetchOverview, fetchAdminPayments, downloadPayments,
+  fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember,
 } from '../services/staffService';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -13,6 +16,7 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { formatAmount, formatDate } from '../utils/applications';
 import { ROLE_LABELS } from '../utils/roles';
+import { PageHeader } from '../components/layout/PageHeader';
 
 const ROLE_OPTIONS = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
 
@@ -20,107 +24,238 @@ const fieldCls =
   'h-11 px-3 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100' +
   ' placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:border-brand-500';
 
-function RoleRow({ person, isYou, onChanged }) {
+const ROLE_TAG = { Admin: 'admin', Verifier: 'info', Committee: 'brand', Trustee: 'success' };
+const isStaffRoleName = (r) => ['Verifier', 'Committee', 'Trustee', 'Admin'].includes(r);
+
+// One part of the person panel: a title, a line about it, and its control
+function Part({ title, about, children }) {
+  return (
+    <section className="py-4 first:pt-0 last:pb-0">
+      <h4 className="text-sm font-medium text-white">{title}</h4>
+      {about && <p className="mt-0.5 text-sm text-slate-400">{about}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
+
+function PersonDetail({ person, isYou, onChanged, onBack }) {
   const [role, setRole] = useState(person.Role);
   const [designation, setDesignation] = useState(person.Designation || '');
-  const [busy, setBusy] = useState(false);
-  const [designationBusy, setDesignationBusy] = useState(false);
-  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [busy, setBusy] = useState(null); // 'role' | 'title' | 'signout'
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [error, setError] = useState(null);
-  const changed = role !== person.Role;
-  const designationChanged = designation.trim() !== (person.Designation || '');
+  const staff = isStaffRoleName(person.Role);
 
-  const saveTitle = async () => {
-    setDesignationBusy(true);
+  useEffect(() => { setRole(person.Role); setDesignation(person.Designation || ''); setConfirmSignOut(false); setError(null); }, [person.MemberID, person.Role, person.Designation]);
+
+  const run = async (what, action) => {
+    setBusy(what);
     setError(null);
-    try {
-      const res = await saveDesignation(person.MemberID, designation);
-      onChanged(res.member, `${res.member.Name}’s designation was saved.`);
-    } catch (err) {
-      setError(err.message || 'We could not save this.');
-    } finally {
-      setDesignationBusy(false);
-    }
+    try { await action(); } catch (err) { setError(err.message || 'We could not save this.'); } finally { setBusy(null); }
   };
+  const saveRole = () => run('role', async () => {
+    const res = await changeRole(person.MemberID, role);
+    onChanged(res.member, `${res.member.Name} is now ${ROLE_LABELS[res.member.Role]}.`);
+  });
+  const saveTitle = () => run('title', async () => {
+    const res = await saveDesignation(person.MemberID, designation);
+    onChanged(res.member, `${res.member.Name}’s title was saved.`);
+  });
+  const signOut = () => run('signout', async () => {
+    const res = await signOutMember(person.MemberID);
+    setConfirmSignOut(false);
+    onChanged(person, res.message);
+  });
 
-  // Ends every sign-in of this person, for example after a lost phone (spec P17)
-  const signOut = async () => {
-    setSignOutBusy(true);
-    setError(null);
-    try {
-      const res = await signOutMember(person.MemberID);
-      onChanged(person, res.message);
-    } catch (err) {
-      setError(err.message || 'We could not do this.');
-    } finally {
-      setSignOutBusy(false);
-    }
-  };
+  return (
+    <article className="rounded-xl glass-panel" aria-labelledby="person-title">
+      <header className="px-5 py-4 border-b border-slate-800">
+        <button type="button" onClick={onBack} className="lg:hidden mb-2 -ml-1 inline-flex items-center gap-1 rounded text-sm text-slate-400 hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+          <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" /> Everyone
+        </button>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h3 id="person-title" className="text-base font-semibold text-white">
+            {person.Name}{isYou && <span className="ml-2 text-xs font-normal text-slate-500">You</span>}
+          </h3>
+          <Badge variant={ROLE_TAG[person.Role] || 'default'} size="sm">{ROLE_LABELS[person.Role] || 'Family member'}</Badge>
+        </div>
+        <dl className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <div className="flex gap-1.5 min-w-0"><dt className="text-slate-500">Email</dt><dd className="text-slate-200 truncate">{person.Email || 'None'}</dd></div>
+          <div className="flex gap-1.5"><dt className="text-slate-500">Family</dt><dd className="font-mono text-xs leading-5 text-slate-200">{person.FamilyID || '—'}</dd></div>
+        </dl>
+      </header>
 
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await changeRole(person.MemberID, role);
-      onChanged(res.member, `${res.member.Name} is now ${ROLE_LABELS[res.member.Role]}.`);
-    } catch (err) {
-      setError(err.message || 'We could not save this.');
-    } finally {
-      setBusy(false);
-    }
+      <div className="px-5 py-4 divide-y divide-slate-800">
+        <Part title="Role" about={isYou ? 'You cannot change your own role. Another Administrator can.' : 'Only staff roles can open the Review queue. Everyone starts as a family member.'}>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="person-role" className="sr-only">Role for {person.Name}</label>
+            <SelectBox
+              id="person-role"
+              value={role}
+              disabled={isYou}
+              onChange={(e) => setRole(e.target.value)}
+              className={`${fieldCls} !h-9 w-56 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
+            >
+              {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+            </SelectBox>
+            {role !== person.Role && (
+              <>
+                <Button size="sm" variant="primary" onClick={saveRole} isLoading={busy === 'role'}>Save role</Button>
+                <Button size="sm" variant="ghost" onClick={() => setRole(person.Role)} disabled={busy === 'role'}>Cancel</Button>
+              </>
+            )}
+          </div>
+          {role === 'Admin' && person.Role !== 'Admin' && (
+            <p className="mt-2 text-sm text-warning-300">An Administrator can give roles, change every setting and delete a family’s data.</p>
+          )}
+        </Part>
+
+        {staff && (
+          <Part title="Title shown to families" about="Families see this with the name, when they open who decided on their application.">
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="person-title-input" className="sr-only">Title shown to families</label>
+              <input
+                id="person-title-input"
+                type="text"
+                maxLength={100}
+                value={designation}
+                placeholder="For example: Vice President, Education Committee"
+                onChange={(e) => setDesignation(e.target.value)}
+                className={`${fieldCls} !h-9 flex-1 min-w-[14rem] max-w-md`}
+              />
+              {designation.trim() !== (person.Designation || '') && <Button size="sm" variant="secondary" onClick={saveTitle} isLoading={busy === 'title'}>Save title</Button>}
+            </div>
+          </Part>
+        )}
+
+        {!isYou && (
+          <Part title="Sign out on every device" about="For example after a lost phone. Their next visit asks them to sign in again.">
+            {!confirmSignOut ? (
+              <Button size="sm" variant="secondary" onClick={() => setConfirmSignOut(true)}>Sign out everywhere…</Button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-slate-300">Sign {person.Name} out on every device?</span>
+                <Button size="sm" variant="danger" onClick={signOut} isLoading={busy === 'signout'}>Yes, sign out</Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmSignOut(false)} disabled={busy === 'signout'}>Cancel</Button>
+              </div>
+            )}
+          </Part>
+        )}
+
+        {error && <p role="alert" className="pt-3 text-sm text-danger-400">{error}</p>}
+      </div>
+    </article>
+  );
+}
+
+const PEOPLE_TABS = [
+  { id: 'staff', label: 'Staff' },
+  { id: 'family', label: 'Families' },
+];
+
+function PeopleSection({ meId, onChanged }) {
+  const [kind, setKind] = useState('staff');
+  const [query, setQuery] = useState('');
+  const [data, setData] = useState(null); // { members, matching, counts }
+  const [error, setError] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [showDetail, setShowDetail] = useState(false);
+
+  useEffect(() => {
+    let ignore = false;
+    const timer = setTimeout(() => {
+      fetchPeople(query, kind)
+        .then((res) => { if (!ignore) { setData(res); setError(null); } })
+        .catch((err) => { if (!ignore) setError(err.message || 'We could not load the list.'); });
+    }, query ? 300 : 0);
+    return () => { ignore = true; clearTimeout(timer); };
+  }, [query, kind]);
+
+  const people = data?.members || [];
+  const selected = people.find((x) => x.MemberID === selectedId) || people[0] || null;
+  const changed = (updated, text) => {
+    // A role change can move someone between Staff and Families: keep them on screen until the next load
+    setData((prev) => ({ ...prev, members: prev.members.map((x) => (x.MemberID === updated.MemberID ? updated : x)) }));
+    onChanged(text);
   };
 
   return (
-    <li className="py-4 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-100 truncate">
-            {person.Name}{isYou && <span className="ml-2 text-xs font-normal text-slate-400">(you)</span>}
-          </p>
-          <p className="text-xs text-slate-400 truncate">{person.Email || 'No email'}</p>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" aria-label="People" className="inline-flex gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+          {PEOPLE_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={kind === t.id}
+              onClick={() => { setKind(t.id); setSelectedId(null); setShowDetail(false); }}
+              className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${kind === t.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}
+            >
+              {t.label} <span className="ml-0.5 tabular-nums text-slate-500">{data?.counts ? data.counts[t.id] : ''}</span>
+            </button>
+          ))}
         </div>
-        <div className="flex items-center gap-2">
-          <label htmlFor={`role-${person.MemberID}`} className="sr-only">Role for {person.Name}</label>
-          <SelectBox
-            id={`role-${person.MemberID}`}
-            value={role}
-            disabled={isYou}
-            onChange={(e) => setRole(e.target.value)}
-            className={`${fieldCls} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
-          >
-            {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-          </SelectBox>
-          {changed && <Button size="sm" variant="primary" onClick={save} isLoading={busy}>Save</Button>}
-          {!isYou && <Button size="sm" variant="ghost" onClick={signOut} isLoading={signOutBusy}>Sign out everywhere</Button>}
+        <div className="w-full sm:w-72">
+          <label htmlFor="search" className="sr-only">Search by name or email</label>
+          <input id="search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or email" className={`${fieldCls} !h-9 w-full`} />
         </div>
       </div>
-      {person.Role !== 'Member' && (
-        <div className="mt-3 flex flex-wrap items-end gap-2">
-          <div className="flex-1 min-w-[14rem]">
-            <label htmlFor={`designation-${person.MemberID}`} className="block text-xs text-slate-400 mb-1">
-              Designation, shown to families (for example “Vice President, Education Committee”)
-            </label>
-            <input
-              id={`designation-${person.MemberID}`}
-              type="text"
-              maxLength={100}
-              value={designation}
-              onChange={(e) => setDesignation(e.target.value)}
-              className={`${fieldCls} w-full`}
-            />
+
+      {error && <Alert type="error">{error}</Alert>}
+      {!data && !error && <div className="py-10 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+      {data && people.length === 0 && (
+        <p className="rounded-xl glass-panel px-5 py-10 text-center text-sm text-slate-400">
+          {query ? 'Nobody matches that search.' : kind === 'staff' ? 'Nobody has a staff role yet.' : 'No family has signed in yet.'}
+        </p>
+      )}
+
+      {people.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-[19rem_minmax(0,1fr)] gap-4 items-start">
+          <div className={`rounded-xl glass-panel p-1.5 lg:sticky lg:top-4 ${showDetail ? 'hidden lg:block' : ''}`}>
+            <ul className="flex flex-col gap-0.5" aria-label={kind === 'staff' ? 'Staff' : 'Families'}>
+              {people.map((x) => {
+                const isOpen = selected?.MemberID === x.MemberID;
+                return (
+                  <li key={x.MemberID}>
+                    <button
+                      type="button"
+                      onClick={() => { setSelectedId(x.MemberID); setShowDetail(true); }}
+                      aria-current={isOpen ? 'true' : undefined}
+                      className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'bg-slate-800' : 'hover:bg-slate-800/50'}`}
+                    >
+                      <span className="flex items-center justify-between gap-3">
+                        <span className={`truncate text-sm ${isOpen ? 'font-medium text-white' : 'text-slate-200'}`}>
+                          {x.Name}{x.MemberID === meId && <span className="ml-1.5 text-xs font-normal text-slate-500">You</span>}
+                        </span>
+                        {isStaffRoleName(x.Role) && <Badge variant={ROLE_TAG[x.Role] || 'default'} size="sm">{ROLE_LABELS[x.Role]}</Badge>}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-slate-500">{x.Email || 'No email'}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {data.matching > people.length && (
+              <p className="px-3 pt-2 pb-1 text-xs text-slate-500">Showing {people.length} of {data.matching}. Search to find someone.</p>
+            )}
           </div>
-          {designationChanged && <Button size="sm" variant="secondary" onClick={saveTitle} isLoading={designationBusy}>Save</Button>}
+
+          {selected && (
+            <div className={showDetail ? '' : 'hidden lg:block'}>
+              <PersonDetail key={selected.MemberID} person={selected} isYou={selected.MemberID === meId} onChanged={changed} onBack={() => setShowDetail(false)} />
+            </div>
+          )}
         </div>
       )}
-      {error && <p role="alert" className="mt-1.5 text-sm text-danger-400">{error}</p>}
-    </li>
+    </div>
   );
 }
 
 // How work is shared out (spec R72): days before a quiet application goes back to the shared list, and how many one person holds
 const WORK_FIELDS = [
-  { key: 'holdQuietDays', label: 'Quiet days before it goes back', unit: 'days', max: 30 },
-  { key: 'holdMax', label: 'Most one person can hold', unit: 'applications', max: 50 },
+  { key: 'holdQuietDays', label: 'Quiet days before it goes back', unit: 'days', max: 30, about: 'If the person holding it does nothing for this long, it goes back to the shared list. They get an email the day before.' },
+  { key: 'holdMax', label: 'Most one person can hold', unit: 'apps', max: 50, about: 'How many applications one person can be working on at once.' },
 ];
 
 function WorkSettings({ onSaved }) {
@@ -162,33 +297,24 @@ function WorkSettings({ onSaved }) {
   };
 
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Sharing out the work</h3>
-      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-        One person works on an application at a time. If nobody works on it for the quiet days, it goes back to the shared list,
-        and the person holding it gets an email the day before. These are starting values until the Mandal decides.
-      </p>
-      <div className="mt-4 flex flex-wrap items-end gap-3">
+    <section className="rounded-xl glass-panel" aria-labelledby="work-title">
+      <CardHeader id="work-title" title="Sharing out the work" about="One person works on an application at a time." />
+      <div className="divide-y divide-slate-800 border-t border-slate-800">
         {WORK_FIELDS.map((f) => (
-          <div key={f.key}>
-            <label htmlFor={f.key} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
-            <div className="flex items-center gap-2">
-              <input
-                id={f.key}
-                type="text"
-                inputMode="numeric"
-                value={values[f.key]}
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 2) }))}
-                aria-describedby={`${f.key}-unit`}
-                className={`${fieldCls} w-20 tabular-nums`}
-              />
-              <span id={`${f.key}-unit`} className="text-sm text-slate-400">{f.unit} (1 to {f.max})</span>
-            </div>
-          </div>
+          <SettingRow key={f.key} label={f.label} about={f.about} htmlFor={f.key}>
+            <UnitInput id={f.key} value={values[f.key]} unit={f.unit} digits={2} onChange={(v) => { setValues((x) => ({ ...x, [f.key]: v })); setError(null); }} />
+            <p className="mt-1 text-xs text-slate-500">1 to {f.max}</p>
+          </SettingRow>
         ))}
-        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed}>Save</Button>
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+      <CardFooter
+        note="Starting values, until the Mandal decides."
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { setValues(saved); setError(null); }}
+      />
     </section>
   );
 }
@@ -197,10 +323,10 @@ function WorkSettings({ onSaved }) {
 // An application waiting longer than this at a stage is marked "Overdue" in the queue. Empty means not set: the Mandal
 // has not decided the days, so nothing is flagged.
 const STAGE_FIELDS = [
-  { key: '1', label: 'Document check' },
-  { key: '2', label: 'Committee review' },
-  { key: '3', label: 'Financial approval' },
-  { key: '4', label: 'Disbursement' },
+  { key: '1', label: 'Document check', about: 'The Verifier checks the documents.' },
+  { key: '2', label: 'Committee review', about: 'The committee reviews it and sets the amount.' },
+  { key: '3', label: 'Financial approval', about: 'The Trustee / Treasurer gives final approval.' },
+  { key: '4', label: 'Disbursement', about: 'The Trustee / Treasurer pays.' },
 ];
 const daysOf = (all) => Object.fromEntries(STAGE_FIELDS.map((f) => [f.key, all?.[f.key] ? String(all[f.key]) : '']));
 
@@ -240,35 +366,30 @@ function StageDaysSettings({ onSaved }) {
     }
   };
 
+  const setCount = STAGE_FIELDS.filter((f) => saved[f.key]).length;
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Days for each stage</h3>
-      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-        An application waiting longer than this at a stage is marked “Overdue” in the queue, and counted on the Overview.
-        Counting starts when it reaches the stage. Leave a stage empty until the Mandal decides it.
-      </p>
-      <div className="mt-4 grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
+    <section className="rounded-xl glass-panel" aria-labelledby="stage-title">
+      <CardHeader
+        id="stage-title"
+        title="Days for each stage"
+        about="An application waiting longer than this at a stage is marked “Overdue” in the queue and counted on the Overview. Counting starts when it reaches the stage."
+      />
+      <div className="divide-y divide-slate-800 border-t border-slate-800">
         {STAGE_FIELDS.map((f) => (
-          <div key={f.key}>
-            <label htmlFor={`stage-${f.key}`} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
-            <div className="flex items-center gap-2">
-              <input
-                id={`stage-${f.key}`}
-                type="text"
-                inputMode="numeric"
-                value={values[f.key]}
-                placeholder="Not set"
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
-                aria-describedby={`stage-${f.key}-unit`}
-                className={`${fieldCls} w-24 tabular-nums`}
-              />
-              <span id={`stage-${f.key}-unit`} className="text-sm text-slate-400">days</span>
-            </div>
-          </div>
+          <SettingRow key={f.key} label={f.label} about={f.about} htmlFor={`stage-${f.key}`}>
+            <UnitInput id={`stage-${f.key}`} value={values[f.key]} unit="days" digits={3} placeholder="Not set" onChange={(v) => { setValues((x) => ({ ...x, [f.key]: v })); setError(null); }} />
+          </SettingRow>
         ))}
-        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed} className="col-span-2 sm:col-span-1">Save days</Button>
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+      <CardFooter
+        note={setCount === 0 ? 'None set yet, so nothing is marked overdue. Leave a stage empty until the Mandal decides it.' : 'Leave a stage empty until the Mandal decides it.'}
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { setValues(saved); setError(null); }}
+        label="Save days"
+      />
     </section>
   );
 }
@@ -277,16 +398,117 @@ function StageDaysSettings({ onSaved }) {
 // One amount for scholarships and one for loans, for this academic year or the next. Empty means not set: there is no
 // default, because the Mandal has not decided the amounts.
 const BUDGET_FIELDS = [
-  { key: 'scholarship', label: 'Scholarships' },
-  { key: 'loan', label: 'Loans' },
+  { key: 'scholarship', label: 'Scholarships', about: 'Money given to students, nothing to pay back.' },
+  { key: 'loan', label: 'Loans', about: 'Interest-free education loans, paid back over time.' },
 ];
 const amountText = (v) => (v === undefined || v === null ? '' : String(v));
+
+// One setting in a card: its name and a line about it on the left, the control on the right (below on a phone)
+function SettingRow({ label, about, htmlFor, children, below }) {
+  return (
+    <div className="px-5 py-4 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_14rem] gap-x-6 gap-y-3 sm:items-center">
+      <div className="min-w-0">
+        <label htmlFor={htmlFor} className="block text-sm font-medium text-white">{label}</label>
+        {about && <p className="mt-0.5 text-sm text-slate-400">{about}</p>}
+      </div>
+      <div>{children}</div>
+      {below && <div className="sm:col-span-2">{below}</div>}
+    </div>
+  );
+}
+
+// A card's heading and one line about it
+function CardHeader({ id, title, about }) {
+  return (
+    <div className="px-5 pt-5 pb-4">
+      <h3 id={id} className="text-base font-semibold text-white">{title}</h3>
+      {about && <p className="mt-0.5 text-sm text-slate-400 max-w-xl">{about}</p>}
+    </div>
+  );
+}
+
+// A whole-number box with its unit inside, on the right (days, apps)
+function UnitInput({ id, value, onChange, unit, digits = 3, placeholder }) {
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        value={value}
+        placeholder={placeholder}
+        aria-describedby={`${id}-unit`}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, digits))}
+        className={`${fieldCls} !h-9 w-full pr-14 tabular-nums`}
+      />
+      <span id={`${id}-unit`} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">{unit}</span>
+    </div>
+  );
+}
+
+// A rupee amount box, digits only
+function AmountInput({ id, value, onChange, max = 10 }) {
+  return (
+    <div className="relative">
+      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        value={value}
+        placeholder="Not set"
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, max))}
+        className={`${fieldCls} !h-9 w-full pl-7 tabular-nums`}
+      />
+    </div>
+  );
+}
+
+// The card's last line: what the setting does now, and Save (only when something changed)
+function CardFooter({ note, error, changed, busy, onSave, onReset, label = 'Save' }) {
+  return (
+    <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/30 rounded-b-xl flex flex-wrap items-center justify-between gap-3">
+      <p className={`text-sm ${error ? 'text-danger-400' : 'text-slate-500'}`} role={error ? 'alert' : undefined}>{error || note}</p>
+      <div className="flex items-center gap-2">
+        {changed && <Button size="sm" variant="ghost" onClick={onReset} disabled={busy}>Cancel</Button>}
+        <Button size="sm" variant="primary" onClick={onSave} isLoading={busy} disabled={!changed}>{label}</Button>
+      </div>
+    </div>
+  );
+}
+
+// How much of one budget is used: paid (solid), approved but not paid (lighter), and what is left
+function BudgetUse({ budget, use }) {
+  if (!budget) return null;
+  const paid = use?.paid || 0;
+  const committed = use?.committed || 0;
+  const used = paid + committed;
+  const left = budget - used;
+  const pct = (n) => `${Math.min(100, (n / budget) * 100)}%`;
+  return (
+    <div>
+      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden flex" role="img" aria-label={`${formatAmount(used) || '₹0'} used of ${formatAmount(budget)}`}>
+        <div className="h-full bg-brand-600" style={{ width: pct(paid) }} />
+        <div className="h-full bg-brand-600/40" style={{ width: pct(committed) }} />
+      </div>
+      <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
+        <span className="text-slate-300">{formatAmount(paid) || '₹0'}</span> paid
+        <span aria-hidden="true"> · </span><span className="text-slate-300">{formatAmount(committed) || '₹0'}</span> approved, not yet paid
+        <span aria-hidden="true"> · </span>
+        {left >= 0
+          ? <><span className="text-slate-300">{formatAmount(left) || '₹0'}</span> left</>
+          : <span className="text-warning-300">{formatAmount(-left)} over the budget</span>}
+      </p>
+    </div>
+  );
+}
 
 function BudgetSettings({ onSaved }) {
   const [years, setYears] = useState(null);
   const [amounts, setAmounts] = useState({});
   const [year, setYear] = useState('');
   const [values, setValues] = useState({ scholarship: '', loan: '' });
+  const [use, setUse] = useState(null); // what is used of this year's budget, from the overview
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -303,11 +525,13 @@ function BudgetSettings({ onSaved }) {
         show(s.budget.amounts, s.budget.years[0]);
       })
       .catch(() => {});
+    fetchOverview().then((o) => { if (!ignore) setUse(o.budget || null); }).catch(() => {});
     return () => { ignore = true; };
   }, []);
 
   if (!years) return null;
   const changed = BUDGET_FIELDS.some((f) => values[f.key] !== amountText(amounts[year]?.[f.key]));
+  const usedThisYear = use && use.year === year ? use : null;
 
   const save = async () => {
     setBusy(true);
@@ -331,45 +555,106 @@ function BudgetSettings({ onSaved }) {
   };
 
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Yearly budget</h3>
-      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-        How much the Mandal can give this academic year (June to May). The Trustee / Treasurer and you see what is left on the
-        Overview. Whoever gives the final approval is warned when an amount goes over what is left, but can still approve it.
-        Leave an amount empty until the Mandal decides it.
-      </p>
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div>
-          <label htmlFor="budget-year" className="block text-sm font-medium text-slate-200 mb-1.5">Academic year</label>
-          <select
-            id="budget-year"
-            value={year}
-            onChange={(e) => { setYear(e.target.value); show(amounts, e.target.value); setError(null); }}
-            className={`${fieldCls} w-32`}
-          >
-            {years.map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
+    <section className="rounded-xl glass-panel" aria-labelledby="budget-title">
+      <div className="px-5 pt-5 pb-1 flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 id="budget-title" className="text-base font-semibold text-white">Yearly budget</h3>
+          <p className="mt-0.5 text-sm text-slate-400 max-w-xl">How much the Mandal can give in an academic year (June to May). Leave an amount empty until the Mandal decides it.</p>
         </div>
-        {BUDGET_FIELDS.map((f) => (
-          <div key={f.key}>
-            <label htmlFor={`budget-${f.key}`} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
-              <input
-                id={`budget-${f.key}`}
-                type="text"
-                inputMode="numeric"
-                value={values[f.key]}
-                placeholder="Not set"
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
-                className={`${fieldCls} w-44 pl-7 tabular-nums`}
-              />
-            </div>
-          </div>
-        ))}
-        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed}>Save budget</Button>
+        {/* One year at a time: this one, and the next so it can be ready before June */}
+        <div role="tablist" aria-label="Academic year" className="inline-flex flex-shrink-0 gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+          {years.map((y) => (
+            <button
+              key={y}
+              type="button"
+              role="tab"
+              aria-selected={year === y}
+              onClick={() => { setYear(y); show(amounts, y); setError(null); }}
+              className={`min-h-8 px-3 rounded-md text-sm tabular-nums whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${year === y ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}
+            >
+              {y}
+            </button>
+          ))}
+        </div>
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+      <div className="divide-y divide-slate-800">
+        {BUDGET_FIELDS.map((f) => (
+          <SettingRow
+            key={f.key}
+            label={f.label}
+            about={f.about}
+            htmlFor={`budget-${f.key}`}
+            below={<BudgetUse budget={Number(amounts[year]?.[f.key]) || 0} use={usedThisYear?.[f.key]} />}
+          >
+            <AmountInput id={`budget-${f.key}`} value={values[f.key]} onChange={(v) => { setValues((x) => ({ ...x, [f.key]: v })); setError(null); }} />
+          </SettingRow>
+        ))}
+      </div>
+      <CardFooter
+        note="Going over what is left only warns whoever gives final approval; it does not stop them."
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { show(amounts, year); setError(null); }}
+        label="Save budget"
+      />
+    </section>
+  );
+}
+
+// The amount the committee can approve on its own (spec §8). Empty means every amount also goes to the Trustee / Treasurer.
+function ApprovalLimit({ onSaved }) {
+  const [saved, setSaved] = useState(undefined);
+  const [limit, setLimit] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    fetchSettings()
+      .then((s) => { setSaved(s.approvalThreshold); setLimit(s.approvalThreshold === null ? '' : String(s.approvalThreshold)); })
+      .catch(() => setSaved(null));
+  }, []);
+
+  if (saved === undefined) return null;
+  const changed = String(saved ?? '') !== limit;
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveSettings({ approvalThreshold: limit === '' ? null : Number(limit) });
+      setSaved(res.settings.approvalThreshold);
+      onSaved(res.settings.approvalThreshold === null
+        ? 'The approval limit is cleared. Every amount now goes to the Trustee / Treasurer.'
+        : `The approval limit is now ${formatAmount(res.settings.approvalThreshold)}.`);
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl glass-panel" aria-label="Approval limit">
+      <SettingRow
+        label="Approval limit"
+        about="The committee approves amounts up to this on its own. Above it, the Trustee / Treasurer also has to approve."
+        htmlFor="limit"
+      >
+        <AmountInput id="limit" value={limit} max={9} onChange={(v) => { setLimit(v); setError(null); }} />
+      </SettingRow>
+      <CardFooter
+        note={saved === null
+          ? 'Not set: every amount goes to the Trustee / Treasurer, until the Mandal decides.'
+          : `Now ${formatAmount(saved)}. Clear it to send every amount to the Trustee / Treasurer.`}
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { setLimit(saved === null ? '' : String(saved)); setError(null); }}
+        label="Save limit"
+      />
     </section>
   );
 }
@@ -423,7 +708,7 @@ function PrivacySettings({ onSaved }) {
   if (!roles) return null;
   return (
     <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Privacy</h3>
+      <h3 className="text-base font-semibold text-white">Privacy contact</h3>
       <p className="mt-1 text-sm text-slate-400 max-w-2xl">
         The person who answers families’ questions about their data. Families see this name and contact with their data.
       </p>
@@ -463,20 +748,42 @@ function PrivacySettings({ onSaved }) {
 }
 
 // ── Families' requests about their data (spec P11, P12, P14) ───
-const KIND_LABEL = { correction: 'Correct something', erasure: 'Delete our data', complaint: 'Complaint' };
+// Laid out as an inbox: a quiet list on the left (oldest waiting first, no buttons), and the request that is open on the
+// right, with the decision in one place. Deleting a family's data says what goes and what stays, and asks for the
+// family's ID to be typed before it is done, because it cannot be undone.
+const KINDS = {
+  correction: { label: 'Correct something', Icon: PencilLine },
+  erasure: { label: 'Delete our data', Icon: Trash2 },
+  complaint: { label: 'Complaint', Icon: MessageSquareWarning },
+};
+const kindOfRequest = (k) => KINDS[k] || { label: k, Icon: MessageSquareWarning };
+const TABS = [
+  { id: 'Open', label: 'Waiting' },
+  { id: 'Done', label: 'Done' },
+  { id: 'Not done', label: 'Not done' },
+];
+const daysWaiting = (at) => Math.max(0, Math.floor((Date.now() - new Date(at).getTime()) / 86400000));
+const waitingText = (at) => { const d = daysWaiting(at); return d === 0 ? 'Today' : `${d} ${d === 1 ? 'day' : 'days'}`; };
 
-function RequestRow({ request, onDecided }) {
-  const [mode, setMode] = useState(null); // 'done' | 'not done'
+function RequestDetail({ request, onDecided, onBack }) {
+  const [mode, setMode] = useState(null); // null | 'done' | 'not done'
   const [reply, setReply] = useState('');
+  const [typed, setTyped] = useState(''); // the family ID, typed to confirm a deletion
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const kind = kindOfRequest(request.Kind);
+  const erasure = request.Kind === 'erasure';
+  const open = request.Status === 'Open';
+
+  useEffect(() => { setMode(null); setReply(''); setTyped(''); setError(null); }, [request.RequestID]);
 
   const decide = async () => {
+    if (mode === 'not done' && !reply.trim()) { setError('Please tell the family why. They will read it.'); return; }
     setBusy(true);
     setError(null);
     try {
       await decidePrivacyRequest(request.RequestID, mode, reply);
-      onDecided(mode === 'done' && request.Kind === 'erasure' ? `Family ${request.FamilyID}’s data was deleted.` : 'The request was answered. The family can read your reply.');
+      onDecided(mode === 'done' && erasure ? `Family ${request.FamilyID}’s data was deleted.` : 'The request was answered. The family can read your reply.');
     } catch (err) {
       setError(err.message || 'We could not save this.');
     } finally {
@@ -484,301 +791,435 @@ function RequestRow({ request, onDecided }) {
     }
   };
 
+  const statusBadge = request.Status === 'Open'
+    ? <Badge variant="warning" size="sm">Waiting {waitingText(request.At).toLowerCase()}</Badge>
+    : request.Status === 'Done' ? <Badge variant="success" size="sm">Done</Badge> : <Badge variant="default" size="sm">Not done</Badge>;
+
   return (
-    <li className="py-4 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="text-sm font-medium text-slate-100">{KIND_LABEL[request.Kind] || request.Kind}</span>
-        <Badge variant={request.Kind === 'erasure' ? 'warning' : 'brand'} size="sm">Family {request.FamilyID}</Badge>
-        {request.AppUID && <span className="text-xs text-slate-400">About {request.AppUID}</span>}
-        <span className="text-xs text-slate-500">{formatDate(request.At)}, by {request.ByName}</span>
-      </div>
-      <p className="mt-1 text-sm text-slate-300 break-words">{request.Text}</p>
-      {request.Status !== 'Open' ? (
-        <p className="mt-1 text-sm text-slate-400">{request.Status}{request.Reply ? `: ${request.Reply}` : ''}{request.DecidedByName ? ` (${request.DecidedByName})` : ''}</p>
-      ) : request.OwnFamily ? (
-        <p className="mt-2 text-sm text-slate-400">This is your own family’s request, so another Administrator must answer it.</p>
-      ) : (
-        <div className="mt-3 flex flex-col gap-3">
-          {request.Kind === 'erasure' && mode === 'done' && (
-            <Alert type="warning">
-              This deletes the family’s people, home address, sign-in accounts, documents and every application that was not paid. It cannot be undone.
-            </Alert>
-          )}
-          {mode && (
-            <div>
-              <label htmlFor={`reply-${request.RequestID}`} className="block text-sm font-medium text-slate-200 mb-1.5">
-                Reply to the family {mode === 'done' && <span className="font-normal text-slate-500">(optional)</span>}
-              </label>
-              <textarea id={`reply-${request.RequestID}`} rows={2} maxLength={2000} value={reply} onChange={(e) => setReply(e.target.value)} className={`${fieldCls} w-full !h-auto py-2`} />
-            </div>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {!mode ? (
-              <>
-                <Button size="sm" variant="primary" onClick={() => setMode('done')}>{request.Kind === 'erasure' ? 'Delete the data' : 'Mark as done'}</Button>
-                <Button size="sm" variant="secondary" onClick={() => setMode('not done')}>Not done</Button>
-              </>
-            ) : (
-              <>
-                <Button size="sm" variant={mode === 'done' && request.Kind === 'erasure' ? 'danger' : 'primary'} onClick={decide} isLoading={busy}>
-                  {mode === 'done' ? (request.Kind === 'erasure' ? 'Yes, delete it' : 'Save as done') : 'Save as not done'}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => { setMode(null); setReply(''); setError(null); }} disabled={busy}>Cancel</Button>
-              </>
-            )}
-          </div>
+    <article className="rounded-xl glass-panel" aria-labelledby="request-title">
+      <header className="px-5 py-4 border-b border-slate-800">
+        <button type="button" onClick={onBack} className="lg:hidden mb-2 -ml-1 inline-flex items-center gap-1 rounded text-sm text-slate-400 hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+          <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" /> All requests
+        </button>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h3 id="request-title" className="flex items-center gap-2 text-base font-semibold text-white">
+            <kind.Icon className="w-4 h-4 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
+            {kind.label}
+          </h3>
+          {statusBadge}
         </div>
-      )}
-      {error && <p role="alert" className="mt-1.5 text-sm text-danger-400">{error}</p>}
-    </li>
+        <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <div className="flex gap-1.5"><dt className="text-slate-500">Family</dt><dd className="font-mono text-xs leading-5 text-slate-200">{request.FamilyID}</dd></div>
+          <div className="flex gap-1.5"><dt className="text-slate-500">From</dt><dd className="text-slate-200">{request.ByName}</dd></div>
+          <div className="flex gap-1.5"><dt className="text-slate-500">Sent</dt><dd className="text-slate-200">{formatDate(request.At)}</dd></div>
+          {request.AppUID && <div className="flex gap-1.5"><dt className="text-slate-500">About</dt><dd className="font-mono text-xs leading-5 text-slate-200">{request.AppUID}</dd></div>}
+        </dl>
+      </header>
+
+      <div className="px-5 py-4 flex flex-col gap-4">
+        {/* What the family wrote */}
+        <blockquote className="rounded-lg bg-slate-800/40 px-4 py-3 text-sm leading-6 text-slate-100 whitespace-pre-wrap break-words">{request.Text}</blockquote>
+
+        {/* Already answered */}
+        {!open && (
+          <div className="text-sm">
+            <p className="text-slate-500">
+              {request.Status === 'Done' ? 'Done' : 'Not done'}{request.DecidedByName && <> by <span className="text-slate-300">{request.DecidedByName}</span></>}{request.DecidedAt && <> on {formatDate(request.DecidedAt)}</>}
+            </p>
+            {request.Reply ? <p className="mt-1 text-slate-200 whitespace-pre-wrap break-words">“{request.Reply}”</p> : <p className="mt-1 text-slate-500">No reply was written.</p>}
+          </div>
+        )}
+
+        {open && request.OwnFamily && (
+          <p className="text-sm text-slate-400">This is your own family’s request, so another Administrator must answer it.</p>
+        )}
+
+        {/* The decision, in one place */}
+        {open && !request.OwnFamily && (
+          <div className="flex flex-col gap-3 pt-1">
+            {erasure && (
+              <div className="rounded-lg border border-danger-800/50 bg-danger-950/30 px-4 py-3 text-sm">
+                <p className="font-medium text-danger-300">Deleting cannot be undone</p>
+                <p className="mt-1 text-slate-300">Removed: the family’s people, home address, sign-in accounts, every uploaded document, and every application that was not paid.</p>
+                <p className="mt-1 text-slate-400">Kept: paid applications and their payments, as financial records, without their answers or documents.</p>
+              </div>
+            )}
+            <div>
+              <label htmlFor="request-reply" className="block text-sm font-medium text-slate-200 mb-1.5">
+                Reply to the family <span className="font-normal text-slate-500">{mode === 'not done' ? '(needed: say why)' : '(optional when done)'}</span>
+              </label>
+              <textarea id="request-reply" rows={3} maxLength={2000} value={reply} onChange={(e) => { setReply(e.target.value); setError(null); }} className={`${fieldCls} w-full !h-auto py-2`} placeholder="The family reads this with their request" />
+            </div>
+
+            {mode === 'done' && erasure && (
+              <div>
+                <label htmlFor="confirm-family" className="block text-sm text-slate-300 mb-1.5">
+                  To confirm, type the family’s ID: <span className="font-mono text-slate-100">{request.FamilyID}</span>
+                </label>
+                <input id="confirm-family" type="text" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} className={`${fieldCls} !h-9 w-full sm:w-64 font-mono`} />
+              </div>
+            )}
+
+            {error && <p role="alert" className="text-sm text-danger-400">{error}</p>}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!mode && (
+                <>
+                  <Button size="sm" variant={erasure ? 'danger' : 'primary'} onClick={() => setMode('done')}>{erasure ? 'Delete the family’s data…' : 'Mark as done'}</Button>
+                  <Button size="sm" variant="secondary" onClick={() => setMode('not done')}>Not done</Button>
+                </>
+              )}
+              {mode && (
+                <>
+                  <Button
+                    size="sm"
+                    variant={mode === 'done' && erasure ? 'danger' : 'primary'}
+                    onClick={decide}
+                    isLoading={busy}
+                    disabled={mode === 'done' && erasure && typed.trim().toUpperCase() !== request.FamilyID.toUpperCase()}
+                  >
+                    {mode === 'done' ? (erasure ? 'Delete it now' : 'Save as done') : 'Save as not done'}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setMode(null); setTyped(''); setError(null); }} disabled={busy}>Cancel</Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </article>
   );
 }
 
 function PrivacyRequests({ onDecided }) {
-  const [status, setStatus] = useState('Open');
-  const [requests, setRequests] = useState(null);
+  const [tab, setTab] = useState('Open');
+  const [all, setAll] = useState(null);
   const [error, setError] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [showDetail, setShowDetail] = useState(false); // on a phone, the list and one request take turns
 
   const load = useCallback(() => {
-    setRequests(null);
-    fetchPrivacyRequestsForAdmin(status)
-      .then((list) => { setRequests(list); setError(null); })
+    fetchPrivacyRequestsForAdmin('')
+      .then((list) => { setAll(list); setError(null); })
       .catch((err) => setError(err.message || 'We could not load the requests.'));
-  }, [status]);
+  }, []);
   useEffect(() => { load(); }, [load]);
 
+  // Waiting: oldest first, so nothing is forgotten. Answered: newest first.
+  const list = useMemo(() => {
+    const rows = (all || []).filter((r) => r.Status === tab);
+    return rows.sort((x, y) => (tab === 'Open' ? new Date(x.At) - new Date(y.At) : new Date(y.DecidedAt || y.At) - new Date(x.DecidedAt || x.At)));
+  }, [all, tab]);
+  const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.id, (all || []).filter((r) => r.Status === t.id).length])), [all]);
+  const selected = list.find((r) => r.RequestID === selectedId) || list[0] || null;
+
+  const decided = (text) => { onDecided(text); setShowDetail(false); setSelectedId(null); load(); };
+
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h3 className="text-base font-semibold text-white">Families’ requests about their data</h3>
-          <p className="mt-1 text-sm text-slate-400 max-w-2xl">Corrections, deleting a family’s data, and complaints. Each answer is recorded.</p>
-        </div>
-        <div>
-          <label htmlFor="request-status" className="sr-only">Show</label>
-          <SelectBox id="request-status" value={status} onChange={(e) => setStatus(e.target.value)} className={`${fieldCls} cursor-pointer`}>
-            <option value="Open">Waiting</option>
-            <option value="Done">Done</option>
-            <option value="Not done">Not done</option>
-          </SelectBox>
-        </div>
+    <div className="flex flex-col gap-4">
+      {/* Waiting / Done / Not done, with how many */}
+      <div role="tablist" aria-label="Requests" className="inline-flex self-start gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => { setTab(t.id); setSelectedId(null); setShowDetail(false); }}
+            className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${tab === t.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}
+          >
+            {t.label} <span className="ml-0.5 tabular-nums text-slate-500">{all ? counts[t.id] : ''}</span>
+          </button>
+        ))}
       </div>
-      {error && <div className="mt-4"><Alert type="error">{error}</Alert></div>}
-      {!requests && !error && <div className="py-8 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
-      {requests?.length === 0 && <p className="mt-4 text-sm text-slate-400">Nothing here.</p>}
-      {requests?.length > 0 && (
-        <ul className="mt-4 divide-y divide-slate-800">
-          {requests.map((r) => <RequestRow key={`${r.RequestID}-${r.Status}`} request={r} onDecided={(text) => { onDecided(text); load(); }} />)}
-        </ul>
+
+      {error && <Alert type="error">{error}</Alert>}
+      {!all && !error && <div className="py-10 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+      {all && list.length === 0 && (
+        <p className="rounded-xl glass-panel px-5 py-10 text-center text-sm text-slate-400">
+          {tab === 'Open' ? 'No requests are waiting.' : 'Nothing here yet.'}
+        </p>
       )}
-    </section>
+
+      {list.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-[19rem_minmax(0,1fr)] gap-4 items-start">
+          {/* The list: one quiet line each, no buttons */}
+          <ul className={`rounded-xl glass-panel p-1.5 flex flex-col gap-0.5 lg:sticky lg:top-4 ${showDetail ? 'hidden lg:flex' : ''}`} aria-label="Requests">
+            {list.map((r) => {
+              const k = kindOfRequest(r.Kind);
+              const isOpen = selected?.RequestID === r.RequestID;
+              return (
+                <li key={r.RequestID}>
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedId(r.RequestID); setShowDetail(true); }}
+                    aria-current={isOpen ? 'true' : undefined}
+                    className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'bg-slate-800' : 'hover:bg-slate-800/50'}`}
+                  >
+                    <span className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <k.Icon className={`w-4 h-4 flex-shrink-0 ${r.Kind === 'erasure' ? 'text-danger-400' : 'text-slate-500'}`} strokeWidth={1.75} aria-hidden="true" />
+                        <span className={`truncate text-sm ${isOpen ? 'font-medium text-white' : 'text-slate-200'}`}>{k.label}</span>
+                      </span>
+                      <span className={`flex-shrink-0 text-xs tabular-nums ${tab === 'Open' && daysWaiting(r.At) >= 7 ? 'text-warning-400' : 'text-slate-500'}`}>
+                        {tab === 'Open' ? waitingText(r.At) : formatDate(r.DecidedAt || r.At)}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-slate-500">
+                      <span className="font-mono">{r.FamilyID}</span> · {r.ByName}{r.OwnFamily && <span className="text-slate-400"> · Your family</span>}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-slate-400">{r.Text}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          {selected && (
+            <div className={showDetail ? '' : 'hidden lg:block'}>
+              <RequestDetail key={selected.RequestID} request={selected} onDecided={decided} onBack={() => setShowDetail(false)} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
-// ── Activity log (spec P16) ────────────────────────────────────
-function ActivityLog() {
-  const [action, setAction] = useState('');
-  const [entries, setEntries] = useState(null);
-  const [actions, setActions] = useState([]);
-  const [more, setMore] = useState(false);
+// ── Payments made, with totals, and the download for Excel ────
+const PAY_SIZES = [10, 25];
+const EMPTY_PAY_FILTERS = { from: '', to: '', kind: '', method: '' };
+
+function PaymentsSection() {
+  const [filters, setFilters] = useState(EMPTY_PAY_FILTERS);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloaded, setDownloaded] = useState(null);
 
   useEffect(() => {
     let ignore = false;
-    setEntries(null);
-    fetchActivity({ action })
-      .then((res) => { if (!ignore) { setEntries(res.entries); setActions(res.actions || []); setMore(res.entries.length === 50); } })
-      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the activity log.'); });
+    setLoading(true);
+    fetchAdminPayments({ ...filters, page, limit })
+      .then((res) => { if (!ignore) { setData(res); setError(null); } })
+      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the payments.'); })
+      .finally(() => { if (!ignore) setLoading(false); });
     return () => { ignore = true; };
-  }, [action]);
+  }, [filters, page, limit]);
 
-  const loadMore = async () => {
+  const set = (key) => (e) => { setFilters((f) => ({ ...f, [key]: e.target.value })); setPage(1); setDownloaded(null); };
+  const filtered = Object.values(filters).some(Boolean);
+  const totals = data?.totals || { amount: 0, count: 0, scholarship: 0, loan: 0 };
+  const rows = data?.payments || [];
+  const first = totals.count === 0 ? 0 : (page - 1) * limit + 1;
+  const last = Math.min(totals.count, (page - 1) * limit + rows.length);
+
+  const download = async () => {
+    setDownloading(true);
+    setError(null);
     try {
-      const res = await fetchActivity({ action, before: entries[entries.length - 1].At });
-      setEntries((prev) => [...prev, ...res.entries]);
-      setMore(res.entries.length === 50);
+      await downloadPayments(filters);
+      setDownloaded(`Downloaded ${totals.count} ${totals.count === 1 ? 'payment' : 'payments'}. Open the file with Excel or Google Sheets.`);
     } catch (err) {
-      setError(err.message || 'We could not load more.');
+      setError(err.message || 'We could not download the payments.');
+    } finally {
+      setDownloading(false);
     }
   };
 
+  const stat = (label, value) => (
+    <div className="bg-slate-900 outline outline-1 outline-slate-800 px-4 py-3 min-w-0">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-0.5 text-lg font-semibold text-white tabular-nums">{value}</p>
+    </div>
+  );
+
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
+    <div className="flex flex-col gap-4">
+      {/* Filters, and the download of everything they show */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h3 className="text-base font-semibold text-white">Activity log</h3>
-          <p className="mt-1 text-sm text-slate-400 max-w-2xl">Who did what, newest first. Nothing here can be changed or deleted, and it is kept for at least one year.</p>
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="pay-from" className="block text-xs text-slate-500 mb-1">From</label>
+            <input id="pay-from" type="date" value={filters.from} max={filters.to || undefined} onChange={set('from')} className={`${fieldCls} !h-9 w-full sm:w-40`} />
+          </div>
+          <div>
+            <label htmlFor="pay-to" className="block text-xs text-slate-500 mb-1">To</label>
+            <input id="pay-to" type="date" value={filters.to} min={filters.from || undefined} onChange={set('to')} className={`${fieldCls} !h-9 w-full sm:w-40`} />
+          </div>
+          <div>
+            <label htmlFor="pay-kind" className="block text-xs text-slate-500 mb-1">Kind</label>
+            <SelectBox id="pay-kind" value={filters.kind} onChange={set('kind')} className={`${fieldCls} !h-9 w-full sm:w-36 cursor-pointer`}>
+              <option value="">All</option>
+              <option value="scholarship">Scholarships</option>
+              <option value="loan">Loans</option>
+            </SelectBox>
+          </div>
+          <div>
+            <label htmlFor="pay-method" className="block text-xs text-slate-500 mb-1">Paid by</label>
+            <SelectBox id="pay-method" value={filters.method} onChange={set('method')} className={`${fieldCls} !h-9 w-full sm:w-40 cursor-pointer`}>
+              <option value="">Any way</option>
+              <option value="Bank transfer">Bank transfer</option>
+              <option value="Cheque">Cheque</option>
+            </SelectBox>
+          </div>
+          {filtered && <Button size="sm" variant="ghost" onClick={() => { setFilters(EMPTY_PAY_FILTERS); setPage(1); }}>Clear</Button>}
         </div>
-        <div>
-          <label htmlFor="activity-action" className="sr-only">Show only</label>
-          <SelectBox id="activity-action" value={action} onChange={(e) => setAction(e.target.value)} className={`${fieldCls} cursor-pointer`}>
-            <option value="">Everything</option>
-            {actions.map((a) => <option key={a} value={a}>{a}</option>)}
-          </SelectBox>
-        </div>
+        <Button size="sm" variant="secondary" icon={Download} onClick={download} isLoading={downloading} disabled={!totals.count}>
+          Download for Excel
+        </Button>
       </div>
-      {error && <div className="mt-4"><Alert type="error">{error}</Alert></div>}
-      {!entries && !error && <div className="py-8 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
-      {entries?.length === 0 && <p className="mt-4 text-sm text-slate-400">Nothing recorded yet.</p>}
-      {entries?.length > 0 && (
-        <ul className="mt-4 divide-y divide-slate-800 text-sm">
-          {entries.map((e, i) => (
-            <li key={`${e.At}-${i}`} className="py-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-              <span className="text-slate-500 tabular-nums">{formatDate(e.At)} {new Date(e.At).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-              <span className="font-medium text-slate-100">{e.ByName || `#${e.ByMemberID}`}</span>
-              <span className="text-slate-300">{e.Action}</span>
-              {e.Target && <span className="text-slate-400 break-all">{e.Target}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {more && <div className="mt-3"><Button size="sm" variant="secondary" onClick={loadMore}>Show older</Button></div>}
-    </section>
+
+      {error && <Alert type="error">{error}</Alert>}
+      {downloaded && <Alert type="success" onDismiss={() => setDownloaded(null)}>{downloaded}</Alert>}
+
+      {/* Totals of everything that matches */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-px rounded-lg border border-slate-800 bg-slate-900 overflow-hidden">
+        {stat('Total paid', formatAmount(totals.amount) || '₹0')}
+        {stat('Payments', totals.count.toLocaleString('en-IN'))}
+        {stat('Scholarships', formatAmount(totals.scholarship) || '₹0')}
+        {stat('Loans', formatAmount(totals.loan) || '₹0')}
+      </div>
+
+      <section className="rounded-xl glass-panel overflow-hidden" aria-label="Payments" aria-busy={loading}>
+        <div className="hidden md:grid grid-cols-[7rem_minmax(0,1fr)_6rem_7rem_minmax(0,1fr)] gap-4 px-4 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500">
+          <span>Paid on</span><span>Student</span><span>Kind</span><span className="text-right">Amount</span><span>How, and to whom</span>
+        </div>
+        {!data && loading && <div className="py-12 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+        {data && rows.length === 0 && (
+          <p className="px-4 py-10 text-center text-sm text-slate-400">{filtered ? 'No payment matches these filters.' : 'No payment has been recorded yet.'}</p>
+        )}
+        {rows.length > 0 && (
+          <ul className={`divide-y divide-slate-800/70 transition-opacity duration-150 ${loading ? 'opacity-60' : ''}`}>
+            {rows.map((p) => (
+              <li key={p.PaymentID} className="px-4 py-3 md:grid md:grid-cols-[7rem_minmax(0,1fr)_6rem_7rem_minmax(0,1fr)] md:gap-4 md:items-center flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="text-sm text-slate-300 tabular-nums">{formatDate(p.PaidOn)}</span>
+                <span className="min-w-0 basis-full md:basis-auto">
+                  <span className="block truncate text-sm text-slate-100">{p.ApplicantName || 'Application removed'}</span>
+                  {p.AppUID && <span className="block font-mono text-xs text-slate-500">{p.AppUID}</span>}
+                </span>
+                {p.Kind ? <span><Badge size="sm" variant={p.Kind === 'Loan' ? 'brand' : 'default'}>{p.Kind}</Badge></span> : <span className="hidden md:block" />}
+                <span className="md:text-right text-sm font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
+                <span className="min-w-0 basis-full md:basis-auto text-xs text-slate-400">
+                  <span className="text-slate-300">{p.Method}</span> · <span className="font-mono">{p.Reference}</span>
+                  <span className="block truncate">to {p.PaidTo}{p.RecordedByName && <> · recorded by {p.RecordedByName}</>}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {data && totals.count > 0 && (
+          <div className="px-4 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
+              <span className="tabular-nums">
+                Showing <span className="text-slate-300">{first}–{last}</span> of <span className="text-slate-300">{totals.count}</span>
+              </span>
+              <label className="inline-flex items-center gap-2 whitespace-nowrap">
+                <span>Per page</span>
+                <SelectBox value={String(limit)} onChange={(e) => { setLimit(Number(e.target.value)); setPage(1); }} className={`${fieldCls} !h-8 !w-20 text-xs cursor-pointer`} aria-label="Payments per page">
+                  {PAY_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+                </SelectBox>
+              </label>
+            </div>
+            <Pager page={page} pages={data.pages || 1} onGo={setPage} />
+          </div>
+        )}
+      </section>
+      <p className="text-xs text-slate-500">The download holds every payment that matches the filters, with names and bank references. Each download is recorded in the activity log.</p>
+    </div>
   );
 }
+
+// One job at a time, each with its own address (/admin/people, /admin/requests …)
+const SECTIONS = [
+  { id: 'people', label: 'People and roles', about: 'Who works on applications, and the title families see.' },
+  { id: 'requests', label: 'Data requests', about: 'Families asking to correct or delete their data, or complaining. Each answer is recorded.' },
+  { id: 'money', label: 'Money', about: 'The approval limit, and the budget for the year.' },
+  { id: 'payments', label: 'Payments', about: 'Every payment made, with totals. Download them for Excel.' },
+  { id: 'work', label: 'How work moves', about: 'How long each stage may take, and how applications are shared out.' },
+  { id: 'privacy', label: 'Privacy', about: 'Who answers families’ privacy questions, and which roles may open documents.' },
+];
 
 export function AdminPage() {
   const { user } = useAuth();
-  const [query, setQuery] = useState('');
-  const [people, setPeople] = useState(null);
-  const [error, setError] = useState(null);
+  const { section } = useParams();
+  const menuRef = useRef(null);
+  // On a phone the open section may be off to the side of the menu row: bring it into view (only the row moves)
+  useEffect(() => {
+    const row = menuRef.current;
+    const open = row?.querySelector('[aria-current="page"]');
+    if (!row || !open || row.scrollWidth <= row.clientWidth) return;
+    row.scrollLeft = Math.max(0, open.offsetLeft - row.offsetLeft - 16);
+  }, [section]);
   const [message, setMessage] = useState(null);
-  const [limit, setLimit] = useState('');
-  const [savedLimit, setSavedLimit] = useState(null);
-  const [limitBusy, setLimitBusy] = useState(false);
-  const [limitError, setLimitError] = useState(null);
 
-  useEffect(() => {
-    let ignore = false;
-    const timer = setTimeout(() => {
-      fetchPeople(query)
-        .then((list) => { if (!ignore) { setPeople(list); setError(null); } })
-        .catch((err) => { if (!ignore) setError(err.message || 'We could not load the list.'); });
-    }, query ? 300 : 0);
-    return () => { ignore = true; clearTimeout(timer); };
-  }, [query]);
+  // Plain /admin opens the first section, so the menu shows where you are
+  const current = SECTIONS.find((x) => x.id === section);
+  if (!current) return <Navigate to="/admin/people" replace />;
 
-  useEffect(() => {
-    fetchSettings()
-      .then((s) => {
-        setSavedLimit(s.approvalThreshold);
-        setLimit(s.approvalThreshold === null ? '' : String(s.approvalThreshold));
-      })
-      .catch(() => {});
-  }, []);
+  const body = {
+    people: <PeopleSection meId={user?.MemberID} onChanged={setMessage} />,
+    requests: <PrivacyRequests onDecided={setMessage} />,
+    money: (
+      <>
+        <ApprovalLimit onSaved={setMessage} />
+        <BudgetSettings onSaved={setMessage} />
+      </>
+    ),
+    work: (
+      <>
+        <StageDaysSettings onSaved={setMessage} />
+        <WorkSettings onSaved={setMessage} />
+      </>
+    ),
+    privacy: <PrivacySettings onSaved={setMessage} />,
+    payments: <PaymentsSection />,
+  }[current.id];
 
-  const saveLimit = async () => {
-    setLimitBusy(true);
-    setLimitError(null);
-    try {
-      const res = await saveSettings({ approvalThreshold: limit === '' ? null : Number(limit) });
-      setSavedLimit(res.settings.approvalThreshold);
-      setMessage(
-        res.settings.approvalThreshold === null
-          ? 'The approval limit is cleared. Every amount now goes to the Trustee / Treasurer.'
-          : `The approval limit is now ${formatAmount(res.settings.approvalThreshold)}.`
-      );
-    } catch (err) {
-      setLimitError(err.message || 'We could not save this.');
-    } finally {
-      setLimitBusy(false);
-    }
-  };
+  const navItem = 'flex items-center justify-between gap-2 whitespace-nowrap px-3 py-2 rounded-lg text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 
   return (
     <div className="w-full animate-fade-in">
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
-          <p className="text-sm font-medium text-brand-300">{ROLE_LABELS[user?.Role]}</p>
-          <h2 className="mt-1 text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">Admin</h2>
-          <p className="mt-2 text-sm text-slate-400 max-w-xl">Choose who works on applications, set the limits, answer families’ requests about their data, and read the activity log.</p>
+      <PageHeader
+        compact
+        context={ROLE_LABELS[user?.Role]}
+        title="Admin"
+      />
+
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col md:flex-row gap-6 md:gap-10">
+        {/* The sections: a list on the left from md up, a row to swipe on a phone */}
+        <nav aria-label="Admin sections" className="md:w-52 flex-shrink-0">
+          <ul ref={menuRef} className="flex md:flex-col gap-1 overflow-x-auto scrollbar-none -mx-1 px-1 pr-8 md:pr-1 fade-right md:[mask-image:none] md:[-webkit-mask-image:none]">
+            {SECTIONS.map((x) => (
+              <li key={x.id} className="flex-shrink-0">
+                <NavLink
+                  to={`/admin/${x.id}`}
+                  className={({ isActive }) => `${navItem} ${isActive ? 'bg-slate-800/80 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-slate-900'}`}
+                >
+                  {x.label}
+                </NavLink>
+              </li>
+            ))}
+            <li className="flex-shrink-0 md:mt-2 md:pt-2 md:border-t md:border-slate-800">
+              <Link to="/admin/activity" className={`${navItem} text-slate-400 hover:text-white hover:bg-slate-900`}>
+                Activity log
+                <ChevronRight className="hidden md:block w-4 h-4 text-slate-600" strokeWidth={1.75} aria-hidden="true" />
+              </Link>
+            </li>
+          </ul>
+        </nav>
+
+        <div className={`flex-1 min-w-0 flex flex-col gap-6 ${['requests', 'people', 'payments'].includes(current.id) ? '' : 'max-w-3xl'}`}>
+          <div>
+            <h2 className="text-lg font-semibold text-white">{current.label}</h2>
+            <p className="mt-0.5 text-sm text-slate-400">{current.about}</p>
+          </div>
+          {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}
+          {body}
         </div>
-      </section>
-
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
-        {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}
-
-        <section className="rounded-xl glass-panel p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">Approval limit</h3>
-          <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-            The committee can approve amounts up to this limit on its own. Above it, the Trustee / Treasurer also has to approve.
-            Until the Mandal decides, leave it empty: every amount then goes to the Trustee / Treasurer.
-          </p>
-          <div className="mt-4 flex flex-wrap items-end gap-3">
-            <div>
-              <label htmlFor="limit" className="block text-sm font-medium text-slate-200 mb-1.5">Limit</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
-                <input
-                  id="limit"
-                  type="text"
-                  inputMode="numeric"
-                  value={limit}
-                  placeholder="Not set"
-                  onChange={(e) => setLimit(e.target.value.replace(/\D/g, '').slice(0, 9))}
-                  className={`${fieldCls} w-48 pl-7 tabular-nums`}
-                />
-              </div>
-            </div>
-            <Button variant="primary" onClick={saveLimit} isLoading={limitBusy} disabled={String(savedLimit ?? '') === limit}>
-              Save limit
-            </Button>
-          </div>
-          {limitError && <p role="alert" className="mt-2 text-sm text-danger-400">{limitError}</p>}
-        </section>
-
-        <BudgetSettings onSaved={setMessage} />
-
-        <StageDaysSettings onSaved={setMessage} />
-
-        <WorkSettings onSaved={setMessage} />
-
-        <PrivacyRequests onDecided={setMessage} />
-
-        <PrivacySettings onSaved={setMessage} />
-
-        <section className="rounded-xl glass-panel p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">People and roles</h3>
-          <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-            Everyone starts as a family member. Give a role to the people who check, review and approve applications.
-            Someone has to have signed in once before they appear here.
-          </p>
-
-          <div className="mt-4">
-            <label htmlFor="search" className="sr-only">Search by name or email</label>
-            <input
-              id="search"
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name or email"
-              className={`${fieldCls} w-full sm:max-w-sm`}
-            />
-          </div>
-
-          {error && <div className="mt-4"><Alert type="error">{error}</Alert></div>}
-          {!people && !error && (
-            <div className="py-10 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>
-          )}
-          {people?.length === 0 && <p className="mt-4 text-sm text-slate-400">Nobody matches that search.</p>}
-          {people?.length > 0 && (
-            <ul className="mt-4 divide-y divide-slate-800">
-              {people.map((p) => (
-                <RoleRow
-                  key={`${p.MemberID}-${p.Role}-${p.Designation}`}
-                  person={p}
-                  isYou={p.MemberID === user?.MemberID}
-                  onChanged={(updated, text) => {
-                    setPeople((prev) => prev.map((x) => (x.MemberID === updated.MemberID ? updated : x)));
-                    setMessage(text);
-                  }}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <ActivityLog />
       </div>
     </div>
   );
