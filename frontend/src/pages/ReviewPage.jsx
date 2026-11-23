@@ -469,7 +469,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
       headerExtra={
         <div className="mt-4">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status)}</Badge>
+            <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
             {withOffice && <span className="text-sm text-slate-400">{waiting}</span>}
           </div>
           <div className="mt-5 max-w-2xl"><ApplicationProgress app={app} /></div>

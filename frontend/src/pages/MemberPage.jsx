@@ -225,7 +225,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
                 </div>
                 <div className="flex items-center gap-3">
                   {amountOf(app).main && <span className="text-sm font-semibold text-white tabular-nums">{amountOf(app).main}</span>}
-                  <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status)}</Badge>
+                  <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
                 </div>
               </li>
             ))}

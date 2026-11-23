@@ -3,6 +3,9 @@
 import { Check, X } from 'lucide-react';
 import { WORKFLOW_STEPS, currentStepOf, normalizeStatus } from '../../utils/applications';
 
+// A long single word can break with a hyphen on a narrow phone, instead of spilling into the next step
+const fitted = (label) => label.replace('Disbursement', 'Disburse\u00ADment');
+
 export function ApplicationProgress({ app }) {
   const current = currentStepOf(app);
   const rejected = normalizeStatus(app.Status) === 'rejected';
@@ -43,7 +46,7 @@ export function ApplicationProgress({ app }) {
                 failed ? 'font-semibold text-danger-400' : active ? 'font-semibold text-white' : done ? 'text-slate-300' : 'text-slate-500'
               }`}
             >
-              {label}
+              {fitted(label)}
               <span className="sr-only">
                 {done ? ' (complete)' : failed ? ' (stopped here)' : active ? ' (current step)' : ' (upcoming)'}
               </span>

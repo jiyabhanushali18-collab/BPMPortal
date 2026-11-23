@@ -1,6 +1,7 @@
 // src/utils/applications.js — Application status helpers
 
-export const WORKFLOW_STEPS = ['Papers checked', 'Committee decides', 'Final approval', 'Payment'];
+// The four stages families see, named as in the spec (§6.3) and on the server
+export const WORKFLOW_STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 
 const STEP_MESSAGES = [
   'Documents are being checked',
@@ -24,8 +25,12 @@ export function statusVariant(status) {
   return { paid: 'success', approved: 'success', rejected: 'danger', withdrawn: 'default', returned: 'warning', review: 'info', submitted: 'brand' }[normalizeStatus(status)];
 }
 
-export function statusLabel(status) {
-  return { paid: 'Paid', approved: 'Approved', rejected: 'Not approved', withdrawn: 'Withdrawn', returned: 'Returned for corrections', review: 'In review', submitted: 'Submitted' }[normalizeStatus(status)];
+// The status in the spec's words (§6.1). "In Review" is told apart by its step, when the step is known.
+export function statusLabel(status, step) {
+  const normal = normalizeStatus(status);
+  if (normal === 'review' && Number(step) === 2) return 'Committee review';
+  if (normal === 'review' && Number(step) === 3) return 'Awaiting final approval';
+  return { paid: 'Paid', approved: 'Approved', rejected: 'Not approved', withdrawn: 'Withdrawn', returned: 'Returned for corrections', review: 'In review', submitted: 'Submitted' }[normal];
 }
 
 /** 1-based current step, clamped to the workflow. An approved application waits at the last step, for payment. */

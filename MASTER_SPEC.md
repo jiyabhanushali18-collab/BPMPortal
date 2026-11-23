@@ -332,7 +332,7 @@ Families see four simple stages. **The layout is confirmed. The remaining stage 
 | 3. Financial approval | Awaiting final approval, Offer made, Approved | Committee / Trustee *(see §8)* |
 | 4. Disbursement | Paid, Closed | Trustee / Treasurer |
 
-> The current frontend shows "Submitted / Scrutiny / Trustee sign-off / Disbursement", and the backend uses different step names. Both must be aligned to this table.
+> The website and the server both use these four names (23 Nov 2026). While an application is with staff, its status reads "Submitted" at Document check, "Committee review" at step 2 and "Awaiting final approval" at step 3.
 
 ### 6.4 Transition rules
 - **R20 [CONFIRMED]** Only staff can move an application between statuses. The exceptions are submit, resubmit, withdraw, and accept/decline a loan offer, which only the applicant does.

@@ -20,7 +20,7 @@ Using the existing family and application data.
 - ☑ Stage names match everywhere (Document check, Committee review, Financial approval, Disbursement).
 - ☑ The guided application form (4 steps, pre-filled, live estimate), using the eligibility rules in the backend. ☑ Document upload, as step 3 of the apply flow (sent together with the application); local folder storage for now, R2 later. Server-side drafts still to do.
 - ☑ Submitted applications are locked (including their documents); staff can return one with a reason, and the family fixes the answers and the documents and sends it in again.
-- Applications show the right stages and status names (frontend and backend currently disagree).
+- ☑ Applications show the right stages and status names: the four stages of spec §6.3 everywhere, and "Committee review" or "Awaiting final approval" instead of "In review" (23 Nov 2026).
 - Invite by email, when you're ready for it.
 
 Done when: a family can register, apply, and track an application end to end.

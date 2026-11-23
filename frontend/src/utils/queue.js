@@ -72,6 +72,6 @@ export function filtersFor(role) {
     { id: 'step1', label: 'Document check', test: (a) => a.CurrentStep === 1 },
     { id: 'step2', label: 'Committee review', test: (a) => a.CurrentStep === 2 },
     { id: 'step3', label: 'Financial approval', test: (a) => a.CurrentStep === 3 },
-    { id: 'step4', label: 'Payment', test: (a) => a.CurrentStep === 4 },
+    { id: 'step4', label: 'Disbursement', test: (a) => a.CurrentStep === 4 },
   ];
 }

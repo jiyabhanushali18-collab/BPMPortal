@@ -267,7 +267,7 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
       subtitle={`For ${app.ApplicantName} · ${app.AppUID}`}
       headerExtra={
         <div className="mt-4 flex items-center gap-3">
-          <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status)}</Badge>
+          <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
           {amount.main && (
             <span className="text-xl font-semibold text-white tabular-nums">
               {amount.main} <span className="text-sm font-normal text-slate-400">{amount.note}</span>
