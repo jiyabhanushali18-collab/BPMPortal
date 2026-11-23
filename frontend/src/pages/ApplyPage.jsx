@@ -425,12 +425,12 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
   const stillNeeded = Math.max(Number(a.totalExpenses || 0) - Number(a.otherScholarship || 0) - (college ? Number(a.parentContrib || 0) : 0), 0);
   const hasConcerns = preview && (!preview.eligible || preview.errors.length > 0);
 
-  // An open application for the same student and kind of support
+  // An application still going for the same student and kind of support (the Verifier is told too, spec R17)
   const duplicate = applications.some(
     (x) =>
       String(x.StudentID) === a.studentId &&
       (x.Category === 'Education Loan') === (a.helpType === 'loan' || a.level === 'pg') &&
-      ['submitted', 'review'].includes(normalizeStatus(x.Status))
+      ['submitted', 'review', 'returned', 'approved'].includes(normalizeStatus(x.Status))
   );
 
   const validate = () => {

@@ -251,7 +251,7 @@ Once a household is verified, it stays verified. Only a **new** student or a **c
 - **R2 [RETIRED]** Application window. Replaced by R18.
 - **R3 [CONFIRMED]** **Any member of the household can create and submit an application.** Being the family head is not required.
 - **R4 [RETIRED]** One active application per student per category per year. Replaced by R18 and R17.
-- **R17 [PROPOSED]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission.
+- **R17 [PROPOSED]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission. *(Built 23 Nov 2026: "still going" means submitted, in review, returned for corrections, or approved and not yet paid. The family sees the warning when applying; the Verifier sees the other application numbers on the review page.)*
 - **R18 [CONFIRMED]** **Applications can be submitted at any time of year, with no limit on how many.**
 
 ### 5.2 Categories
@@ -508,9 +508,9 @@ From the original form [CONFIRMED]: **bank account details** (student or parent)
 ## 10. Yearly policy, deadlines and budget [PROPOSED]
 - **R30** Each stage has a deadline. Suggested: document check 7 days, committee 14 days, final approval 7 days, payment 7 days. Overdue items are flagged. *(Values [UNDECIDED].)*
 - **R31 [RETIRED]** Application window. Replaced by R18 (apply at any time).
-- **R32** An Administrator sets the yearly budget for scholarships and for loans. *(Amounts [UNDECIDED].)*
-- **R33** The dashboard shows budget committed (approved or offered, but not paid), paid, and remaining.
-- **R34** An approval that would exceed the remaining budget shows a warning. It is not blocked.
+- **R32** An Administrator sets the yearly budget for scholarships and for loans. *(Amounts [UNDECIDED].)* *(Built 23 Nov 2026: on the Admin page, for this academic year or the next, with no default; an empty amount means not set.)*
+- **R33** The dashboard shows budget committed (approved or offered, but not paid), paid, and remaining. *(Built 23 Nov 2026: on the Overview for the Trustee / Treasurer and the Administrator, by kind, for this academic year. The Trustee / Treasurer and the Administrator also see what is left on each application.)*
+- **R34** An approval that would exceed the remaining budget shows a warning. It is not blocked. *(Built 23 Nov 2026: on the final approval, whoever gives it (Committee within the limit, or Trustee / Treasurer) is warned and can choose "Approve anyway", which is recorded in the history. The Committee's warning shows no budget figures. Nothing warns while no budget is set.)*
 - **R35** At year end, open applications are not deleted; they stay in their academic year.
 
 > **Note:** with no window and no cap (R18), requests arrive in any order throughout the year. The budget warning (R34) becomes the main safeguard. Should the Mandal later want a window or a cap, that is a policy decision and a separate change.

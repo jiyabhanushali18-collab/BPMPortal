@@ -8,6 +8,7 @@ const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD } = require('../settings');
+const { remainingFor, budgetSummary } = require('../budget');
 const { STAFF_ROLES } = require('../middleware/auth');
 const mailer = require('../mailer');
 const limits = require('../middleware/limits');
@@ -78,6 +79,17 @@ async function chatCounts(user) {
     TeamMessage.countDocuments({ At: { $gt: since }, ByMemberID: { $ne: user.memberID }, HiddenAt: null, Mentions: user.memberID }),
   ]);
   return { chatUnread, chatMentions };
+}
+
+// Other applications of the same student, for the same kind of support and the same academic year, that are still
+// going (spec R17). Shown to the Verifier as a warning; nothing is blocked.
+const ACTIVE = ['Submitted', 'In Review', RETURNED, 'Approved'];
+async function sameStudent(app) {
+  if (!app.StudentID) return [];
+  const others = await Application.find({ FamilyID: app.FamilyID, StudentID: app.StudentID, Category: app.Category, Status: { $in: ACTIVE } });
+  return others
+    .filter((a) => a.AppID !== app.AppID && (a.AcademicYear || null) === (app.AcademicYear || null))
+    .map((a) => ({ AppID: a.AppID, AppUID: a.AppUID, Status: a.Status, CurrentStep: a.CurrentStep, SubmittedDate: a.SubmittedDate }));
 }
 
 const daysSince = (date) => Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 86400000));
@@ -374,9 +386,14 @@ router.get('/applications/:id', async (req, res) => {
     const colleagues = mine || canReassign
       ? (await possibleHolders(app)).filter((m) => m.MemberID !== app.HeldBy).map((m) => ({ MemberID: m.MemberID, Name: m.Name }))
       : [];
+    // The Verifier is told about another application still going for the same student (R17); the Trustee / Treasurer
+    // and the Administrator see what is left in this year's budget for this kind of support (R33, §7.1.1)
+    const extra = {};
+    if (req.user.role === 'Verifier') extra.SameStudent = await sameStudent(app);
+    if (req.user.role === 'Trustee' || req.user.role === 'Admin') extra.BudgetLeft = await remainingFor(app);
     res.json({
       success: true,
-      application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), PaidAmount: app.PaidAmount || 0, ...progress },
+      application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), PaidAmount: app.PaidAmount || 0, ...progress, ...extra },
       history: app.History || [],
       payments,
       waitingFor,
@@ -743,6 +760,7 @@ router.post('/applications/:id/review', async (req, res) => {
     const stepName = STEP_NAMES[step - 1];
     const from = app.Status;
     let outcome;
+    let overBudget = false;
     const steps = []; // the stage trail to update, written only once the application itself is saved
 
     if (action === 'approve') {
@@ -776,6 +794,19 @@ router.post('/applications/:id/review', async (req, res) => {
       }
       const threshold = await getSetting(APPROVAL_THRESHOLD, null);
       const next = afterApproval(app, amount, threshold);
+      // A final approval that goes over what is left of this year's budget is warned about, never blocked (R34).
+      // The person approving confirms, and that is recorded. Nothing is compared while no budget is set.
+      if (next.Status === 'Approved' && step !== 1) {
+        const left = await remainingFor(app);
+        overBudget = left !== null && amount > left;
+        if (overBudget && req.body.overBudget !== true) {
+          return res.status(409).json({
+            success: false,
+            code: 'OVER_BUDGET',
+            message: `Approving this goes over what is left of this year's ${app.Category === 'Education Loan' ? 'loan' : 'scholarship'} budget. You can still approve it.`,
+          });
+        }
+      }
       app.CurrentStep = next.CurrentStep;
       app.Status = next.Status;
       outcome = 'approved';
@@ -811,6 +842,7 @@ router.post('/applications/:id/review', async (req, res) => {
         To: app.Status,
         Amount: app.ApprovedAmount || undefined,
         Comment: remarks,
+        ...(overBudget ? { OverBudget: true } : {}),
       },
     ];
     app.UpdatedAt = new Date();
@@ -986,6 +1018,8 @@ router.get('/overview', async (req, res) => {
         waiting: people.filter((p) => statusOf.get(p.FamilyID) === 'Pending').length,
       },
       applications: { total: applications.length, byStatus },
+      // This academic year's budget for each kind of support: set, committed, paid and left (R33)
+      budget: await budgetSummary(),
       money: { committed, paid },
     });
   } catch(e) { serverError(res, e); }

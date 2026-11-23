@@ -34,6 +34,8 @@ Using the existing application and workflow data.
 - ☑ Staff can't act on their own family's application; it does not appear for them.
 - ☑ History of who did what, shown on the review page.
 - ☑ Trustee / Treasurer records each payment (amount, date, method, reference, paid to; in parts if needed). The application is "Paid" when the whole approved amount is paid. Loans wait for the loan offer step (on hold). "Paid to" is free text until the Mandal decides who may be paid (spec R51).
+- ☑ Yearly budget (spec R32–R34): the Administrator sets it; the Overview shows set, committed, paid and left; a final approval over what is left is warned about, not blocked (23 Nov 2026).
+- ☑ The Verifier is told when the same student has another application going for the same support and year (spec R17, 23 Nov 2026).
 - ☑ Overview page for the Trustee / Treasurer and the Administrator: verified households, people (a minimum, counted from accepted households), applications by status, money approved and paid, and the payments made.
 
 Done when: an application goes from submitted to paid.

@@ -193,6 +193,107 @@ function WorkSettings({ onSaved }) {
   );
 }
 
+// ── The yearly budget (spec R32) ───────────────────────────────
+// One amount for scholarships and one for loans, for this academic year or the next. Empty means not set: there is no
+// default, because the Mandal has not decided the amounts.
+const BUDGET_FIELDS = [
+  { key: 'scholarship', label: 'Scholarships' },
+  { key: 'loan', label: 'Loans' },
+];
+const amountText = (v) => (v === undefined || v === null ? '' : String(v));
+
+function BudgetSettings({ onSaved }) {
+  const [years, setYears] = useState(null);
+  const [amounts, setAmounts] = useState({});
+  const [year, setYear] = useState('');
+  const [values, setValues] = useState({ scholarship: '', loan: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const show = (all, y) => setValues({ scholarship: amountText(all[y]?.scholarship), loan: amountText(all[y]?.loan) });
+
+  useEffect(() => {
+    let ignore = false;
+    fetchSettings()
+      .then((s) => {
+        if (ignore) return;
+        setYears(s.budget.years);
+        setAmounts(s.budget.amounts);
+        setYear(s.budget.years[0]);
+        show(s.budget.amounts, s.budget.years[0]);
+      })
+      .catch(() => {});
+    return () => { ignore = true; };
+  }, []);
+
+  if (!years) return null;
+  const changed = BUDGET_FIELDS.some((f) => values[f.key] !== amountText(amounts[year]?.[f.key]));
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveSettings({ budget: { year, scholarship: values.scholarship, loan: values.loan } });
+      const saved = res.settings.budget.amounts;
+      setAmounts(saved);
+      show(saved, year);
+      const set = saved[year];
+      onSaved(
+        set
+          ? `The ${year} budget is saved: scholarships ${formatAmount(set.scholarship) || 'not set'}, loans ${formatAmount(set.loan) || 'not set'}.`
+          : `The ${year} budget is cleared.`
+      );
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl glass-panel p-5 sm:p-6">
+      <h3 className="text-base font-semibold text-white">Yearly budget</h3>
+      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+        How much the Mandal can give this academic year (June to May). The Trustee / Treasurer and you see what is left on the
+        Overview. Whoever gives the final approval is warned when an amount goes over what is left, but can still approve it.
+        Leave an amount empty until the Mandal decides it.
+      </p>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor="budget-year" className="block text-sm font-medium text-slate-200 mb-1.5">Academic year</label>
+          <select
+            id="budget-year"
+            value={year}
+            onChange={(e) => { setYear(e.target.value); show(amounts, e.target.value); setError(null); }}
+            className={`${fieldCls} w-32`}
+          >
+            {years.map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </div>
+        {BUDGET_FIELDS.map((f) => (
+          <div key={f.key}>
+            <label htmlFor={`budget-${f.key}`} className="block text-sm font-medium text-slate-200 mb-1.5">{f.label}</label>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
+              <input
+                id={`budget-${f.key}`}
+                type="text"
+                inputMode="numeric"
+                value={values[f.key]}
+                placeholder="Not set"
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
+                className={`${fieldCls} w-44 pl-7 tabular-nums`}
+              />
+            </div>
+          </div>
+        ))}
+        <Button variant="primary" onClick={save} isLoading={busy} disabled={!changed}>Save budget</Button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+    </section>
+  );
+}
+
 // ── Privacy settings (spec P13, P18) ───────────────────────────
 const STAFF_ROLES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
 
@@ -545,6 +646,8 @@ export function AdminPage() {
           </div>
           {limitError && <p role="alert" className="mt-2 text-sm text-danger-400">{limitError}</p>}
         </section>
+
+        <BudgetSettings onSaved={setMessage} />
 
         <WorkSettings onSaved={setMessage} />
 

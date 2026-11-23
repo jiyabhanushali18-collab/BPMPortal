@@ -14,6 +14,9 @@ const PRIVACY_CONTACT = 'privacyContact';
 const DOCUMENT_ROLES = 'documentRoles';
 const DOCUMENT_ROLES_DEFAULT = ['Verifier', 'Committee', 'Trustee', 'Admin'];
 
+// The yearly budget (spec R32): { "2026-27": { scholarship, loan } }. No amounts until the Mandal decides them (Q7).
+const BUDGET = 'budget';
+
 async function getSetting(key, fallback = null) {
   const row = await Setting.findOne({ Key: key });
   return row && row.Value !== undefined ? row.Value : fallback;
@@ -23,4 +26,4 @@ async function setSetting(key, value) {
   await Setting.updateOne({ Key: key }, { Key: key, Value: value }, { upsert: true });
 }
 
-module.exports = { APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT, getSetting, setSetting };
+module.exports = { BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT, getSetting, setSetting };

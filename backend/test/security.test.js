@@ -980,6 +980,113 @@ test('above the approval limit, the Trustee decides', async () => {
   assert.equal(final.json.application.CurrentStep, 4);
 });
 
+// ── The yearly budget (spec R32–R34) and the same student applying twice (R17) ──
+const { currentAcademicYear } = require('../budget');
+const thisYear = currentAcademicYear();
+const inThisYear = () => allApps.forEach((a) => { a.AcademicYear = thisYear; });
+
+test('only an Administrator sets the yearly budget, for this year or the next, and it is logged', async () => {
+  const empty = await call('GET', '/api/admin/settings', { headers: asUser(6) });
+  assert.deepEqual(empty.json.settings.budget.amounts, {}); // no default until the Mandal decides
+  assert.equal(empty.json.settings.budget.years[0], thisYear);
+  for (const user of [1, 3, 4, 5]) {
+    assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(user), body: { budget: { year: thisYear, scholarship: 1 } } })).status, 403);
+  }
+  assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { budget: { year: '2001-02', scholarship: 1 } } })).status, 400);
+  assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { budget: { year: thisYear, scholarship: -5 } } })).status, 400);
+  assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { budget: { year: thisYear, loan: 'lots' } } })).status, 400);
+  const set = await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { budget: { year: thisYear, scholarship: 500000, loan: '' } } });
+  assert.equal(set.status, 200);
+  assert.deepEqual(set.json.settings.budget.amounts[thisYear], { scholarship: 500000 });
+  assert.ok(auditStore.some((e) => e.Action === 'setting changed' && e.Target === 'budget' && e.ByMemberID === 6));
+  // Clearing both amounts removes the year again
+  await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { budget: { year: thisYear, scholarship: '', loan: '' } } });
+  assert.deepEqual(settingsStore.budget, {});
+});
+
+test('a final approval over the remaining budget is warned about, and can still be approved', async () => {
+  inThisYear();
+  // No budget set: nothing to compare, no warning
+  const free = await review(5, 13, { action: 'approve', approvedAmount: 40000 });
+  assert.equal(free.status, 200);
+  assert.equal(free.json.application.History.at(-1).OverBudget, undefined);
+  // 50,000 budget; application 14 already has 40,000 approved and not paid, so 10,000 is left
+  allApps.find((a) => a.AppID === 13).Status = 'In Review';
+  Object.assign(allApps.find((a) => a.AppID === 13), { CurrentStep: 3, HeldBy: 5, HeldByName: 'Tara Trustee' });
+  settingsStore.budget = { [thisYear]: { scholarship: 50000 } };
+  const warned = await review(5, 13, { action: 'approve', approvedAmount: 40000 });
+  assert.equal(warned.status, 409);
+  assert.equal(warned.json.code, 'OVER_BUDGET');
+  assert.equal(allApps.find((a) => a.AppID === 13).Status, 'In Review'); // nothing changed yet
+  const anyway = await review(5, 13, { action: 'approve', approvedAmount: 40000, overBudget: true });
+  assert.equal(anyway.status, 200);
+  assert.equal(anyway.json.application.Status, 'Approved');
+  assert.equal(anyway.json.application.History.at(-1).OverBudget, true); // recorded
+  // Within the budget: no warning
+  settingsStore.budget = { [thisYear]: { scholarship: 1000000 } };
+  allApps.find((a) => a.AppID === 12).AcademicYear = thisYear;
+  settingsStore.approvalThreshold = 50000; // the committee's approval is final, so the committee is warned too
+  assert.equal((await review(4, 12, { action: 'approve', approvedAmount: 40000 })).status, 200);
+});
+
+test('the committee is warned without being shown the budget, and the loan budget is separate', async () => {
+  inThisYear();
+  settingsStore.approvalThreshold = 50000;
+  settingsStore.budget = { [thisYear]: { scholarship: 1000, loan: 9999999 } };
+  const warned = await review(4, 12, { action: 'approve', approvedAmount: 40000 });
+  assert.equal(warned.status, 409);
+  assert.equal(/\d/.test(warned.json.message), false); // no figures in the warning
+  const view = await call('GET', '/api/officer/applications/12', { headers: asUser(4) });
+  assert.equal('BudgetLeft' in view.json.application, false);
+  // A loan only counts against the loan budget
+  allApps.find((a) => a.AppID === 12).Category = 'Education Loan';
+  assert.equal((await review(4, 12, { action: 'approve', approvedAmount: 40000 })).status, 200);
+});
+
+test('the Trustee and the Administrator see what is left of the budget; the Verifier and committee do not', async () => {
+  inThisYear();
+  settingsStore.budget = { [thisYear]: { scholarship: 100000 } };
+  const trustee = await call('GET', '/api/officer/applications/13', { headers: asUser(5) });
+  assert.equal(trustee.json.application.BudgetLeft, 60000); // 100,000 less the 40,000 approved on application 14
+  assert.equal((await call('GET', '/api/officer/applications/13', { headers: asUser(6) })).json.application.BudgetLeft, 60000);
+  assert.equal('BudgetLeft' in (await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).json.application, false);
+  // Not set: shown as not set, never as a made-up figure
+  settingsStore.budget = {};
+  assert.equal((await call('GET', '/api/officer/applications/13', { headers: asUser(5) })).json.application.BudgetLeft, null);
+});
+
+test('the Overview shows this year\'s budget: set, committed, paid and left', async () => {
+  inThisYear();
+  settingsStore.budget = { [thisYear]: { scholarship: 100000 } };
+  allApps.push({ ...allApps.find((a) => a.AppID === 14), AppID: 99, Category: 'Education Loan', ApprovedAmount: 5000, PaidAmount: 0 });
+  allApps.push({ ...allApps.find((a) => a.AppID === 14), AppID: 98, AcademicYear: '2001-02', ApprovedAmount: 77777 }); // another year
+  const r = await call('GET', '/api/officer/overview', { headers: asUser(5) });
+  assert.deepEqual(r.json.budget.scholarship, { budget: 100000, committed: 40000, paid: 0, remaining: 60000 });
+  assert.deepEqual(r.json.budget.loan, { budget: null, committed: 5000, paid: 0, remaining: null });
+  assert.equal(r.json.budget.year, thisYear);
+});
+
+test('the Verifier is told when the same student has another application going, and nothing is blocked', async () => {
+  inThisYear();
+  allApps.forEach((a) => { a.StudentID = a.AppID === 5 ? 20 : 99; }); // the other test applications are for someone else
+  const second = { ...allApps.find((a) => a.AppID === 5), AppID: 50, AppUID: 'APP-50', StudentID: 20, Status: 'In Review', CurrentStep: 2 };
+  const loan = { ...second, AppID: 51, AppUID: 'APP-51', Category: 'Education Loan' }; // another kind of support
+  const lastYear = { ...second, AppID: 52, AppUID: 'APP-52', AcademicYear: '2001-02' }; // another year
+  const finished = { ...second, AppID: 53, AppUID: 'APP-53', Status: 'Rejected' }; // no longer going
+  const otherChild = { ...second, AppID: 54, AppUID: 'APP-54', StudentID: 21 }; // another student
+  allApps.push(second, loan, lastYear, finished, otherChild);
+  const r = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.application.SameStudent.map((a) => a.AppUID), ['APP-50']);
+  // Only the Verifier is told (spec R17)
+  assert.equal('SameStudent' in (await call('GET', '/api/officer/applications/12', { headers: asUser(4) })).json.application, false);
+  // Nothing is blocked: the Verifier can still pass it on
+  docStore.push(...['Income Certificate'].map((DocType, i) => ({ DocID: 900 + i, AppID: 5, FamilyID: 'FAM-B', DocType, Status: 'Accepted' })));
+  const passed = await review(3, 5, { action: 'approve' });
+  assert.equal(passed.status, 200);
+  assert.equal(passed.json.application.CurrentStep, 2);
+});
+
 test('the amount cannot be more than was asked, and an amount cut needs a reason', async () => {
   assert.equal((await review(4, 12, { action: 'approve', approvedAmount: 40001 })).status, 400);
   assert.equal((await review(4, 12, { action: 'approve', approvedAmount: 0 })).status, 400);

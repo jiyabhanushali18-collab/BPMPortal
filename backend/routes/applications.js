@@ -9,6 +9,7 @@ const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
+const { currentAcademicYear } = require('../budget');
 
 // Every application of the signed-in person's household, so a spouse sees what the other spouse sent in
 router.get('/', async (req, res) => {
@@ -86,12 +87,6 @@ function withDocumentCounts(app, uploaded) {
   const types = new Set(uploaded.filter((d) => d.AppID === plain.AppID).map((d) => d.DocType));
   const required = requiredDocuments(plain);
   return { ...plain, DocsRequired: required.length, DocsUploaded: required.filter((name) => types.has(name)).length };
-}
-
-// Academic year runs June to May, e.g. "2026-27"
-function currentAcademicYear(now = new Date()) {
-  const start = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
-  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
 // What the family may see of an application's history: what happened, when, and who decided (name and role, so the

@@ -6,14 +6,14 @@
 - **Member:** a person who signs in (Google), with a role and a family ID. `TokenVersion` goes up by one on "sign out everywhere", which ends every older sign-in (spec P17).
 - **Household:** one per family: its status with the Mandal (Draft, Pending, Accepted, Not accepted) and who decided, the home address, and the family details from the original form: `BusinessType`, `BusinessAddress`, `RationCard` (colour) and `MemberCount`. `Consent` ({ ByMemberID, ByName, At, Version }) records the agreement to the privacy notice when the family was sent to the office (spec P22).
 - **FamilyMember:** a person in a household, stored by family ID (no login needed). See "A person's details" below.
-- **Application:** a request for one student (`StudentID`), with a status and step, who holds it (`HeldBy` and the times), its history, and `Details`: the answers as sent (`answers`), the policy result (`result`) and the documents to hand in (`handIn`). `Consent` records the agreement to the privacy notice for this application, in the same shape as the household's.
+- **Application:** a request for one student (`StudentID`), with a status and step, who holds it (`HeldBy` and the times), its history (an approval made over the year's budget has `OverBudget: true`), and `Details`: the answers as sent (`answers`), the policy result (`result`) and the documents to hand in (`handIn`). `Consent` records the agreement to the privacy notice for this application, in the same shape as the household's.
 - **ApplicationDraft:** the apply form while a family fills it in, one per family (`FamilyID`): `Step`, `Answers` (a flat list of plain values), who saved it last (`SavedBy`, `SavedByName`) and `UpdatedAt`. Never files. Removed when the application is sent, when the family starts over, with the family's data, and by the database 6 months after `UpdatedAt` (a TTL index; spec §5.3, P6).
 - **WorkflowStep:** one row per stage of an application.
 - **ApplicationDocument:** one row per uploaded file; the file itself is in storage (`backend/storage.js`).
 - **Payment:** one row per payment the Trustee / Treasurer records.
 - **StaffNote, NoteRead, TeamMessage:** the staff discussion on each application, who has read it, and the Team chat. A Team chat message can answer another (`ReplyTo`, a MessageID).
 - **PrivacyRequest:** a family's request about its data (spec P11): `Kind` (correction, erasure, complaint), the text, an optional `AppID`, and the decision (`Status` Open, Done or Not done, `Reply`, who and when). Never edited or removed.
-- **Setting:** values the Administrator changes: approval limit, hold settings, `privacyContact` ({ name, contact }) and `documentRoles` (which staff roles may open documents).
+- **Setting:** values the Administrator changes: the yearly `budget` ({ "2026-27": { scholarship, loan } }, no default), approval limit, hold settings, `privacyContact` ({ name, contact }) and `documentRoles` (which staff roles may open documents).
 - **AuditLog:** who did what, and when. Only ever added to; kept for at least one year. Holds staff opening applications, documents and the new-families list, role and setting changes, decisions on privacy requests and erasures. Never the personal data itself.
 - **Counter:** running numbers for IDs.
 

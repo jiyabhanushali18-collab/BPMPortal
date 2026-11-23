@@ -4,8 +4,9 @@ const express = require('express');
 const router  = express.Router();
 const { Member, Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog } = require('../models');
 const storage = require('../storage');
-const { getSetting, setSetting, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
+const { getSetting, setSetting, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
 const { FREE } = require('../holds');
+const { KINDS, currentAcademicYear } = require('../budget');
 const { serverError } = require('../serverError');
 
 const ROLES = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
@@ -78,7 +79,15 @@ router.put('/members/:id/designation', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+// The budget can be set for this academic year and the next one, so it can be ready before June
+const budgetYears = () => {
+  const now = currentAcademicYear();
+  const start = Number(now.slice(0, 4)) + 1;
+  return [now, `${start}-${String((start + 1) % 100).padStart(2, '0')}`];
+};
+
 const currentSettings = async () => ({
+  budget: { years: budgetYears(), amounts: (await getSetting(BUDGET, null)) || {} },
   approvalThreshold: await getSetting(APPROVAL_THRESHOLD, null),
   holdQuietDays: await getSetting(HOLD_QUIET_DAYS, HOLD_DEFAULTS[HOLD_QUIET_DAYS]),
   holdMax: await getSetting(HOLD_MAX, HOLD_DEFAULTS[HOLD_MAX]),
@@ -124,6 +133,25 @@ router.put('/settings', async (req, res) => {
         return res.status(400).json({ success: false, message: 'Please give both the name and the phone or email, or leave both empty.' });
       }
       changes.push([PRIVACY_CONTACT, name ? { name, contact } : null, null]);
+    }
+    // The yearly budget (spec R32): one year at a time, an amount for each kind, or empty for "not set"
+    if ('budget' in req.body) {
+      const { year } = req.body.budget || {};
+      if (!budgetYears().includes(year)) {
+        return res.status(400).json({ success: false, message: 'Please choose this academic year or the next one.' });
+      }
+      const amounts = {};
+      for (const kind of KINDS) {
+        const raw = req.body.budget[kind];
+        const value = raw === null || raw === '' || raw === undefined ? null : Number(raw);
+        if (value !== null && !(Number.isFinite(value) && value >= 0 && value <= 1e10)) {
+          return res.status(400).json({ success: false, message: 'Please enter an amount of 0 or more, or leave it empty.' });
+        }
+        if (value !== null) amounts[kind] = Math.round(value);
+      }
+      const all = { ...((await getSetting(BUDGET, null)) || {}) };
+      if (Object.keys(amounts).length > 0) all[year] = amounts; else delete all[year];
+      changes.push([BUDGET, all, null]);
     }
     // Which staff roles may open documents (spec P18)
     if ('documentRoles' in req.body) {
