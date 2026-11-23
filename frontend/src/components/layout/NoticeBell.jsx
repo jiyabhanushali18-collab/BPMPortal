@@ -70,12 +70,12 @@ export function NoticeBell({ refreshKey }) {
         aria-controls="notice-panel"
         aria-label={label}
         title="Updates"
-        className={`relative inline-flex items-center justify-center h-10 w-10 rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300
-          ${open ? 'bg-on-brand/15 text-on-brand' : 'text-ink-100 hover:text-on-brand hover:bg-on-brand/10'}`}
+        className={`relative inline-flex items-center justify-center h-10 w-10 rounded-lg transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
+          ${open ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
       >
-        <Bell className="w-5 h-5" aria-hidden="true" />
+        <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute top-0.5 right-0.5 min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-ink-accent-400 text-ink-950 text-[0.6875rem] font-semibold leading-[1.125rem] text-center tabular-nums ring-2 ring-ink-700 dark:ring-ink-900" aria-hidden="true">
+          <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-brand-600 text-on-brand text-[11px] font-semibold leading-4 text-center tabular-nums ring-2 ring-slate-900" aria-hidden="true">
             {unread > 9 ? '9+' : unread}
           </span>
         )}
@@ -86,7 +86,7 @@ export function NoticeBell({ refreshKey }) {
           id="notice-panel"
           role="region"
           aria-label="Updates about your applications"
-          className="fixed left-4 right-4 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:w-96 z-50 rounded-xl border border-slate-800 bg-slate-950 shadow-xl text-slate-100"
+          className="fixed left-4 right-4 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:w-96 z-50 rounded-xl border border-slate-800 bg-slate-900 shadow-raised text-slate-100 animate-fade-in"
         >
           <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-white">Updates</h2>
@@ -109,9 +109,9 @@ export function NoticeBell({ refreshKey }) {
                   <button
                     type="button"
                     onClick={() => openNotice(n)}
-                    className="w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-slate-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400"
+                    className="w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-slate-800/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400"
                   >
-                    <span className={`mt-1.5 w-2 h-2 rounded-full flex-shrink-0 ${n.Read ? 'bg-transparent' : 'bg-brand-400'}`} aria-hidden="true" />
+                    <span className={`mt-1.5 w-2 h-2 rounded-full flex-shrink-0 ${n.Read ? 'bg-transparent' : 'bg-brand-500'}`} aria-hidden="true" />
                     <span className="min-w-0">
                       <span className={`block text-sm ${n.Read ? 'text-slate-300' : 'font-medium text-white'}`}>
                         {!n.Read && <span className="sr-only">New: </span>}

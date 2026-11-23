@@ -15,24 +15,27 @@ export function Button({
   ...props
 }) {
   const baseStyles =
-    'inline-flex items-center justify-center font-medium rounded-xl transition-colors duration-200' +
+    'inline-flex items-center justify-center text-center font-medium rounded-lg transition-[color,background-color,border-color,transform] duration-150' +
     ' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950' +
-    ' disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none';
+    ' active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer select-none';
 
   const variants = {
-    primary:   'bg-brand-600 hover:bg-brand-500 text-on-brand shadow-card focus-visible:ring-brand-400 active:scale-[0.98]',
-    secondary: 'bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700/70 hover:border-slate-600 focus-visible:ring-slate-400',
-    outline:   'bg-transparent border border-slate-700 hover:border-brand-500 text-slate-200 hover:text-white hover:bg-brand-500/10 focus-visible:ring-brand-500',
-    ghost:     'bg-transparent hover:bg-slate-800/60 text-slate-300 hover:text-white focus-visible:ring-slate-500',
-    accent:    'bg-ink-accent-400 hover:bg-ink-accent-300 text-ink-950 font-semibold shadow-card focus-visible:ring-ink-accent-300',
-    onInk:     'bg-transparent text-ink-100 hover:text-on-brand hover:bg-on-brand/10 focus-visible:ring-ink-accent-300',
-    danger:    'bg-danger-600 hover:bg-danger-500 text-on-brand shadow-card focus-visible:ring-danger-400',
+    // The one main action on a screen
+    primary:   'bg-brand-600 hover:bg-brand-500 text-on-brand focus-visible:ring-brand-400',
+    // Everything else: a card-coloured button with a hairline
+    secondary: 'bg-slate-900 hover:bg-slate-800 text-slate-100 border border-slate-700 focus-visible:ring-brand-400',
+    outline:   'bg-transparent hover:bg-slate-800 text-slate-100 border border-slate-700 focus-visible:ring-brand-400',
+    ghost:     'bg-transparent hover:bg-slate-800 text-slate-300 hover:text-slate-100 focus-visible:ring-brand-400',
+    // Kept for older markup; reads as the main action
+    accent:    'bg-brand-600 hover:bg-brand-500 text-on-brand focus-visible:ring-brand-400',
+    onInk:     'bg-transparent hover:bg-slate-800 text-slate-300 hover:text-slate-100 focus-visible:ring-brand-400',
+    danger:    'bg-danger-600 hover:bg-danger-700 text-on-brand focus-visible:ring-danger-400',
   };
 
   const sizes = {
-    sm: 'text-xs px-3 py-1.5 gap-1.5',
-    md: 'text-sm px-4 py-2.5 gap-2',
-    lg: 'text-base px-6 py-3.5 gap-2.5',
+    sm: 'min-h-8 py-1 px-3 text-sm gap-1.5',
+    md: 'min-h-10 py-2 px-4 text-sm gap-2',
+    lg: 'min-h-11 py-2.5 px-5 text-base gap-2',
   };
 
   return (
@@ -50,7 +53,7 @@ export function Button({
         </>
       ) : (
         <>
-          {Icon && <Icon className={size === 'sm' ? 'w-4 h-4' : 'w-5 h-5'} aria-hidden="true" />}
+          {Icon && <Icon className={size === 'lg' ? 'w-[18px] h-[18px]' : 'w-4 h-4'} strokeWidth={1.75} aria-hidden="true" />}
           <span>{children}</span>
         </>
       )}

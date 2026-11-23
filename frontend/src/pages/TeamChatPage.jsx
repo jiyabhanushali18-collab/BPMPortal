@@ -2,11 +2,12 @@
 
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, Send, Users, LockKeyhole, ArrowDown, ChevronUp, AlertTriangle, AtSign, Hash, Flag, MoreHorizontal, Trash2, Reply, X, FileText, Bell, HelpCircle } from 'lucide-react';
+import { Lock, Send, Users, LockKeyhole, ArrowDown, ChevronUp, ShieldAlert, AtSign, Hash, Flag, MoreHorizontal, Trash2, Reply, X, FileText, Bell, HelpCircle } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchTeam, fetchChat, sendChat, fetchQueue, reportChatMessage, hideChatMessage } from '../services/staffService';
 import { ChatMessage } from '../components/review/ChatMessage';
 import { Button } from '../components/common/Button';
+import { Badge } from '../components/common/Badge';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 
@@ -17,6 +18,8 @@ import { reviewPath } from '../utils/routes';
 import { dayLabel, followsOn, wantsToSend, mentionedIn } from '../utils/chat';
 
 const MAX = 1000;
+// A tool inside the message box (mention, attach, tips): 44px to tap on a touch screen, 32px under a mouse
+const TOOL = 'w-11 h-11 [@media(hover:hover)]:w-8 [@media(hover:hover)]:h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 const REFRESH_MS = 10000;
 const ROLE_ORDER = ['Trustee', 'Committee', 'Verifier', 'Admin'];
 
@@ -27,9 +30,7 @@ const MENTION_TAIL = /@([\p{L} .'-]*)$/u;
 const APP_TAIL = /#([A-Za-z0-9-]*)$/;
 
 // A message with its @mentions and #application links picked out
-function Rich({ text, team, cases, meName, mine, mentionsMe }) {
-  // On your own (brand-coloured) bubble the usual link colours would not read, so use the bubble's own text colour
-  const accent = mine ? 'text-on-brand font-semibold' : '';
+function Rich({ text, team, cases, meName, mentionsMe }) {
   const re = useMemo(() => {
     // Longest first, so "@Ravi Kumar" is not cut short by a colleague called "Ravi"
     const names = [...team].sort((a, b) => b.Name.length - a.Name.length).map((t) => `@${escapeRegex(t.Name)}`);
@@ -40,7 +41,7 @@ function Rich({ text, team, cases, meName, mine, mentionsMe }) {
       // A colleague may share your name, so it is "you" only when the server says this message mentions you
       const you = mentionsMe && part.slice(1) === meName;
       return (
-        <span key={i} className={mine ? accent : `font-medium ${you ? 'text-warning-300' : 'text-brand-300'}`}>
+        <span key={i} className={`font-medium ${you ? 'text-warning-300' : 'text-brand-300'}`}>
           {part}{you && <span className="sr-only"> (you)</span>}
         </span>
       );
@@ -48,16 +49,15 @@ function Rich({ text, team, cases, meName, mine, mentionsMe }) {
     if (/^#app-/i.test(part)) {
       const uid = part.slice(1).toUpperCase();
       const found = cases[uid];
-      const chip = `mx-0.5 inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-0.5 align-middle text-xs leading-5 whitespace-normal ${
-        mine ? 'border-brand-400/50 bg-brand-700/40 text-on-brand' : 'border-slate-700 bg-slate-900/70 text-slate-200'
-      }`;
+      // Its parts wrap as whole pieces on a narrow screen, never letter by letter
+      const chip = 'my-0.5 inline-flex max-w-full flex-wrap items-center gap-x-2 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 align-middle text-xs leading-5 text-slate-200 [&>*]:whitespace-nowrap';
       // The server only sends what this person may open
       if (!found) {
         return (
-          <span key={i} className={`${chip} opacity-80`}>
-            <LockKeyhole className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="font-mono">{uid}</span>
-            <span className={mine ? '' : 'text-slate-400'}>not available to you</span>
+          <span key={i} className={chip}>
+            <LockKeyhole className="w-3.5 h-3.5 shrink-0 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
+            <span className="font-mono text-slate-400">{uid}</span>
+            <span className="text-slate-500">not available to you</span>
           </span>
         );
       }
@@ -66,12 +66,13 @@ function Rich({ text, team, cases, meName, mine, mentionsMe }) {
           key={i}
           to={reviewPath(found.AppID)}
           title={`Open ${uid}, ${found.ApplicantName}`}
-          className={`${chip} transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${mine ? 'hover:bg-brand-700/70' : 'hover:border-slate-600 hover:bg-slate-800'}`}
+          className={`${chip} transition-colors duration-150 hover:border-slate-600 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400`}
         >
-          <FileText className={`w-3.5 h-3.5 shrink-0 ${mine ? '' : 'text-brand-300'}`} aria-hidden="true" />
-          <span className="font-medium">{found.ApplicantName}</span>
-          <span className={`font-mono ${mine ? 'opacity-80' : 'text-slate-400'}`}>{uid}</span>
-          <span className={mine ? 'opacity-80' : 'text-slate-400'}>{found.Stage}</span>
+          <FileText className="w-3.5 h-3.5 shrink-0 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
+          <span className="font-medium text-slate-100">{found.ApplicantName}</span>
+          <span className="font-mono text-slate-500">{uid}</span>
+          <span className="text-slate-500" aria-hidden="true">·</span>
+          <span className="text-slate-400">{found.Stage}</span>
         </Link>
       );
     }
@@ -112,28 +113,38 @@ function ChatTips({ touch = false }) {
 }
 
 // The message a reply answers, quoted at the top of the reply. Choosing it jumps to that message when it is on screen.
-function Quote({ quote, mine, onJump }) {
+function Quote({ quote, onJump }) {
   const body = quote.Hidden
-    ? <span className="italic">A removed message</span>
-    : <span className="line-clamp-2 break-words">{quote.Text}</span>;
-  const cls = `mb-1.5 block w-full text-left rounded-lg border-l-2 px-2.5 py-1.5 text-xs ${
-    mine ? 'border-on-brand/70 bg-brand-700/40 text-on-brand' : 'border-brand-400 bg-slate-900/60 text-slate-300'
-  }`;
-  const who = <span className={`block font-medium ${mine ? '' : 'text-slate-100'}`}>{quote.ByName || 'A message'}</span>;
+    ? <span className="text-slate-500">A removed message</span>
+    : <span className="line-clamp-2 break-words">{quote.Text.replace(/#(APP-\d{2}-\d{4})/gi, '$1')}</span>;
+  const cls = 'mt-1 mb-1.5 block w-full max-w-xl text-left rounded-md border-l-2 border-slate-600 bg-slate-800/50 px-3 py-1.5 text-xs leading-5 text-slate-400';
+  const who = <span className="block font-medium text-slate-200">{quote.ByName || 'A message'}</span>;
   if (quote.Hidden || !onJump) return <span className={cls}>{who}{body}</span>;
   return (
     <button
       type="button"
       onClick={() => onJump(quote.MessageID)}
       aria-label={`Go to ${quote.ByName}'s message`}
-      className={`${cls} cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${mine ? 'hover:bg-brand-700/70' : 'hover:bg-slate-900'}`}
+      className={`${cls} cursor-pointer transition-colors duration-150 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400`}
     >
       {who}{body}
     </button>
   );
 }
 
-// Beside a message: answer it. Shows when the pointer is over the message or a key reaches it, and always on a touch screen.
+// One button in a message's toolbar: 44px to tap on a touch screen, 32px under a mouse
+const ACTION = 'w-11 h-11 [@media(hover:hover)]:w-8 [@media(hover:hover)]:h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
+
+// The toolbar over a message: shows when the pointer is over the message or a key reaches it, and always on a touch screen
+function MessageActions({ children }) {
+  return (
+    <div className="flex items-center gap-0.5 [@media(hover:hover)]:p-0.5 [@media(hover:hover)]:rounded-lg [@media(hover:hover)]:border [@media(hover:hover)]:border-slate-700 [@media(hover:hover)]:bg-slate-900 [@media(hover:hover)]:shadow-card [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 transition-opacity duration-150">
+      {children}
+    </div>
+  );
+}
+
+// In the toolbar: answer the message
 function ReplyButton({ m, onReply }) {
   return (
     <button
@@ -141,9 +152,9 @@ function ReplyButton({ m, onReply }) {
       onClick={() => onReply(m)}
       aria-label={`Reply to ${m.Mine ? 'your message' : `${m.ByName}'s message`}`}
       title="Reply"
-      className="w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
+      className={ACTION}
     >
-      <Reply className="w-4 h-4" aria-hidden="true" />
+      <Reply className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
     </button>
   );
 }
@@ -160,29 +171,29 @@ function TeamList({ team, meId, onMention }) {
     <div className="flex flex-col gap-5">
       {groups.map(([role, people]) => (
         <section key={role} aria-label={ROLE_LABELS[role] || role}>
-          <h4 className="text-xs font-semibold text-slate-400">{ROLE_LABELS[role] || role}</h4>
-          <ul className="mt-1">
+          <h4 className="px-2 text-xs font-medium text-slate-500">{ROLE_LABELS[role] || role}</h4>
+          <ul className="mt-1 flex flex-col gap-0.5">
             {people.map((t) => {
               const me = t.MemberID === meId;
               const body = (
                 <>
-                  <span className="w-9 h-9 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-xs font-semibold" aria-hidden="true">{getInitials(t.Name)}</span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium text-white break-words">{t.Name}{me && <span className="ml-1.5 text-xs font-normal text-slate-400">(you)</span>}</span>
-                    {t.Designation && <span className="block text-xs text-slate-400 break-words">{t.Designation}</span>}
+                  <span className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-medium ${me ? 'bg-brand-950 text-brand-300' : 'bg-slate-800 text-slate-300'}`} aria-hidden="true">{getInitials(t.Name)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-slate-100">{t.Name}{me && <span className="ml-1.5 text-xs text-slate-500">You</span>}</span>
+                    {t.Designation && <span className="block truncate text-xs text-slate-500" title={t.Designation}>{t.Designation}</span>}
                   </span>
                 </>
               );
               return (
                 <li key={t.MemberID}>
                   {me ? (
-                    <div className="min-h-11 py-1.5 px-2 -mx-2 flex items-center gap-3">{body}</div>
+                    <div className="min-h-11 py-1 px-2 flex items-center gap-2.5">{body}</div>
                   ) : (
                     <button
                       type="button"
                       onClick={() => onMention(t)}
                       aria-label={`Mention ${t.Name}`}
-                      className="w-full text-left min-h-11 py-1.5 px-2 -mx-2 rounded-lg flex items-center gap-3 cursor-pointer transition-colors hover:bg-slate-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                      className="w-full text-left min-h-11 py-1 px-2 rounded-md flex items-center gap-2.5 cursor-pointer transition-colors duration-150 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                     >
                       {body}
                     </button>
@@ -242,8 +253,7 @@ function MessageMenu({ m, isAdmin, onReport, onHide }) {
     }
   };
 
-  const reveal = open ? '' : '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100';
-  const item = 'w-full min-h-11 px-3 rounded-lg flex items-center gap-2 text-sm text-left text-slate-100 hover:bg-slate-800 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
+  const item = 'w-full min-h-10 px-3 rounded-md flex items-center gap-2.5 text-sm text-left text-slate-100 hover:bg-slate-800 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 
   return (
     <div ref={wrap} className="relative" onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); close(); } }}>
@@ -253,28 +263,28 @@ function MessageMenu({ m, isAdmin, onReport, onHide }) {
         aria-haspopup="true"
         aria-expanded={open}
         onClick={toggle}
-        className={`w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${reveal}`}
+        className={`${ACTION} ${open ? 'bg-slate-800 text-slate-100' : ''}`}
       >
-        <MoreHorizontal className="w-5 h-5" aria-hidden="true" />
+        <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
       </button>
       {open && (
-        <div className={`absolute z-20 w-64 p-1 rounded-xl border border-slate-700 bg-slate-900 shadow-card ${down ? 'top-full mt-1' : 'bottom-full mb-1'} ${m.Mine ? 'left-0' : 'right-0'}`}>
+        <div className={`absolute z-20 w-64 p-1 rounded-lg border border-slate-700 bg-slate-900 shadow-raised right-0 ${down ? 'top-full mt-1' : 'bottom-full mb-1'}`}>
           {!confirm && canReport && (
             <button type="button" className={item} disabled={busy} onClick={() => run(onReport)}>
-              <Flag className="w-4 h-4 flex-shrink-0 text-warning-300" aria-hidden="true" />Report private details
+              <Flag className="w-4 h-4 flex-shrink-0 text-slate-400" strokeWidth={1.75} aria-hidden="true" />Report private details
             </button>
           )}
           {!confirm && isAdmin && (
             <button type="button" className={item} onClick={() => setConfirm(true)}>
-              <Trash2 className="w-4 h-4 flex-shrink-0 text-danger-300" aria-hidden="true" />Remove for everyone…
+              <Trash2 className="w-4 h-4 flex-shrink-0 text-danger-400" strokeWidth={1.75} aria-hidden="true" /><span className="text-danger-300">Remove for everyone…</span>
             </button>
           )}
           {confirm && (
             <div className="p-2">
               <p className="text-sm text-slate-100">Remove this message for everyone? Its text will not be shown to anyone again.</p>
               <div className="mt-2 flex gap-2">
-                <Button size="sm" variant="danger" className="min-h-11" isLoading={busy} onClick={() => run(onHide)}>Remove</Button>
-                <Button size="sm" variant="outline" className="min-h-11" onClick={() => setConfirm(false)}>Cancel</Button>
+                <Button size="sm" variant="danger" isLoading={busy} onClick={() => run(onHide)}>Remove</Button>
+                <Button size="sm" variant="secondary" onClick={() => setConfirm(false)}>Cancel</Button>
               </div>
             </div>
           )}
@@ -489,8 +499,8 @@ export function TeamChatPage() {
     if (!el) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
-    el.classList.add('bg-slate-800/60');
-    setTimeout(() => el.classList.remove('bg-slate-800/60'), 1600);
+    el.classList.add('!bg-brand-950/60');
+    setTimeout(() => el.classList.remove('!bg-brand-950/60'), 1600);
   };
   const loadedIds = new Set(messages.map((m) => m.MessageID));
 
@@ -533,35 +543,29 @@ export function TeamChatPage() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4">
         <div className="flex rounded-xl glass-panel overflow-hidden min-h-[22rem]" style={{ height: `calc(100dvh - ${navH}px - 2rem)` }}>
           <section className="flex flex-col flex-1 min-w-0" aria-label="Team chat">
-            <header className="px-4 sm:px-6 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-white">Team chat</h2>
-                <p className="mt-0.5 flex items-center gap-1.5 text-sm text-slate-300">
-                  <Lock className="w-4 h-4 flex-shrink-0 text-slate-400" aria-hidden="true" />
-                  Only staff can see this. Families never do.
+            <header className="px-4 sm:px-6 min-h-14 py-2 border-b border-slate-800 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                <h1 className="text-base font-semibold text-white">Team chat</h1>
+                <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                  <Lock className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  Staff only. Families never see this.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {reportedCount > 0 && (
-                  <p className="flex items-center gap-1.5 text-sm font-medium text-warning-300">
-                    <Flag className="w-4 h-4" aria-hidden="true" />
-                    {reportedCount} reported {reportedCount === 1 ? 'message' : 'messages'}
-                  </p>
+                  <Badge variant="warning"><Flag className="w-3 h-3" strokeWidth={2} aria-hidden="true" />{reportedCount} reported</Badge>
                 )}
                 {mentionCount > 0 && (
-                  <p className="flex items-center gap-1.5 text-sm font-medium text-warning-300">
-                    <AtSign className="w-4 h-4" aria-hidden="true" />
-                    {mentionCount} new {mentionCount === 1 ? 'mention' : 'mentions'} of you
-                  </p>
+                  <Badge variant="warning"><AtSign className="w-3 h-3" strokeWidth={2} aria-hidden="true" />{mentionCount} new {mentionCount === 1 ? 'mention' : 'mentions'}</Badge>
                 )}
-                <Button size="sm" variant="outline" icon={Users} className="lg:hidden min-h-11" aria-expanded={showTeam} aria-controls="team-list-mobile" onClick={() => setShowTeam((v) => !v)}>
-                  People ({team.length})
+                <Button size="sm" variant="secondary" icon={Users} className="lg:hidden" aria-expanded={showTeam} aria-controls="team-list-mobile" onClick={() => setShowTeam((v) => !v)}>
+                  People <span className="text-slate-500 tabular-nums">{team.length}</span>
                 </Button>
               </div>
             </header>
 
             {showTeam && (
-              <div id="team-list-mobile" className="lg:hidden max-h-72 overflow-y-auto px-4 sm:px-6 py-4 border-b border-slate-800">
+              <div id="team-list-mobile" className="lg:hidden max-h-72 overflow-y-auto px-2 sm:px-4 py-3 border-b border-slate-800">
                 <TeamList team={team} meId={meId} onMention={mention} />
               </div>
             )}
@@ -600,11 +604,11 @@ export function TeamChatPage() {
                     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
                     if (stick.current) setBehind(false);
                   }}
-                  className="absolute inset-0 bg-slate-950/30 px-4 sm:px-6 py-5 flex flex-col gap-3 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400"
+                  className="absolute inset-0 px-4 sm:px-6 pt-4 pb-6 flex flex-col overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400"
                 >
                   {data.hasMore && (
-                    <li className="flex flex-col items-center gap-1">
-                      <Button variant="outline" size="sm" icon={ChevronUp} isLoading={loadingOlder} className="min-h-11" onClick={loadEarlier}>
+                    <li className="pb-4 flex flex-col items-center gap-1">
+                      <Button variant="ghost" size="sm" icon={ChevronUp} isLoading={loadingOlder} onClick={loadEarlier}>
                         Load earlier messages
                       </Button>
                       {olderProblem && <span role="alert" className="text-xs text-danger-300">{olderProblem}</span>}
@@ -627,13 +631,13 @@ export function TeamChatPage() {
                     return (
                       <Fragment key={m.MessageID}>
                         {heading && (
-                          <li className="flex items-center gap-3 text-xs font-medium text-slate-400">
+                          <li className="mt-4 mb-2 flex items-center gap-3 text-xs font-medium text-slate-500">
                             <span className="h-px flex-1 bg-slate-800" />{day}<span className="h-px flex-1 bg-slate-800" />
                           </li>
                         )}
                         {i === firstUnread && i > 0 && (
-                          <li className="flex items-center gap-3 text-xs font-semibold text-warning-300">
-                            <span className="h-px flex-1 bg-warning-700" />New messages<span className="h-px flex-1 bg-warning-700" />
+                          <li className="mt-3 mb-1 flex items-center gap-3 text-xs font-medium text-brand-400">
+                            <span className="h-px flex-1 bg-brand-600/50" />New<span className="h-px flex-1 bg-brand-600/50" />
                           </li>
                         )}
                         <ChatMessage
@@ -646,21 +650,21 @@ export function TeamChatPage() {
                           label={m.MentionsMe && !m.Hidden ? 'Mentions you' : undefined}
                           followsOn={joined}
                           menu={m.Hidden ? null : (
-                            <div className={`flex items-center ${m.Mine ? 'flex-row-reverse' : ''}`}>
+                            <MessageActions>
                               <ReplyButton m={m} onReply={startReply} />
                               <MessageMenu m={m} isAdmin={isAdmin} onReport={report} onHide={hide} />
-                            </div>
+                            </MessageActions>
                           )}
                           meta={m.Hidden ? null : isAdmin && m.Reports > 0
-                            ? <span className="font-semibold text-warning-300">{m.Reports} reported</span>
-                            : m.ReportedByMe ? 'You reported this' : null}
+                            ? <span className="inline-flex items-center gap-1 font-medium text-warning-300"><Flag className="w-3 h-3" strokeWidth={2} aria-hidden="true" />{m.Reports} reported</span>
+                            : m.ReportedByMe ? <span className="text-slate-500">You reported this</span> : null}
                         >
                           {m.ReplyTo && !m.Hidden && (
-                            <Quote quote={m.ReplyTo} mine={m.Mine} onJump={loadedIds.has(m.ReplyTo.MessageID) ? jumpTo : null} />
+                            <Quote quote={m.ReplyTo} onJump={loadedIds.has(m.ReplyTo.MessageID) ? jumpTo : null} />
                           )}
                           {m.Hidden
-                            ? <span className="italic">Removed by an administrator because it contained private details.</span>
-                            : <Rich text={m.Text} team={team} cases={data.cases || {}} meName={meName} mine={m.Mine} mentionsMe={m.MentionsMe} />}
+                            ? <span className="text-slate-500">Removed by an administrator because it contained private details.</span>
+                            : <Rich text={m.Text} team={team} cases={data.cases || {}} meName={meName} mentionsMe={m.MentionsMe} />}
                         </ChatMessage>
                       </Fragment>
                     );
@@ -670,27 +674,20 @@ export function TeamChatPage() {
                   <button
                     type="button"
                     onClick={toLatest}
-                    className="absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full bg-brand-600 hover:bg-brand-500 text-on-brand px-5 min-h-11 text-sm font-medium shadow-card cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+                    className="absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-100 px-4 min-h-10 text-sm font-medium shadow-raised cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                   >
-                    <ArrowDown className="w-4 h-4" aria-hidden="true" /> New messages
+                    <ArrowDown className="w-4 h-4 text-brand-400" strokeWidth={1.75} aria-hidden="true" /> New messages
                   </button>
                 )}
               </div>
             )}
 
-            <form onSubmit={send} className="px-4 sm:px-6 py-3 border-t border-slate-800 flex flex-col gap-2">
+            <form onSubmit={send} className="px-4 sm:px-6 pt-3 pb-4 flex flex-col gap-2">
               <label htmlFor="team-text" className="sr-only">Write a message</label>
-              <p id="team-hint" className="flex items-start gap-2 text-xs text-slate-400">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0 text-warning-400" aria-hidden="true" />
-                <span>
-                  <span className="font-medium text-warning-300">Do not type a family’s income or private details here.</span>
-                  {text.length >= MAX - 200 && <span className="ml-1 tabular-nums">{text.length} / {MAX}</span>}
-                </span>
-              </p>
               <p className="sr-only" role="status">{open ? `${options.length} ${options.length === 1 ? 'match' : 'matches'}` : ''}</p>
               {replyTo && (
-                <div className="flex items-start gap-2 rounded-xl border-l-2 border-brand-400 bg-slate-900 px-3 py-2">
-                  <Reply className="w-4 h-4 mt-0.5 shrink-0 text-brand-300" aria-hidden="true" />
+                <div className="flex items-start gap-2 rounded-lg border border-slate-800 bg-slate-800/40 px-3 py-2">
+                  <Reply className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
                   <p className="min-w-0 flex-1 text-xs">
                     <span className="block font-medium text-slate-100">Replying to {replyTo.ByName}</span>
                     <span className="block truncate text-slate-400">{replyTo.Text}</span>
@@ -706,7 +703,7 @@ export function TeamChatPage() {
                 </div>
               )}
               <div className="relative">
-                <div className="flex items-end gap-0.5 rounded-2xl border border-slate-700 bg-slate-900 p-1.5 pl-3 transition-colors focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/40">
+                <div className="rounded-xl border border-slate-700 bg-slate-900 transition-colors duration-150 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/30">
                   <textarea
                     ref={box}
                     id="team-text"
@@ -729,24 +726,42 @@ export function TeamChatPage() {
                     aria-activedescendant={open ? `team-option-${options[picked].id}` : undefined}
                     aria-describedby="team-hint"
                     placeholder={replyTo ? 'Write your reply' : 'Write a message'}
-                    className="flex-1 min-w-0 min-h-11 max-h-40 py-2.5 pl-0.5 resize-none bg-transparent text-base sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                    className="block w-full min-h-12 max-h-40 px-3 pt-3 pb-1 resize-none bg-transparent text-base sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
                   />
-                  <Button type="submit" icon={Send} isLoading={busy} disabled={!text.trim() || !data} className="flex-shrink-0 !rounded-xl min-h-11" aria-label="Send message">
-                    <span className="hidden sm:inline">Send</span>
-                  </Button>
+                  {/* The tools sit inside the box, so nobody has to remember the commands; tips open the full list */}
+                  <div className="flex items-center gap-1 px-1.5 pb-1.5">
+                    <button type="button" onClick={() => addSymbol('@')} aria-label="Mention a colleague" title="Mention a colleague (@)" className={TOOL}>
+                      <AtSign className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                    <button type="button" onClick={() => addSymbol('#')} aria-label="Attach an application" title="Attach an application (#)" className={TOOL}>
+                      <Hash className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                    <button type="button" onClick={() => setShowTips((v) => !v)} aria-expanded={showTips} aria-controls="team-tips" aria-label="Tips" title="Tips" className={`${TOOL} ${showTips ? 'bg-slate-800 text-slate-100' : ''}`}>
+                      <HelpCircle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                    {willTell.length > 0 && (
+                      <p className="ml-1 min-w-0 truncate text-xs text-slate-500" aria-live="polite">
+                        <Bell className="inline w-3.5 h-3.5 mr-1 -mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+                        Will tell <span className="text-slate-300">{willTell.join(', ')}</span>
+                      </p>
+                    )}
+                    <Button type="submit" size="sm" icon={Send} isLoading={busy} disabled={!text.trim() || !data} className="ml-auto flex-shrink-0" aria-label="Send message">
+                      <span className="hidden sm:inline">Send</span>
+                    </Button>
+                  </div>
                 </div>
                 {noMatch && (
-                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-96 mb-1 rounded-xl border border-slate-700 bg-slate-900 shadow-card z-20 px-3 py-3 text-sm text-slate-400" role="status">
+                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-96 mb-1 rounded-lg border border-slate-700 bg-slate-900 shadow-raised z-20 px-3 py-3 text-sm text-slate-400" role="status">
                     {appQuery
                       ? (apps.length === 0 ? 'No applications are in your queue to attach.' : 'No application matches. Try part of the student\u2019s name or the number.')
                       : 'Nobody on the team matches that name.'}
                   </div>
                 )}
                 {open && (
-                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-96 mb-1 rounded-xl border border-slate-700 bg-slate-900 shadow-card overflow-hidden z-20">
+                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-96 mb-1 rounded-lg border border-slate-700 bg-slate-900 shadow-raised overflow-hidden z-20">
                   <p className="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-3 text-xs text-slate-400">
-                    <span className="font-medium text-slate-200">{appQuery ? 'Attach an application' : 'Mention a colleague'}</span>
-                    <span className="hidden sm:inline">↑ ↓ to choose, Enter to add</span>
+                    <span className="font-medium text-slate-300">{appQuery ? 'Attach an application' : 'Mention a colleague'}</span>
+                    <span className="hidden sm:inline text-slate-500">↑ ↓ to choose, Enter to add</span>
                   </p>
                   <ul id="team-people" role="listbox" aria-label={appQuery ? 'Applications' : 'People to mention'} className="border-t border-slate-800">
                     {options.map((o, i) => (
@@ -756,13 +771,13 @@ export function TeamChatPage() {
                         role="option"
                         aria-selected={i === picked}
                         onMouseDown={(e) => { e.preventDefault(); choose(o); }}
-                        className={`px-3 min-h-11 flex items-center justify-between gap-3 text-sm cursor-pointer ${i === picked ? 'bg-brand-950 text-white' : 'text-slate-200 hover:bg-slate-800'}`}
+                        className={`px-3 min-h-10 flex items-center justify-between gap-3 text-sm cursor-pointer ${i === picked ? 'bg-slate-800 text-white' : 'text-slate-200 hover:bg-slate-800'}`}
                       >
                         <span className="min-w-0 truncate">
                           {o.label}
-                          {o.sub && <span className="ml-2 font-mono text-xs text-slate-400">{o.sub}</span>}
+                          {o.sub && <span className="ml-2 font-mono text-xs text-slate-500">{o.sub}</span>}
                         </span>
-                        <span className="text-xs text-slate-400 flex-shrink-0">{o.hint}</span>
+                        <span className="text-xs text-slate-500 flex-shrink-0">{o.hint}</span>
                       </li>
                     ))}
                   </ul>
@@ -770,40 +785,16 @@ export function TeamChatPage() {
                 )}
               </div>
 
-              {/* The commands, so nobody has to remember them; tips open the full list */}
-              <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
-                <button
-                  type="button"
-                  onClick={() => addSymbol('@')}
-                  className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                >
-                  <AtSign className="w-4 h-4" aria-hidden="true" />Mention
-                </button>
-                <button
-                  type="button"
-                  onClick={() => addSymbol('#')}
-                  className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                >
-                  <Hash className="w-4 h-4" aria-hidden="true" />Attach application
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowTips((v) => !v)}
-                  aria-expanded={showTips}
-                  aria-controls="team-tips"
-                  className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                >
-                  <HelpCircle className="w-4 h-4" aria-hidden="true" />Tips
-                </button>
-                {willTell.length > 0 && (
-                  <p className="ml-auto inline-flex items-center gap-1.5 text-xs text-slate-400" aria-live="polite">
-                    <Bell className="w-3.5 h-3.5" aria-hidden="true" />
-                    Will tell <span className="text-slate-200">{willTell.join(', ')}</span>
-                  </p>
-                )}
-              </div>
+              {/* What must never be typed here: a quiet line, read out with the box */}
+              <p id="team-hint" className="flex items-center gap-1.5 text-xs text-slate-500">
+                <ShieldAlert className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span>
+                  Never type a family’s income or private details here.
+                  {text.length >= MAX - 200 && <span className="ml-1 tabular-nums text-slate-400">{text.length} / {MAX}</span>}
+                </span>
+              </p>
               {showTips && (
-                <div id="team-tips" className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+                <div id="team-tips" className="rounded-lg border border-slate-800 bg-slate-800/30 p-4">
                   <ChatTips touch={typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches} />
                 </div>
               )}
@@ -811,14 +802,14 @@ export function TeamChatPage() {
             </form>
           </section>
 
-          <aside className="hidden lg:flex flex-col w-72 flex-shrink-0 border-l border-slate-800 bg-slate-950/30" aria-label="The team">
-            <h3 className="px-5 min-h-[4.25rem] flex items-center border-b border-slate-800 text-base font-semibold text-white">
-              People <span className="ml-1.5 text-sm font-normal text-slate-400">({team.length})</span>
-            </h3>
-            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+          <aside className="hidden lg:flex flex-col w-64 flex-shrink-0 border-l border-slate-800" aria-label="The team">
+            <h2 className="px-4 min-h-14 flex items-center gap-2 border-b border-slate-800 text-sm font-semibold text-white">
+              People <span className="text-xs font-normal text-slate-500 tabular-nums">{team.length}</span>
+            </h2>
+            <div className="flex-1 min-h-0 overflow-y-auto px-2 py-4">
               <TeamList team={team} meId={meId} onMention={mention} />
             </div>
-            <p className="px-5 py-3 border-t border-slate-800 text-xs text-slate-400">Choose a name to mention them. Reply to a message from beside it. Messages cannot be edited or deleted.</p>
+            <p className="px-4 py-3 border-t border-slate-800 text-xs leading-5 text-slate-500">Choose a name to mention them. Messages cannot be edited or deleted.</p>
           </aside>
         </div>
       </div>

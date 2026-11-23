@@ -22,21 +22,21 @@ export function AccountMenu({ user, onAccount, newReply = false, settingsOpen = 
       aria-current={settingsOpen ? 'page' : undefined}
       aria-label={`Settings, ${user?.Name || 'Member'}${newReply ? ', the office has replied about your data' : ''}`}
       title="Settings"
-      className={`inline-flex items-center gap-2 h-10 pl-1 pr-1 md:pr-3 rounded-full transition-colors duration-150 cursor-pointer
-        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-accent-300
-        ${settingsOpen ? 'bg-on-brand/15' : 'hover:bg-on-brand/10'}`}
+      className={`inline-flex items-center gap-2 h-10 pl-1 pr-1 md:pr-3 rounded-lg transition-colors duration-150 cursor-pointer
+        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
+        ${settingsOpen ? 'bg-slate-800' : 'hover:bg-slate-800'}`}
     >
       <span className="relative w-8 h-8 flex-shrink-0" aria-hidden="true">
         {user?.Avatar ? (
           <img src={user.Avatar} alt="" width={32} height={32} loading="lazy" className="w-8 h-8 rounded-full object-cover" />
         ) : (
-          <span className="w-8 h-8 rounded-full bg-on-brand/15 flex items-center justify-center text-sm font-semibold text-on-brand">
+          <span className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-sm font-medium text-slate-200">
             {firstName.charAt(0).toUpperCase()}
           </span>
         )}
-        {newReply && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-ink-accent-400 ring-2 ring-ink-700 dark:ring-ink-900" />}
+        {newReply && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent-500 ring-2 ring-slate-900" />}
       </span>
-      <span className="hidden md:inline text-sm font-medium text-on-brand max-w-[8rem] truncate" aria-hidden="true">{firstName}</span>
+      <span className="hidden md:inline text-sm font-medium text-slate-200 max-w-32 truncate" aria-hidden="true">{firstName}</span>
     </a>
   );
 }

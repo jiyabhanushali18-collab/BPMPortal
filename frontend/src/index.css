@@ -5,10 +5,18 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    DESIGN TOKENS — THE SINGLE SOURCE OF TRUTH
    ───────────────────────────────────────────────────────────────────────────
-   Theme: "Peacock & Saffron" — drawn from the Mandal's logo.
-     Cool grey page with a faint teal undertone, white cards, a deep peacock-
-     teal frame (navbar, login band) and teal actions. Saffron is the accent:
-     the SETU wordmark and card hairlines. Status colors only where meaningful.
+   Identity: "The Mandal's office" — steady, plain-spoken, careful.
+     Neutral stone surfaces (white cards on an off-white page), hairline
+     borders and almost no shadow. Colour only means something:
+       • Mandal teal (brand)  — the main action, links, the selected thing,
+                                and finished stages on the stage track
+       • Saffron (accent)     — the SETU wordmark and "needs you" markers only
+       • Status               — success / warning / danger / info, always with
+                                an icon and a word, never colour alone
+     The top bar and the sign-in page sit on the same neutral surfaces.
+
+   Type: Noto Sans for everything (it has a matching Gujarati face), weights
+   400 / 500 / 600. IBM Plex Mono only for application IDs and stage dates.
 
    To retheme: edit ONLY this file — the hue ramps in :root and the two
    NEUTRAL blocks. Components, Tailwind classes, shadows, the browser
@@ -21,21 +29,30 @@
      • Light mode mirrors it automatically (light tint backgrounds, dark text).
        The mirror lives in tailwind.config.js → themeMirror plugin.
      • Neutrals are hand-tuned per mode (see the two NEUTRAL blocks).
-     • The active mode is <html data-theme="light|dark">, set by ThemeToggle.
+     • The active mode is <html data-theme="light|dark">, set by useTheme.
 
-   Class → family:
-     brand-*        buttons, links, active states, focus rings
-     accent-*       saffron hairlines and small highlights
-     success-*      approved / verified / online
-     warning-*      pending / needs attention / offline
-     danger-*       errors, destructive actions, rejected
-     info-*         informational notices
-     royal-*        admin role
-     slate-*        surfaces, borders, text
+   Class → role (neutrals, in both modes):
+     slate-950      page background
+     slate-900      card / top bar surface
+     slate-800      hairline border, raised surface (inputs, active row, hover)
+     slate-700      strong border (inputs, dividers that must show)
+     slate-500      muted text: meta, captions, placeholders, icons
+     slate-400      secondary text
+     slate-300      body text
+     slate-100      primary text
      white          headings (near-black in light mode)
-     on-brand       text on a solid teal / danger fill (always white)
-     ink-*          teal ramp, does NOT flip — navbar and login band
-     ink-accent-*   saffron ramp, does NOT flip — accent sitting on teal
+
+   Class → family (hues):
+     brand-*        teal: main action, links, selection, focus rings
+     accent-*       saffron: wordmark and "needs you" markers only
+     success-*      approved / verified / paid
+     warning-*      sent back / needs attention
+     danger-*       errors, destructive actions, not approved
+     info-*         in progress, information
+     royal-*        administrator role tag
+     on-brand       text on a solid teal or danger fill (always white)
+     ink-*          teal ramp that does NOT flip (rare: solid teal blocks)
+     ink-accent-*   saffron ramp that does NOT flip
 
    Format: R, G, B  (comma-separated, no hash) — required for opacity modifiers.
    Never use raw Tailwind colors (blue-500, emerald-400 …) — they don't exist.
@@ -73,8 +90,8 @@
   /* ── BROWSER CHROME — mobile address bar & installed-app splash ──────
      Not used by components; vite.config.js reads these at build time and
      writes them into index.html and manifest.json.                        */
-  --chrome-light:  var(--ink-700);
-  --chrome-dark:   var(--ink-900);
+  --chrome-light:  255, 255, 255;              /* the top bar, light mode */
+  --chrome-dark:   26, 26, 25;                 /* the top bar, dark mode  */
   --chrome-splash: var(--color-slate-950);   /* resolved in light mode */
 
   /* ── ACCENT · Saffron — hairlines, highlights  ──────────────────── */
@@ -159,45 +176,46 @@
   --color-on-brand: 255, 255, 255;
 }
 
-/* ── NEUTRAL · DARK MODE (cool graphite) ─────────────────────────────────── */
+/* ── NEUTRAL · DARK MODE (stone graphite) ───────────────────────────────── */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-slate-50: 249, 250, 251;   /* #f9fafb */
-  --color-slate-100: 240, 241, 243;  /* #f0f1f3 ← primary text */
-  --color-slate-200: 228, 231, 236;  /* #e4e7ec */
-  --color-slate-300: 206, 207, 210;  /* #cecfd2 ← body text */
-  --color-slate-400: 152, 162, 179;  /* #98a2b3 ← secondary text */
-  --color-slate-500: 122, 130, 149;  /* #7a8295 ← muted / placeholder */
-  --color-slate-600:   71,  84, 103;  /* #475467 */
-  --color-slate-700:    47,  63,  66;  /* #2f3f42 ← strong border */
-  --color-slate-800:    35,  48,  51;  /* #233033 ← border, secondary button */
-  --color-slate-900:    20,  28,  30;  /* #141c1e ← card surface */
-  --color-slate-950:    11,  18,  19;  /* #0b1213 ← page background */
-  --color-white:     255, 255, 255;   /* #ffffff ← headings */
+  --color-slate-50:  250, 250, 249;  /* #fafaf9 */
+  --color-slate-100: 237, 237, 236;  /* #ededec ← primary text */
+  --color-slate-200: 222, 221, 219;  /* #dedddb */
+  --color-slate-300: 201, 199, 195;  /* #c9c7c3 ← body text */
+  --color-slate-400: 168, 162, 158;  /* #a8a29e ← secondary text */
+  --color-slate-500: 138, 133, 128;  /* #8a8580 ← muted, placeholder, icons */
+  --color-slate-600:  92,  88,  83;  /* #5c5853 */
+  --color-slate-700:  58,  56,  54;  /* #3a3836 ← strong border */
+  --color-slate-800:  41,  40,  39;  /* #292827 ← hairline, raised surface */
+  --color-slate-900:  26,  26,  25;  /* #1a1a19 ← card, top bar */
+  --color-slate-950:  18,  18,  17;  /* #121211 ← page background */
+  --color-white:     245, 245, 244;  /* #f5f5f4 ← headings */
 
-  --shadow-card:   0 1px 2px rgba(0, 0, 0, 0.30);
-  --shadow-raised: 0 12px 28px -12px rgba(0, 0, 0, 0.55);
+  /* Depth in dark mode comes from surface steps and hairlines, not shadows */
+  --shadow-card:   none;
+  --shadow-raised: 0 8px 24px rgba(0, 0, 0, 0.40);
 }
 
-/* ── NEUTRAL · LIGHT MODE (cool grey & white)──────────────────────────────────── */
+/* ── NEUTRAL · LIGHT MODE (stone & white) ────────────────────────────────── */
 [data-theme="light"] {
   color-scheme: light;
-  --color-slate-50:   12,  17,  29;   /* #0c111d */
-  --color-slate-100:   16,  24,  40;  /* #101828 ← primary text */
-  --color-slate-200:   29,  41,  57;  /* #1d2939 */
-  --color-slate-300:   52,  64,  84;  /* #344054 ← body text */
-  --color-slate-400:   71,  84, 103;  /* #475467 ← secondary text */
-  --color-slate-500: 102, 112, 133;  /* #667085 ← muted / placeholder */
-  --color-slate-600: 152, 162, 179;  /* #98a2b3 */
-  --color-slate-700: 205, 214, 214;  /* #cdd6d6 ← strong border */
-  --color-slate-800: 226, 232, 232;  /* #e2e8e8 ← border, secondary button */
-  --color-slate-900: 255, 255, 255;  /* #ffffff ← card surface */
-  --color-slate-950: 243, 246, 246;  /* #f3f6f6 ← page background */
-  --color-white:       16,  24,  40;   /* #101828 ← headings */
+  --color-slate-50:   12,  12,  11;  /* #0c0c0b */
+  --color-slate-100:  28,  27,  26;  /* #1c1b1a ← primary text */
+  --color-slate-200:  41,  37,  36;  /* #292524 */
+  --color-slate-300:  63,  59,  55;  /* #3f3b37 ← body text */
+  --color-slate-400:  87,  83,  78;  /* #57534e ← secondary text */
+  --color-slate-500: 112, 106, 101;  /* #706a65 ← muted, placeholder, icons (4.9:1 on the page) */
+  --color-slate-600: 168, 162, 158;  /* #a8a29e */
+  --color-slate-700: 214, 211, 209;  /* #d6d3d1 ← strong border */
+  --color-slate-800: 231, 229, 227;  /* #e7e5e3 ← hairline, raised surface */
+  --color-slate-900: 255, 255, 255;  /* #ffffff ← card, top bar */
+  --color-slate-950: 250, 250, 249;  /* #fafaf9 ← page background */
+  --color-white:      28,  27,  26;  /* #1c1b1a ← headings */
 
-  --shadow-card:   0 1px 2px rgba(16, 24, 40, 0.05);
-  --shadow-raised: 0 10px 24px -10px rgba(16, 24, 40, 0.12);
+  --shadow-card:   0 1px 2px rgba(28, 27, 26, 0.04);
+  --shadow-raised: 0 8px 24px rgba(28, 27, 26, 0.08);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -208,11 +226,11 @@
   body {
     @apply font-sans text-slate-100 min-h-screen antialiased;
     background-color: rgb(var(--color-slate-950));
-    transition: background-color 150ms ease, color 150ms ease;
+    font-feature-settings: "kern";
   }
 
   ::selection {
-    background-color: rgba(var(--color-brand-500), 0.30);
+    background-color: rgba(var(--color-brand-500), 0.22);
   }
 
   ::-webkit-scrollbar        { width: 8px; height: 8px; }
@@ -245,12 +263,11 @@
 
   .surface-card-hover,
   .glass-card {
-    transition: border-color 150ms ease, box-shadow 150ms ease;
+    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .surface-card-hover:hover,
   .glass-card:hover {
     border-color: rgb(var(--color-slate-700));
-    box-shadow: var(--shadow-raised);
   }
 
 }
