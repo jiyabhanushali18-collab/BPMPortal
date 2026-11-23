@@ -1205,10 +1205,23 @@ test('only an Administrator can see people, give roles or change settings', asyn
     assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(user), body: { approvalThreshold: 1 } })).status, 403);
   }
   assert.equal((await call('GET', '/api/admin/members')).status, 401);
+  // Like the database: staff are the four staff roles, families everyone else
+  const STAFF = ['Verifier', 'Committee', 'Trustee', 'Admin'];
+  const kindRows = (q) => MEMBERS.filter((m) => (q.Role?.$in ? STAFF.includes(m.Role) : q.Role?.$nin ? !STAFF.includes(m.Role) : true));
+  mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => kindRows(q) }) }));
+  mock.method(Member, 'countDocuments', async (q) => kindRows(q).length);
   const list = await call('GET', '/api/admin/members', { headers: asUser(6) });
   assert.equal(list.status, 200);
   assert.equal(list.json.members.length, MEMBERS.length);
   assert.equal(list.json.members[0].save, undefined);
+  const staffCount = MEMBERS.filter((m) => STAFF.includes(m.Role)).length;
+  assert.deepEqual(list.json.counts, { staff: staffCount, family: MEMBERS.length - staffCount });
+  // Only staff, or only families
+  const staff = (await call('GET', '/api/admin/members?kind=staff', { headers: asUser(6) })).json;
+  assert.ok(staff.members.length > 0 && staff.members.every((m) => STAFF.includes(m.Role)));
+  assert.equal(staff.matching, staffCount);
+  const families = (await call('GET', '/api/admin/members?kind=family', { headers: asUser(6) })).json;
+  assert.ok(families.members.every((m) => !STAFF.includes(m.Role)));
 });
 
 test('an Administrator gives a role, it is recorded, and nobody changes their own', async () => {

@@ -23,99 +23,231 @@ const fieldCls =
   'h-11 px-3 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100' +
   ' placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:border-brand-500';
 
-function RoleRow({ person, isYou, onChanged }) {
+const ROLE_TAG = { Admin: 'admin', Verifier: 'info', Committee: 'brand', Trustee: 'success' };
+const isStaffRoleName = (r) => ['Verifier', 'Committee', 'Trustee', 'Admin'].includes(r);
+
+// One part of the person panel: a title, a line about it, and its control
+function Part({ title, about, children }) {
+  return (
+    <section className="py-4 first:pt-0 last:pb-0">
+      <h4 className="text-sm font-medium text-white">{title}</h4>
+      {about && <p className="mt-0.5 text-sm text-slate-400">{about}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
+
+function PersonDetail({ person, isYou, onChanged, onBack }) {
   const [role, setRole] = useState(person.Role);
   const [designation, setDesignation] = useState(person.Designation || '');
-  const [busy, setBusy] = useState(false);
-  const [designationBusy, setDesignationBusy] = useState(false);
-  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [busy, setBusy] = useState(null); // 'role' | 'title' | 'signout'
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [error, setError] = useState(null);
-  const changed = role !== person.Role;
-  const designationChanged = designation.trim() !== (person.Designation || '');
+  const staff = isStaffRoleName(person.Role);
 
-  const saveTitle = async () => {
-    setDesignationBusy(true);
+  useEffect(() => { setRole(person.Role); setDesignation(person.Designation || ''); setConfirmSignOut(false); setError(null); }, [person.MemberID, person.Role, person.Designation]);
+
+  const run = async (what, action) => {
+    setBusy(what);
     setError(null);
-    try {
-      const res = await saveDesignation(person.MemberID, designation);
-      onChanged(res.member, `${res.member.Name}’s designation was saved.`);
-    } catch (err) {
-      setError(err.message || 'We could not save this.');
-    } finally {
-      setDesignationBusy(false);
-    }
+    try { await action(); } catch (err) { setError(err.message || 'We could not save this.'); } finally { setBusy(null); }
   };
+  const saveRole = () => run('role', async () => {
+    const res = await changeRole(person.MemberID, role);
+    onChanged(res.member, `${res.member.Name} is now ${ROLE_LABELS[res.member.Role]}.`);
+  });
+  const saveTitle = () => run('title', async () => {
+    const res = await saveDesignation(person.MemberID, designation);
+    onChanged(res.member, `${res.member.Name}’s title was saved.`);
+  });
+  const signOut = () => run('signout', async () => {
+    const res = await signOutMember(person.MemberID);
+    setConfirmSignOut(false);
+    onChanged(person, res.message);
+  });
 
-  // Ends every sign-in of this person, for example after a lost phone (spec P17)
-  const signOut = async () => {
-    setSignOutBusy(true);
-    setError(null);
-    try {
-      const res = await signOutMember(person.MemberID);
-      onChanged(person, res.message);
-    } catch (err) {
-      setError(err.message || 'We could not do this.');
-    } finally {
-      setSignOutBusy(false);
-    }
-  };
+  return (
+    <article className="rounded-xl glass-panel" aria-labelledby="person-title">
+      <header className="px-5 py-4 border-b border-slate-800">
+        <button type="button" onClick={onBack} className="lg:hidden mb-2 -ml-1 inline-flex items-center gap-1 rounded text-sm text-slate-400 hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+          <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" /> Everyone
+        </button>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h3 id="person-title" className="text-base font-semibold text-white">
+            {person.Name}{isYou && <span className="ml-2 text-xs font-normal text-slate-500">You</span>}
+          </h3>
+          <Badge variant={ROLE_TAG[person.Role] || 'default'} size="sm">{ROLE_LABELS[person.Role] || 'Family member'}</Badge>
+        </div>
+        <dl className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <div className="flex gap-1.5 min-w-0"><dt className="text-slate-500">Email</dt><dd className="text-slate-200 truncate">{person.Email || 'None'}</dd></div>
+          <div className="flex gap-1.5"><dt className="text-slate-500">Family</dt><dd className="font-mono text-xs leading-5 text-slate-200">{person.FamilyID || '—'}</dd></div>
+        </dl>
+      </header>
 
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await changeRole(person.MemberID, role);
-      onChanged(res.member, `${res.member.Name} is now ${ROLE_LABELS[res.member.Role]}.`);
-    } catch (err) {
-      setError(err.message || 'We could not save this.');
-    } finally {
-      setBusy(false);
-    }
+      <div className="px-5 py-4 divide-y divide-slate-800">
+        <Part title="Role" about={isYou ? 'You cannot change your own role. Another Administrator can.' : 'Only staff roles can open the Review queue. Everyone starts as a family member.'}>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="person-role" className="sr-only">Role for {person.Name}</label>
+            <SelectBox
+              id="person-role"
+              value={role}
+              disabled={isYou}
+              onChange={(e) => setRole(e.target.value)}
+              className={`${fieldCls} !h-9 w-56 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
+            >
+              {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+            </SelectBox>
+            {role !== person.Role && (
+              <>
+                <Button size="sm" variant="primary" onClick={saveRole} isLoading={busy === 'role'}>Save role</Button>
+                <Button size="sm" variant="ghost" onClick={() => setRole(person.Role)} disabled={busy === 'role'}>Cancel</Button>
+              </>
+            )}
+          </div>
+          {role === 'Admin' && person.Role !== 'Admin' && (
+            <p className="mt-2 text-sm text-warning-300">An Administrator can give roles, change every setting and delete a family’s data.</p>
+          )}
+        </Part>
+
+        {staff && (
+          <Part title="Title shown to families" about="Families see this with the name, when they open who decided on their application.">
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="person-title-input" className="sr-only">Title shown to families</label>
+              <input
+                id="person-title-input"
+                type="text"
+                maxLength={100}
+                value={designation}
+                placeholder="For example: Vice President, Education Committee"
+                onChange={(e) => setDesignation(e.target.value)}
+                className={`${fieldCls} !h-9 flex-1 min-w-[14rem] max-w-md`}
+              />
+              {designation.trim() !== (person.Designation || '') && <Button size="sm" variant="secondary" onClick={saveTitle} isLoading={busy === 'title'}>Save title</Button>}
+            </div>
+          </Part>
+        )}
+
+        {!isYou && (
+          <Part title="Sign out on every device" about="For example after a lost phone. Their next visit asks them to sign in again.">
+            {!confirmSignOut ? (
+              <Button size="sm" variant="secondary" onClick={() => setConfirmSignOut(true)}>Sign out everywhere…</Button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-slate-300">Sign {person.Name} out on every device?</span>
+                <Button size="sm" variant="danger" onClick={signOut} isLoading={busy === 'signout'}>Yes, sign out</Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmSignOut(false)} disabled={busy === 'signout'}>Cancel</Button>
+              </div>
+            )}
+          </Part>
+        )}
+
+        {error && <p role="alert" className="pt-3 text-sm text-danger-400">{error}</p>}
+      </div>
+    </article>
+  );
+}
+
+const PEOPLE_TABS = [
+  { id: 'staff', label: 'Staff' },
+  { id: 'family', label: 'Families' },
+];
+
+function PeopleSection({ meId, onChanged }) {
+  const [kind, setKind] = useState('staff');
+  const [query, setQuery] = useState('');
+  const [data, setData] = useState(null); // { members, matching, counts }
+  const [error, setError] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [showDetail, setShowDetail] = useState(false);
+
+  useEffect(() => {
+    let ignore = false;
+    const timer = setTimeout(() => {
+      fetchPeople(query, kind)
+        .then((res) => { if (!ignore) { setData(res); setError(null); } })
+        .catch((err) => { if (!ignore) setError(err.message || 'We could not load the list.'); });
+    }, query ? 300 : 0);
+    return () => { ignore = true; clearTimeout(timer); };
+  }, [query, kind]);
+
+  const people = data?.members || [];
+  const selected = people.find((x) => x.MemberID === selectedId) || people[0] || null;
+  const changed = (updated, text) => {
+    // A role change can move someone between Staff and Families: keep them on screen until the next load
+    setData((prev) => ({ ...prev, members: prev.members.map((x) => (x.MemberID === updated.MemberID ? updated : x)) }));
+    onChanged(text);
   };
 
   return (
-    <li className="py-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-100 truncate">
-            {person.Name}{isYou && <span className="ml-2 text-xs font-normal text-slate-500">You</span>}
-          </p>
-          <p className="text-xs text-slate-500 truncate">{person.Email || 'No email'}</p>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" aria-label="People" className="inline-flex gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+          {PEOPLE_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={kind === t.id}
+              onClick={() => { setKind(t.id); setSelectedId(null); setShowDetail(false); }}
+              className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${kind === t.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}
+            >
+              {t.label} <span className="ml-0.5 tabular-nums text-slate-500">{data?.counts ? data.counts[t.id] : ''}</span>
+            </button>
+          ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`role-${person.MemberID}`} className="sr-only">Role for {person.Name}</label>
-          <SelectBox
-            id={`role-${person.MemberID}`}
-            value={role}
-            disabled={isYou}
-            onChange={(e) => setRole(e.target.value)}
-            className={`${fieldCls} !h-9 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
-          >
-            {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-          </SelectBox>
-          {changed && <Button size="sm" variant="primary" onClick={save} isLoading={busy}>Save</Button>}
-          {!isYou && <Button size="sm" variant="ghost" onClick={signOut} isLoading={signOutBusy} title="Ends every sign-in of this person, for example after a lost phone">Sign out everywhere</Button>}
+        <div className="w-full sm:w-72">
+          <label htmlFor="search" className="sr-only">Search by name or email</label>
+          <input id="search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or email" className={`${fieldCls} !h-9 w-full`} />
         </div>
       </div>
-      {person.Role !== 'Member' && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <label htmlFor={`designation-${person.MemberID}`} className="text-xs text-slate-500 whitespace-nowrap">Title shown to families</label>
-          <div className="flex-1 min-w-[12rem] max-w-md">
-            <input
-              id={`designation-${person.MemberID}`}
-              type="text"
-              maxLength={100}
-              value={designation}
-              placeholder="For example: Vice President, Education Committee"
-              onChange={(e) => setDesignation(e.target.value)}
-              className={`${fieldCls} !h-9 w-full`}
-            />
+
+      {error && <Alert type="error">{error}</Alert>}
+      {!data && !error && <div className="py-10 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+      {data && people.length === 0 && (
+        <p className="rounded-xl glass-panel px-5 py-10 text-center text-sm text-slate-400">
+          {query ? 'Nobody matches that search.' : kind === 'staff' ? 'Nobody has a staff role yet.' : 'No family has signed in yet.'}
+        </p>
+      )}
+
+      {people.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-[19rem_minmax(0,1fr)] gap-4 items-start">
+          <div className={`rounded-xl glass-panel p-1.5 lg:sticky lg:top-4 ${showDetail ? 'hidden lg:block' : ''}`}>
+            <ul className="flex flex-col gap-0.5" aria-label={kind === 'staff' ? 'Staff' : 'Families'}>
+              {people.map((x) => {
+                const isOpen = selected?.MemberID === x.MemberID;
+                return (
+                  <li key={x.MemberID}>
+                    <button
+                      type="button"
+                      onClick={() => { setSelectedId(x.MemberID); setShowDetail(true); }}
+                      aria-current={isOpen ? 'true' : undefined}
+                      className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'bg-slate-800' : 'hover:bg-slate-800/50'}`}
+                    >
+                      <span className="flex items-center justify-between gap-3">
+                        <span className={`truncate text-sm ${isOpen ? 'font-medium text-white' : 'text-slate-200'}`}>
+                          {x.Name}{x.MemberID === meId && <span className="ml-1.5 text-xs font-normal text-slate-500">You</span>}
+                        </span>
+                        {isStaffRoleName(x.Role) && <Badge variant={ROLE_TAG[x.Role] || 'default'} size="sm">{ROLE_LABELS[x.Role]}</Badge>}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-slate-500">{x.Email || 'No email'}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {data.matching > people.length && (
+              <p className="px-3 pt-2 pb-1 text-xs text-slate-500">Showing {people.length} of {data.matching}. Search to find someone.</p>
+            )}
           </div>
-          {designationChanged && <Button size="sm" variant="secondary" onClick={saveTitle} isLoading={designationBusy}>Save</Button>}
+
+          {selected && (
+            <div className={showDetail ? '' : 'hidden lg:block'}>
+              <PersonDetail key={selected.MemberID} person={selected} isYou={selected.MemberID === meId} onChanged={changed} onBack={() => setShowDetail(false)} />
+            </div>
+          )}
         </div>
       )}
-      {error && <p role="alert" className="mt-1.5 text-sm text-danger-400">{error}</p>}
-    </li>
+    </div>
   );
 }
 
@@ -715,24 +847,11 @@ const SECTIONS = [
 export function AdminPage() {
   const { user } = useAuth();
   const { section } = useParams();
-  const [query, setQuery] = useState('');
-  const [people, setPeople] = useState(null);
-  const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
   const [limit, setLimit] = useState('');
   const [savedLimit, setSavedLimit] = useState(null);
   const [limitBusy, setLimitBusy] = useState(false);
   const [limitError, setLimitError] = useState(null);
-
-  useEffect(() => {
-    let ignore = false;
-    const timer = setTimeout(() => {
-      fetchPeople(query)
-        .then((list) => { if (!ignore) { setPeople(list); setError(null); } })
-        .catch((err) => { if (!ignore) setError(err.message || 'We could not load the list.'); });
-    }, query ? 300 : 0);
-    return () => { ignore = true; clearTimeout(timer); };
-  }, [query]);
 
   useEffect(() => {
     fetchSettings()
@@ -766,45 +885,7 @@ export function AdminPage() {
   if (!current) return <Navigate to="/admin/people" replace />;
 
   const body = {
-    people: (
-      <section className="rounded-xl glass-panel p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-slate-500 max-w-md">Everyone starts as a family member. A person appears here once they have signed in.</p>
-          <div className="w-full sm:w-72">
-            <label htmlFor="search" className="sr-only">Search by name or email</label>
-            <input
-              id="search"
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name or email"
-              className={`${fieldCls} !h-9 w-full`}
-            />
-          </div>
-        </div>
-
-        {error && <div className="mt-4"><Alert type="error">{error}</Alert></div>}
-        {!people && !error && (
-          <div className="py-10 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>
-        )}
-        {people?.length === 0 && <p className="mt-4 text-sm text-slate-400">Nobody matches that search.</p>}
-        {people?.length > 0 && (
-          <ul className="mt-4 divide-y divide-slate-800 border-t border-slate-800">
-            {people.map((p) => (
-              <RoleRow
-                key={`${p.MemberID}-${p.Role}-${p.Designation}`}
-                person={p}
-                isYou={p.MemberID === user?.MemberID}
-                onChanged={(updated, text) => {
-                  setPeople((prev) => prev.map((x) => (x.MemberID === updated.MemberID ? updated : x)));
-                  setMessage(text);
-                }}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-    ),
+    people: <PeopleSection meId={user?.MemberID} onChanged={setMessage} />,
     requests: <PrivacyRequests onDecided={setMessage} />,
     money: (
       <>
@@ -881,7 +962,7 @@ export function AdminPage() {
           </ul>
         </nav>
 
-        <div className={`flex-1 min-w-0 flex flex-col gap-6 ${current.id === 'requests' ? '' : 'max-w-3xl'}`}>
+        <div className={`flex-1 min-w-0 flex flex-col gap-6 ${['requests', 'people'].includes(current.id) ? '' : 'max-w-3xl'}`}>
           <div>
             <h2 className="text-lg font-semibold text-white">{current.label}</h2>
             <p className="mt-0.5 text-sm text-slate-400">{current.about}</p>

@@ -14,12 +14,23 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const describe = (m) => ({ MemberID: m.MemberID, Name: m.Name, Email: m.Email, Role: m.Role, Designation: m.Designation || '', FamilyID: m.FamilyID });
 
+// Everyone who has signed in, 50 at a time. kind: 'staff' (any staff role) or 'family' (family members); q searches
+// names and emails as plain text. The counts say how many there are of each, so the list can say what it leaves out.
+const STAFF_ONLY = { Role: { $in: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
+const FAMILY_ONLY = { Role: { $nin: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
 router.get('/members', async (req, res) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
-    const filter = q ? { $or: [{ Name: { $regex: escapeRegex(q), $options: 'i' } }, { Email: { $regex: escapeRegex(q), $options: 'i' } }] } : {};
-    const members = await Member.find(filter).sort({ MemberID: 1 }).limit(50);
-    res.json({ success: true, members: members.map(describe) });
+    const search = q ? { $or: [{ Name: { $regex: escapeRegex(q), $options: 'i' } }, { Email: { $regex: escapeRegex(q), $options: 'i' } }] } : {};
+    const kind = req.query.kind === 'staff' ? STAFF_ONLY : req.query.kind === 'family' ? FAMILY_ONLY : {};
+    const filter = { ...search, ...kind };
+    const [members, matching, staff, family] = await Promise.all([
+      Member.find(filter).sort({ Role: 1, Name: 1 }).limit(50),
+      Member.countDocuments(filter),
+      Member.countDocuments({ ...search, ...STAFF_ONLY }),
+      Member.countDocuments({ ...search, ...FAMILY_ONLY }),
+    ]);
+    res.json({ success: true, members: members.map(describe), matching, counts: { staff, family } });
   } catch(e) { serverError(res, e); }
 });
 

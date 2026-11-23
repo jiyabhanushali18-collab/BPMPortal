@@ -112,9 +112,10 @@ export async function checkDocument(appId, docId, body) {
   return apiRequest(`/api/applications/${appId}/documents/${docId}`, { method: 'PATCH', body: JSON.stringify(body) });
 }
 
-export async function fetchPeople(query = '') {
-  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}`);
-  return data.members || [];
+// kind: 'staff' or 'family' (or empty for everyone). Gives { members (up to 50), matching, counts: { staff, family } }.
+export async function fetchPeople(query = '', kind = '') {
+  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}${kind ? `&kind=${kind}` : ''}`);
+  return { members: data.members || [], matching: data.matching ?? (data.members || []).length, counts: data.counts || null };
 }
 
 export async function changeRole(memberId, role) {
