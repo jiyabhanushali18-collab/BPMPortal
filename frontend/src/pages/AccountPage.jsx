@@ -15,6 +15,7 @@ import { ROLE_LABELS, isStaffRole } from '../utils/roles';
 import { TAB_PATHS } from '../utils/routes';
 import { NOTICE_PATH } from './PrivacyNoticePage';
 import { PrivacyPanel } from './FamilyHubPage';
+import { PageHeader } from '../components/layout/PageHeader';
 
 const SECTIONS = [
   { id: 'profile', label: 'Profile' },
@@ -55,7 +56,7 @@ function Profile({ user }) {
       <Row label="Photo" hint="From your Google account">
         {user?.Avatar
           ? <img src={user.Avatar} alt="" width={40} height={40} className="w-10 h-10 rounded-full object-cover" />
-          : <span className="w-10 h-10 rounded-full bg-brand-900 flex items-center justify-center text-base font-semibold text-brand-200" aria-hidden="true">{initial}</span>}
+          : <span className="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center text-sm font-medium text-slate-300" aria-hidden="true">{initial}</span>}
       </Row>
       <Row label="Full name" hint="To change it, change it in your Google account">{user?.Name}</Row>
       <Row label="Email" hint="You sign in with this Google account">{user?.Email}</Row>
@@ -190,10 +191,9 @@ export function AccountPage() {
   }[current.id];
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 animate-fade-in">
-      <h2 className="text-2xl sm:text-3xl font-bold font-display tracking-tight text-white">Settings</h2>
-
-      <div className="mt-6 sm:mt-8 flex flex-col md:flex-row gap-6 md:gap-10">
+    <div className="w-full animate-fade-in">
+      <PageHeader title="Settings" />
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col md:flex-row gap-6 md:gap-10">
         {/* The sections: a list on the left from md up, a row to swipe on a phone */}
         <nav aria-label="Settings" className="md:w-48 flex-shrink-0">
           <ul ref={navRef} className="flex md:flex-col gap-1 overflow-x-auto scrollbar-none -mx-1 px-1 pr-8 md:pr-1 fade-right md:[mask-image:none] md:[-webkit-mask-image:none]">

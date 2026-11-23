@@ -24,6 +24,7 @@ import { FileText, Plus, Clock, CheckCircle2, AlertTriangle, XCircle, MinusCircl
 import { getInitials } from '../utils/family';
 import { timeAgo } from '../utils/queue';
 import { SelectBox } from '../components/common/FormControls';
+import { PageHeader } from '../components/layout/PageHeader';
 
 // The icon beside each status. Colour belongs to the status badge, and to the one box that asks the family to act.
 const ICON = { submitted: Clock, review: Clock, returned: AlertTriangle, rejected: XCircle, approved: CheckCircle2, paid: CheckCircle2, withdrawn: MinusCircle };
@@ -41,9 +42,9 @@ function FinishedRow({ app, onOpen }) {
   const updated = app.UpdatedAt && new Date(app.UpdatedAt) > new Date(app.SubmittedDate) ? timeAgo(app.UpdatedAt) : null;
   const reason = status === 'rejected' ? (reasonOf(app) || progressMessage(app)) : '';
   return (
-    <article className="relative rounded-xl glass-panel px-4 sm:px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4 transition-colors hover:border-brand-700 focus-within:ring-2 focus-within:ring-brand-400">
+    <article className="relative rounded-xl glass-panel px-4 sm:px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4 transition-colors duration-150 hover:border-slate-700 focus-within:ring-2 focus-within:ring-brand-400">
       <div className="flex items-start gap-3 min-w-0 flex-1">
-        <span className="w-9 h-9 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-xs font-semibold" aria-hidden="true">
+        <span className="w-9 h-9 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0 text-xs font-medium" aria-hidden="true">
           {getInitials(app.ApplicantName)}
         </span>
         <div className="min-w-0">
@@ -139,28 +140,22 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
 
   return (
     <div className="w-full animate-fade-in">
-      {/* Header band */}
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
-          <div className="min-w-0">
-            {user?.FamilyID && <p className="text-sm font-medium text-brand-300">Family ID {user.FamilyID}</p>}
-            <h2 className="mt-1 text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">
-              Applications
-            </h2>
-            <p className="mt-2 text-sm text-slate-300 max-w-xl">Everyone in your family sees the same list.</p>
-            {!isLoading && counts.attention > 0 && (
-              <p className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-warning-300">
-                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-                {counts.attention === 1 ? '1 application needs your action' : `${counts.attention} applications need your action`}
-              </p>
-            )}
-          </div>
-
-          <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)} className="flex-shrink-0 self-start md:self-auto">
+      <PageHeader
+        context={user?.FamilyID && <>Family ID <span className="font-mono text-slate-400">{user.FamilyID}</span></>}
+        title="Applications"
+        description="Everyone in your family sees the same list."
+        meta={!isLoading && counts.attention > 0 && (
+          <span className="inline-flex items-center gap-1.5 font-medium text-warning-300">
+            <AlertTriangle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            {counts.attention === 1 ? '1 application needs your action' : `${counts.attention} applications need your action`}
+          </span>
+        )}
+        actions={
+          <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)}>
             New application
           </Button>
-        </div>
-      </section>
+        }
+      />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-4">
         {successMsg && <Alert type="success" onDismiss={() => setSuccessMsg(null)}>{successMsg}</Alert>}
@@ -174,20 +169,20 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
         {/* Filters, only when there is something to filter */}
         {!isLoading && applications.length > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Show applications">
+            <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1" role="group" aria-label="Show applications">
               {FILTERS.filter((f) => f.id === 'all' || counts[f.id] > 0).map((f) => (
                 <button
                   key={f.id}
                   type="button"
                   onClick={() => setFilter(f.id)}
                   aria-pressed={filter === f.id}
-                  className={`min-h-11 px-4 rounded-full text-sm border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
+                  className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
                     filter === f.id
-                      ? 'bg-brand-600 border-brand-600 text-on-brand font-medium'
-                      : 'border-slate-700 text-slate-300 hover:border-brand-500 hover:text-white'
+                      ? 'bg-slate-800 text-white font-medium'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
-                  {f.label} <span className="tabular-nums opacity-80">{counts[f.id]}</span>
+                  {f.label} <span className="ml-0.5 tabular-nums text-slate-500">{counts[f.id]}</span>
                 </button>
               ))}
             </div>
@@ -224,11 +219,11 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
         ) : applications.length === 0 ? (
           <Card glass className="rounded-xl py-14 px-6 text-center">
             <CardBody className="max-w-md mx-auto flex flex-col items-center gap-4">
-              <div className="w-14 h-14 rounded-full bg-brand-950 text-brand-300 flex items-center justify-center" aria-hidden="true">
-                <FileText className="w-7 h-7" aria-hidden="true" />
+              <div className="w-12 h-12 rounded-xl bg-slate-800 text-slate-400 flex items-center justify-center" aria-hidden="true">
+                <FileText className="w-6 h-6" strokeWidth={1.5} aria-hidden="true" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-white mb-1 text-balance">No applications yet</h3>
+                <h3 className="text-base font-semibold text-white mb-1 text-balance">No applications yet</h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
                   Apply for an education loan or a merit scholarship for any student in your family.
                 </p>
@@ -278,7 +273,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
                   <div className="flex flex-col-reverse items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
                     <div className="flex items-start gap-3 min-w-0">
                       <span
-                        className="w-11 h-11 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-sm font-semibold"
+                        className="w-11 h-11 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0 text-sm font-medium"
                         aria-hidden="true"
                       >
                         {getInitials(app.ApplicantName)}

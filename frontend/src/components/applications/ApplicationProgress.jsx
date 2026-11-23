@@ -55,19 +55,21 @@ export function ApplicationProgress({ app }) {
         return (
           <li key={label} className="min-w-0 flex flex-col gap-2">
             <span className={`h-1 rounded-full ${bar}`} aria-hidden="true" />
-            <span className={`flex items-start gap-1 text-xs leading-4 ${active ? 'font-medium text-white' : done ? 'text-slate-300' : 'text-slate-500'}`}>
-              {done && <Check className="w-3 h-3 mt-0.5 flex-shrink-0 text-brand-500" strokeWidth={2.5} aria-hidden="true" />}
-              {stopped && <X className="w-3 h-3 mt-0.5 flex-shrink-0 text-danger-500" strokeWidth={2.5} aria-hidden="true" />}
-              <span className="min-w-0 break-words">{fitted(label)}</span>
+            <span className={`text-xs leading-4 hyphens-auto ${active ? 'font-medium text-white' : done ? 'text-slate-300' : 'text-slate-500'}`}>
+              {fitted(label)}
               <span className="sr-only">
                 {done ? ' (finished)' : stopped ? ' (stopped here)' : waitingOnYou ? ' (sent back to you)' : active ? ' (current stage)' : ' (still to come)'}
               </span>
             </span>
+            {/* The mark sits with the date, so the stage name keeps the whole width on a phone */}
             {note && (
-              <span className={`-mt-1 font-mono text-[11px] leading-4 tabular-nums ${stopped ? 'text-danger-400' : waitingOnYou ? 'text-warning-400' : 'text-slate-500'}`}>
-                {note}
+              <span className={`-mt-1 flex items-start gap-1 font-mono text-[11px] leading-4 tabular-nums ${stopped ? 'text-danger-400' : waitingOnYou ? 'text-warning-400' : 'text-slate-500'}`}>
+                {done && <Check className="w-3 h-3 mt-0.5 flex-shrink-0 text-brand-500" strokeWidth={2.5} aria-hidden="true" />}
+                {stopped && <X className="w-3 h-3 mt-0.5 flex-shrink-0" strokeWidth={2.5} aria-hidden="true" />}
+                <span>{note}</span>
               </span>
             )}
+            {done && !note && <Check className="-mt-1 w-3 h-3 text-brand-500" strokeWidth={2.5} aria-hidden="true" />}
           </li>
         );
       })}

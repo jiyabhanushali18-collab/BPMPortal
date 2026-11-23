@@ -32,7 +32,7 @@ import {
 import { getInitials } from '../utils/family';
 import { LEVELS } from '../utils/apply';
 import { prepareFile } from '../utils/files';
-import { Trash2 } from 'lucide-react';
+import { Trash2, Lock } from 'lucide-react';
 
 // The documents of an application, kept on the server.
 // They can be changed only while the office has sent the application back (canChange).
@@ -313,8 +313,11 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
       )}
 
       {withOffice && (
-        <section className="rounded-xl border border-brand-900 bg-brand-950/40 p-5 sm:p-6">
-          <h3 className="text-base font-semibold text-white">Sent to the office</h3>
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="flex items-center gap-2 text-base font-semibold text-white">
+            <Lock className="w-4 h-4 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
+            Sent to the office
+          </h3>
           <p className="mt-1.5 text-sm text-slate-300">
             This application cannot be changed now. If the office needs something fixed, it will send the
             application back to you here.
@@ -367,7 +370,7 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
           <ul className="mt-4 divide-y divide-slate-800">
             {deciders.map((h) => (
               <li key={h.ByMemberID} className="py-3 first:pt-0 last:pb-0 flex items-center gap-3">
-                <span className="w-10 h-10 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center flex-shrink-0 text-sm font-semibold" aria-hidden="true">
+                <span className="w-10 h-10 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0 text-sm font-medium" aria-hidden="true">
                   {getInitials(h.By)}
                 </span>
                 <div className="min-w-0 flex-1">

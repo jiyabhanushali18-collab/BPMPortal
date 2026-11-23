@@ -1132,7 +1132,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                   </button>
                 </p>
               )}
-              <div className="sm:col-span-2 rounded-lg border border-brand-900 bg-brand-950/40 px-4 py-3 text-sm text-slate-200">
+              <div className="sm:col-span-2 rounded-lg border border-slate-800 bg-slate-800/40 px-4 py-3 text-sm text-slate-200">
                 <p className="font-medium text-white">{editing ? 'Please check your changes.' : 'Please check everything before you submit.'}</p>
                 <p className="mt-1 text-slate-300">
                   {editing

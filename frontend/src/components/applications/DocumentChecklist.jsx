@@ -49,7 +49,7 @@ export function DocumentChecklist({
 
       {required.length > 0 && (
         <div className="mt-3 h-1.5 rounded-full bg-slate-800 overflow-hidden" role="presentation">
-          <div className="h-full bg-brand-500 transition-all" style={{ width: `${(added / required.length) * 100}%` }} />
+          <div className="h-full bg-brand-600" style={{ width: `${(added / required.length) * 100}%` }} />
         </div>
       )}
 

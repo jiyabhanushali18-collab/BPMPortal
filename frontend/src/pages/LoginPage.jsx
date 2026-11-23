@@ -13,15 +13,11 @@ export function LoginPage({ onLoginSuccess }) {
 
   return (
     <div className="w-full">
-      <Card glass className="rounded-xl border-t-2 border-t-accent-400 shadow-raised">
+      <Card className="rounded-xl">
         <CardBody className="p-6 sm:p-8 flex flex-col gap-6">
-          <div className="text-center">
-            <h2 className="text-xl sm:text-2xl font-bold font-display tracking-tight text-white">
-              Sign in to KutumbSeva
-            </h2>
-            <p className="text-sm text-slate-400 mt-2 max-w-sm mx-auto leading-relaxed">
-              Manage your family registry and apply for education loans and scholarships.
-            </p>
+          <div>
+            <h2 className="text-lg font-semibold text-white">Sign in</h2>
+            <p className="text-sm text-slate-400 mt-1">Use your Google account to continue.</p>
           </div>
 
           {signedOutNotice && !authError && (
@@ -37,7 +33,7 @@ export function LoginPage({ onLoginSuccess }) {
           {authError && (
             <Alert
               type="error"
-              title="Authentication failed"
+              title="Could not sign you in"
               onDismiss={() => setAuthError(null)}
             >
               {authError}
@@ -50,7 +46,7 @@ export function LoginPage({ onLoginSuccess }) {
 
           <DemoAccounts />
 
-          <p className="text-center text-xs text-slate-400">
+          <p className="text-xs text-slate-500">
             How we use your family’s information:{' '}
             <Link to={NOTICE_PATH} className="font-medium text-brand-300 hover:underline underline-offset-2">Privacy notice</Link>
           </p>

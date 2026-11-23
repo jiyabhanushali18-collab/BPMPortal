@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { fetchPrivacyRequests } from '../services/familyService';
 import { formatDate } from '../utils/applications';
+import { PageHeader } from '../components/layout/PageHeader';
 
 export const NOTICE_VERSION = '2026-11-23';
 export const NOTICE_PATH = '/privacy/notice';
@@ -50,17 +51,13 @@ export function PrivacyNoticePage() {
 
   return (
     <div className="w-full animate-fade-in">
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-          <p className="text-sm text-brand-300">Shree Bharapar Pragati Mandal</p>
-          <h2 className="mt-1 text-3xl sm:text-4xl font-semibold font-display tracking-tight text-white">Privacy notice</h2>
-          <p className="mt-2 text-sm text-slate-300">
-            How we use your family’s information on Bharapar SETU. Version of {formatDate(NOTICE_VERSION)}.
-          </p>
-        </div>
-      </section>
+      <PageHeader
+        context="Shree Bharapar Pragati Mandal"
+        title="Privacy notice"
+        description={`How we use your family’s information on Bharapar SETU. Version of ${formatDate(NOTICE_VERSION)}.`}
+      />
 
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6 [&>*]:max-w-3xl">
         <p className="text-base leading-relaxed text-slate-200">
           Shree Bharapar Pragati Mandal is a trust. It runs this portal so that families can register and apply for education scholarships and loans.
           The Mandal decides how your information is used, and is responsible for it.

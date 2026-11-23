@@ -1,18 +1,24 @@
-// src/pages/PortalLandingPage.jsx — Member Dashboard
+// src/pages/PortalLandingPage.jsx — The dashboard: what needs the family, where each application has reached, and who is
+// in the family. For staff, first what is waiting for them.
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchFamilyMembers } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
-import { Card, CardHeader, CardBody } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
-import { getInitials } from '../utils/family';
+import { PageHeader } from '../components/layout/PageHeader';
+import { getInitials, sortMembers, isStudentMember } from '../utils/family';
 import { ApplicationProgress } from '../components/applications/ApplicationProgress';
 import { normalizeStatus, statusVariant, statusLabel, amountOf } from '../utils/applications';
 import { useReviewSummary } from '../hooks/useReviewSummary';
 import { ROLE_LABELS } from '../utils/roles';
-import { GraduationCap, ArrowRight } from 'lucide-react';
+import { GraduationCap, ArrowRight, AlertTriangle, ChevronRight } from 'lucide-react';
+
+const linkCls = 'inline-flex items-center gap-1 text-sm font-medium text-brand-300 hover:text-brand-200 cursor-pointer rounded transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
+
+// How many applications the dashboard shows; the rest are one click away
+const SHOWN = 3;
 
 export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplication }) {
   const { user } = useAuth();
@@ -50,47 +56,30 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
   const go = (tab) => onNavigateTab && onNavigateTab(tab);
   const firstName = (user.Name || 'Member').split(' ')[0];
 
-  const latestApp = apps?.length
-    ? [...apps].sort((a, b) => new Date(b.SubmittedDate || 0) - new Date(a.SubmittedDate || 0))[0]
-    : null;
-
-  // Only one suggestion at a time, and only while something is left to do
-  const nextStep =
-    members && members.length === 0
-      ? { text: 'Add your family members to get started.', action: 'Add family', tab: 'family' }
-      : null;
+  const recent = apps ? [...apps].sort((a, b) => new Date(b.SubmittedDate || 0) - new Date(a.SubmittedDate || 0)) : [];
+  // Sent back by the office: these need the family first
+  const sentBack = recent.filter((a) => normalizeStatus(a.Status) === 'returned');
+  const people = members ? sortMembers(members) : [];
 
   return (
     <div className="w-full animate-fade-in">
-      {/* Greeting */}
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div>
-            {/* <h1> on the login page lives in Header; h2 is correct here */}
-            <h2 className="text-3xl sm:text-4xl font-bold font-display tracking-tight text-white">
-              Namaste, {firstName}
-            </h2>
-            {user.FamilyID && (
-              <p className="mt-2 text-sm text-slate-400">
-                Family ID <span className="font-medium text-slate-200 tabular-nums">{user.FamilyID}</span>
-              </p>
-            )}
-          </div>
-          <Button variant="primary" icon={GraduationCap} onClick={() => onStartApply?.(null)} className="self-start sm:self-auto">
+      <PageHeader
+        context={`Namaste, ${firstName}`}
+        title="Dashboard"
+        meta={user.FamilyID && <>Family ID <span className="font-mono text-slate-300">{user.FamilyID}</span></>}
+        actions={
+          <Button variant="primary" icon={GraduationCap} onClick={() => onStartApply?.(null)}>
             Apply for support
           </Button>
-        </div>
-      </section>
+        }
+      />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-8">
         {/* For reviewers: what is waiting for them */}
         {summary && (
-          <section
-            className="rounded-xl border border-brand-900 bg-brand-950/40 px-5 py-4 flex flex-wrap items-center justify-between gap-4"
-            aria-label="Waiting for you"
-          >
-            <div className="flex items-center gap-4">
-              <span className="text-4xl font-bold font-display text-white tabular-nums">{summary.waiting}</span>
+          <section className="rounded-xl glass-panel px-5 py-4 flex flex-wrap items-center justify-between gap-4" aria-label="Waiting for you">
+            <div className="flex items-baseline gap-3">
+              <span className="text-[28px] leading-9 font-semibold text-white tabular-nums">{summary.waiting}</span>
               <div>
                 <p className="text-sm font-medium text-white">
                   {summary.canDecide
@@ -107,130 +96,139 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
                 </p>
               </div>
             </div>
-            <Button variant="primary" size="sm" onClick={() => go('review')}>
+            <Button variant={summary.waiting > 0 ? 'primary' : 'secondary'} size="sm" onClick={() => go('review')}>
               {summary.waiting > 0 ? 'Open the queue' : 'See the queue'}
             </Button>
           </section>
         )}
 
-        {nextStep && (
-          <div className="rounded-xl glass-panel px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-sm text-slate-200">{nextStep.text}</p>
-            <Button variant="primary" size="sm" onClick={() => go(nextStep.tab)} className="self-start sm:self-auto">
-              {nextStep.action}
-            </Button>
-          </div>
+        {/* What needs the family, before anything else */}
+        {(sentBack.length > 0 || (members && members.length === 0)) && (
+          <section aria-labelledby="needs-you" className="rounded-xl border border-warning-800/50 bg-warning-950/30">
+            <h2 id="needs-you" className="px-5 pt-4 flex items-center gap-2 text-sm font-medium text-warning-300">
+              <AlertTriangle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              Needs you
+            </h2>
+            <ul className="mt-2 pb-2">
+              {members && members.length === 0 && (
+                <li className="px-5 py-2 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm text-slate-200">Add your family members to get started.</p>
+                  <Button variant="secondary" size="sm" onClick={() => go('family')}>Add family</Button>
+                </li>
+              )}
+              {sentBack.map((a) => (
+                <li key={a.AppID} className="px-5 py-2 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm text-slate-200 min-w-0">
+                    The office sent <span className="font-medium text-white">{a.ApplicantName}’s {a.Category.toLowerCase()}</span> back. Please fix what it asks and send it again.
+                  </p>
+                  <Button variant="secondary" size="sm" onClick={() => onOpenApplication?.(a)}>See what to fix</Button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Latest application */}
-          <Card glass className="rounded-xl lg:col-span-2 flex flex-col">
-            <CardHeader className="px-6 py-4 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-white">Latest application</h3>
-              <button
-                type="button"
-                onClick={() => go('applications')}
-                className="text-sm font-medium text-brand-400 hover:text-brand-300 inline-flex items-center gap-1 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-              >
-                View all <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </CardHeader>
-            <CardBody className="px-6 py-6 flex-1">
-              {latestApp ? (
-                <div className="flex flex-col gap-6">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="text-lg font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => onOpenApplication?.(latestApp)}
-                          className="text-left text-white hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                        >
-                          {latestApp.Category}{latestApp.CourseName ? ` — ${latestApp.CourseName}` : ''}
-                        </button>
-                      </p>
-                      <p className="text-sm text-slate-400 truncate">
-                        For {latestApp.ApplicantName}
-                        {latestApp.AppUID && <> · <span className="tabular-nums">{latestApp.AppUID}</span></>}
-                      </p>
-                    </div>
-                    <div className="text-right flex-shrink-0 flex flex-col items-end gap-1.5">
-                      {amountOf(latestApp).main && (
-                        <>
-                          <span className="text-lg font-semibold text-white tabular-nums">{amountOf(latestApp).main}</span>
-                          <span className="-mt-1 text-xs text-slate-500">{amountOf(latestApp).note}</span>
-                        </>
-                      )}
-                      <Badge variant={statusVariant(latestApp.Status)} size="sm">{statusLabel(latestApp.Status, latestApp.CurrentStep)}</Badge>
-                    </div>
-                  </div>
-
-                  <ApplicationProgress app={latestApp} />
-
-                  {normalizeStatus(latestApp.Status) === 'returned' && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-950/40 border border-warning-900 px-4 py-3">
-                      <p className="text-sm text-slate-200">The office sent this back. Please fix what it asks and send it again.</p>
-                      <Button variant="secondary" size="sm" onClick={() => onOpenApplication?.(latestApp)}>
-                        See what to fix
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="h-full flex flex-col items-start justify-center gap-3">
-                  <p className="text-base font-medium text-white">
-                    {apps ? 'No applications yet' : 'Applications will appear here'}
-                  </p>
-                  <p className="text-sm text-slate-400 max-w-sm">
-                    Interest-free education loans and merit scholarships are available under Policy 2023–24.
-                  </p>
-                  <Button variant="secondary" size="sm" onClick={() => onStartApply?.(null)} className="mt-1">
-                    Start an application
-                  </Button>
-                </div>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-8 items-start">
+          {/* Applications, each with its stage track */}
+          <section aria-labelledby="apps-title" className="min-w-0">
+            <div className="mb-3 flex items-baseline justify-between gap-4">
+              <h2 id="apps-title" className="text-base font-semibold text-white">
+                Applications {apps && apps.length > 0 && <span className="ml-1 text-sm font-normal text-slate-500 tabular-nums">{apps.length}</span>}
+              </h2>
+              {apps && apps.length > 0 && (
+                <button type="button" onClick={() => go('applications')} className={linkCls}>
+                  See all <ArrowRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </button>
               )}
-            </CardBody>
-          </Card>
+            </div>
 
-          {/* Family */}
-          <Card glass className="rounded-xl flex flex-col">
-            <CardHeader className="px-6 py-4 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-white">Your family</h3>
-              <button
-                type="button"
-                onClick={() => go('family')}
-                className="text-sm font-medium text-brand-400 hover:text-brand-300 inline-flex items-center gap-1 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-              >
-                Manage <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </CardHeader>
-            <CardBody className="px-6 py-6 flex-1 flex flex-col justify-between gap-6">
-              <div>
-                <span className="text-4xl font-bold font-display text-white tabular-nums">{members ? members.length : '—'}</span>
-                <span className="ml-2 text-sm text-slate-400">
-                  {members?.length === 1 ? 'member registered' : 'members registered'}
-                </span>
+            {recent.length > 0 ? (
+              <ul className="flex flex-col gap-3">
+                {recent.slice(0, SHOWN).map((a) => {
+                  const amount = amountOf(a);
+                  return (
+                    <li key={a.AppID} className="rounded-xl glass-panel p-5 flex flex-col gap-5">
+                      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                        <div className="min-w-0">
+                          <h3 className="text-base font-medium">
+                            <button
+                              type="button"
+                              onClick={() => onOpenApplication?.(a)}
+                              className="text-left text-white hover:text-brand-300 cursor-pointer rounded transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                            >
+                              {a.ApplicantName}<span className="text-slate-500 font-normal"> · {a.Category}</span>
+                            </button>
+                          </h3>
+                          <p className="mt-0.5 text-sm text-slate-400">
+                            {a.CourseName && <>{a.CourseName} · </>}
+                            <span className="font-mono text-xs text-slate-500">{a.AppUID}</span>
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          {amount.main && (
+                            <span className="text-right">
+                              <span className="block text-base font-semibold text-white tabular-nums">{amount.main}</span>
+                              <span className="block text-xs text-slate-500">{amount.note}</span>
+                            </span>
+                          )}
+                          <Badge variant={statusVariant(a.Status)} size="sm">{statusLabel(a.Status, a.CurrentStep)}</Badge>
+                        </div>
+                      </div>
+                      <ApplicationProgress app={a} />
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="rounded-xl glass-panel px-5 py-8">
+                <p className="text-base font-medium text-white">{apps ? 'No applications yet' : 'Loading your applications…'}</p>
+                {apps && (
+                  <>
+                    <p className="mt-1 text-sm text-slate-400 max-w-md">Interest-free education loans and merit scholarships are available under Policy 2023–24.</p>
+                    <Button variant="secondary" size="sm" onClick={() => onStartApply?.(null)} className="mt-4">Start an application</Button>
+                  </>
+                )}
               </div>
-              {members?.length > 0 && (
-                <div className="flex -space-x-2" aria-label={members.map((m) => m.Name).join(', ')}>
-                  {members.slice(0, 5).map((m) => (
-                    <span
-                      key={m.FamilyMemberID || m._id || m.Name}
-                      title={m.Name}
-                      className="w-10 h-10 rounded-full bg-brand-900 text-brand-200 ring-2 ring-slate-900 flex items-center justify-center text-xs font-semibold"
+            )}
+          </section>
+
+          {/* The family, by name */}
+          <section aria-labelledby="family-title" className="min-w-0">
+            <div className="mb-3 flex items-baseline justify-between gap-4">
+              <h2 id="family-title" className="text-base font-semibold text-white">
+                Your family {members && <span className="ml-1 text-sm font-normal text-slate-500 tabular-nums">{members.length}</span>}
+              </h2>
+              <button type="button" onClick={() => go('family')} className={linkCls}>
+                Family Hub <ArrowRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+            {people.length > 0 ? (
+              <ul className="rounded-xl glass-panel divide-y divide-slate-800 overflow-hidden">
+                {people.map((m) => (
+                  <li key={m.FamilyMemberID || m._id || m.Name}>
+                    <button
+                      type="button"
+                      onClick={() => go('family')}
+                      className="w-full min-h-14 px-4 py-2 flex items-center gap-3 text-left cursor-pointer transition-colors duration-150 hover:bg-slate-800/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400"
                     >
-                      {getInitials(m.Name)}
-                    </span>
-                  ))}
-                  {members.length > 5 && (
-                    <span className="w-10 h-10 rounded-full bg-slate-800 text-slate-300 ring-2 ring-slate-900 flex items-center justify-center text-xs font-semibold">
-                      +{members.length - 5}
-                    </span>
-                  )}
-                </div>
-              )}
-            </CardBody>
-          </Card>
+                      <span className="w-8 h-8 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0 text-xs font-medium" aria-hidden="true">
+                        {getInitials(m.Name)}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm text-slate-100">{m.Name}</span>
+                        <span className="block truncate text-xs text-slate-500">{m.Relation}{isStudentMember(m) ? ' · Student' : ''}</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-600 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="rounded-xl glass-panel px-5 py-6 text-sm text-slate-400">
+                {members ? 'Nobody is listed yet.' : 'Loading your family…'}
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </div>

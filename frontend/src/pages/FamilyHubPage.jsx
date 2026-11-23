@@ -16,6 +16,7 @@ import { formatDate } from '../utils/applications';
 import { Link } from 'react-router-dom';
 import { TAB_PATHS } from '../utils/routes';
 import { NOTICE_PATH } from './PrivacyNoticePage';
+import { PageHeader } from '../components/layout/PageHeader';
 
 // ── Recent changes (spec R16) ──────────────────────────────────
 // Anyone in the family can change it, so everyone can see who did what, and when. Folded away until opened.
@@ -86,7 +87,7 @@ function PersonRow({ member, isHead, onOpen }) {
 
   return (
     <li className="relative group px-4 sm:px-5 py-3.5 flex items-center gap-3 transition-colors hover:bg-slate-800/40 focus-within:bg-slate-800/40">
-      <span className="w-10 h-10 rounded-full bg-brand-900 text-brand-200 flex items-center justify-center shrink-0 text-sm font-medium" aria-hidden="true">
+      <span className="w-9 h-9 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center shrink-0 text-xs font-medium" aria-hidden="true">
         {getInitials(member.Name)}
       </span>
       <div className="min-w-0 flex-1">
@@ -99,7 +100,7 @@ function PersonRow({ member, isHead, onOpen }) {
             {member.Name}
           </button>
           <span className="text-sm text-slate-400">{[relation, ageLabel(member.DOB)].filter(Boolean).join(', ')}</span>
-          {tags.length > 0 && <span className="text-xs text-brand-300">{tags.join(' · ')}</span>}
+          {tags.map((t) => <Badge key={t} size="sm" variant={t === 'Student' ? 'brand' : 'default'}>{t}</Badge>)}
         </p>
         {detail && <p className="text-sm text-slate-400 truncate">{detail}</p>}
         {missing.length > 0 && (
@@ -402,26 +403,24 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
 
   return (
     <div className="w-full animate-fade-in">
-      <section className="bg-brand-950 border-b border-brand-900">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
-          <div className="min-w-0">
-            {familyId && <p className="text-sm text-brand-300">Family ID <span className="font-mono">{familyId}</span></p>}
-            <h2 className="mt-1 text-3xl sm:text-4xl font-semibold font-display tracking-tight text-white">Family Hub</h2>
-            {familyId && !isLoading && standing && (
-              <p className={`mt-3 flex flex-wrap items-center gap-x-1.5 text-sm ${standing.tone}`}>
-                <standing.Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="text-slate-200">{standing.text}</span>
-                {status === 'Accepted' && decider && (
-                  <span className="text-slate-400">({decider.Designation || decider.RoleTitle})</span>
-                )}
-              </p>
+      <PageHeader
+        context={familyId && <>Family ID <span className="font-mono text-slate-400">{familyId}</span></>}
+        title="Family Hub"
+        meta={familyId && !isLoading && standing && (
+          <span className="flex flex-wrap items-center gap-x-1.5">
+            <standing.Icon className={`w-4 h-4 shrink-0 ${standing.tone}`} strokeWidth={1.75} aria-hidden="true" />
+            <span className="text-slate-300">{standing.text}</span>
+            {status === 'Accepted' && decider && (decider.Designation || decider.RoleTitle) && (
+              <span className="text-slate-500">· {decider.Designation || decider.RoleTitle}</span>
             )}
-          </div>
-          <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} disabled={!familyId} className="shrink-0 self-start md:self-auto">
+          </span>
+        )}
+        actions={
+          <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} disabled={!familyId}>
             Add family member
           </Button>
-        </div>
-      </section>
+        }
+      />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-8">
         {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}
