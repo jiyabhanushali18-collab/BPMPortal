@@ -37,6 +37,7 @@ Using the existing application and workflow data.
 - ☑ Yearly budget (spec R32–R34): the Administrator sets it; the Overview shows set, committed, paid and left; a final approval over what is left is warned about, not blocked (23 Nov 2026).
 - ☑ Household "Recent changes" on the Family Hub (spec R16, 23 Nov 2026).
 - ☑ Overdue flags: days for each stage as an Administrator setting with no defaults; "Overdue" in the queue and a count on the Overview (spec R30, 23 Nov 2026).
+- ☑ A "Your account" page from the profile menu: who you are (from Google, with a link to the Family Hub for family details), signing in and "Sign out on every device", light, dark or same as the device, updates, and help (23 Nov 2026).
 - ☑ Notifications in the portal (no email yet): a bell in the top bar with the applicant's updates when an application is sent back, not approved, approved, or paid in full (spec R29, R44, §12.1, 23 Nov 2026).
 - ☑ No amount box for a scholarship: it asks for the costs still to be covered and the committee decides; a loan still asks how much to borrow (owner's decision, spec §5.3, 23 Nov 2026). The Rule 15 message to families is in plain words.
 - ☑ After a family corrects a returned application, staff see what it changed, only in what their role may see (spec R8, 23 Nov 2026).

@@ -3,7 +3,7 @@
 // Keeps the bar to two controls on the right: this and the bell.
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, LogOut, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { ChevronDown, LogOut, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
 import { ROLE_LABELS } from '../../utils/roles';
 
@@ -11,7 +11,7 @@ const itemCls =
   'w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-200 hover:bg-slate-900 hover:text-white cursor-pointer ' +
   'focus-visible:outline-none focus-visible:bg-slate-900 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400';
 
-export function AccountMenu({ user, onPrivacy, onSignOut, newReply = false, privacyOpen = false }) {
+export function AccountMenu({ user, onAccount, onPrivacy, onSignOut, newReply = false, privacyOpen = false }) {
   const { theme, toggleTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
@@ -73,6 +73,10 @@ export function AccountMenu({ user, onPrivacy, onSignOut, newReply = false, priv
             </p>
           </div>
           <div className="py-1.5">
+            <button type="button" className={itemCls} onClick={() => choose(onAccount)}>
+              <UserRound className="w-4 h-4 text-slate-400" aria-hidden="true" />
+              <span className="flex-1">Your account</span>
+            </button>
             <button type="button" className={itemCls} onClick={() => choose(onPrivacy)}>
               <ShieldCheck className="w-4 h-4 text-slate-400" aria-hidden="true" />
               <span className="flex-1">Your data and privacy</span>

@@ -9,6 +9,7 @@ export const TAB_PATHS = {
   overview: '/overview',
   admin: '/admin',
   privacy: '/privacy',
+  account: '/account',
 };
 
 // '/applications/7/edit' belongs to the Applications tab, '/family/members/3' to the Family Hub, and so on
@@ -26,6 +27,7 @@ const TITLES = {
   overview: 'Overview',
   admin: 'Admin',
   privacy: 'Your data',
+  account: 'Your account',
 };
 
 export const titleOfPath = (pathname) => `${TITLES[tabOfPath(pathname)]} · Bharapar SETU`;

@@ -162,7 +162,8 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
             <AccountMenu
               user={user}
               newReply={newReply}
-              privacyOpen={activeTab === 'privacy'}
+              privacyOpen={activeTab === 'privacy' || activeTab === 'account'}
+              onAccount={() => onTabChange?.('account')}
               onPrivacy={() => onTabChange?.('privacy')}
               onSignOut={logout}
             />
