@@ -19,19 +19,22 @@ const describe = (m) => ({ MemberID: m.MemberID, Name: m.Name, Email: m.Email, R
 // names and emails as plain text. The counts say how many there are of each, so the list can say what it leaves out.
 const STAFF_ONLY = { Role: { $in: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
 const FAMILY_ONLY = { Role: { $nin: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
+const PEOPLE_PAGE = 10;
 router.get('/members', async (req, res) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
     const search = q ? { $or: [{ Name: { $regex: escapeRegex(q), $options: 'i' } }, { Email: { $regex: escapeRegex(q), $options: 'i' } }] } : {};
     const kind = req.query.kind === 'staff' ? STAFF_ONLY : req.query.kind === 'family' ? FAMILY_ONLY : {};
     const filter = { ...search, ...kind };
+    // 10 a page, so the list stays beside the person it opens; the search reaches everyone
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
     const [members, matching, staff, family] = await Promise.all([
-      Member.find(filter).sort({ Role: 1, Name: 1 }).limit(50),
+      Member.find(filter).sort({ Role: 1, Name: 1 }).skip((page - 1) * PEOPLE_PAGE).limit(PEOPLE_PAGE),
       Member.countDocuments(filter),
       Member.countDocuments({ ...search, ...STAFF_ONLY }),
       Member.countDocuments({ ...search, ...FAMILY_ONLY }),
     ]);
-    res.json({ success: true, members: members.map(describe), matching, counts: { staff, family } });
+    res.json({ success: true, members: members.map(describe), matching, counts: { staff, family }, page, pages: Math.max(1, Math.ceil(matching / PEOPLE_PAGE)) });
   } catch(e) { serverError(res, e); }
 });
 

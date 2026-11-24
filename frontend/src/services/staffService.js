@@ -107,10 +107,12 @@ export async function checkDocument(appId, docId, body) {
   return apiRequest(`/api/applications/${appId}/documents/${docId}`, { method: 'PATCH', body: JSON.stringify(body) });
 }
 
-// kind: 'staff' or 'family' (or empty for everyone). Gives { members (up to 50), matching, counts: { staff, family } }.
-export async function fetchPeople(query = '', kind = '') {
-  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}${kind ? `&kind=${kind}` : ''}`);
-  return { members: data.members || [], matching: data.matching ?? (data.members || []).length, counts: data.counts || null };
+// kind: 'staff' or 'family' (or empty for everyone). 10 a page.
+// Gives { members, matching (how many match), counts: { staff, family }, page, pages }.
+export async function fetchPeople(query = '', kind = '', page = 1) {
+  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}${kind ? `&kind=${kind}` : ''}&page=${page}`);
+  const members = data.members || [];
+  return { members, matching: data.matching ?? members.length, counts: data.counts || null, page: data.page || 1, pages: data.pages || 1 };
 }
 
 export async function changeRole(memberId, role) {

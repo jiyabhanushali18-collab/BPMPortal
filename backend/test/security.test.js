@@ -157,7 +157,7 @@ beforeEach(() => {
     if (q && q.Role?.$in) return MEMBERS.filter((m) => q.Role.$in.includes(m.Role) && (!q.MemberID?.$in || q.MemberID.$in.includes(m.MemberID)));
     return q && q.IsDemo ? MEMBERS.filter((m) => m.IsDemo) : q && q.FamilyID ? MEMBERS.filter((m) => m.FamilyID === q.FamilyID) : MEMBERS;
   };
-  mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => membersFor(q) }), then: (ok, fail) => Promise.resolve(membersFor(q)).then(ok, fail) }));
+  mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => membersFor(q), skip: (n) => ({ limit: async (m) => membersFor(q).slice(n, n + m) }) }), then: (ok, fail) => Promise.resolve(membersFor(q)).then(ok, fail) }));
   settingsStore = {};
   auditStore = [];
   mock.method(Setting, 'findOne', async (q) => (q.Key in settingsStore ? { Key: q.Key, Value: settingsStore[q.Key] } : null));
@@ -1209,7 +1209,7 @@ test('only an Administrator can see people, give roles or change settings', asyn
   // Like the database: staff are the four staff roles, families everyone else
   const STAFF = ['Verifier', 'Committee', 'Trustee', 'Admin'];
   const kindRows = (q) => MEMBERS.filter((m) => (q.Role?.$in ? STAFF.includes(m.Role) : q.Role?.$nin ? !STAFF.includes(m.Role) : true));
-  mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => kindRows(q) }) }));
+  mock.method(Member, 'find', (q) => ({ sort: () => ({ skip: (n) => ({ limit: async (m) => kindRows(q).slice(n, n + m) }) }) }));
   mock.method(Member, 'countDocuments', async (q) => kindRows(q).length);
   const list = await call('GET', '/api/admin/members', { headers: asUser(6) });
   assert.equal(list.status, 200);
@@ -1223,6 +1223,18 @@ test('only an Administrator can see people, give roles or change settings', asyn
   assert.equal(staff.matching, staffCount);
   const families = (await call('GET', '/api/admin/members?kind=family', { headers: asUser(6) })).json;
   assert.ok(families.members.every((m) => !STAFF.includes(m.Role)));
+  // 10 a page: a second page starts after the first ten; a nonsense page is the first
+  const many = Array.from({ length: 23 }, (_, i) => ({ MemberID: 100 + i, Name: `Family ${i}`, FamilyID: `FAM-${i}`, Role: 'Member' }));
+  MEMBERS.push(...many);
+  try {
+    const one = (await call('GET', '/api/admin/members?kind=family', { headers: asUser(6) })).json;
+    assert.equal(one.members.length, 10);
+    assert.equal(one.pages, Math.ceil(one.matching / 10));
+    const two = (await call('GET', '/api/admin/members?kind=family&page=2', { headers: asUser(6) })).json;
+    assert.equal(two.page, 2);
+    assert.notEqual(two.members[0].MemberID, one.members[0].MemberID);
+    assert.equal((await call('GET', '/api/admin/members?kind=family&page=-4', { headers: asUser(6) })).json.page, 1);
+  } finally { MEMBERS.splice(MEMBERS.length - many.length); }
 });
 
 test('an Administrator gives a role, it is recorded, and nobody changes their own', async () => {

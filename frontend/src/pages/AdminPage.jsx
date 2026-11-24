@@ -158,7 +158,8 @@ const PEOPLE_TABS = [
 function PeopleSection({ meId, onChanged }) {
   const [kind, setKind] = useState('staff');
   const [query, setQuery] = useState('');
-  const [data, setData] = useState(null); // { members, matching, counts }
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState(null); // { members, matching, counts, page, pages }
   const [error, setError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [showDetail, setShowDetail] = useState(false);
@@ -166,12 +167,12 @@ function PeopleSection({ meId, onChanged }) {
   useEffect(() => {
     let ignore = false;
     const timer = setTimeout(() => {
-      fetchPeople(query, kind)
+      fetchPeople(query, kind, page)
         .then((res) => { if (!ignore) { setData(res); setError(null); } })
         .catch((err) => { if (!ignore) setError(err.message || 'We could not load the list.'); });
     }, query ? 300 : 0);
     return () => { ignore = true; clearTimeout(timer); };
-  }, [query, kind]);
+  }, [query, kind, page]);
 
   const people = data?.members || [];
   const selected = people.find((x) => x.MemberID === selectedId) || people[0] || null;
@@ -191,7 +192,7 @@ function PeopleSection({ meId, onChanged }) {
               type="button"
               role="tab"
               aria-selected={kind === t.id}
-              onClick={() => { setKind(t.id); setSelectedId(null); setShowDetail(false); }}
+              onClick={() => { setKind(t.id); setPage(1); setSelectedId(null); setShowDetail(false); }}
               className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${kind === t.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}
             >
               {t.label} <span className="ml-0.5 tabular-nums text-slate-500">{data?.counts ? data.counts[t.id] : ''}</span>
@@ -200,7 +201,7 @@ function PeopleSection({ meId, onChanged }) {
         </div>
         <div className="w-full sm:w-72">
           <label htmlFor="search" className="sr-only">Search by name or email</label>
-          <input id="search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or email" className={`${fieldCls} !h-9 w-full`} />
+          <input id="search" type="search" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); setSelectedId(null); }} placeholder="Search by name or email" className={`${fieldCls} !h-9 w-full`} />
         </div>
       </div>
 
@@ -230,7 +231,9 @@ function PeopleSection({ meId, onChanged }) {
                         <span className={`truncate text-sm ${isOpen ? 'font-medium text-white' : 'text-slate-200'}`}>
                           {x.Name}{x.MemberID === meId && <span className="ml-1.5 text-xs font-normal text-slate-500">You</span>}
                         </span>
-                        {isStaffRoleName(x.Role) && <Badge variant={ROLE_TAG[x.Role] || 'default'} size="sm">{ROLE_LABELS[x.Role]}</Badge>}
+                        {isStaffRoleName(x.Role)
+                          ? <Badge variant={ROLE_TAG[x.Role] || 'default'} size="sm">{ROLE_LABELS[x.Role]}</Badge>
+                          : x.FamilyID && <span className="shrink-0 font-mono text-xs text-slate-500" title="Family ID">{x.FamilyID}</span>}
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-slate-500">{x.Email || 'No email'}</span>
                     </button>
@@ -238,8 +241,17 @@ function PeopleSection({ meId, onChanged }) {
                 );
               })}
             </ul>
-            {data.matching > people.length && (
-              <p className="px-3 pt-2 pb-1 text-xs text-slate-500">Showing {people.length} of {data.matching}. Search to find someone.</p>
+            {data.pages > 1 && (
+              <div className="mt-1 px-2 pt-2 pb-1 border-t border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-500 tabular-nums">
+                  <span className="text-slate-300">{(data.page - 1) * 10 + 1}–{(data.page - 1) * 10 + people.length}</span> of {data.matching}
+                </span>
+                <span className="flex items-center gap-1">
+                  <Button size="sm" variant="ghost" icon={ChevronLeft} aria-label="Earlier page" disabled={data.page <= 1} onClick={() => { setPage(data.page - 1); setSelectedId(null); }} className="!px-2" />
+                  <span className="text-xs text-slate-500 tabular-nums px-1">{data.page} / {data.pages}</span>
+                  <Button size="sm" variant="ghost" icon={ChevronRight} aria-label="Next page" disabled={data.page >= data.pages} onClick={() => { setPage(data.page + 1); setSelectedId(null); }} className="!px-2" />
+                </span>
+              </div>
             )}
           </div>
 
