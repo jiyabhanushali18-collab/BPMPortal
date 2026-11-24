@@ -31,11 +31,17 @@ const QUEUE_FILTER = {
 // `userId` (the signed-in staff member) lets the queue say whether they have already started on an application.
 async function documentProgress(apps, userId = null) {
   const docs = await ApplicationDocument.find({ AppID: { $in: apps.map((a) => a.AppID) } }).select('AppID DocType Status CheckedBy CheckedByName CheckedAt');
+  // Grouped once by application, so a long queue does not search every document for every application
+  const byApp = new Map();
+  for (const d of docs) {
+    if (!byApp.has(d.AppID)) byApp.set(d.AppID, []);
+    byApp.get(d.AppID).push(d);
+  }
   return apps.map((app) => {
     const handIn = app.Details?.handIn || [];
     const checklist = app.Details?.result?.documents || [];
     const required = checklist.filter((name) => !isInPerson(name) && !handIn.includes(name));
-    const mine = docs.filter((d) => d.AppID === app.AppID);
+    const mine = byApp.get(app.AppID) || [];
     const filesFor = (name) => mine.filter((d) => d.DocType === name);
     const checked = mine.filter((d) => d.CheckedAt).sort((a, b) => new Date(b.CheckedAt) - new Date(a.CheckedAt));
     return {

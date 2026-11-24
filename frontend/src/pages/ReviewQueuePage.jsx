@@ -2,7 +2,8 @@
 // columns needed to choose what to open. The application itself opens on its own page, which needs the full width.
 // The Verifier and Administrator switch between applications and new families, so one list is in view at a time.
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { fetchQueue, fetchHouseholds, takeNext } from '../services/staffService';
 import { HouseholdRequests } from '../components/review/HouseholdRequests';
@@ -14,11 +15,13 @@ import { fieldCls } from '../utils/formFields';
 import { formatAmount, formatDate, WORKFLOW_STEPS, currentStepOf } from '../utils/applications';
 import { documentState, filtersFor, sortsFor, sortApplications } from '../utils/queue';
 import { ROLE_LABELS, ROLE_JOBS } from '../utils/roles';
-import { Inbox, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, FileText, UserCheck, User, Banknote, CircleDot } from 'lucide-react';
+import { Inbox, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, FileText, UserCheck, User, Banknote, CircleDot, Search } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
+import { Pager } from './ActivityLogPage';
 
 const SORT_KEY = 'ks_queue_sort';
+const PAGE_SIZES = [10, 25];
 const readSort = () => { try { return localStorage.getItem(SORT_KEY) || 'oldest'; } catch { return 'oldest'; } };
 
 // What an application needs next, for this role, in a few words. Only this gets a colour, always with an icon and words.
@@ -163,9 +166,29 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const [households, setHouseholds] = useState([]);
   const [canDecideHouseholds, setCanDecideHouseholds] = useState(false);
   const seesHouseholds = role === 'Verifier' || role === 'Admin';
-  const [filterId, setFilterId] = useState('all');
-  const [view, setView] = useState(null); // 'applications' or 'families'; null until we know what is waiting
-  const [sortId, setSortId] = useState(readSort);
+  // What is shown lives in the page address, so coming back from an application lands on the same view:
+  // tab, show (the filter), with (who has it, for the Administrator), q (search), sort, page, limit
+  const [params, setParams] = useSearchParams();
+  const view = params.get('tab') === 'families' ? 'families' : params.get('tab') === 'applications' ? 'applications' : null;
+  const filterId = params.get('show') || 'all';
+  const withId = params.get('with') || '';
+  const sortId = params.get('sort') || readSort();
+  const limit = PAGE_SIZES.includes(Number(params.get('limit'))) ? Number(params.get('limit')) : PAGE_SIZES[0];
+  const pageAsked = Math.max(1, parseInt(params.get('page'), 10) || 1);
+  const [search, setSearch] = useState(params.get('q') || '');
+
+  // Change the address. Anything but the page itself goes back to page 1. Typing replaces the entry, so Back is not
+  // a list of every letter.
+  const update = useCallback((changes, { replace = false } = {}) => {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, String(v)) : next.delete(k)));
+      if (!('page' in changes) || next.get('page') === '1') next.delete('page');
+      return next;
+    }, { replace });
+  }, [setParams]);
+  const setView = (id) => update({ tab: id });
+  const setFilterId = (id) => update({ show: id === 'all' ? '' : id });
 
   useEffect(() => {
     let ignore = false;
@@ -194,8 +217,13 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   }, [notice, onNoticeShown]);
 
   const changeSort = (id) => {
-    setSortId(id);
+    update({ sort: id });
     try { localStorage.setItem(SORT_KEY, id); } catch { /* the choice just is not remembered */ }
+  };
+
+  const changeSearch = (text) => {
+    setSearch(text);
+    update({ q: text.trim() }, { replace: true });
   };
 
   // What this person is working on (spec §7.1.2), and whether there is anything left for them to take
@@ -207,10 +235,37 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   }, [role, takesWork]);
   const sorts = useMemo(() => sortsFor(role), [role]);
   const list = useMemo(() => applications || [], [applications]);
-  const counts = useMemo(() => Object.fromEntries(filters.map((f) => [f.id, list.filter(f.test).length])), [filters, list]);
+  // Who holds what, for the Administrator's "With" choice: nobody yet, or each person holding something
+  const holders = useMemo(
+    () => [...new Set(list.map((a) => a.Hold?.HeldByName).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [list],
+  );
+  // The search and "With" narrow everything first, so the counts on the filters say what is in reach
+  const narrowed = useMemo(() => {
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return list.filter((a) => {
+      if (withId === 'nobody' && a.Hold?.HeldByName) return false;
+      if (withId && withId !== 'nobody' && a.Hold?.HeldByName !== withId) return false;
+      if (words.length === 0) return true;
+      const text = [a.ApplicantName, a.AppUID, a.CourseName, a.InstitutionName].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  }, [list, search, withId]);
+  const counts = useMemo(() => Object.fromEntries(filters.map((f) => [f.id, narrowed.filter(f.test).length])), [filters, narrowed]);
   const filter = filters.find((f) => f.id === filterId) || filters[0];
-  const shown = useMemo(() => sortApplications(list.filter(filter.test), sortId), [list, filter, sortId]);
   const sortValue = sorts.some((s) => s.id === sortId) ? sortId : 'oldest';
+  const matching = useMemo(() => sortApplications(narrowed.filter(filter.test), sortValue), [narrowed, filter, sortValue]);
+  const pages = Math.max(1, Math.ceil(matching.length / limit));
+  const page = Math.min(pageAsked, pages);
+  const shown = matching.slice((page - 1) * limit, page * limit);
+  const first = matching.length === 0 ? 0 : (page - 1) * limit + 1;
+  const last = (page - 1) * limit + shown.length;
+  const narrowedBy = Boolean(search.trim() || withId);
+  const top = useRef(null);
+  const goToPage = (n) => {
+    update({ page: n });
+    top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
 
   const freeCount = list.filter((a) => !a.Hold?.HeldByName).length;
   const atLimit = limits.maxHeld > 0 && limits.held >= limits.maxHeld;
@@ -311,8 +366,34 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
         {current === 'applications' && applications && (
           <div id="panel-applications" role={showSwitch ? 'tabpanel' : undefined} aria-labelledby={showSwitch ? 'tab-applications' : undefined}>
             {list.length > 0 ? (
-              <section aria-labelledby="queue-title" className="rounded-xl glass-panel overflow-hidden">
+              <section ref={top} aria-labelledby="queue-title" className="rounded-xl glass-panel overflow-hidden scroll-mt-20">
                 <h2 id="queue-title" className="sr-only">Applications</h2>
+                {/* Find one: by name, application number, course or school; and for the Administrator, by who has it */}
+                <div className="px-4 sm:px-5 pt-3 flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[12rem]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" aria-hidden="true" />
+                    <label htmlFor="queue-search" className="sr-only">Search applications</label>
+                    <input
+                      id="queue-search"
+                      type="search"
+                      value={search}
+                      onChange={(e) => changeSearch(e.target.value)}
+                      placeholder="Name or application number"
+                      autoComplete="off"
+                      className={`${fieldCls} !h-9 pl-9`}
+                    />
+                  </div>
+                  {role === 'Admin' && (
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="queue-with" className="text-sm text-slate-400">With</label>
+                      <SelectBox id="queue-with" value={withId} onChange={(e) => update({ with: e.target.value })} className={`${fieldCls} !h-9 w-auto text-sm`}>
+                        <option value="">Anyone</option>
+                        <option value="nobody">Nobody yet</option>
+                        {holders.map((name) => <option key={name} value={name}>{name}</option>)}
+                      </SelectBox>
+                    </div>
+                  )}
+                </div>
                 {/* Views on the left, the order on the right */}
                 <div className="px-4 sm:px-5 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
@@ -353,13 +434,40 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                 </div>
 
                 {shown.length === 0 ? (
-                  <p className="px-5 py-10 text-center text-sm text-slate-400">
-                    {filter.id === 'mine' ? 'You are not working on any application. Take the next one to start.' : `Nothing matches “${filter.label}” right now.`}
-                  </p>
+                  <div className="px-5 py-10 text-center text-sm text-slate-400">
+                    <p>
+                      {narrowedBy ? 'No application matches your search.'
+                        : filter.id === 'mine' ? 'You are not working on any application. Take the next one to start.'
+                          : `Nothing matches “${filter.label}” right now.`}
+                    </p>
+                    {narrowedBy && (
+                      <Button className="mt-3" size="sm" variant="ghost" onClick={() => { setSearch(''); update({ q: '', with: '' }); }}>
+                        Clear the search
+                      </Button>
+                    )}
+                  </div>
                 ) : (
                   <ul className="divide-y divide-slate-800">
                     {shown.map((app) => <QueueRow key={app.AppID} app={app} role={role} onOpen={onOpen} />)}
                   </ul>
+                )}
+
+                {/* Where you are in the list, how many to a page, and the pages */}
+                {matching.length > PAGE_SIZES[0] && (
+                  <div className="px-4 sm:px-5 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
+                      <span className="tabular-nums">
+                        Showing <span className="text-slate-300">{first}–{last}</span> of <span className="text-slate-300">{matching.length}</span>
+                      </span>
+                      <label className="inline-flex items-center gap-2 whitespace-nowrap">
+                        <span>Per page</span>
+                        <SelectBox value={String(limit)} onChange={(e) => update({ limit: e.target.value === String(PAGE_SIZES[0]) ? '' : e.target.value })} className={`${fieldCls} !h-8 !w-20 text-xs cursor-pointer`} aria-label="Applications per page">
+                          {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+                        </SelectBox>
+                      </label>
+                    </div>
+                    <Pager page={page} pages={pages} onGo={goToPage} />
+                  </div>
                 )}
               </section>
             ) : (

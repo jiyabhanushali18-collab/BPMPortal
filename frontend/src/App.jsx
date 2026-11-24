@@ -191,12 +191,15 @@ function ApproverRoute({ household }) {
 function ReviewRoute({ ctx }) {
   const navigate = useNavigate();
   const appId = asId(useParams().appId);
+  // Back to the queue as it was left: the same search, filter and page (only ever a queue address)
+  const from = useLocation().state?.from;
+  const queue = typeof from === 'string' && /^\/review(\?|$)/.test(from) ? from : TAB_PATHS.review;
   return (
     <ReviewPage
       key={appId}
       appId={appId}
-      onBack={() => navigate(TAB_PATHS.review)}
-      onDone={(message) => { ctx.setNotice(message); navigate(TAB_PATHS.review); }}
+      onBack={() => navigate(queue)}
+      onDone={(message) => { ctx.setNotice(message); navigate(queue); }}
     />
   );
 }
@@ -342,7 +345,7 @@ export default function App() {
 
             <Route
               path="/review"
-              element={onlyStaff(staff, <ReviewQueuePage onOpen={(app) => navigate(reviewPath(app.AppID))} notice={notice} onNoticeShown={() => setNotice(null)} />)}
+              element={onlyStaff(staff, <ReviewQueuePage onOpen={(app) => navigate(reviewPath(app.AppID), { state: { from: location.pathname + location.search } })} notice={notice} onNoticeShown={() => setNotice(null)} />)}
             />
             <Route path="/review/:appId" element={onlyStaff(staff, <ReviewRoute ctx={ctx} />)} />
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
