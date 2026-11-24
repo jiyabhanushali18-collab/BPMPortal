@@ -735,11 +735,14 @@ router.post('/applications/:id/review', async (req, res) => {
           return res.status(400).json({ success: false, message: 'Please enter the amount you are approving.' });
         }
         amount = Number(approvedAmount);
+        // For a scholarship the saved amount is the costs still to cover (the family names none, spec §5.3); for a loan
+        // it is what the family asked to borrow
+        const needed = app.Category === 'Education Loan' ? 'what was asked' : 'the costs still to cover';
         if (!(amount > 0) || amount > app.AmountRequested) {
-          return res.status(400).json({ success: false, message: 'The amount must be more than 0 and no more than what was asked.' });
+          return res.status(400).json({ success: false, message: `The amount must be more than 0 and no more than ${needed}.` });
         }
         if (amount < app.AmountRequested && !remarks) {
-          return res.status(400).json({ success: false, message: 'Please give a reason for approving less than was asked.' });
+          return res.status(400).json({ success: false, message: `Please give a reason for approving less than ${needed}.` });
         }
         app.ApprovedAmount = amount;
       }

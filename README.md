@@ -82,6 +82,7 @@ The demo has applications at every stage: waiting at Document check, with the co
 
 - **Start over:** `npm run seed:demo` again. It removes the earlier demo data first.
 - **Remove it:** `npm run seed:demo -- --remove`. This removes only the demo data.
+- **A full year's intake:** `npm run seed:demo -- --many` adds 200 more made-up applications over every stage (or `--many=500`), to see how long lists hold up. These families (DEMO-B…) are not in the test sign-in list.
 - **Safe by design:** the test sign-in only works when `DEV_LOGIN=true`, is always refused when `NODE_ENV=production` (the server will not even start), and can only sign in as the demo accounts, never a real person. The seed script also refuses to run in production or against a database that is not on your computer.
 
 ## Screens and their addresses

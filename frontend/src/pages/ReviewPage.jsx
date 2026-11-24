@@ -14,7 +14,7 @@ import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { fetchDocuments, fetchDocumentFile } from '../services/applicationService';
 import { fetchStaffApplication, reviewApplication, checkDocument } from '../services/staffService';
 import { HoldPanel } from '../components/review/HoldPanel';
-import { statusVariant, statusLabel, formatAmount, formatDate } from '../utils/applications';
+import { statusVariant, statusLabel, formatAmount, formatDate, isLoanApp, neededLabel } from '../utils/applications';
 import { formatSize } from '../utils/files';
 import { ROLE_LABELS } from '../utils/roles';
 import { PaymentPanel } from '../components/review/PaymentPanel';
@@ -346,7 +346,9 @@ function Step({ label, hint, value, sign, strong }) {
   );
 }
 
-function CalculationCard({ how, asked }) {
+// For a scholarship the family names no amount (spec §5.3), so there is no "asked" line: the costs still to cover
+// are already in the working. A loan shows the amount the family asked to borrow.
+function CalculationCard({ how, asked, loan }) {
   const money = (n) => formatAmount(n) || '₹0';
   const covers = how.netExpenses > 0;
   return (
@@ -368,8 +370,8 @@ function CalculationCard({ how, asked }) {
           hint={how.specialLimit ? 'The higher limit for a special case with good results' : undefined}
           value={how.policyLimit > 0 ? money(how.policyLimit) : 'No limit set'}
         />
-        <Step label="Asked by the family" value={money(asked)} />
-        <Step label="The lowest of those" hint="The policy never pays more than is needed, the limit, or what was asked" value={money(how.lowest)} strong />
+        {loan && <Step label="Asked to borrow" value={money(asked)} />}
+        <Step label="The lowest of those" hint={loan ? 'The policy never pays more than is needed, the limit, or what was asked' : 'The policy never pays more than the costs still to cover, or the limit'} value={money(how.lowest)} strong />
         {how.hostelAmount > 0 && (
           <Step label="Hostel allowance" hint={`Rule 7A(iii): ${how.hostelMonths} ${how.hostelMonths === 1 ? 'month' : 'months'} at ₹1,500, added on top`} value={money(how.hostelAmount)} sign="+ " />
         )}
@@ -379,7 +381,7 @@ function CalculationCard({ how, asked }) {
         <span className="text-sm font-medium text-white">The policy allows up to</span>
         <span className="text-xl font-semibold text-white tabular-nums">{money(how.eligibleAmount)}</span>
       </div>
-      {how.hostelAmount > 0 && <p className="mt-1.5 text-xs text-slate-500">Never more than the family asked for.</p>}
+      {how.hostelAmount > 0 && <p className="mt-1.5 text-xs text-slate-500">{loan ? 'Never more than the family asked to borrow.' : 'Never more than the costs still to cover.'}</p>}
 
       {how.notes.length > 0 && (
         <div className="mt-4">
@@ -459,7 +461,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
       return;
     }
     if (lowerThanAsked && action === 'approve' && !note.trim()) {
-      setActionError('Please give a reason for approving less than was asked.');
+      setActionError(isLoanApp(app) ? 'Please give a reason for approving less than was asked.' : 'Please give a reason for approving less than the costs still to cover.');
       return;
     }
     setBusy(action);
@@ -627,7 +629,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
       {role === 'Trustee' && committeeDecision && (
         <p className="mt-3 text-sm text-slate-300">
           The committee approved <span className="font-semibold tabular-nums text-white">{formatAmount(committeeDecision.Amount)}</span>
-          {Number(committeeDecision.Amount) < Number(app.AmountRequested) && <span className="text-slate-400"> (asked {formatAmount(app.AmountRequested)})</span>}.
+          {Number(committeeDecision.Amount) < Number(app.AmountRequested) && <span className="text-slate-400"> ({neededLabel(app).toLowerCase()} {formatAmount(app.AmountRequested)})</span>}.
         </p>
       )}
 
@@ -650,7 +652,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
           </div>
           <p id="amount-help" className="mt-1.5 text-xs text-slate-400">
             {Number(amount) > 0 && <span className="text-slate-200 tabular-nums">{formatAmount(amount)}. </span>}
-            Asked {formatAmount(app.AmountRequested)}
+            {neededLabel(app)} {formatAmount(app.AmountRequested)}
             {policyAllows !== null && <>, the policy allows {formatAmount(policyAllows) || '₹0'}</>}.
             {' '}
             {[
@@ -673,7 +675,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
       {(mode || lowerThanAsked) && (
         <div className="mt-3">
           <label htmlFor="note" className="block text-sm text-slate-200 mb-1.5">
-            {mode ? reasonLabel : 'Why less than was asked?'} <span className="text-xs text-slate-500">The family will read this.</span>
+            {mode ? reasonLabel : isLoanApp(app) ? 'Why less than was asked?' : 'Why less than the costs still to cover?'} <span className="text-xs text-slate-500">The family will read this.</span>
           </label>
           <textarea
             id="note"
@@ -773,7 +775,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
           {Array.isArray(app.Changes) && <ChangesCard changes={app.Changes} />}
           {isVerifier && documentsBlock}
           {hasAbout && aboutBlock}
-          {!isVerifier && app.Eligibility?.Calculation && <CalculationCard how={app.Eligibility.Calculation} asked={app.AmountRequested} />}
+          {!isVerifier && app.Eligibility?.Calculation && <CalculationCard how={app.Eligibility.Calculation} asked={app.AmountRequested} loan={isLoanApp(app)} />}
           <Timeline history={history} title={isVerifier ? 'What has happened' : 'Decisions so far'} />
           {!isVerifier && documentsBlock}
         </div>
@@ -783,9 +785,9 @@ export function ReviewPage({ appId, onBack, onDone }) {
         <div className="flex flex-col gap-4 min-w-0 order-1 lg:order-none lg:col-start-2 lg:row-start-1 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
           <aside className="rounded-xl glass-panel divide-y divide-slate-800" aria-label="Decide">
             <div className="p-5">
-              <p className="text-xs text-slate-500">Amount asked</p>
+              <p className="text-xs text-slate-500">{neededLabel(app)}</p>
               <p className="mt-0.5 text-2xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
-              <p className="mt-0.5 text-sm text-slate-400">{app.Category} · {app.AcademicYear}</p>
+              <p className="mt-0.5 text-sm text-slate-400">{isLoanApp(app) ? 'Loan' : 'Scholarship'} · {app.AcademicYear}</p>
               {(finalAmount || policyAllows !== null) && (
                 <dl className="mt-3 grid grid-cols-2 gap-x-4 text-sm">
                   {policyAllows !== null && (

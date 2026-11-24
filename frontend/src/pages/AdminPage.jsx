@@ -1101,7 +1101,7 @@ function PaymentsSection() {
                   <span className="block truncate text-sm text-slate-100">{p.ApplicantName || 'Application removed'}</span>
                   {p.AppUID && <span className="block font-mono text-xs text-slate-500">{p.AppUID}</span>}
                 </span>
-                {p.Kind ? <span><Badge size="sm" variant={p.Kind === 'Loan' ? 'brand' : 'default'}>{p.Kind}</Badge></span> : <span className="hidden md:block" />}
+                {p.Kind ? <span><span className="text-sm text-slate-300">{p.Kind}</span></span> : <span className="hidden md:block" />}
                 <span className="md:text-right text-sm font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
                 <span className="min-w-0 basis-full md:basis-auto text-xs text-slate-400">
                   <span className="text-slate-300">{p.Method}</span> · <span className="font-mono">{p.Reference}</span>

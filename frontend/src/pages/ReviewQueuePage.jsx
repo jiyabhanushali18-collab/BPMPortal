@@ -12,7 +12,9 @@ import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
 import { SelectBox } from '../components/common/FormControls';
 import { fieldCls } from '../utils/formFields';
-import { formatAmount, formatDate, WORKFLOW_STEPS, currentStepOf } from '../utils/applications';
+import { formatAmount, formatDate, WORKFLOW_STEPS, currentStepOf, isLoanApp } from '../utils/applications';
+
+const kindOf = (app) => (isLoanApp(app) ? 'Loan' : 'Scholarship');
 import { documentState, filtersFor, sortsFor, sortApplications } from '../utils/queue';
 import { ROLE_LABELS, ROLE_JOBS } from '../utils/roles';
 import { Inbox, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, FileText, UserCheck, User, Banknote, CircleDot, Search } from 'lucide-react';
@@ -100,8 +102,8 @@ function Waited({ app }) {
 
 // The columns, the same for the heading line and every application. The Verifier also sees the documents.
 const columns = (role) => (role === 'Verifier'
-  ? 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_8rem_7rem_6rem_minmax(0,9rem)_1rem]'
-  : 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_7rem_6rem_minmax(0,9rem)_1rem]');
+  ? 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_7rem_6rem_6.5rem_5.5rem_minmax(0,8rem)_1rem]'
+  : 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_6rem_6.5rem_5.5rem_minmax(0,9rem)_1rem]');
 
 // One application on one line. The whole line opens it.
 function QueueRow({ app, role, onOpen }) {
@@ -122,11 +124,14 @@ function QueueRow({ app, role, onOpen }) {
             </button>
           </h3>
           <p className="text-xs text-slate-500 truncate" title={course || undefined}>
-            <span className="font-mono">{app.AppUID}</span> · {app.Category === 'Education Loan' ? 'Loan' : app.Category}
+            <span className="font-mono">{app.AppUID}</span>
             {app.Eligibility?.specialCase && <> · Special case</>}
           </p>
         </div>
-        <p className="lg:hidden shrink-0 text-sm font-medium text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
+        <p className="lg:hidden text-right shrink-0">
+          <span className="block text-sm font-medium text-white tabular-nums">{formatAmount(app.AmountRequested)}</span>
+          <span className="block text-xs text-slate-400">{kindOf(app)}</span>
+        </p>
       </div>
 
       {/* What it needs next */}
@@ -139,6 +144,7 @@ function QueueRow({ app, role, onOpen }) {
       </div>
 
       {role === 'Verifier' && <div className="hidden lg:block"><DocumentCount app={app} /></div>}
+      <p className="hidden lg:block text-sm text-slate-300">{kindOf(app)}</p>
       <p className="hidden lg:block text-right text-sm font-medium text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
       <div className="hidden lg:block text-right"><Waited app={app} /></div>
       <div className="hidden lg:block min-w-0"><Holder app={app} /></div>
@@ -172,6 +178,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const view = params.get('tab') === 'families' ? 'families' : params.get('tab') === 'applications' ? 'applications' : null;
   const filterId = params.get('show') || 'all';
   const withId = params.get('with') || '';
+  const kindId = ['scholarship', 'loan'].includes(params.get('kind')) ? params.get('kind') : '';
   const sortId = params.get('sort') || readSort();
   const limit = PAGE_SIZES.includes(Number(params.get('limit'))) ? Number(params.get('limit')) : PAGE_SIZES[0];
   const pageAsked = Math.max(1, parseInt(params.get('page'), 10) || 1);
@@ -244,13 +251,14 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const narrowed = useMemo(() => {
     const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return list.filter((a) => {
+      if (kindId && (kindId === 'loan') !== isLoanApp(a)) return false;
       if (withId === 'nobody' && a.Hold?.HeldByName) return false;
       if (withId && withId !== 'nobody' && a.Hold?.HeldByName !== withId) return false;
       if (words.length === 0) return true;
       const text = [a.ApplicantName, a.AppUID, a.CourseName, a.InstitutionName].filter(Boolean).join(' ').toLowerCase();
       return words.every((w) => text.includes(w));
     });
-  }, [list, search, withId]);
+  }, [list, search, withId, kindId]);
   const counts = useMemo(() => Object.fromEntries(filters.map((f) => [f.id, narrowed.filter(f.test).length])), [filters, narrowed]);
   const filter = filters.find((f) => f.id === filterId) || filters[0];
   const sortValue = sorts.some((s) => s.id === sortId) ? sortId : 'oldest';
@@ -260,7 +268,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const shown = matching.slice((page - 1) * limit, page * limit);
   const first = matching.length === 0 ? 0 : (page - 1) * limit + 1;
   const last = (page - 1) * limit + shown.length;
-  const narrowedBy = Boolean(search.trim() || withId);
+  const narrowedBy = Boolean(search.trim() || withId || kindId);
   const top = useRef(null);
   const goToPage = (n) => {
     update({ page: n });
@@ -368,9 +376,10 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
             {list.length > 0 ? (
               <section ref={top} aria-labelledby="queue-title" className="rounded-xl glass-panel overflow-hidden scroll-mt-20">
                 <h2 id="queue-title" className="sr-only">Applications</h2>
-                {/* Find one: by name, application number, course or school; and for the Administrator, by who has it */}
-                <div className="px-4 sm:px-5 pt-3 flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[12rem]">
+                {/* One row of controls, all the same height: the search, then what to narrow by and the order.
+                    Each choice says in its own words what it is, so there are no loose labels beside them. */}
+                <div className="px-4 sm:px-5 pt-3 flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1 min-w-0">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" aria-hidden="true" />
                     <label htmlFor="queue-search" className="sr-only">Search applications</label>
                     <input
@@ -383,43 +392,48 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                       className={`${fieldCls} !h-9 pl-9`}
                     />
                   </div>
-                  {role === 'Admin' && (
-                    <div className="flex items-center gap-2">
-                      <label htmlFor="queue-with" className="text-sm text-slate-400">With</label>
-                      <SelectBox id="queue-with" value={withId} onChange={(e) => update({ with: e.target.value })} className={`${fieldCls} !h-9 w-auto text-sm`}>
-                        <option value="">Anyone</option>
-                        <option value="nobody">Nobody yet</option>
-                        {holders.map((name) => <option key={name} value={name}>{name}</option>)}
-                      </SelectBox>
-                    </div>
-                  )}
-                </div>
-                {/* Views on the left, the order on the right */}
-                <div className="px-4 sm:px-5 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
-                    {filters.map((f) => {
-                      const selected = f.id === filter.id;
-                      return (
-                        <button
-                          key={f.id}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => setFilterId(f.id)}
-                          className={`px-2.5 h-8 rounded-lg text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 whitespace-nowrap ${
-                            selected ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                          }`}
-                        >
-                          {f.label} <span className="ml-0.5 tabular-nums text-slate-500">{counts[f.id]}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <label htmlFor="sort" className="text-sm text-slate-400">Sort</label>
-                    <SelectBox id="sort" value={sortValue} onChange={(e) => changeSort(e.target.value)} className={`${fieldCls} !h-8 w-auto text-sm`}>
+                  <div className="grid grid-cols-2 sm:flex gap-2">
+                    <label htmlFor="queue-kind" className="sr-only">Kind</label>
+                    <SelectBox id="queue-kind" value={kindId} onChange={(e) => update({ kind: e.target.value })} className={`${fieldCls} !h-9 sm:w-36 text-sm cursor-pointer`} wrapperClassName={role === 'Admin' ? '' : 'col-span-2 sm:col-span-1'}>
+                      <option value="">All kinds</option>
+                      <option value="scholarship">Scholarships</option>
+                      <option value="loan">Loans</option>
+                    </SelectBox>
+                    {role === 'Admin' && (
+                      <>
+                        <label htmlFor="queue-with" className="sr-only">Who has it</label>
+                        <SelectBox id="queue-with" value={withId} onChange={(e) => update({ with: e.target.value })} className={`${fieldCls} !h-9 sm:w-48 text-sm cursor-pointer`}>
+                          <option value="">With anyone</option>
+                          <option value="nobody">With nobody yet</option>
+                          {holders.map((name) => <option key={name} value={name}>With {name}</option>)}
+                        </SelectBox>
+                      </>
+                    )}
+                    <label htmlFor="sort" className="sr-only">Order</label>
+                    <SelectBox id="sort" value={sortValue} onChange={(e) => changeSort(e.target.value)} className={`${fieldCls} !h-9 sm:w-52 text-sm cursor-pointer`} wrapperClassName="col-span-2 sm:col-span-1">
                       {sorts.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                     </SelectBox>
                   </div>
+                </div>
+
+                {/* The views, on a row of their own */}
+                <div className="px-4 sm:px-5 py-2 border-b border-slate-800 flex flex-wrap gap-1" role="group" aria-label="Show">
+                  {filters.map((f) => {
+                    const selected = f.id === filter.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setFilterId(f.id)}
+                        className={`px-2.5 h-8 rounded-lg text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 whitespace-nowrap ${
+                          selected ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                        }`}
+                      >
+                        {f.label} <span className="ml-0.5 tabular-nums text-slate-500">{counts[f.id]}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* The column names, on wide screens */}
@@ -427,7 +441,8 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                   <span>Applicant</span>
                   <span>{role === 'Verifier' ? 'Next step' : 'Where it stands'}</span>
                   {role === 'Verifier' && <span>Accepted</span>}
-                  <span className="text-right">Asked</span>
+                  <span>Kind</span>
+                  <span className="text-right" title="For a scholarship, the costs still to cover; for a loan, the amount to borrow">Amount</span>
                   <span className="text-right">Waiting</span>
                   <span>With</span>
                   <span />
@@ -436,13 +451,13 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                 {shown.length === 0 ? (
                   <div className="px-5 py-10 text-center text-sm text-slate-400">
                     <p>
-                      {narrowedBy ? 'No application matches your search.'
+                      {narrowedBy ? 'No application matches your search and choices.'
                         : filter.id === 'mine' ? 'You are not working on any application. Take the next one to start.'
                           : `Nothing matches “${filter.label}” right now.`}
                     </p>
                     {narrowedBy && (
-                      <Button className="mt-3" size="sm" variant="ghost" onClick={() => { setSearch(''); update({ q: '', with: '' }); }}>
-                        Clear the search
+                      <Button className="mt-3" size="sm" variant="ghost" onClick={() => { setSearch(''); update({ q: '', with: '', kind: '' }); }}>
+                        Clear the search and choices
                       </Button>
                     )}
                   </div>

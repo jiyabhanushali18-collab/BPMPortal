@@ -98,6 +98,13 @@ export function amountOf(app) {
   return { main: null, note: '' };
 }
 
+/**
+ * What the saved amount (AmountRequested) is, for staff. A family never names an amount for a scholarship (spec §5.3):
+ * it is the costs still to cover. Only a loan is an amount the family chose, the amount to borrow.
+ */
+export const isLoanApp = (app) => app.Category === 'Education Loan';
+export const neededLabel = (app) => (isLoanApp(app) ? 'To borrow' : 'Costs still to cover');
+
 /** Can the family still withdraw it? Only before a decision. */
 export const canWithdraw = (app) => ['submitted', 'review', 'returned'].includes(normalizeStatus(app.Status));
 
