@@ -17,7 +17,7 @@ import { formatAmount, formatDate, WORKFLOW_STEPS, currentStepOf, isLoanApp } fr
 const kindOf = (app) => (isLoanApp(app) ? 'Loan' : 'Scholarship');
 import { documentState, filtersFor, sortsFor, sortApplications } from '../utils/queue';
 import { ROLE_LABELS, ROLE_JOBS } from '../utils/roles';
-import { Inbox, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, FileText, UserCheck, User, Banknote, CircleDot, Search } from 'lucide-react';
+import { Inbox, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, FileText, UserCheck, User, Banknote, CircleDot, Search, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Pager } from './ActivityLogPage';
@@ -104,6 +104,29 @@ function Waited({ app }) {
 const columns = (role) => (role === 'Verifier'
   ? 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_7rem_6rem_6.5rem_5.5rem_minmax(0,8rem)_1rem]'
   : 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_6rem_6.5rem_5.5rem_minmax(0,9rem)_1rem]');
+
+// A column name that sorts. The first click picks the more useful order; the next turns it round. The arrow and the
+// words say which way it is sorted now, so it does not rely on the arrow alone.
+function SortHeader({ label, ids, words, current, onSort, right = false }) {
+  const at = ids.indexOf(current);
+  const next = at === 0 ? ids[1] : ids[0];
+  const Arrow = at === 1 ? ArrowUp : ArrowDown;
+  return (
+    <span className={right ? 'flex justify-end' : 'flex'}>
+      <button
+        type="button"
+        onClick={() => onSort(next)}
+        aria-label={`${label}: sort ${words[ids.indexOf(next)]}${at === -1 ? '' : `. Now ${words[at]}`}`}
+        className={`-mx-1 px-1 inline-flex items-center gap-1 rounded cursor-pointer hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${at === -1 ? '' : 'text-slate-200'}`}
+      >
+        {label}
+        {at === -1
+          ? <ArrowUpDown className="w-3.5 h-3.5 opacity-50" aria-hidden="true" />
+          : <Arrow className="w-3.5 h-3.5" aria-hidden="true" />}
+      </button>
+    </span>
+  );
+}
 
 // One application on one line. The whole line opens it.
 function QueueRow({ app, role, onOpen }) {
@@ -409,8 +432,8 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                         </SelectBox>
                       </>
                     )}
-                    <label htmlFor="sort" className="sr-only">Order</label>
-                    <SelectBox id="sort" value={sortValue} onChange={(e) => changeSort(e.target.value)} className={`${fieldCls} !h-9 sm:w-52 text-sm cursor-pointer`} wrapperClassName="col-span-2 sm:col-span-1">
+                    <label htmlFor="sort" className="sr-only lg:hidden">Order</label>
+                    <SelectBox id="sort" value={sortValue} onChange={(e) => changeSort(e.target.value)} className={`${fieldCls} !h-9 sm:w-52 text-sm cursor-pointer`} wrapperClassName="col-span-2 sm:col-span-1 lg:hidden">
                       {sorts.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                     </SelectBox>
                   </div>
@@ -437,13 +460,15 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                 </div>
 
                 {/* The column names, on wide screens */}
-                <div aria-hidden="true" className={`hidden lg:grid ${columns(role)} gap-4 px-5 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500`}>
+                {/* The column names, on wide screens. Only the columns whose order helps choose what to do next sort:
+                    how long it has waited, the amount, and (for the Verifier) how far the documents have got. */}
+                <div className={`hidden lg:grid ${columns(role)} gap-4 px-5 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500`}>
                   <span>Applicant</span>
                   <span>{role === 'Verifier' ? 'Next step' : 'Where it stands'}</span>
-                  {role === 'Verifier' && <span>Accepted</span>}
+                  {role === 'Verifier' && <SortHeader label="Accepted" ids={['ready', 'least']} words={['closest to done first', 'least done first']} current={sortValue} onSort={changeSort} />}
                   <span>Kind</span>
-                  <span className="text-right" title="For a scholarship, the costs still to cover; for a loan, the amount to borrow">Amount</span>
-                  <span className="text-right">Waiting</span>
+                  <SortHeader label="Amount" right ids={['high', 'low']} words={['largest first', 'smallest first']} current={sortValue} onSort={changeSort} />
+                  <SortHeader label="Waiting" right ids={['oldest', 'newest']} words={['longest first', 'newest first']} current={sortValue} onSort={changeSort} />
                   <span>With</span>
                   <span />
                 </div>

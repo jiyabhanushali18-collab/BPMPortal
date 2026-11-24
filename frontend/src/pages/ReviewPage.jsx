@@ -299,9 +299,33 @@ const TIMELINE_ICON = {
   withdrawn: { Icon: XCircle, tone: 'text-slate-400' },
 };
 
-// Who did what, newest first
-function Timeline({ history, title = 'What has happened' }) {
+// Who did what, newest first. `bare`: one line each, as a section of a larger card.
+function Timeline({ history, title = 'What has happened', bare = false }) {
   if (history.length === 0) return null;
+  const roleOf = (h) => (h.ByRole === 'Family' ? 'family' : ROLE_LABELS[h.ByRole] || h.ByRole);
+  if (bare) {
+    return (
+      <div>
+        <h3 className="text-base font-semibold text-white">{title}</h3>
+        <ol className="mt-4 flex flex-col gap-4">
+          {[...history].reverse().map((h, i) => {
+            const { Icon, tone } = TIMELINE_ICON[h.Action] || { Icon: CircleDashed, tone: 'text-slate-400' };
+            return (
+              <li key={`${h.At}-${i}`} className="flex gap-3 text-sm">
+                <span className="hidden sm:block w-24 shrink-0 text-xs leading-5 text-slate-500 tabular-nums">{formatDate(h.At)}</span>
+                <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${tone}`} aria-hidden="true" />
+                <p className="min-w-0 text-slate-300">
+                  <span className="text-white">{h.By}</span> <span className="text-slate-500">({roleOf(h)})</span> {staffPhrase(h)}
+                  {h.Comment && <span className="block text-slate-400">“{h.Comment}”</span>}
+                  <span className="sm:hidden block text-xs text-slate-500">{formatDate(h.At)}</span>
+                </p>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    );
+  }
   return (
     <section className="rounded-xl glass-panel p-5 sm:p-6">
       <h3 className="text-base font-semibold text-white">{title}</h3>
@@ -317,7 +341,7 @@ function Timeline({ history, title = 'What has happened' }) {
               <div className="min-w-0 text-sm">
                 <p className="text-slate-200">
                   <span className="font-medium text-white">{h.By}</span>{' '}
-                  <span className="text-slate-500">({h.ByRole === 'Family' ? 'family' : ROLE_LABELS[h.ByRole] || h.ByRole})</span>{' '}
+                  <span className="text-slate-500">({roleOf(h)})</span>{' '}
                   {staffPhrase(h)}
                 </p>
                 {h.Comment && <p className="mt-0.5 text-slate-400">“{h.Comment}”</p>}
@@ -331,18 +355,32 @@ function Timeline({ history, title = 'What has happened' }) {
   );
 }
 
-// How the policy amount was worked out, for the people who decide the amount. It is guidance: they enter the amount themselves.
+// How the policy amount was worked out, for the people who decide the amount. It is guidance: they enter the amount
+// themselves. A tight ledger: each line a label and an amount, the total as the last line, the rules folded away.
 function Step({ label, hint, value, sign, strong }) {
   return (
-    <li className="py-2.5 flex items-start justify-between gap-4">
+    <li className="py-2 flex items-baseline justify-between gap-4">
       <span className="min-w-0">
-        <span className={strong ? 'text-sm font-medium text-white' : 'text-sm text-slate-200'}>{label}</span>
+        <span className={strong ? 'text-sm font-medium text-white' : 'text-sm text-slate-300'}>{label}</span>
         {hint && <span className="block text-xs text-slate-500">{hint}</span>}
       </span>
-      <span className={`flex-shrink-0 tabular-nums ${strong ? 'text-base font-semibold text-white' : 'text-sm text-slate-100'}`}>
+      <span className={`flex-shrink-0 text-sm tabular-nums ${strong ? 'font-medium text-white' : 'text-slate-200'}`}>
         {sign}{value}
       </span>
     </li>
+  );
+}
+
+// "More details" and "How it was worked out": a quiet line that opens what most people do not need every time
+function Fold({ label, children }) {
+  return (
+    <details className="group mt-5">
+      <summary className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200 cursor-pointer list-none rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+        {label}
+        <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="mt-3">{children}</div>
+    </details>
   );
 }
 
@@ -352,46 +390,42 @@ function CalculationCard({ how, asked, loan }) {
   const money = (n) => formatAmount(n) || '₹0';
   const covers = how.netExpenses > 0;
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6" aria-label="How the policy amount was worked out">
-      <h3 className="text-base font-semibold text-white">How the policy amount was worked out</h3>
-      <p className="mt-1 text-sm text-slate-400">This is guidance from the Mandal’s policy. The amount you approve is your own decision.</p>
+    <div>
+      <h3 className="text-base font-semibold text-white">Policy amount</h3>
+      <p className="mt-3 text-3xl font-semibold text-white tabular-nums">{money(how.eligibleAmount)}</p>
+      <p className="mt-1 text-sm text-slate-400">The most the Mandal’s policy allows. It is guidance: the amount you approve is your decision.</p>
 
-      <ol className="mt-3 divide-y divide-slate-800">
-        {!how.loanOnly && (
+      <Fold label="How it was worked out">
+        <ol className="max-w-md divide-y divide-slate-800">
+          {!how.loanOnly && (
+            <>
+              <Step label="Costs for the year" value={money(how.totalExpenses)} />
+              {how.otherScholarship > 0 && <Step label="Other scholarships (Rule 11)" value={money(how.otherScholarship)} sign="− " />}
+              {how.parentContrib > 0 && <Step label="The family’s own contribution" value={money(how.parentContrib)} sign="− " />}
+              <Step label="Still needs covering" value={covers ? money(how.netExpenses) : '₹0'} strong />
+            </>
+          )}
+          <Step
+            label={how.loanOnly ? 'Loan limit for this course' : 'Policy limit for this course'}
+            hint={how.specialLimit ? 'The higher limit for a special case with good results' : undefined}
+            value={how.policyLimit > 0 ? money(how.policyLimit) : 'No limit set'}
+          />
+          {loan && <Step label="Asked to borrow" value={money(asked)} />}
+          {how.hostelAmount > 0 && (
+            <Step label={`Hostel allowance, ${how.hostelMonths} ${how.hostelMonths === 1 ? 'month' : 'months'} (Rule 7A(iii))`} value={money(how.hostelAmount)} sign="+ " />
+          )}
+          <Step label={`The lowest of those${how.hostelAmount > 0 ? ', with the hostel allowance' : ''}`} value={money(how.eligibleAmount)} strong />
+        </ol>
+        {how.notes.length > 0 && (
           <>
-            <Step label="Costs for the year" hint="As the family stated them" value={money(how.totalExpenses)} />
-            {how.otherScholarship > 0 && <Step label="Other scholarships" hint="Rule 11: taken off the costs" value={money(how.otherScholarship)} sign="− " />}
-            {how.parentContrib > 0 && <Step label="The family’s own contribution" hint="What the family pays from its own money" value={money(how.parentContrib)} sign="− " />}
-            <Step label="Still needs covering" value={covers ? money(how.netExpenses) : '₹0'} strong />
+            <h4 className="mt-5 text-sm text-slate-400">Rules that applied</h4>
+            <ul className="mt-2 max-w-prose flex flex-col gap-1.5 text-sm text-slate-300 list-disc pl-5">
+              {how.notes.map((line) => <li key={line}>{line}</li>)}
+            </ul>
           </>
         )}
-        <Step
-          label={how.loanOnly ? 'Loan limit for this course' : 'Policy limit for this course'}
-          hint={how.specialLimit ? 'The higher limit for a special case with good results' : undefined}
-          value={how.policyLimit > 0 ? money(how.policyLimit) : 'No limit set'}
-        />
-        {loan && <Step label="Asked to borrow" value={money(asked)} />}
-        <Step label="The lowest of those" hint={loan ? 'The policy never pays more than is needed, the limit, or what was asked' : 'The policy never pays more than the costs still to cover, or the limit'} value={money(how.lowest)} strong />
-        {how.hostelAmount > 0 && (
-          <Step label="Hostel allowance" hint={`Rule 7A(iii): ${how.hostelMonths} ${how.hostelMonths === 1 ? 'month' : 'months'} at ₹1,500, added on top`} value={money(how.hostelAmount)} sign="+ " />
-        )}
-      </ol>
-
-      <div className="mt-3 rounded-lg border border-slate-800 bg-slate-800/40 px-4 py-3 flex items-baseline justify-between gap-4">
-        <span className="text-sm font-medium text-white">The policy allows up to</span>
-        <span className="text-xl font-semibold text-white tabular-nums">{money(how.eligibleAmount)}</span>
-      </div>
-      {how.hostelAmount > 0 && <p className="mt-1.5 text-xs text-slate-500">{loan ? 'Never more than the family asked to borrow.' : 'Never more than the costs still to cover.'}</p>}
-
-      {how.notes.length > 0 && (
-        <div className="mt-4">
-          <h4 className="text-xs text-slate-500">Rules that applied</h4>
-          <ul className="mt-2 flex flex-col gap-1.5 text-sm text-slate-300 list-disc pl-5">
-            {how.notes.map((line) => <li key={line}>{line}</li>)}
-          </ul>
-        </div>
-      )}
-    </section>
+      </Fold>
+    </div>
   );
 }
 
@@ -505,6 +539,15 @@ export function ReviewPage({ appId, onBack, onDone }) {
         app.BudgetLeft === null ? 'No budget set' : app.BudgetLeft < 0 ? `${formatAmount(-app.BudgetLeft)} over` : formatAmount(app.BudgetLeft) || '₹0']
       : null,
   ].filter(Boolean);
+  const budgetFact = facts.find(([label]) => label.startsWith('Left in the'));
+  const lastResult = app.MarksPercent ? `${app.MarksPercent}%` : about.resultStatus ? RESULT_WORDS[about.resultStatus] || about.resultStatus : null;
+  const keyFacts = [
+    app.CourseName ? ['Course', app.CourseName] : null,
+    app.InstitutionName ? ['School or college', app.InstitutionName] : null,
+    lastResult ? ['Last result', lastResult] : null,
+  ].filter(Boolean);
+  const LEADING = ['Course', 'School or college', 'Last result', 'Result', 'Sent on'];
+  const moreFacts = facts.filter(([label]) => !LEADING.includes(label) && label !== budgetFact?.[0]);
   // Longer answers in the family's own words
   const writings = [
     about.reason ? ['How this scholarship will help', about.reason] : null,
@@ -536,8 +579,8 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const documentsBlock = isVerifier ? (
     <StaffDocuments appId={app.AppID} checklist={docs.checklist} documents={docs.documents} canCheck={canCheck} onChanged={onDocumentChanged} />
   ) : docs.checklist.length > 0 && (
-    <details className="group rounded-xl glass-panel">
-      <summary className="cursor-pointer list-none px-5 sm:px-6 py-4 flex items-center justify-between gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+    <details className="group">
+      <summary className="cursor-pointer list-none px-5 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-slate-800/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400">
         <span className="flex items-baseline gap-3">
           <span className="text-base font-semibold text-white">Documents</span>
           {counts.needed > 0 && <span className="text-sm text-slate-300 tabular-nums">{counts.accepted} of {counts.needed} accepted</span>}
@@ -552,8 +595,8 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
   // What the application is about: the facts, the family's own words, the policy check and the costs
   const showCosts = costs.totalExpenses > 0 && !(!isVerifier && app.Eligibility?.Calculation);
-  const aboutBlock = (
-    <section className="rounded-xl glass-panel overflow-hidden" aria-labelledby="about-title">
+  const aboutInner = (
+    <>
       <h3 id="about-title" className="px-5 sm:px-6 pt-5 text-base font-semibold text-white">About the application</h3>
 
       {policyLines.length > 0 && (
@@ -610,7 +653,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
           </dl>
         </div>
       )}
-    </section>
+    </>
   );
 
   // Only "Sent on" is not worth a box of its own: the timeline already says it
@@ -773,11 +816,63 @@ export function ReviewPage({ appId, onBack, onDone }) {
           )}
 
           {Array.isArray(app.Changes) && <ChangesCard changes={app.Changes} />}
-          {isVerifier && documentsBlock}
-          {hasAbout && aboutBlock}
-          {!isVerifier && app.Eligibility?.Calculation && <CalculationCard how={app.Eligibility.Calculation} asked={app.AmountRequested} loan={isLoanApp(app)} />}
-          <Timeline history={history} title={isVerifier ? 'What has happened' : 'Decisions so far'} />
-          {!isVerifier && documentsBlock}
+          {isVerifier ? (
+            <>
+              {documentsBlock}
+              {hasAbout && <section className="rounded-xl glass-panel overflow-hidden" aria-labelledby="about-title">{aboutInner}</section>}
+              <Timeline history={history} />
+            </>
+          ) : (
+            // Everything the Committee and the Trustee read, as one document in sections
+            <section className="rounded-xl glass-panel overflow-hidden divide-y divide-slate-800" aria-label="The application">
+              <div className="px-5 sm:px-6 py-6">
+                <h3 className="text-base font-semibold text-white">The student</h3>
+                {policyLines.length > 0 && (
+                  <ul className="mt-4 flex flex-col gap-1.5 text-sm text-warning-300">
+                    {policyLines.map((line) => (
+                      <li key={line} className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <dl className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-x-8 gap-y-5">
+                  {keyFacts.map(([label, value]) => (
+                    <div key={label} className="min-w-0">
+                      <dt className="text-sm text-slate-500">{label}</dt>
+                      <dd className="mt-1 text-base text-white break-words">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {writings.map(([label, text]) => (
+                  <div key={label} className="mt-6">
+                    <h4 className="text-sm text-slate-500">{label}</h4>
+                    <p className="mt-1 text-base text-slate-200 whitespace-pre-line break-words max-w-prose">“{text}”</p>
+                  </div>
+                ))}
+                {moreFacts.length > 0 && (
+                  <Fold label="More details">
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
+                      {moreFacts.map(([label, value]) => (
+                        <div key={label} className="min-w-0 flex justify-between sm:block gap-4">
+                          <dt className="text-slate-500">{label}</dt>
+                          <dd className="sm:mt-0.5 text-slate-200 text-right sm:text-left break-words">{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </Fold>
+                )}
+              </div>
+              {app.Eligibility?.Calculation && (
+                <div className="px-5 sm:px-6 py-6">
+                  <CalculationCard how={app.Eligibility.Calculation} asked={app.AmountRequested} loan={isLoanApp(app)} />
+                </div>
+              )}
+              {history.length > 0 && <div className="px-5 sm:px-6 py-6"><Timeline bare history={history} title="Decisions so far" /></div>}
+              {documentsBlock}
+            </section>
+          )}
         </div>
 
         {/* The rail: the amount, who has it, and the decision, in one place that stays in view on a wide screen.
@@ -788,10 +883,10 @@ export function ReviewPage({ appId, onBack, onDone }) {
               <p className="text-xs text-slate-500">{neededLabel(app)}</p>
               <p className="mt-0.5 text-2xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
               <p className="mt-0.5 text-sm text-slate-400">{isLoanApp(app) ? 'Loan' : 'Scholarship'} · {app.AcademicYear}</p>
-              {(finalAmount || policyAllows !== null) && (
+              {(finalAmount || (!isVerifier && budgetFact)) && (
                 <dl className="mt-3 grid grid-cols-2 gap-x-4 text-sm">
-                  {policyAllows !== null && (
-                    <div><dt className="text-xs text-slate-500">Policy allows</dt><dd className="text-slate-100 tabular-nums">{formatAmount(policyAllows) || '₹0'}</dd></div>
+                  {!isVerifier && budgetFact && (
+                    <div className="col-span-2"><dt className="text-xs text-slate-500">{budgetFact[0]}</dt><dd className="text-slate-100 tabular-nums">{budgetFact[1]}</dd></div>
                   )}
                   {finalAmount && (
                     <div><dt className="text-xs text-slate-500">Approved</dt><dd className="text-success-300 font-medium tabular-nums">{formatAmount(app.ApprovedAmount)}</dd></div>
