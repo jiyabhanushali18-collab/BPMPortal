@@ -261,7 +261,7 @@ async function createDemo() {
   // A second person for each role, so sharing the work can be tried: taking, passing and seeing who has what
   staff.verifier2 = await makeLogin({ name: 'Vikram Verifier', role: 'Verifier', designation: 'Office volunteer, document checks', familyId: 'DEMO-S5', note: 'A second Verifier. Holds one application he has not touched for a few days, so it is about to go back to the shared list.' });
   staff.committee2 = await makeLogin({ name: 'Chitra Committee', role: 'Committee', designation: 'Member, Education Committee', familyId: 'DEMO-S6', note: 'A second Committee member. Holds Riya Patel\'s application, so Carl sees it as "With Chitra".' });
-  staff.trustee2 = await makeLogin({ name: 'Tushar Trustee', role: 'Trustee', designation: 'Trustee', familyId: 'DEMO-S7', note: 'A second Trustee / Treasurer. Nothing held yet: try "Take the next one".' });
+  staff.trustee2 = await makeLogin({ name: 'Tushar Trustee', role: 'Trustee', designation: 'Trustee', familyId: 'DEMO-S7', note: 'A second Trustee / Treasurer. Nothing held yet: open one from the list and take it.' });
   staff.verifier3 = await makeLogin({ name: 'Vanita Verifier', role: 'Verifier', designation: 'Office volunteer, document checks', familyId: 'DEMO-S8', note: 'A third Verifier, with nothing held. Good for trying "Pass it to a colleague".' });
 
   // Family 1: Patel
@@ -413,7 +413,7 @@ async function createDemo() {
     heldBy: staff.verifier, heldDaysAgo: 0,
   }, people);
 
-  // 5a, 5b. Two at Document check that nobody has taken yet, so "Take the next one" has something to give (the older one first)
+  // 5a, 5b. Two at Document check that nobody has taken yet, to choose from the list
   await addApplication({
     login: ramesh, student: yash, category: 'Scholarship', course: 'B.Tech hostel fees', institution: 'Government Engineering College, Bhuj',
     answers: { eduLevel: 'graduation', stream: 'science', totalExpenses: 60000, parentContrib: 20000, fatherMonthlyIncome: 45000 },

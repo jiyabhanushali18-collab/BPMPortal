@@ -299,25 +299,6 @@ router.post('/applications/:id/take', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
-// Take the oldest application nobody holds (oldest first, spec §7.1)
-router.post('/queue/next', async (req, res) => {
-  try {
-    const filter = QUEUE_FILTER[req.user.role];
-    if (!filter || req.user.role === 'Admin') return res.status(403).json({ success: false, message: 'Only the Verifier, Committee and Trustee take applications.' });
-    await H.sweep();
-    const full = await overLimit(req.user.memberID);
-    if (full) return res.status(409).json({ success: false, message: full });
-    const free = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId }, HeldBy: null }).sort({ SubmittedDate: 1 });
-    for (const app of free) {
-      // If a colleague takes this one at the same moment, try the next
-      if (!(await H.changeHolder(app, H.heldBy(me(req.user))))) continue;
-      await H.record(req.user, 'application taken', app);
-      return res.json({ success: true, application: { AppID: app.AppID, AppUID: app.AppUID }, message: 'This application is now yours.' });
-    }
-    res.json({ success: true, application: null, message: 'Nothing is waiting on the shared list right now.' });
-  } catch(e) { serverError(res, e); }
-});
-
 // The holder hands it back to the shared list
 router.post('/applications/:id/release', async (req, res) => {
   try {

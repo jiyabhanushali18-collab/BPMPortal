@@ -5,7 +5,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { fetchQueue, fetchHouseholds, takeNext } from '../services/staffService';
+import { fetchQueue, fetchHouseholds } from '../services/staffService';
 import { HouseholdRequests } from '../components/review/HouseholdRequests';
 import { Card, CardBody } from '../components/common/Card';
 import { Spinner } from '../components/common/Spinner';
@@ -188,7 +188,6 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const role = user?.Role;
   const [applications, setApplications] = useState(null);
   const [limits, setLimits] = useState({ held: 0, maxHeld: 0 });
-  const [taking, setTaking] = useState(false);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
   // New households waiting to be accepted: only the Verifier decides, and an Administrator can look
@@ -302,20 +301,6 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const atLimit = limits.maxHeld > 0 && limits.held >= limits.maxHeld;
   const toPay = list.filter((a) => a.Status === 'Approved').reduce((sum, a) => sum + Math.max(0, (a.ApprovedAmount || 0) - (a.PaidAmount || 0)), 0);
 
-  const takeOne = async () => {
-    setTaking(true);
-    setError(null);
-    try {
-      const res = await takeNext();
-      if (res.application) onOpen(res.application);
-      else setMessage(res.message);
-    } catch (err) {
-      setError(err.message || 'We could not give you an application.');
-    } finally {
-      setTaking(false);
-    }
-  };
-
   // Start on the applications, unless only new families are waiting
   const showSwitch = seesHouseholds && households.length > 0;
   const current = !showSwitch ? 'applications' : view || (applications && list.length === 0 ? 'families' : 'applications');
@@ -341,9 +326,6 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
         title="Review"
         description={ROLE_JOBS[role]}
         meta={meta}
-        actions={applications && takesWork && freeCount > 0 && current === 'applications' && (
-          <Button variant="primary" onClick={takeOne} isLoading={taking} disabled={atLimit}>Take the next one</Button>
-        )}
       />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
@@ -477,7 +459,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                   <div className="px-5 py-10 text-center text-sm text-slate-400">
                     <p>
                       {narrowedBy ? 'No application matches your search and choices.'
-                        : filter.id === 'mine' ? 'You are not working on any application. Take the next one to start.'
+                        : filter.id === 'mine' ? 'You are not working on any application. Open one from the list and take it to start.'
                           : `Nothing matches “${filter.label}” right now.`}
                     </p>
                     {narrowedBy && (

@@ -2841,7 +2841,7 @@ test('only the person holding an application acts on it; colleagues can read it 
   });
 });
 
-test('take one, hand it back, and "take the next one" gives the oldest nobody holds', async () => {
+test('take one and hand it back; there is no "take the next one" (staff choose, R68)', async () => {
   free(appById(5));
   const take = await call('POST', '/api/officer/applications/5/take', { headers: asUser(3) });
   assert.equal(take.status, 200);
@@ -2857,13 +2857,9 @@ test('take one, hand it back, and "take the next one" gives the oldest nobody ho
   assert.equal(appById(5).HeldBy, null);
   assert.ok(auditStore.some((a) => a.Action === 'application handed back'));
 
-  const next = await call('POST', '/api/officer/queue/next', { headers: asUser(3) });
-  assert.equal(next.status, 200);
-  assert.equal(next.json.application.AppID, 5, "the Verifier's own household (6) is never given");
-  const none = await call('POST', '/api/officer/queue/next', { headers: asUser(3) });
-  assert.equal(none.json.application, null);
-  // An Administrator does not take work
-  assert.equal((await call('POST', '/api/officer/queue/next', { headers: asUser(6) })).status, 403);
+  // Nothing hands out the next one: the route is gone
+  assert.equal((await call('POST', '/api/officer/queue/next', { headers: asUser(3) })).status, 404);
+  assert.equal(appById(5).HeldBy, null);
 });
 
 test('a staff member never takes an application from their own household, or one for another role', async () => {
@@ -2882,7 +2878,6 @@ test('one person holds no more than the limit, which the Administrator sets', as
   const second = await call('POST', '/api/officer/applications/50/take', { headers: asUser(3) });
   assert.equal(second.status, 409);
   assert.match(second.json.message, /already have 1/);
-  assert.equal((await call('POST', '/api/officer/queue/next', { headers: asUser(3) })).status, 409);
 });
 
 test('the holder can pass an application only to a colleague with the same role, who is told by email', async () => {

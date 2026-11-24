@@ -371,7 +371,7 @@ The table below is a **starting suggestion** for the Mandal to adjust:
 
 ### 7.1.2 Who works on an application [CONFIRMED by the owner, 15 Nov 2026]
 Staff are busy volunteers, and two people must never work on the same application at the same time. So each application is **held by one person at a time** at its stage.
-- **R68 [CONFIRMED]** **Take it, then it's yours.** A staff member of the stage's role takes an application from the shared list ("Take this one", or "Take the next one", which gives the oldest one nobody holds). Only the holder can check its documents, decide, or record a payment. Everyone else on the staff can still read it; a second opinion is asked for in the Team chat (R64). The holder keeps the application.
+- **R68 [CONFIRMED]** **Take it, then it's yours.** A staff member of the stage's role chooses an application from the shared list, opens it and takes it ("Take this application"). There is no automatic "take the next one": staff choose what they work on (owner, 24 Nov 2026). Only the holder can check its documents, decide, or record a payment. Everyone else on the staff can still read it; a second opinion is asked for in the Team chat (R64). The holder keeps the application.
 - **R69 [CONFIRMED]** **Nobody takes an application from someone else.** It leaves its holder only when: (a) the holder hands it back to the shared list, or passes it to a named colleague of the same role; (b) it goes back to the list on its own after a number of quiet days, and the holder gets an email the day before; or (c) the Administrator reassigns it, for example when someone is away, with a written reason.
 - **R70 [CONFIRMED]** When an application moves to another stage, is sent back to the family, or is closed, nobody holds it any more. If the next stage is for the same role (Trustee approval, then payment), the same person keeps it.
 - **R71 [CONFIRMED]** The server enforces all of this. Staff never take or receive an application from their own household (R25). Every take, hand-back, pass, automatic release and reassignment is recorded in the audit log.
@@ -827,6 +827,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-11-24:**
+- Owner decided: no "Take the next one". Staff choose an application from the list and take it themselves (R68).
 - Admin → Payments: every payment made, with totals by kind, filters (dates, scholarship or loan, bank transfer or cheque), 10 or 25 a page, and a download for Excel (CSV) of everything that matches. Each download is recorded in the activity log, without the data itself.
 - Families' data requests are handled as an inbox (a list, and the open request with its decision); deleting asks for the family's ID to be typed (P11, P12).
 - The activity log moved to its own page, laid out like a production log viewer, with pages, person and date filters and a live view (P16).

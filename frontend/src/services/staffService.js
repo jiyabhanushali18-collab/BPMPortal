@@ -84,11 +84,6 @@ export async function takeApplication(appId) {
   return apiRequest(`/api/officer/applications/${appId}/take`, { method: 'POST', body: JSON.stringify({}) });
 }
 
-// The oldest application nobody holds; `application` is null when the shared list is empty
-export async function takeNext() {
-  return apiRequest('/api/officer/queue/next', { method: 'POST', body: JSON.stringify({}) });
-}
-
 export async function handBack(appId) {
   return apiRequest(`/api/officer/applications/${appId}/release`, { method: 'POST', body: JSON.stringify({}) });
 }
