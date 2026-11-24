@@ -14,7 +14,7 @@ const mailer = require('../mailer');
 const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
 const H = require('../holds');
-const { notifyApplicant } = require('../notices');
+const { notifyApplicant, notifyFamily } = require('../notices');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -31,11 +31,17 @@ const QUEUE_FILTER = {
 // `userId` (the signed-in staff member) lets the queue say whether they have already started on an application.
 async function documentProgress(apps, userId = null) {
   const docs = await ApplicationDocument.find({ AppID: { $in: apps.map((a) => a.AppID) } }).select('AppID DocType Status CheckedBy CheckedByName CheckedAt');
+  // Grouped once by application, so a long queue does not search every document for every application
+  const byApp = new Map();
+  for (const d of docs) {
+    if (!byApp.has(d.AppID)) byApp.set(d.AppID, []);
+    byApp.get(d.AppID).push(d);
+  }
   return apps.map((app) => {
     const handIn = app.Details?.handIn || [];
     const checklist = app.Details?.result?.documents || [];
     const required = checklist.filter((name) => !isInPerson(name) && !handIn.includes(name));
-    const mine = docs.filter((d) => d.AppID === app.AppID);
+    const mine = byApp.get(app.AppID) || [];
     const filesFor = (name) => mine.filter((d) => d.DocType === name);
     const checked = mine.filter((d) => d.CheckedAt).sort((a, b) => new Date(b.CheckedAt) - new Date(a.CheckedAt));
     return {
@@ -191,6 +197,7 @@ router.post('/households/:familyId/decision', async (req, res) => {
         DecidedBy: req.user.memberID, DecidedByName: req.user.name, DecidedAt: new Date(),
       },
     });
+    await notifyFamily(household.FamilyID, decision === 'accept' ? 'family accepted' : 'family not accepted');
     res.json({ success: true, message: decision === 'accept' ? 'The family was accepted.' : 'The family was sent back with your reason.' });
   } catch(e) { serverError(res, e); }
 });
@@ -290,25 +297,6 @@ router.post('/applications/:id/take', async (req, res) => {
     }
     await H.record(req.user, 'application taken', app);
     res.json({ success: true, message: 'This application is now yours.' });
-  } catch(e) { serverError(res, e); }
-});
-
-// Take the oldest application nobody holds (oldest first, spec §7.1)
-router.post('/queue/next', async (req, res) => {
-  try {
-    const filter = QUEUE_FILTER[req.user.role];
-    if (!filter || req.user.role === 'Admin') return res.status(403).json({ success: false, message: 'Only the Verifier, Committee and Trustee take applications.' });
-    await H.sweep();
-    const full = await overLimit(req.user.memberID);
-    if (full) return res.status(409).json({ success: false, message: full });
-    const free = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId }, HeldBy: null }).sort({ SubmittedDate: 1 });
-    for (const app of free) {
-      // If a colleague takes this one at the same moment, try the next
-      if (!(await H.changeHolder(app, H.heldBy(me(req.user))))) continue;
-      await H.record(req.user, 'application taken', app);
-      return res.json({ success: true, application: { AppID: app.AppID, AppUID: app.AppUID }, message: 'This application is now yours.' });
-    }
-    res.json({ success: true, application: null, message: 'Nothing is waiting on the shared list right now.' });
   } catch(e) { serverError(res, e); }
 });
 
@@ -729,11 +717,14 @@ router.post('/applications/:id/review', async (req, res) => {
           return res.status(400).json({ success: false, message: 'Please enter the amount you are approving.' });
         }
         amount = Number(approvedAmount);
+        // For a scholarship the saved amount is the costs still to cover (the family names none, spec §5.3); for a loan
+        // it is what the family asked to borrow
+        const needed = app.Category === 'Education Loan' ? 'what was asked' : 'the costs still to cover';
         if (!(amount > 0) || amount > app.AmountRequested) {
-          return res.status(400).json({ success: false, message: 'The amount must be more than 0 and no more than what was asked.' });
+          return res.status(400).json({ success: false, message: `The amount must be more than 0 and no more than ${needed}.` });
         }
         if (amount < app.AmountRequested && !remarks) {
-          return res.status(400).json({ success: false, message: 'Please give a reason for approving less than was asked.' });
+          return res.status(400).json({ success: false, message: `Please give a reason for approving less than ${needed}.` });
         }
         app.ApprovedAmount = amount;
       }

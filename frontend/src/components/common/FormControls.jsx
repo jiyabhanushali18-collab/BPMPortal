@@ -7,10 +7,11 @@ import { formatAmount } from '../../utils/applications';
 import { fieldCls, errorCls } from '../../utils/formFields';
 
 // A normal <select> with the browser's arrow replaced by ours. It takes every prop a <select> takes.
-export function SelectBox({ className = '', children, ...props }) {
+// wrapperClassName places the box itself, for example across two columns of a grid.
+export function SelectBox({ className = '', wrapperClassName = '', children, ...props }) {
   const full = /\bw-full\b/.test(className);
   return (
-    <span className={`relative ${full ? 'block w-full' : 'inline-block'}`}>
+    <span className={`relative ${full ? 'block w-full' : 'inline-block'} ${wrapperClassName}`}>
       <select {...props} className={`${className} appearance-none pr-9 cursor-pointer truncate`}>
         {children}
       </select>

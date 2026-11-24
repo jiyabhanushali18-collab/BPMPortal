@@ -121,7 +121,8 @@ const devLoginEnabled = () => process.env.DEV_LOGIN === 'true' && process.env.NO
 router.get('/dev-accounts', async (req, res) => {
   if (!devLoginEnabled()) return res.status(404).json({ success: false, message: 'Not found' });
   try {
-    const members = await Member.find({ IsDemo: true }).sort({ MemberID: 1 }).limit(100);
+    // The many made-up families from `seed:demo -- --many` (DEMO-B…) only fill the queues, so they are not listed
+    const members = await Member.find({ IsDemo: true, FamilyID: { $not: /^DEMO-B/ } }).sort({ MemberID: 1 }).limit(100);
     res.json({
       success: true,
       accounts: members.map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role || 'Member', FamilyID: m.FamilyID, Note: m.DemoNote || '' })),

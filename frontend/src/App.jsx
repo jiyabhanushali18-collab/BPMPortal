@@ -28,6 +28,8 @@ import { ReviewQueuePage } from './pages/ReviewQueuePage';
 import { ReviewPage } from './pages/ReviewPage';
 import { AdminPage } from './pages/AdminPage';
 import { ActivityLogPage } from './pages/ActivityLogPage';
+import { UsersPage } from './pages/UsersPage';
+import { UserDetailPage } from './pages/UserDetailPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { TeamChatPage } from './pages/TeamChatPage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
@@ -191,12 +193,17 @@ function ApproverRoute({ household }) {
 function ReviewRoute({ ctx }) {
   const navigate = useNavigate();
   const appId = asId(useParams().appId);
+  // Opening it marks this person's notices about it as read
+  useEffect(() => { if (appId) markNoticesRead(appId).catch(() => {}); }, [appId]);
+  // Back to the queue as it was left: the same search, filter and page (only ever a queue address)
+  const from = useLocation().state?.from;
+  const queue = typeof from === 'string' && /^\/review(\?|$)/.test(from) ? from : TAB_PATHS.review;
   return (
     <ReviewPage
       key={appId}
       appId={appId}
-      onBack={() => navigate(TAB_PATHS.review)}
-      onDone={(message) => { ctx.setNotice(message); navigate(TAB_PATHS.review); }}
+      onBack={() => navigate(queue)}
+      onDone={(message) => { ctx.setNotice(message); navigate(queue); }}
     />
   );
 }
@@ -342,7 +349,7 @@ export default function App() {
 
             <Route
               path="/review"
-              element={onlyStaff(staff, <ReviewQueuePage onOpen={(app) => navigate(reviewPath(app.AppID))} notice={notice} onNoticeShown={() => setNotice(null)} />)}
+              element={onlyStaff(staff, <ReviewQueuePage onOpen={(app) => navigate(reviewPath(app.AppID), { state: { from: location.pathname + location.search } })} notice={notice} onNoticeShown={() => setNotice(null)} />)}
             />
             <Route path="/review/:appId" element={onlyStaff(staff, <ReviewRoute ctx={ctx} />)} />
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
@@ -350,6 +357,8 @@ export default function App() {
             <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
             <Route path="/admin/:section" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
             <Route path="/admin/activity" element={onlyStaff(user?.Role === 'Admin', <ActivityLogPage />)} />
+            <Route path="/admin/users" element={onlyStaff(user?.Role === 'Admin', <UsersPage />)} />
+            <Route path="/admin/users/:memberId" element={onlyStaff(user?.Role === 'Admin', <UserDetailPage />)} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

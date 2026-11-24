@@ -2,6 +2,7 @@
 //
 //   npm run seed:demo              (re)create the demo data
 //   npm run seed:demo -- --remove  remove the demo data and nothing else
+//   npm run seed:demo -- --many    the demo, plus 200 more applications over every stage (or --many=500)
 //
 // It only ever touches its own data (test accounts, households starting with "DEMO-", and their applications),
 // so running it again starts the demo over without touching anything real. It refuses to run in production
@@ -10,7 +11,7 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const mongoose = require('mongoose');
 const {
-  Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, PrivacyRequest, getNextSequence,
+  Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, PrivacyRequest, Notice, getNextSequence,
 } = require('../models');
 const storage = require('../storage');
 const { checkPolicy, cleanInput, isInPerson } = require('../routes/eligibility');
@@ -74,6 +75,9 @@ async function removeDemo() {
   await FamilyMember.deleteMany({ FamilyID: DEMO_FAMILY });
   await Household.deleteMany({ FamilyID: DEMO_FAMILY });
   await PrivacyRequest.deleteMany({ FamilyID: DEMO_FAMILY });
+  // The bell: notices about demo families, and those for demo accounts about anyone
+  const demoIds = (await Member.find({ IsDemo: true })).map((m) => m.MemberID);
+  await Notice.deleteMany({ $or: [{ FamilyID: DEMO_FAMILY }, { MemberID: { $in: demoIds } }] });
   await Member.deleteMany({ IsDemo: true });
   return { applications: ids.length, documents: docs.length };
 }
@@ -158,10 +162,13 @@ function stepStates(status, step, skippedFinancial) {
 // One application, with its documents, steps and history
 async function addApplication(spec, people) {
   const input = { ...cleanInput(spec.answers), appType: spec.category === 'Loan' ? 'Loan' : 'Scholarship' };
-  const maximum = checkPolicy({ ...input, requestedAmount: 0 }).eligibleAmount;
-  const amount = spec.requested ? (maximum > 0 ? Math.min(spec.requested, maximum) : spec.requested) : maximum;
+  // The saved amount, as the real form works it out (routes/applications.js): for a scholarship the family names no
+  // amount and it is the costs still to cover (spec §5.3); a loan is what the family asks to borrow, up to that
+  const probe = checkPolicy({ ...input, requestedAmount: 0 });
+  const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
+  const isLoan = probe.loanOnly || input.appType === 'Loan';
+  const amount = isLoan && spec.requested ? Math.min(spec.requested, stillNeeded) : stillNeeded;
   const result = checkPolicy({ ...input, requestedAmount: amount });
-  const isLoan = result.loanOnly || input.appType === 'Loan';
 
   const uploadable = result.documents.filter((name) => !isInPerson(name));
   const handInCount = spec.handIn ?? 2;
@@ -257,7 +264,7 @@ async function createDemo() {
   // A second person for each role, so sharing the work can be tried: taking, passing and seeing who has what
   staff.verifier2 = await makeLogin({ name: 'Vikram Verifier', role: 'Verifier', designation: 'Office volunteer, document checks', familyId: 'DEMO-S5', note: 'A second Verifier. Holds one application he has not touched for a few days, so it is about to go back to the shared list.' });
   staff.committee2 = await makeLogin({ name: 'Chitra Committee', role: 'Committee', designation: 'Member, Education Committee', familyId: 'DEMO-S6', note: 'A second Committee member. Holds Riya Patel\'s application, so Carl sees it as "With Chitra".' });
-  staff.trustee2 = await makeLogin({ name: 'Tushar Trustee', role: 'Trustee', designation: 'Trustee', familyId: 'DEMO-S7', note: 'A second Trustee / Treasurer. Nothing held yet: try "Take the next one".' });
+  staff.trustee2 = await makeLogin({ name: 'Tushar Trustee', role: 'Trustee', designation: 'Trustee', familyId: 'DEMO-S7', note: 'A second Trustee / Treasurer. Nothing held yet: open one from the list and take it.' });
   staff.verifier3 = await makeLogin({ name: 'Vanita Verifier', role: 'Verifier', designation: 'Office volunteer, document checks', familyId: 'DEMO-S8', note: 'A third Verifier, with nothing held. Good for trying "Pass it to a colleague".' });
 
   // Family 1: Patel
@@ -409,7 +416,7 @@ async function createDemo() {
     heldBy: staff.verifier, heldDaysAgo: 0,
   }, people);
 
-  // 5a, 5b. Two at Document check that nobody has taken yet, so "Take the next one" has something to give (the older one first)
+  // 5a, 5b. Two at Document check that nobody has taken yet, to choose from the list
   await addApplication({
     login: ramesh, student: yash, category: 'Scholarship', course: 'B.Tech hostel fees', institution: 'Government Engineering College, Bhuj',
     answers: { eduLevel: 'graduation', stream: 'science', totalExpenses: 60000, parentContrib: 20000, fatherMonthlyIncome: 45000 },
@@ -464,6 +471,124 @@ async function createDemo() {
   }, people);
 }
 
+// ── Many applications, to see how the screens hold up with a full year's intake (--many, or --many=300) ──
+// Made-up families "DEMO-B1", "DEMO-B2"…, each accepted, with one application per student, spread over every stage.
+// The same run always makes the same data (a fixed random seed), and --remove takes it away with the rest of the demo.
+const MANY = (() => {
+  const arg = process.argv.find((a) => a === '--many' || a.startsWith('--many='));
+  if (!arg) return 0;
+  const n = parseInt(arg.split('=')[1], 10);
+  return Number.isFinite(n) ? Math.min(Math.max(n, 1), 1000) : 200;
+})();
+
+function seededRandom(seed) {
+  let s = seed;
+  return () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
+}
+
+const BULK_SURNAMES = ['Kerai', 'Varsani', 'Hirani', 'Pindoria', 'Vekaria', 'Bhudia', 'Halai', 'Kanani', 'Ramani', 'Raghvani', 'Gorasia', 'Vaghjiani', 'Pokar', 'Dhanani', 'Patel', 'Gami', 'Rabadia', 'Senghani', 'Limbani', 'Bhanderi'];
+const BULK_PARENTS = ['Ramji', 'Karsan', 'Naran', 'Shamji', 'Velji', 'Premji', 'Devraj', 'Kanji', 'Hasmukh', 'Jayesh', 'Dinesh', 'Mukesh', 'Haresh', 'Bharat', 'Vinod'];
+const BULK_SONS = ['Aryan', 'Dhruv', 'Harsh', 'Jay', 'Karan', 'Meet', 'Neel', 'Om', 'Parth', 'Rahul', 'Smit', 'Tirth', 'Vatsal', 'Yug', 'Kishan', 'Hemal'];
+const BULK_DAUGHTERS = ['Aditi', 'Bhumi', 'Disha', 'Esha', 'Hetal', 'Isha', 'Janvi', 'Khushi', 'Mansi', 'Nidhi', 'Pooja', 'Riddhi', 'Sneha', 'Tanvi', 'Vidhi', 'Zeel'];
+
+// What a student studies, and the answers that go with it. `big` ones are usually above the approval limit.
+const BULK_COURSES = [
+  { course: (r) => `Class ${3 + Math.floor(r() * 6)}`, school: 'Shree Bharapar Primary School', category: 'Scholarship',
+    answers: (r) => ({ eduLevel: 'std1to8', currentStd: 3 + Math.floor(r() * 6), totalExpenses: 6000 + Math.round(r() * 14) * 1000, fatherMonthlyIncome: 15000 + Math.round(r() * 30) * 1000 }) },
+  { course: (r) => `Class ${9 + Math.floor(r() * 4)}`, school: 'Shree Bharapar Vidyalaya', category: 'Scholarship',
+    answers: (r) => ({ eduLevel: 'std9to12', currentStd: 9 + Math.floor(r() * 4), lastResultPct: 55 + Math.round(r() * 40), totalExpenses: 15000 + Math.round(r() * 25) * 1000, fatherMonthlyIncome: 18000 + Math.round(r() * 40) * 1000, board: 'GSEB (Gujarat State Board)', resultStatus: 'known' }) },
+  { course: () => 'B.Com', school: 'Lalan College, Bhuj', category: 'Scholarship',
+    answers: (r) => ({ eduLevel: 'graduation', stream: 'commerce', lastResultPct: 55 + Math.round(r() * 35), totalExpenses: 30000 + Math.round(r() * 30) * 1000, fatherMonthlyIncome: 20000 + Math.round(r() * 40) * 1000, board: 'Kachchh University', courseYears: 3, resultStatus: 'known' }) },
+  { course: () => 'B.Tech', school: 'Government Engineering College, Bhuj', category: 'Scholarship', big: true,
+    answers: (r) => ({ eduLevel: 'graduation', stream: 'science', lastResultPct: 60 + Math.round(r() * 35), totalExpenses: 90000 + Math.round(r() * 60) * 1000, parentContrib: 20000, fatherMonthlyIncome: 30000 + Math.round(r() * 30) * 1000, board: 'GTU', streamDetail: 'Engineering (B.Tech, B.E.)', courseYears: 4, resultStatus: 'known', studyingRemote: r() < 0.4, hostelMonths: 10 }) },
+  { course: () => 'MBA', school: 'Institute of Management, Ahmedabad', category: 'Loan', big: true,
+    answers: (r) => ({ eduLevel: 'pg', lastResultPct: 60 + Math.round(r() * 30), totalExpenses: 200000 + Math.round(r() * 100) * 1000, fatherMonthlyIncome: 25000 + Math.round(r() * 40) * 1000, board: 'Gujarat University', streamDetail: 'MBA or PGDM', courseYears: 2, resultStatus: 'known' }) },
+];
+
+async function addMany(count, staff) {
+  const r = seededRandom(20261124);
+  const pick = (list) => list[Math.floor(r() * list.length)];
+  const people = { ...staff };
+  const verifierApproved = (d) => ({ by: 'verifier', daysAgo: d, stage: 'Document check', action: 'approved', from: 'Submitted', to: 'In Review', comment: 'All documents checked.' });
+  const committeeApproved = (d, amount) => ({ by: 'committee', daysAgo: d, stage: 'Committee review', action: 'approved', from: 'In Review', to: 'In Review', amount });
+  // Some held by the staff who have room, so "With" and "Yours" have something to show
+  const holders = [staff.verifier3, staff.verifier3, staff.trustee2];
+  let made = 0;
+  let family = 0;
+  while (made < count) {
+    family += 1;
+    const familyId = `DEMO-B${family}`;
+    const surname = pick(BULK_SURNAMES);
+    const parent = `${pick(BULK_PARENTS)} ${surname}`;
+    const login = await Member.create({
+      MemberID: await getNextSequence('memberId'), Name: parent, Email: `bulk.${family}@demo.test`, FamilyID: familyId,
+      Role: 'Member', IsDemo: true, DemoNote: 'One of the many made-up families (--many).',
+    });
+    await addPerson(familyId, { name: parent, relation: 'Self', dob: `${1965 + Math.floor(r() * 20)}-0${1 + Math.floor(r() * 9)}-1${Math.floor(r() * 9)}`, occupation: pick(['Shop owner', 'Business', 'Farming', 'Teacher']), income: 120000 + Math.round(r() * 60) * 10000, married: true });
+    await Household.create({ FamilyID: familyId, RegisteredBy: login.MemberID, RegisteredByName: parent, Address: DEMO_ADDRESS, Status: 'Accepted',
+      DecidedBy: staff.verifier.MemberID, DecidedByName: staff.verifier.Name, DecidedAt: daysAgo(60), RationCard: pick(['White', 'Yellow (APL)', 'Green (BPL)']), MemberCount: 4 });
+
+    const students = 1 + Math.floor(r() * 4);
+    for (let s = 0; s < students && made < count; s += 1) {
+      const girl = r() < 0.5;
+      const kind = pick(BULK_COURSES);
+      const course = kind.course(r);
+      const student = await addPerson(familyId, {
+        name: `${pick(girl ? BULK_DAUGHTERS : BULK_SONS)} ${surname}`, relation: girl ? 'Daughter' : 'Son', gender: girl ? 'Female' : 'Male',
+        dob: `${2004 + Math.floor(r() * 14)}-0${1 + Math.floor(r() * 9)}-2${Math.floor(r() * 8)}`, education: course, school: kind.school, occupation: 'Student',
+      });
+      const days = 1 + Math.floor(r() * 45);
+      const roll = r();
+      const spec = { login, student, category: kind.category, course, institution: kind.school, answers: kind.answers(r), daysAgo: days, handIn: 2 };
+      if (roll < 0.45) {
+        // With the Verifier: some untouched, some part checked, a few with a document that needs another look
+        Object.assign(spec, { status: 'Submitted', step: 1, accepted: Math.floor(r() * 5) });
+        if (r() < 0.1) spec.needsAnotherLook = { type: 'Income Certificate', note: 'The stamp cannot be read. Please upload a clearer copy.' };
+      } else if (roll < 0.7) {
+        Object.assign(spec, { status: 'In Review', step: 2, accepted: 'all', history: [verifierApproved(Math.max(0, days - 2))] });
+      } else if (roll < 0.8 && kind.big) {
+        Object.assign(spec, { status: 'In Review', step: 3, accepted: 'all', approvedFromAsked: true,
+          history: [verifierApproved(Math.max(0, days - 2)), committeeApproved(Math.max(0, days - 4), null)] });
+      } else if (roll < 0.92) {
+        Object.assign(spec, { status: 'Approved', step: 4, accepted: 'all', approvedFromAsked: true, skippedFinancial: !kind.big,
+          history: [verifierApproved(Math.max(0, days - 2)), committeeApproved(Math.max(0, days - 4), null)] });
+      } else {
+        Object.assign(spec, { status: 'Returned for corrections', step: 1, accepted: 1,
+          history: [{ by: 'verifier', daysAgo: Math.max(0, days - 1), stage: 'Document check', action: 'sent back', from: 'Submitted', to: 'Returned for corrections', comment: 'Please upload a clear copy of the fee receipt.' }] });
+      }
+      if (spec.status !== 'Returned for corrections' && made % 23 === 5 && holders.length > 0) {
+        const holder = holders.shift();
+        // Only hold what that person's stage works on
+        if ((holder.Role === 'Verifier' && spec.step === 1) || (holder.Role === 'Trustee' && spec.step >= 3)) { spec.heldBy = holder; spec.heldDaysAgo = 1; } else holders.unshift(holder);
+      }
+      const app = await addApplication(spec, people);
+      // Approved amounts follow what was asked, as the committee would usually set them
+      if (spec.approvedFromAsked) {
+        const approved = app.AmountRequested;
+        await Application.updateOne({ AppID: app.AppID }, {
+          ApprovedAmount: approved,
+          $set: { 'History.$[h].Amount': approved },
+        }, { arrayFilters: [{ 'h.Stage': 'Committee review' }] });
+      }
+      made += 1;
+    }
+  }
+  return { applications: made, families: family };
+}
+
+// Numbers are handed out by counters. If the counters are behind what is already saved (for example after data was
+// copied in), the next number would clash, so move each one past the highest number in use. They only ever go up.
+async function catchUpCounters() {
+  const counters = mongoose.connection.collection('counters');
+  const highest = async (model, field) => ((await model.findOne().sort({ [field]: -1 }).select(field)) || {})[field] || 0;
+  for (const [name, model, field] of [
+    ['appId', Application, 'AppID'], ['documentId', ApplicationDocument, 'DocID'],
+    ['familyMemberId', FamilyMember, 'FamilyMemberID'], ['memberId', Member, 'MemberID'],
+  ]) {
+    await counters.updateOne({ _id: name }, { $max: { seq: await highest(model, field) } }, { upsert: true });
+  }
+}
+
 (async () => {
   refuseIfUnsafe();
   await mongoose.connect(URI);
@@ -476,8 +601,17 @@ async function createDemo() {
       console.error('❌ Document storage is not set up (STORAGE_DRIVER), so the sample documents cannot be saved.');
       process.exit(1);
     }
+    await catchUpCounters();
     await createDemo();
-    const accounts = await Member.find({ IsDemo: true }).sort({ MemberID: 1 });
+    if (MANY > 0) {
+      const staff = Object.fromEntries((await Member.find({ IsDemo: true, Role: { $ne: 'Member' } })).map((m) => [m.Name, m]));
+      const many = await addMany(MANY, {
+        verifier: staff['Vera Verifier'], committee: staff['Carl Committee'], trustee: staff['Tara Trustee'],
+        verifier3: staff['Vanita Verifier'], trustee2: staff['Tushar Trustee'],
+      });
+      console.log(`Added ${many.applications} more applications from ${many.families} more families (DEMO-B1 to DEMO-B${many.families}).`);
+    }
+    const accounts = await Member.find({ IsDemo: true, FamilyID: { $not: /^DEMO-B/ } }).sort({ MemberID: 1 });
     console.log('\nDemo data is ready. Test accounts (sign in from the sign-in page when DEV_LOGIN=true):\n');
     for (const a of accounts) console.log(`  ${a.Name.padEnd(16)} ${(a.Role === 'Member' ? 'Family' : a.Role).padEnd(10)} ${a.FamilyID}`);
     console.log(`\nApproval limit for the demo: ₹${DEMO_APPROVAL_LIMIT.toLocaleString('en-IN')} (change it in the Admin tab).`);

@@ -84,11 +84,6 @@ export async function takeApplication(appId) {
   return apiRequest(`/api/officer/applications/${appId}/take`, { method: 'POST', body: JSON.stringify({}) });
 }
 
-// The oldest application nobody holds; `application` is null when the shared list is empty
-export async function takeNext() {
-  return apiRequest('/api/officer/queue/next', { method: 'POST', body: JSON.stringify({}) });
-}
-
 export async function handBack(appId) {
   return apiRequest(`/api/officer/applications/${appId}/release`, { method: 'POST', body: JSON.stringify({}) });
 }
@@ -112,10 +107,12 @@ export async function checkDocument(appId, docId, body) {
   return apiRequest(`/api/applications/${appId}/documents/${docId}`, { method: 'PATCH', body: JSON.stringify(body) });
 }
 
-// kind: 'staff' or 'family' (or empty for everyone). Gives { members (up to 50), matching, counts: { staff, family } }.
-export async function fetchPeople(query = '', kind = '') {
-  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}${kind ? `&kind=${kind}` : ''}`);
-  return { members: data.members || [], matching: data.matching ?? (data.members || []).length, counts: data.counts || null };
+// kind: 'staff' or 'family' (or empty for everyone). 10 a page.
+// Gives { members, matching (how many match), counts: { staff, family }, page, pages }.
+export async function fetchPeople(query = '', kind = '', page = 1) {
+  const data = await apiRequest(`/api/admin/members?q=${encodeURIComponent(query)}${kind ? `&kind=${kind}` : ''}&page=${page}`);
+  const members = data.members || [];
+  return { members, matching: data.matching ?? members.length, counts: data.counts || null, page: data.page || 1, pages: data.pages || 1 };
 }
 
 export async function changeRole(memberId, role) {
@@ -153,18 +150,33 @@ export async function fetchAdminPayments(params = {}) {
   return apiRequest(`/api/admin/payments${q ? `?${q}` : ''}`);
 }
 
-// Administrator: everything that matches the filters, as a file Excel opens (recorded in the activity log)
-export async function downloadPayments(params = {}) {
+// Administrator: a file Excel opens, of everything that matches the filters (each download is recorded in the activity log)
+async function saveCsv(what, params = {}) {
   const q = paymentQuery({ ...params, page: '', limit: '' });
-  const blob = await apiBlob(`/api/admin/payments/export${q ? `?${q}` : ''}`);
+  const blob = await apiBlob(`/api/admin/${what}/export${q ? `?${q}` : ''}`);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `bharapar-setu-payments-${new Date().toLocaleDateString('en-CA')}.csv`; // today, YYYY-MM-DD, on this device
+  link.download = `bharapar-setu-${what}-${new Date().toLocaleDateString('en-CA')}.csv`; // today, YYYY-MM-DD, on this device
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export const downloadPayments = (params) => saveCsv('payments', params); // from, to, kind, method
+export const downloadApplications = (params) => saveCsv('applications', params); // year, kind
+export const downloadFamilies = (params) => saveCsv('families', params); // status
+export const downloadActivity = (params) => saveCsv('activity', params); // action, by, from, to
+
+// Administrator: everyone with an account, 10 or 25 a page. params: q, role, status, sort, page, limit
+export async function fetchUsers(params = {}) {
+  const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  return apiRequest(`/api/admin/users${query ? `?${query}` : ''}`);
+}
+
+// Administrator: one account in full (recorded in the activity log)
+export async function fetchUser(memberId) {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(memberId)}`);
 }
 
 // Administrator: the activity log, newest first (spec P16)

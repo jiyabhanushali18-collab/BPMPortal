@@ -34,6 +34,7 @@ export const SORTS = [
   { id: 'high', label: 'Largest amount first', compare: (a, b) => amount(b) - amount(a) },
   { id: 'low', label: 'Smallest amount first', compare: (a, b) => amount(a) - amount(b) },
   { id: 'ready', label: 'Closest to done first', compare: (a, b) => completeness(b) - completeness(a) || waitingDays(b) - waitingDays(a), roles: ['Verifier'] },
+  { id: 'least', label: 'Least done first', compare: (a, b) => completeness(a) - completeness(b) || waitingDays(b) - waitingDays(a), roles: ['Verifier'] },
 ];
 
 export const sortsFor = (role) => SORTS.filter((s) => !s.roles || s.roles.includes(role));

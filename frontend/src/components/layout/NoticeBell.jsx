@@ -1,38 +1,61 @@
-// src/components/layout/NoticeBell.jsx — The bell in the top bar: updates about the applications this person sent
-// (sent back, approved, not approved, paid). What happened and to which application only; the details, the amount and
-// the reason are on the application's own page (spec §12.1). In the portal only, no email for now.
+// src/components/layout/NoticeBell.jsx — The bell in the top bar, for everyone signed in (spec §12.1, §12.2).
+// A family: its applications (sent back, approved, not approved, paid), its registration, and answers to its data
+// requests. Staff: new work for their role. Each notice says what happened and to which application or family only;
+// the details are on the page it opens. In the portal only, no email for now.
+// When something new arrives while the person is using the portal, a small message appears under the bell for a moment.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell } from 'lucide-react';
-import { fetchNotices, markNoticesRead } from '../../services/noticeService';
-import { applicationPath } from '../../utils/routes';
+import { Bell, X } from 'lucide-react';
+import { fetchNotices, markNoticesRead, markNoticeRead } from '../../services/noticeService';
+import { applicationPath, reviewPath } from '../../utils/routes';
 import { formatDate } from '../../utils/applications';
 
-const REFRESH_MS = 2 * 60 * 1000;
+// How often it checks: every minute; every 10 seconds while developing, so new notices can be tried quickly
+const REFRESH_MS = import.meta.env.DEV ? 10 * 1000 : 60 * 1000;
+const TOAST_MS = 8000;
 
-function noticeText(n) {
+const REQUEST_WORDS = { erasure: 'to delete its data', correction: 'to correct its data', complaint: 'with a question or complaint' };
+
+// What it says, and where it leads
+function describe(n) {
   const which = `${n.AppUID}${n.StudentName ? ` for ${n.StudentName}` : ''}`;
-  return {
-    returned: `${which} was sent back to you. Please open it to see what to fix.`,
-    approved: `${which} was approved.`,
-    'not approved': `${which} was not approved. Open it to see the reason.`,
-    paid: `${which} has been paid in full.`,
-  }[n.Kind] || `${which} has an update.`;
+  switch (n.Kind) {
+    case 'returned': return { text: `${which} was sent back to you. Please open it to see what to fix.`, to: applicationPath(n.AppID) };
+    case 'approved': return { text: `${which} was approved.`, to: applicationPath(n.AppID) };
+    case 'not approved': return { text: `${which} was not approved. Open it to see the reason.`, to: applicationPath(n.AppID) };
+    case 'paid': return { text: `${which} has been paid in full.`, to: applicationPath(n.AppID) };
+    case 'family accepted': return { text: 'Your family was accepted by the Mandal. You can now use the whole portal.', to: '/family' };
+    case 'family not accepted': return { text: 'Your family was sent back by the Mandal. Open the Family Hub to see why.', to: '/family' };
+    case 'request answered': return { text: 'The office answered your request about your data.', to: '/account/privacy' };
+    case 'new application': return { text: `New application: ${which}.`, to: reviewPath(n.AppID) };
+    case 'sent in again': return { text: `Sent in again after corrections: ${which}.`, to: reviewPath(n.AppID) };
+    case 'new family': return { text: 'A new family is waiting to be accepted.', to: '/review?tab=families' };
+    case 'new request': return { text: `A family asked ${REQUEST_WORDS[n.Detail] || 'something about its data'}.`, to: '/admin/requests' };
+    default: return { text: n.AppUID ? `${which} has an update.` : 'There is an update.', to: n.AppID ? applicationPath(n.AppID) : '/' };
+  }
 }
 
 export function NoticeBell({ refreshKey }) {
   const navigate = useNavigate();
   const [data, setData] = useState({ notices: [], unread: 0 });
   const [open, setOpen] = useState(false);
+  const [toast, setToast] = useState(null); // { notice, more } while the small message shows
   const wrapRef = useRef(null);
   const buttonRef = useRef(null);
+  const seen = useRef(null); // the notices already known, so only new ones make a message
 
   const load = useCallback(() => {
-    fetchNotices().then(setData).catch(() => {});
+    fetchNotices().then((res) => {
+      setData(res);
+      const fresh = res.notices.filter((n) => !n.Read && seen.current && !seen.current.has(n.NoticeID));
+      // The first time, everything already there is simply known; a message is only for what arrives after
+      seen.current = new Set(res.notices.map((n) => n.NoticeID));
+      if (fresh.length > 0) setToast({ notice: fresh[0], more: fresh.length - 1 });
+    }).catch(() => {});
   }, []);
 
-  // On every page change, when the window comes back into view, when notices are read elsewhere, and now and then
+  // On every page change, when the window comes back into view, when notices are read elsewhere, and every minute
   useEffect(() => { load(); }, [load, refreshKey]);
   useEffect(() => {
     const timer = setInterval(load, REFRESH_MS);
@@ -40,6 +63,13 @@ export function NoticeBell({ refreshKey }) {
     window.addEventListener('notices-changed', load);
     return () => { clearInterval(timer); window.removeEventListener('focus', load); window.removeEventListener('notices-changed', load); };
   }, [load]);
+
+  // The message goes away by itself
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   // Close on Escape (focus goes back to the bell) or on a click outside
   useEffect(() => {
@@ -53,8 +83,11 @@ export function NoticeBell({ refreshKey }) {
 
   const openNotice = async (n) => {
     setOpen(false);
-    await markNoticesRead(n.AppID).catch(() => {});
-    navigate(applicationPath(n.AppID));
+    setToast(null);
+    await markNoticeRead(n.NoticeID).catch(() => {});
+    // The family's own status changed: load the portal afresh, so the whole of it opens (or the reason shows)
+    if (n.Kind === 'family accepted' || n.Kind === 'family not accepted') window.location.assign(describe(n).to);
+    else navigate(describe(n).to);
   };
 
   const unread = data.unread;
@@ -65,7 +98,7 @@ export function NoticeBell({ refreshKey }) {
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => { setOpen((o) => !o); if (!open) load(); }}
+        onClick={() => { setOpen((o) => !o); setToast(null); if (!open) load(); }}
         aria-expanded={open}
         aria-controls="notice-panel"
         aria-label={label}
@@ -81,11 +114,42 @@ export function NoticeBell({ refreshKey }) {
         )}
       </button>
 
+      {/* Something new arrived: a short message under the bell. Read out once, politely, by screen readers. */}
+      <div aria-live="polite" className="contents">
+        {toast && !open && (
+          <div
+            role="status"
+            className="fixed left-4 right-4 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:w-96 z-50 rounded-xl border border-slate-800 bg-slate-900 shadow-raised text-slate-100 animate-slide-up"
+          >
+            <div className="px-4 py-3 flex items-start gap-3">
+              <Bell className="w-4 h-4 mt-0.5 flex-shrink-0 text-brand-300" strokeWidth={1.75} aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm text-white">{describe(toast.notice).text}</p>
+                {toast.more > 0 && <p className="mt-0.5 text-xs text-slate-400">and {toast.more} more {toast.more === 1 ? 'update' : 'updates'}</p>}
+                <div className="mt-2 flex gap-4">
+                  <button type="button" onClick={() => openNotice(toast.notice)} className="text-sm font-medium text-brand-300 hover:text-brand-200 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+                    View
+                  </button>
+                  {toast.more > 0 && (
+                    <button type="button" onClick={() => { setToast(null); setOpen(true); }} className="text-sm text-slate-400 hover:text-slate-200 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+                      See all
+                    </button>
+                  )}
+                </div>
+              </div>
+              <button type="button" onClick={() => setToast(null)} aria-label="Close" className="-mr-1 -mt-1 h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       {open && (
         <div
           id="notice-panel"
           role="region"
-          aria-label="Updates about your applications"
+          aria-label="Updates"
           className="fixed left-4 right-4 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:w-96 z-50 rounded-xl border border-slate-800 bg-slate-900 shadow-raised text-slate-100 animate-fade-in"
         >
           <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3">
@@ -101,7 +165,7 @@ export function NoticeBell({ refreshKey }) {
             )}
           </div>
           {data.notices.length === 0 ? (
-            <p className="px-4 py-6 text-sm text-slate-400 text-center">No updates yet. When the office decides on an application you sent, you will see it here.</p>
+            <p className="px-4 py-6 text-sm text-slate-400 text-center">No updates yet. When something needs you, you will see it here.</p>
           ) : (
             <ul className="max-h-[60vh] overflow-y-auto divide-y divide-slate-800">
               {data.notices.map((n) => (
@@ -115,7 +179,7 @@ export function NoticeBell({ refreshKey }) {
                     <span className="min-w-0">
                       <span className={`block text-sm ${n.Read ? 'text-slate-300' : 'font-medium text-white'}`}>
                         {!n.Read && <span className="sr-only">New: </span>}
-                        {noticeText(n)}
+                        {describe(n).text}
                       </span>
                       <span className="mt-0.5 block text-xs text-slate-500">{formatDate(n.At)}</span>
                     </span>

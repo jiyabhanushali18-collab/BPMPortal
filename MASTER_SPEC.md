@@ -371,7 +371,7 @@ The table below is a **starting suggestion** for the Mandal to adjust:
 
 ### 7.1.2 Who works on an application [CONFIRMED by the owner, 15 Nov 2026]
 Staff are busy volunteers, and two people must never work on the same application at the same time. So each application is **held by one person at a time** at its stage.
-- **R68 [CONFIRMED]** **Take it, then it's yours.** A staff member of the stage's role takes an application from the shared list ("Take this one", or "Take the next one", which gives the oldest one nobody holds). Only the holder can check its documents, decide, or record a payment. Everyone else on the staff can still read it; a second opinion is asked for in the Team chat (R64). The holder keeps the application.
+- **R68 [CONFIRMED]** **Take it, then it's yours.** A staff member of the stage's role chooses an application from the shared list, opens it and takes it ("Take this application"). There is no automatic "take the next one": staff choose what they work on (owner, 24 Nov 2026). Only the holder can check its documents, decide, or record a payment. Everyone else on the staff can still read it; a second opinion is asked for in the Team chat (R64). The holder keeps the application.
 - **R69 [CONFIRMED]** **Nobody takes an application from someone else.** It leaves its holder only when: (a) the holder hands it back to the shared list, or passes it to a named colleague of the same role; (b) it goes back to the list on its own after a number of quiet days, and the holder gets an email the day before; or (c) the Administrator reassigns it, for example when someone is away, with a written reason.
 - **R70 [CONFIRMED]** When an application moves to another stage, is sent back to the family, or is closed, nobody holds it any more. If the next stage is for the same role (Trustee approval, then payment), the same person keeps it.
 - **R71 [CONFIRMED]** The server enforces all of this. Staff never take or receive an application from their own household (R25). Every take, hand-back, pass, automatic release and reassignment is recorded in the audit log.
@@ -542,6 +542,8 @@ From the original form [CONFIRMED]: **bank account details** (student or parent)
 - Reminder before each loan instalment
 
 **Staff** are notified when an application reaches their stage, and get a daily summary of their queue and of overdue items.
+
+*(Built 24 Nov 2026, owner's decision, in the portal only: the bell is shown to everyone signed in, also to a family that is not accepted yet. A family is told when its registration is accepted or not accepted, and when the office answers one of its data requests (every sign-in account of the family). Verifiers are told about each new application, each one sent in again after corrections, and each new family to accept. Administrators are told about each new data request, by its kind (delete, correct, question or complaint), never its text. Staff are never told about their own family. When something new arrives while a person is using the portal, a short message appears under the bell for a few seconds. The office's notices are not in a family's "Download our data". The email channel and the daily summary are still to be switched on.)*
 
 ### 12.2 Official documents [PROPOSED]
 Generated automatically. Each carries the Mandal's name, a reference number and the date. Each is downloadable from the family's account and kept on record.
@@ -827,6 +829,11 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-11-24:**
+- Security check: a family can have at most 5 data requests waiting at once (more are refused with a plain message until the office answers), so one account cannot flood the Administrators' inbox and bells. Answered requests do not count; the one-deletion-request-at-a-time rule stays (P11).
+- Admin → Users: a separate page listing every account (name, email, role and title, family ID and its status, people and applications in the family, date joined), searched, filtered by role and family status, sorted by date joined or applications, 10 or 25 a page. No income, phone, address or documents. Opening a person shows their own page (owner: kept separate from Admin → People): role and title changed there, sign out everywhere, the family and its status, the people in it (relation, age, occupation, studies), its applications and data requests, and their latest 10 actions. No income, phone, address, date of birth or documents; each opening is recorded in the activity log. No "last signed in" (owner's decision: not recorded).
+- Admin → Downloads: applications (by year and kind) and families (by status) for Excel, and the activity log with its own filters. They hold what a report needs only: no incomes, phone numbers, addresses, answers or documents. Each download is recorded in the activity log, without the data. Admin → Privacy laid out as settings cards.
+- Owner decided: the bell for everyone (also families not yet accepted), with a short message when something new arrives; families are told about their registration and data requests, Verifiers about new applications and families, Administrators about new data requests (§12.1).
+- Owner decided: no "Take the next one". Staff choose an application from the list and take it themselves (R68).
 - Admin → Payments: every payment made, with totals by kind, filters (dates, scholarship or loan, bank transfer or cheque), 10 or 25 a page, and a download for Excel (CSV) of everything that matches. Each download is recorded in the activity log, without the data itself.
 - Families' data requests are handled as an inbox (a list, and the open request with its decision); deleting asks for the family's ID to be typed (P11, P12).
 - The activity log moved to its own page, laid out like a production log viewer, with pages, person and date filters and a live view (P16).

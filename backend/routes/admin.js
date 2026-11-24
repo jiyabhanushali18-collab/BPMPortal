@@ -8,6 +8,7 @@ const { getSetting, setSetting, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUI
 const { FREE } = require('../holds');
 const { KINDS, currentAcademicYear } = require('../budget');
 const { serverError } = require('../serverError');
+const { notifyFamily } = require('../notices');
 
 const ROLES = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -18,19 +19,23 @@ const describe = (m) => ({ MemberID: m.MemberID, Name: m.Name, Email: m.Email, R
 // names and emails as plain text. The counts say how many there are of each, so the list can say what it leaves out.
 const STAFF_ONLY = { Role: { $in: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
 const FAMILY_ONLY = { Role: { $nin: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
+const PEOPLE_PAGE = 10;
 router.get('/members', async (req, res) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
-    const search = q ? { $or: [{ Name: { $regex: escapeRegex(q), $options: 'i' } }, { Email: { $regex: escapeRegex(q), $options: 'i' } }] } : {};
+    const like = { $regex: escapeRegex(q), $options: 'i' };
+    const search = q ? { $or: [{ Name: like }, { Email: like }, { FamilyID: like }] } : {};
     const kind = req.query.kind === 'staff' ? STAFF_ONLY : req.query.kind === 'family' ? FAMILY_ONLY : {};
     const filter = { ...search, ...kind };
+    // 10 a page, so the list stays beside the person it opens; the search reaches everyone
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
     const [members, matching, staff, family] = await Promise.all([
-      Member.find(filter).sort({ Role: 1, Name: 1 }).limit(50),
+      Member.find(filter).sort({ Role: 1, Name: 1 }).skip((page - 1) * PEOPLE_PAGE).limit(PEOPLE_PAGE),
       Member.countDocuments(filter),
       Member.countDocuments({ ...search, ...STAFF_ONLY }),
       Member.countDocuments({ ...search, ...FAMILY_ONLY }),
     ]);
-    res.json({ success: true, members: members.map(describe), matching, counts: { staff, family } });
+    res.json({ success: true, members: members.map(describe), matching, counts: { staff, family }, page, pages: Math.max(1, Math.ceil(matching / PEOPLE_PAGE)) });
   } catch(e) { serverError(res, e); }
 });
 
@@ -233,23 +238,31 @@ const dateParam = (v) => {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d;
 };
+// What the log page and its download both narrow by: the action, a person's name (matched as plain text), and days
+// (Indian time, both days included). `before` and `after` are for the pages and the live view.
+function activityFilter(query) {
+  const filter = {};
+  if (typeof query.action === 'string' && query.action) filter.Action = query.action.slice(0, 60);
+  if (typeof query.by === 'string' && query.by.trim()) {
+    filter.ByName = { $regex: escapeRegex(query.by.trim().slice(0, 60)), $options: 'i' };
+  }
+  const at = {};
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(query.from || '') ? dateParam(`${query.from}T00:00:00+05:30`) : null;
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(query.to || '') ? dateParam(`${query.to}T23:59:59.999+05:30`) : null;
+  if (from) at.$gte = from;
+  if (to) at.$lte = to;
+  const before = dateParam(query.before);
+  const after = dateParam(query.after);
+  if (before) at.$lt = before;
+  if (after) at.$gt = after;
+  if (Object.keys(at).length) filter.At = at;
+  return filter;
+}
+
 router.get('/activity', async (req, res) => {
   try {
-    const filter = {};
-    if (typeof req.query.action === 'string' && req.query.action) filter.Action = req.query.action.slice(0, 60);
-    if (typeof req.query.by === 'string' && req.query.by.trim()) {
-      filter.ByName = { $regex: escapeRegex(req.query.by.trim().slice(0, 60)), $options: 'i' };
-    }
-    const at = {};
-    const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? dateParam(`${req.query.from}T00:00:00+05:30`) : null;
-    const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? dateParam(`${req.query.to}T23:59:59.999+05:30`) : null;
-    if (from) at.$gte = from;
-    if (to) at.$lte = to;
-    const before = dateParam(req.query.before);
+    const filter = activityFilter(req.query);
     const after = dateParam(req.query.after);
-    if (before) at.$lt = before;
-    if (after) at.$gt = after;
-    if (Object.keys(at).length) filter.At = at;
     const limit = ACTIVITY_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
     const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
     const live = Boolean(after);
@@ -354,6 +367,8 @@ router.post('/requests/:id/decision', async (req, res) => {
       Target: request.FamilyID,
       Detail: { requestId, kind: request.Kind, decision, ...(erased || {}) },
     });
+    // The family is told, unless its data was just deleted (then there is nobody left to tell)
+    if (!erased) await notifyFamily(request.FamilyID, 'request answered', request.Kind);
     res.json({ success: true, request: describeRequest(request) });
   } catch(e) { serverError(res, e); }
 });
@@ -364,6 +379,11 @@ router.post('/requests/:id/decision', async (req, res) => {
 // The download holds everything that matches, and each download is recorded in the activity log (it holds names and
 // bank references).
 const PAYMENT_SIZES = [10, 25];
+// The orders a payments list can come in; newest first unless asked
+const PAYMENT_ORDERS = { newest: { PaidOn: -1, PaymentID: -1 }, oldest: { PaidOn: 1, PaymentID: 1 }, high: { Amount: -1, PaidOn: -1 }, low: { Amount: 1, PaidOn: -1 } };
+// Only the table's own entries: a name like "constructor" is built into every object and must not count
+const own = (table, key) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : null);
+const paymentOrder = (q) => own(PAYMENT_ORDERS, q.sort) || PAYMENT_ORDERS.newest;
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
 const KIND_CATEGORY = { scholarship: 'Scholarship', loan: 'Education Loan' };
 
@@ -374,8 +394,8 @@ async function paymentFilter(query) {
   const to = day(query.to, true);
   if (from || to) filter.PaidOn = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   if (PAYMENT_METHODS.includes(query.method)) filter.Method = query.method;
-  if (KIND_CATEGORY[query.kind]) {
-    const apps = await Application.find({ Category: KIND_CATEGORY[query.kind] }).select('AppID');
+  if (own(KIND_CATEGORY, query.kind)) {
+    const apps = await Application.find({ Category: own(KIND_CATEGORY, query.kind) }).select('AppID');
     filter.AppID = { $in: apps.map((a) => a.AppID) };
   }
   return filter;
@@ -401,7 +421,7 @@ router.get('/payments', async (req, res) => {
     const limit = PAYMENT_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
     const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
     const [rows, all] = await Promise.all([
-      Payment.find(filter).sort({ PaidOn: -1, PaymentID: -1 }).skip((page - 1) * limit).limit(limit),
+      Payment.find(filter).sort(paymentOrder(req.query)).skip((page - 1) * limit).limit(limit),
       Payment.find(filter).select('AppID Amount'),
     ]);
     // Totals of everything that matches, by kind
@@ -433,29 +453,210 @@ const csvCell = (v) => {
 };
 const isoDay = (d) => (d ? new Date(new Date(d).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10) : '');
 
+// Rows as a CSV file that Excel opens: numbers (the columns in `numeric`) as numbers, everything else as safe text.
+// The mark at the start tells Excel the file is UTF-8, so names and the rupee sign show correctly.
+function sendCsv(res, name, head, rows, numeric = []) {
+  const lines = [head.map(csvCell).join(',')];
+  for (const row of rows) lines.push(row.map((v, i) => (numeric.includes(i) ? String(v ?? '') : csvCell(v))).join(','));
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="bharapar-setu-${name}-${isoDay(new Date())}.csv"`,
+    'Cache-Control': 'no-store',
+  });
+  res.send(`\ufeff${lines.join('\r\n')}\r\n`);
+}
+
+// Each download is recorded (who, when, how many rows, which filters), never the data itself
+const recordDownload = (req, action, rows, filters) => AuditLog.create({
+  ByMemberID: req.user.memberID, ByName: req.user.name, Action: action, Detail: { rows, ...filters },
+});
+
 router.get('/payments/export', async (req, res) => {
   try {
     const filter = await paymentFilter(req.query);
-    const payments = await describePayments(await Payment.find(filter).sort({ PaidOn: -1, PaymentID: -1 }));
+    const payments = await describePayments(await Payment.find(filter).sort(paymentOrder(req.query)));
     const head = ['Payment no.', 'Paid on', 'Application', 'Student', 'Kind', 'Amount (Rs)', 'Method', 'Reference', 'Paid to', 'Recorded by', 'Recorded on'];
-    const lines = [head.map(csvCell).join(',')];
-    for (const p of payments) {
-      lines.push([
-        p.PaymentID, isoDay(p.PaidOn), p.AppUID, p.ApplicantName, p.Kind, p.Amount, p.Method, p.Reference, p.PaidTo, p.RecordedByName, isoDay(p.RecordedAt),
-      ].map((v, i) => (i === 5 || i === 0 ? String(v ?? '') : csvCell(v))).join(','));
-    }
+    const rows = payments.map((p) => [
+      p.PaymentID, isoDay(p.PaidOn), p.AppUID, p.ApplicantName, p.Kind, p.Amount, p.Method, p.Reference, p.PaidTo, p.RecordedByName, isoDay(p.RecordedAt),
+    ]);
     // The file holds names and bank references: who downloaded what is recorded, without the data itself
-    await AuditLog.create({
-      ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'payments downloaded',
-      Detail: { rows: payments.length, from: req.query.from || '', to: req.query.to || '', kind: req.query.kind || '', method: req.query.method || '' },
+    await recordDownload(req, 'payments downloaded', rows.length,
+      { from: req.query.from || '', to: req.query.to || '', kind: req.query.kind || '', method: req.query.method || '' });
+    sendCsv(res, 'payments', head, rows, [0, 5]);
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Downloads for reports: applications, families and the activity log ──
+// Each holds what a report needs and no more: no incomes, phone numbers, addresses or documents.
+const STAGE_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
+
+// Applications, optionally for one academic year (2026-27) and one kind
+router.get('/applications/export', async (req, res) => {
+  try {
+    const filter = {};
+    if (/^\d{4}-\d{2}$/.test(req.query.year || '')) filter.AcademicYear = req.query.year;
+    if (own(KIND_CATEGORY, req.query.kind)) filter.Category = own(KIND_CATEGORY, req.query.kind);
+    const apps = await Application.find(filter).sort({ AppID: 1 });
+    const head = ['Application', 'Family ID', 'Student', 'Kind', 'Academic year', 'Course', 'School or college', 'Status', 'Stage',
+      'Sent on', 'Costs to cover or to borrow (Rs)', 'Approved (Rs)', 'Paid (Rs)'];
+    const rows = apps.map((a) => [
+      a.AppUID, a.FamilyID, a.ApplicantName, a.Category === 'Education Loan' ? 'Loan' : 'Scholarship', a.AcademicYear, a.CourseName,
+      a.InstitutionName, a.Status === 'Rejected' ? 'Not approved' : a.Status, STAGE_NAMES[(a.CurrentStep || 1) - 1] || '',
+      isoDay(a.SubmittedDate), a.AmountRequested || 0, a.ApprovedAmount || 0, a.PaidAmount || 0,
+    ]);
+    await recordDownload(req, 'applications downloaded', rows.length, { year: filter.AcademicYear || '', kind: req.query.kind || '' });
+    sendCsv(res, 'applications', head, rows, [10, 11, 12]);
+  } catch(e) { serverError(res, e); }
+});
+
+// Families: who registered and when, where they stand, and how many people, students and applications
+const HOUSEHOLD_STATUSES = ['Accepted', 'Pending', 'Not accepted'];
+router.get('/families/export', async (req, res) => {
+  try {
+    const filter = HOUSEHOLD_STATUSES.includes(req.query.status) ? { Status: req.query.status } : {};
+    const [households, people, apps] = await Promise.all([Household.find(filter), FamilyMember.find({}), Application.find({})]);
+    const count = (list, familyId, test = () => true) => list.filter((x) => x.FamilyID === familyId && test(x)).length;
+    const rows = [...households].sort((a, b) => String(a.FamilyID).localeCompare(String(b.FamilyID))).map((h) => [
+      h.FamilyID, h.Status === 'Pending' ? 'Waiting to be accepted' : h.Status, h.RegisteredByName || '', isoDay(h.RegisteredAt),
+      h.DecidedByName || '', isoDay(h.DecidedAt), count(people, h.FamilyID), count(people, h.FamilyID, (m) => m.Occupation === 'Student'),
+      count(apps, h.FamilyID),
+    ]);
+    const head = ['Family ID', 'Status', 'Registered by', 'Registered on', 'Decided by', 'Decided on', 'People', 'Students', 'Applications'];
+    await recordDownload(req, 'families downloaded', rows.length, { status: filter.Status || '' });
+    sendCsv(res, 'families', head, rows, [6, 7, 8]);
+  } catch(e) { serverError(res, e); }
+});
+
+// The activity log, with the same filters as the page, newest first (at most 10,000 entries)
+const describeDetail = (d) => (d && typeof d === 'object'
+  ? Object.entries(d).filter(([, v]) => v !== '' && v !== null && v !== undefined).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('; ')
+  : String(d || ''));
+router.get('/activity/export', async (req, res) => {
+  try {
+    const entries = await AuditLog.find(activityFilter({ ...req.query, before: undefined, after: undefined })).sort({ At: -1 }).skip(0).limit(10000);
+    const head = ['When (India time)', 'Who', 'Action', 'About', 'Details'];
+    const when = (d) => (d ? new Date(new Date(d).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ') : '');
+    const rows = entries.map((e) => [when(e.At), e.ByName, e.Action, e.Target || e.FamilyID || '', describeDetail(e.Detail)]);
+    await recordDownload(req, 'activity log downloaded', rows.length,
+      { action: req.query.action || '', by: req.query.by ? 'a name' : '', from: req.query.from || '', to: req.query.to || '' });
+    sendCsv(res, 'activity', head, rows);
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Users: everyone with an account, for the Administrator's overview (Admin → Users) ──
+// One row per sign-in account: who they are, their role, their family and where it stands, how many people and
+// applications the family has, and when the account was made. No income, phone, address or documents.
+// Filters (all optional): q (name, email or family ID, matched as plain text), role ('family', 'staff' or one staff
+// role), status (the family's: Accepted, Pending, Not accepted, or none = not registered yet). sort: newest (default),
+// oldest, or apps (most applications first). 10 or 25 a page.
+const USER_SIZES = [10, 25];
+const USER_STATUSES = ['Accepted', 'Pending', 'Not accepted', 'none'];
+const STAFF_ROLE_NAMES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
+
+router.get('/users', async (req, res) => {
+  try {
+    const filter = {};
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
+    if (q) {
+      const like = { $regex: escapeRegex(q), $options: 'i' };
+      filter.$or = [{ Name: like }, { Email: like }, { FamilyID: like }];
+    }
+    const role = req.query.role;
+    if (role === 'family') Object.assign(filter, FAMILY_ONLY);
+    else if (role === 'staff') Object.assign(filter, STAFF_ONLY);
+    else if (STAFF_ROLE_NAMES.includes(role)) filter.Role = role;
+    const status = USER_STATUSES.includes(req.query.status) ? req.query.status : '';
+    if (status === 'none') filter.FamilyID = { $nin: await Household.distinct('FamilyID') };
+    else if (status) filter.FamilyID = { $in: (await Household.find({ Status: status })).map((h) => h.FamilyID) };
+
+    const limit = USER_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
+    const sort = ['newest', 'oldest', 'apps'].includes(req.query.sort) ? req.query.sort : 'newest';
+    const total = await Member.countDocuments(filter);
+
+    // A page of accounts. "Most applications" is counted across everyone who matches, then paged.
+    let members;
+    if (sort === 'apps') {
+      const all = await Member.find(filter).sort({ CreatedAt: -1 });
+      const apps = await Application.find({ FamilyID: { $in: [...new Set(all.map((m) => m.FamilyID))] } });
+      const count = new Map();
+      for (const a of apps) count.set(a.FamilyID, (count.get(a.FamilyID) || 0) + 1);
+      members = all.sort((a, b) => (count.get(b.FamilyID) || 0) - (count.get(a.FamilyID) || 0)).slice((page - 1) * limit, page * limit);
+    } else {
+      members = await Member.find(filter).sort({ CreatedAt: sort === 'oldest' ? 1 : -1, MemberID: 1 }).skip((page - 1) * limit).limit(limit);
+    }
+
+    // What each family on this page looks like
+    const families = [...new Set(members.map((m) => m.FamilyID))];
+    const [households, people, apps] = await Promise.all([
+      Household.find({ FamilyID: { $in: families } }),
+      FamilyMember.find({ FamilyID: { $in: families } }),
+      Application.find({ FamilyID: { $in: families } }),
+    ]);
+    const statusOf = new Map(households.map((h) => [h.FamilyID, h.Status]));
+    const countIn = (list, familyId, test = () => true) => list.filter((x) => x.FamilyID === familyId && test(x)).length;
+    res.json({
+      success: true,
+      users: members.map((m) => ({
+        MemberID: m.MemberID, Name: m.Name, Email: m.Email, Role: m.Role || 'Member', Designation: m.Designation || '',
+        FamilyID: m.FamilyID, FamilyStatus: statusOf.get(m.FamilyID) || 'none',
+        People: countIn(people, m.FamilyID),
+        Applications: countIn(apps, m.FamilyID),
+        OpenApplications: countIn(apps, m.FamilyID, (a) => OPEN_APPLICATION.includes(a.Status)),
+        CreatedAt: m.CreatedAt,
+      })),
+      total, page, limit, sort, pages: Math.max(1, Math.ceil(total / limit)),
     });
-    res.set({
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="bharapar-setu-payments-${isoDay(new Date())}.csv"`,
-      'Cache-Control': 'no-store',
+  } catch(e) { serverError(res, e); }
+});
+
+// One account in full, for Admin → Users → a person: the account, the family and where it stands, the people in it,
+// its applications and data requests, and what this person did lately. Never income, phone, address, date of birth
+// (the age only) or documents. Opening it is recorded, as opening an application is.
+const ageFrom = (dob) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob || '')) return null;
+  const born = new Date(`${dob}T00:00:00Z`);
+  const now = new Date();
+  let age = now.getUTCFullYear() - born.getUTCFullYear();
+  if (now.getUTCMonth() < born.getUTCMonth() || (now.getUTCMonth() === born.getUTCMonth() && now.getUTCDate() < born.getUTCDate())) age -= 1;
+  return age >= 0 && age < 130 ? age : null;
+};
+
+router.get('/users/:id', async (req, res) => {
+  try {
+    const memberId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(memberId) || memberId < 1) return res.status(400).json({ success: false, message: 'Invalid person' });
+    const m = await Member.findOne({ MemberID: memberId });
+    if (!m) return res.status(404).json({ success: false, message: 'Person not found' });
+    const [household, people, apps, requests, activity] = await Promise.all([
+      Household.findOne({ FamilyID: m.FamilyID }),
+      FamilyMember.find({ FamilyID: m.FamilyID }),
+      Application.find({ FamilyID: m.FamilyID }),
+      PrivacyRequest.find({ FamilyID: m.FamilyID }).sort({ RequestID: -1 }),
+      AuditLog.find({ ByMemberID: memberId }).sort({ At: -1 }).limit(10),
+    ]);
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'user details opened', Target: m.FamilyID, Detail: { memberId } });
+    const sorted = (list, key, dir = 1) => [...list].sort((a, b) => dir * ((a[key] ?? 0) > (b[key] ?? 0) ? 1 : (a[key] ?? 0) < (b[key] ?? 0) ? -1 : 0));
+    res.json({
+      success: true,
+      user: { ...describe(m), CreatedAt: m.CreatedAt, IsYou: m.MemberID === req.user.memberID },
+      family: household ? {
+        FamilyID: household.FamilyID, Status: household.Status, Reason: household.Reason || '',
+        RegisteredByName: household.RegisteredByName || '', RegisteredAt: household.RegisteredAt || null,
+        DecidedByName: household.DecidedByName || '', DecidedAt: household.DecidedAt || null,
+      } : { FamilyID: m.FamilyID, Status: 'none' },
+      people: sorted(people, 'FamilyMemberID').map((x) => ({
+        FamilyMemberID: x.FamilyMemberID, Name: x.Name, Relation: x.Relation, Age: ageFrom(x.DOB), Gender: x.Gender || '',
+        Occupation: x.Occupation || '', Studying: x.Occupation === 'Student' ? [x.Education || x.CurrentClass, x.SchoolCollege].filter(Boolean).join(', ') : '',
+      })),
+      applications: sorted(apps, 'AppID', -1).map((a) => ({
+        AppID: a.AppID, AppUID: a.AppUID, ApplicantName: a.ApplicantName, Category: a.Category, AcademicYear: a.AcademicYear,
+        Status: a.Status, CurrentStep: a.CurrentStep, AmountRequested: a.AmountRequested || 0, ApprovedAmount: a.ApprovedAmount || 0,
+        PaidAmount: a.PaidAmount || 0, SubmittedDate: a.SubmittedDate,
+      })),
+      requests: requests.map((r) => ({ RequestID: r.RequestID, Kind: r.Kind, At: r.At, Status: r.Status, DecidedAt: r.DecidedAt || null })),
+      activity: activity.map((e) => ({ At: e.At, Action: e.Action, Target: e.Target || '' })),
     });
-    // The mark at the start tells Excel the file is UTF-8, so names and the rupee sign show correctly
-    res.send(`﻿${lines.join('\r\n')}\r\n`);
   } catch(e) { serverError(res, e); }
 });
 

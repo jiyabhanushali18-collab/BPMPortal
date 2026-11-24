@@ -325,13 +325,21 @@ ApplicationDraftSchema.index({ UpdatedAt: 1 }, { expireAfterSeconds: DRAFT_KEEP_
 // ── Notice: an update for the person who sent an application, shown in the portal (spec R29, R44, §12.1) ──
 // It says what happened and to which application, never the amount, the income or the reason: those stay on the
 // application's page. Email can be added later from the same notices.
+// Who it is for (MemberID), and the family it is about (FamilyID), so deleting a family's data removes its notices too.
+// For a family: what happened to its applications (R29), to its registration, and to its data requests.
+// For staff (spec §12.2): new work for their role. A notice says what happened and to which application or family only.
 const NoticeSchema = new mongoose.Schema({
   MemberID: { type: Number, required: true, index: true }, // who it is for: the applicant, not the family head (R29)
   FamilyID: { type: String, required: true, index: true },
-  AppID: { type: Number, required: true },
+  AppID: { type: Number, default: null },
   AppUID: { type: String, default: '' },
   StudentName: { type: String, default: '' },
-  Kind: { type: String, required: true, enum: ['returned', 'approved', 'not approved', 'paid'] },
+  Kind: {
+    type: String, required: true,
+    enum: ['returned', 'approved', 'not approved', 'paid', 'family accepted', 'family not accepted', 'request answered',
+      'new application', 'sent in again', 'new family', 'new request'],
+  },
+  Detail: { type: String, default: '' }, // for a data request, its kind (correction, erasure, complaint)
   At: { type: Date, default: Date.now },
   ReadAt: { type: Date, default: null },
 });
