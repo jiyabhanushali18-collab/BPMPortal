@@ -1,4 +1,6 @@
-// src/pages/ReviewPage.jsx — A staff member looks at one application and decides
+// src/pages/ReviewPage.jsx — A staff member looks at one application and decides.
+// The work (documents, the application, what has happened) on the left; one rail on the right with the amount, who has it
+// and the decision, which stays in view on a wide screen.
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
@@ -16,7 +18,7 @@ import { statusVariant, statusLabel, formatAmount, formatDate } from '../utils/a
 import { formatSize } from '../utils/files';
 import { ROLE_LABELS } from '../utils/roles';
 import { PaymentPanel } from '../components/review/PaymentPanel';
-import { FileText, CheckCircle2, AlertCircle, AlertTriangle, CircleDashed, Hand, Eye, ChevronDown, Send, Undo2, XCircle, Banknote } from 'lucide-react';
+import { FileText, Check, CheckCircle2, AlertCircle, AlertTriangle, CircleDashed, Hand, Eye, ChevronDown, Send, Undo2, XCircle, Banknote, Info } from 'lucide-react';
 
 const fieldCls =
   'w-full px-3 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100' +
@@ -45,7 +47,7 @@ const stateOf = (item, files) => {
   return 'tocheck';
 };
 
-const smallBtn = 'px-3 h-9 inline-flex items-center gap-1.5 rounded-lg border text-sm font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:opacity-50 disabled:cursor-not-allowed';
+const smallBtn = 'px-2.5 h-8 inline-flex items-center gap-1.5 rounded-lg border text-sm font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:opacity-50 disabled:cursor-not-allowed';
 
 // The documents the family sent, as a checklist. The office can accept each one, or say what is wrong with it.
 function StaffDocuments({ appId, checklist, documents, canCheck, onChanged, bare = false }) {
@@ -121,42 +123,60 @@ function StaffDocuments({ appId, checklist, documents, canCheck, onChanged, bare
       <ul className="mt-4 divide-y divide-slate-800 border-t border-slate-800">
         {items.filter((i) => i.state !== 'handin').map(({ name, files, state }) => {
           const { label, Icon, tone } = DOC_STATE[state];
+          const single = files.length === 1;
+          // View, Accept and "Needs another look" for one file, on the same line as the document
+          const actions = (file) => {
+            const writing = problem?.docId === file.DocID;
+            return (
+              <span className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+                <button type="button" onClick={() => view(file)} aria-label={`View ${file.FileName}`} className={`${smallBtn} border-transparent text-slate-300 hover:text-white hover:bg-slate-800 focus-visible:ring-brand-400`}>
+                  <Eye className="w-4 h-4" aria-hidden="true" /> View
+                </button>
+                {canCheck && file.Status !== 'Accepted' && (
+                  <button type="button" disabled={busy === file.DocID} onClick={() => run(file.DocID, { status: 'Accepted' })} className={`${smallBtn} border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800 hover:border-success-700 focus-visible:ring-success-400`}>
+                    <Check className="w-4 h-4 text-success-400" aria-hidden="true" /> Accept
+                  </button>
+                )}
+                {canCheck && file.Status !== 'Needs another look' && !writing && (
+                  <button type="button" onClick={() => setProblem({ docId: file.DocID, note: '' })} className={`${smallBtn} border-transparent text-slate-400 hover:text-danger-300 hover:bg-slate-800 focus-visible:ring-danger-400`} aria-label={`${file.FileName} needs another look`}>
+                    <span className="sm:hidden" aria-hidden="true">Another look</span><span className="hidden sm:inline">Needs another look</span>
+                  </button>
+                )}
+              </span>
+            );
+          };
           return (
             <li key={name} className="py-3">
-              <div className="flex items-baseline gap-3">
-                <Icon className={`w-4 h-4 flex-shrink-0 self-center ${tone}`} strokeWidth={1.75} aria-hidden="true" />
-                <p className="min-w-0 flex-1 text-sm font-medium text-slate-100">{name}</p>
-                <p className={`flex-shrink-0 text-xs ${tone}`}>{label}</p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span className="flex items-center gap-3 min-w-0 flex-1 basis-56">
+                  <Icon className={`w-4 h-4 flex-shrink-0 ${tone}`} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="min-w-0">
+                    <span className="block text-sm text-slate-100 truncate" title={single ? files[0].FileName : undefined}>{name}</span>
+                    <span className={`block text-xs ${tone}`}>
+                      {label}
+                      {single && <span className="text-slate-500 tabular-nums"> · {formatSize(files[0].Size)}</span>}
+                    </span>
+                  </span>
+                </span>
+                {single && <span className="-ml-2.5 sm:ml-0">{actions(files[0])}</span>}
               </div>
 
               {files.length > 0 && (
-                <ul className="mt-2 flex flex-col gap-2 pl-7">
+                <ul className={`flex flex-col gap-2 pl-7 ${single ? '' : 'mt-2'}`}>
                   {files.map((file) => {
                     const writing = problem?.docId === file.DocID;
                     return (
                       <li key={file.DocID} className="text-sm">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                          <span className="flex items-center gap-2 min-w-0">
-                            <FileText className="w-4 h-4 flex-shrink-0 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
-                            <span className="min-w-0 truncate text-slate-400">{file.FileName}</span>
-                            <span className="text-xs text-slate-500 tabular-nums flex-shrink-0">{formatSize(file.Size)}</span>
-                          </span>
-                          <span className="flex flex-wrap items-center gap-2 sm:ml-auto">
-                            <button type="button" onClick={() => view(file)} className={`${smallBtn} border-slate-700 text-slate-100 hover:bg-slate-800 focus-visible:ring-slate-400`}>
-                              <Eye className="w-4 h-4" aria-hidden="true" /> View
-                            </button>
-                            {canCheck && file.Status !== 'Accepted' && (
-                              <button type="button" disabled={busy === file.DocID} onClick={() => run(file.DocID, { status: 'Accepted' })} className={`${smallBtn} border-success-800 bg-success-950 text-success-300 hover:bg-success-900 focus-visible:ring-success-400`}>
-                                <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Accept
-                              </button>
-                            )}
-                            {canCheck && file.Status !== 'Needs another look' && !writing && (
-                              <button type="button" onClick={() => setProblem({ docId: file.DocID, note: '' })} className={`${smallBtn} border-slate-700 text-slate-300 hover:text-danger-300 hover:border-danger-700 focus-visible:ring-danger-400`}>
-                                Needs another look
-                              </button>
-                            )}
-                          </span>
-                        </div>
+                        {!single && (
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="flex items-center gap-2 min-w-0 flex-1">
+                              <FileText className="w-4 h-4 flex-shrink-0 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
+                              <span className="min-w-0 truncate text-slate-400">{file.FileName}</span>
+                              <span className="text-xs text-slate-500 tabular-nums flex-shrink-0">{formatSize(file.Size)}</span>
+                            </span>
+                            {actions(file)}
+                          </div>
+                        )}
                         {file.Status === 'Needs another look' && file.Note && (
                           <p className="mt-1.5 text-sm text-danger-400">“{file.Note}”</p>
                         )}
@@ -419,6 +439,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const { application: app, history, waitingFor, canAct } = detail;
   const payments = detail.payments || [];
   const role = user?.Role;
+  const isVerifier = role === 'Verifier';
   const withOffice = app.Status === 'Submitted' || app.Status === 'In Review';
   // Only the person working on it checks documents (spec §7.1.2)
   const hold = detail.hold || {};
@@ -492,12 +513,13 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const policyLines = app.Eligibility ? [...app.Eligibility.errors, ...app.Eligibility.warnings] : [];
   const waiting = app.WaitingDays === 0 ? 'Since today' : `${app.WaitingDays} ${app.WaitingDays === 1 ? 'day' : 'days'} waiting`;
 
+  const finalAmount = ['Approved', 'Paid'].includes(app.Status) && Number(app.ApprovedAmount) > 0;
+  const policyAllows = !isVerifier && app.Eligibility?.Calculation ? Number(app.Eligibility.Calculation.eligibleAmount) || 0 : null;
   const cancelMode = () => { setMode(null); setNote(''); setActionError(null); };
   const reasonLabel = mode === 'return' ? 'What does the family need to fix?' : 'Why is it not approved?';
 
   // What the committee decided, for the Trustee's final approval
   const committeeDecision = [...history].reverse().find((h) => h.Action === 'approved' && h.Stage === 'Committee review');
-  const isVerifier = role === 'Verifier';
   const showPayment = (canAct && app.CurrentStep === 4) || payments.length > 0 || app.Status === 'Paid';
   const showHold = detail.canTake || hold.HeldByMe || detail.canReassign;
   const counts = docCounts(docs.checklist, docs.documents);
@@ -508,25 +530,235 @@ export function ReviewPage({ appId, onBack, onDone }) {
     load();
   };
 
+  // The documents: open and first for the Verifier, whose job they are; folded away for the others
+  const documentsBlock = isVerifier ? (
+    <StaffDocuments appId={app.AppID} checklist={docs.checklist} documents={docs.documents} canCheck={canCheck} onChanged={onDocumentChanged} />
+  ) : docs.checklist.length > 0 && (
+    <details className="group rounded-xl glass-panel">
+      <summary className="cursor-pointer list-none px-5 sm:px-6 py-4 flex items-center justify-between gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+        <span className="flex items-baseline gap-3">
+          <span className="text-base font-semibold text-white">Documents</span>
+          {counts.needed > 0 && <span className="text-sm text-slate-300 tabular-nums">{counts.accepted} of {counts.needed} accepted</span>}
+        </span>
+        <ChevronDown className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="px-5 sm:px-6 pb-5">
+        <StaffDocuments bare appId={app.AppID} checklist={docs.checklist} documents={docs.documents} canCheck={canCheck} onChanged={onDocumentChanged} />
+      </div>
+    </details>
+  );
+
+  // What the application is about: the facts, the family's own words, the policy check and the costs
+  const showCosts = costs.totalExpenses > 0 && !(!isVerifier && app.Eligibility?.Calculation);
+  const aboutBlock = (
+    <section className="rounded-xl glass-panel overflow-hidden" aria-labelledby="about-title">
+      <h3 id="about-title" className="px-5 sm:px-6 pt-5 text-base font-semibold text-white">About the application</h3>
+
+      {policyLines.length > 0 && (
+        <ul className="mx-5 sm:mx-6 mt-3 rounded-lg border border-warning-800/60 bg-warning-950/30 px-3 py-2.5 flex flex-col gap-1.5 text-sm text-warning-300">
+          {policyLines.map((line) => (
+            <li key={line} className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{line}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {facts.length > 0 && (
+        <dl className="px-5 sm:px-6 pt-4 pb-5 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4 text-sm">
+          {facts.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-xs text-slate-500">{label}</dt>
+              <dd className="mt-0.5 text-slate-100 break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {writings.length > 0 && (
+        <div className="px-5 sm:px-6 py-4 border-t border-slate-800 flex flex-col gap-4 text-sm">
+          {writings.map(([label, text]) => (
+            <div key={label}>
+              <h4 className="text-xs text-slate-500">{label}</h4>
+              <p className="mt-0.5 text-slate-100 whitespace-pre-line break-words max-w-prose">{text}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showCosts && (
+        <div className="px-5 sm:px-6 py-4 border-t border-slate-800">
+          <h4 className="text-xs text-slate-500">Costs for the year</h4>
+          <dl className="mt-2 text-sm divide-y divide-slate-800 max-w-md">
+            <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Total costs</dt><dd className="text-slate-100 tabular-nums">{formatAmount(costs.totalExpenses)}</dd></div>
+            {costs.tuitionFees > 0 && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">of which tuition fees</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.tuitionFees)}</dd></div>
+            )}
+            {costs.otherScholarship > 0 && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Other scholarships</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.otherScholarship)}</dd></div>
+            )}
+            {costs.parentContrib > 0 && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Family’s own contribution</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.parentContrib)}</dd></div>
+            )}
+            <div className="py-2 flex justify-between gap-4"><dt className="font-medium text-white">Left to cover</dt><dd className="font-semibold text-white tabular-nums">{formatAmount(toCover) || '₹0'}</dd></div>
+            {costs.hostelMonths > 0 && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Lives away from home</dt><dd className="text-slate-100">{costs.hostelMonths} {costs.hostelMonths === 1 ? 'month' : 'months'} of hostel</dd></div>
+            )}
+          </dl>
+        </div>
+      )}
+    </section>
+  );
+
+  // Only "Sent on" is not worth a box of its own: the timeline already says it
+  const hasAbout = facts.length > 1 || writings.length > 0 || showCosts || policyLines.length > 0;
+
+  // The decision, in the rail
+  const decisionBlock = showDecision && (
+    <div>
+      <h3 className="text-sm font-medium text-white">Your decision</h3>
+      <p className="mt-0.5 text-xs text-slate-400">
+        {role === 'Verifier' && 'When every document is accepted, pass it to the committee.'}
+        {role === 'Committee' && 'Set the amount. Above the approval limit it also goes to the Trustee / Treasurer.'}
+        {role === 'Trustee' && 'Give final approval for the amount, or send it back.'}
+      </p>
+
+      {role === 'Trustee' && committeeDecision && (
+        <p className="mt-3 text-sm text-slate-300">
+          The committee approved <span className="font-semibold tabular-nums text-white">{formatAmount(committeeDecision.Amount)}</span>
+          {Number(committeeDecision.Amount) < Number(app.AmountRequested) && <span className="text-slate-400"> (asked {formatAmount(app.AmountRequested)})</span>}.
+        </p>
+      )}
+
+      {decidesAmount && !mode && (
+        <div className="mt-3">
+          <label htmlFor="amount" className="block text-sm text-slate-200 mb-1.5">Amount to approve</label>
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
+            <input
+              id="amount"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Enter the amount"
+              aria-describedby="amount-help"
+              value={amount}
+              onChange={(e) => { setAmount(e.target.value.replace(/\D/g, '').slice(0, 9)); setBudgetWarning(null); }}
+              className={`${fieldCls} h-10 pl-7 tabular-nums`}
+            />
+          </div>
+          <p id="amount-help" className="mt-1.5 text-xs text-slate-400">
+            {Number(amount) > 0 && <span className="text-slate-200 tabular-nums">{formatAmount(amount)}. </span>}
+            Asked {formatAmount(app.AmountRequested)}
+            {policyAllows !== null && <>, the policy allows {formatAmount(policyAllows) || '₹0'}</>}.
+            {' '}
+            {[
+              policyAllows !== null && policyAllows > 0 && Number(amount) !== policyAllows && ['policy', policyAllows, 'Use the policy amount'],
+              role === 'Trustee' && committeeDecision && Number(amount) !== Number(committeeDecision.Amount) && !(Number(committeeDecision.Amount) === policyAllows && Number(amount) !== policyAllows) && ['committee', committeeDecision.Amount, 'Use the committee’s amount'],
+            ].filter(Boolean).map(([key, value, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => { setAmount(String(value)); setBudgetWarning(null); }}
+                className="mr-3 text-brand-300 hover:text-brand-200 underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              >
+                {label}
+              </button>
+            ))}
+          </p>
+        </div>
+      )}
+
+      {(mode || lowerThanAsked) && (
+        <div className="mt-3">
+          <label htmlFor="note" className="block text-sm text-slate-200 mb-1.5">
+            {mode ? reasonLabel : 'Why less than was asked?'} <span className="text-xs text-slate-500">The family will read this.</span>
+          </label>
+          <textarea
+            id="note"
+            rows={3}
+            maxLength={300}
+            autoFocus={Boolean(mode)}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            className={`${fieldCls} py-2`}
+          />
+        </div>
+      )}
+
+      {outstanding > 0 && !mode && (
+        <p className="mt-3 text-sm text-warning-300" role="status">
+          {outstanding} {outstanding === 1 ? 'document is' : 'documents are'} still to be accepted first.
+        </p>
+      )}
+      {actionError && <p role="alert" className="mt-3 text-sm text-danger-400">{actionError}</p>}
+      {budgetWarning && (
+        <div role="alert" className="mt-3 rounded-lg border border-warning-800/60 bg-warning-950/40 p-3">
+          <p className="flex items-start gap-2 text-sm text-warning-200">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{budgetWarning}</span>
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="primary" size="sm" onClick={() => act('approve', { anyway: true })} isLoading={busy === 'approve'} disabled={busy !== null}>
+              Approve anyway
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setBudgetWarning(null)} disabled={busy !== null}>Not now</Button>
+          </div>
+        </div>
+      )}
+
+      {!mode ? (
+        <div className="mt-4 flex flex-col gap-2">
+          <Button variant="primary" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={busy !== null || outstanding > 0 || (decidesAmount && !(Number(amount) > 0))}>
+            {approveLabel}
+          </Button>
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
+            <Button size="sm" variant="secondary" onClick={() => { setMode('return'); setActionError(null); }} disabled={busy !== null}>
+              Send back…
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => { setMode('reject'); setActionError(null); }} disabled={busy !== null} className="!text-danger-300 hover:!border-danger-500">
+              Do not approve…
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-col gap-2">
+          <Button variant={mode === 'reject' ? 'danger' : 'primary'} onClick={() => act(mode)} isLoading={busy === mode} disabled={busy !== null}>
+            {mode === 'return' ? 'Send back to the family' : 'Do not approve'}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={cancelMode} disabled={busy !== null}>Cancel</Button>
+        </div>
+      )}
+    </div>
+  );
+
+  // Why this person cannot act, in one quiet line inside the rail
+  const readOnlyLine =
+    !canAct && waitingFor === role && hold.HeldByName && !hold.HeldByMe ? `${hold.HeldByName} is working on this. Only they can act on it; to ask them something, use the Team chat.`
+      : !canAct && waitingFor && waitingFor !== role ? `Waiting for the ${ROLE_LABELS[waitingFor]}. You can look, but the decision is theirs.`
+        : !canAct && !waitingFor && app.Status === 'Returned for corrections' ? 'With the family for corrections.'
+          : null;
+
   return (
     <FormPage
       wide
       backLabel="Back to the queue"
       onBack={onBack}
       title={`${app.Category} for ${app.ApplicantName}`}
-      subtitle={app.AppUID}
       headerExtra={
-        <div className="mt-4">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="mt-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-slate-400">
+            <span className="font-mono text-slate-300">{app.AppUID}</span>
             <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
-            {withOffice && <span className="text-sm text-slate-400">{waiting}</span>}
+            {withOffice && <span>{waiting}</span>}
           </div>
           <div className="mt-5 max-w-2xl"><ApplicationProgress app={app} /></div>
         </div>
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] gap-6 items-start">
-        {/* What has happened, and the documents */}
+        {/* The work: what to check, then what has happened */}
         <div className="flex flex-col gap-6 min-w-0 order-2 lg:order-none lg:col-start-1 lg:row-start-1">
           {paidMessage && <Alert type="success" onDismiss={() => setPaidMessage(null)}>{paidMessage}</Alert>}
           {app.SameStudent?.length > 0 && (
@@ -534,275 +766,83 @@ export function ReviewPage({ appId, onBack, onDone }) {
               {app.ApplicantName} has {app.SameStudent.length === 1 ? 'another application' : `${app.SameStudent.length} other applications`} going
               for {app.Category === 'Education Loan' ? 'a loan' : 'a scholarship'} in {app.AcademicYear}:{' '}
               {app.SameStudent.map((o) => `${o.AppUID} (${statusLabel(o.Status, o.CurrentStep)})`).join(', ')}.
-              Please check it is not the same request twice. You can still pass this one on.
+              Please check it is not the same request twice.
             </Alert>
-          )}
-          {!canAct && waitingFor === role && hold.HeldByName && !hold.HeldByMe && (
-            <Alert type="info">
-              {hold.HeldByName} is working on this application. You can read it, but only they can act on it. To ask them something, use the Team chat.
-            </Alert>
-          )}
-          {!canAct && waitingFor && waitingFor !== role && (
-            <Alert type="info">
-              This application is waiting for the {ROLE_LABELS[waitingFor]}. You can look at it, but the decision is theirs.
-            </Alert>
-          )}
-          {!canAct && !waitingFor && app.Status === 'Returned for corrections' && (
-            <Alert type="info">This application is with the family for corrections.</Alert>
           )}
 
           {Array.isArray(app.Changes) && <ChangesCard changes={app.Changes} />}
-
+          {isVerifier && documentsBlock}
+          {hasAbout && aboutBlock}
           {!isVerifier && app.Eligibility?.Calculation && <CalculationCard how={app.Eligibility.Calculation} asked={app.AmountRequested} />}
-
-          {/* For the Trustee and the committee the earlier decisions matter most; for the Verifier the documents do */}
-          {!isVerifier && <Timeline history={history} title="Decisions so far" />}
-
-          {isVerifier ? (
-            <StaffDocuments appId={app.AppID} checklist={docs.checklist} documents={docs.documents} canCheck={canCheck} onChanged={onDocumentChanged} />
-          ) : docs.checklist.length > 0 && (
-            <details className="group rounded-xl glass-panel">
-              <summary className="cursor-pointer list-none px-5 sm:px-6 py-4 flex items-center justify-between gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
-                <span className="flex items-baseline gap-3">
-                  <span className="text-base font-semibold text-white">Documents</span>
-                  {counts.needed > 0 && <span className="text-sm text-slate-300 tabular-nums">{counts.accepted} of {counts.needed} accepted</span>}
-                </span>
-                <ChevronDown className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
-              </summary>
-              <div className="px-5 sm:px-6 pb-5">
-                <StaffDocuments bare appId={app.AppID} checklist={docs.checklist} documents={docs.documents} canCheck={canCheck} onChanged={onDocumentChanged} />
-              </div>
-            </details>
-          )}
-
-          {isVerifier && <Timeline history={history} />}
-
+          <Timeline history={history} title={isVerifier ? 'What has happened' : 'Decisions so far'} />
+          {!isVerifier && documentsBlock}
         </div>
 
-        {/* What you do (pay, or decide) and what the application is about, beside the rest on a wide screen.
-            On a phone this comes first, so the decision is not at the bottom of a long page. */}
-        <div className="flex flex-col gap-6 min-w-0 order-1 lg:order-none lg:col-start-2 lg:row-start-1">
-            {showHold && (
-              <HoldPanel
-                appId={app.AppID}
-                hold={hold}
-                canTake={detail.canTake}
-                canReassign={detail.canReassign}
-                colleagues={detail.colleagues || []}
-                onChanged={(message) => { setPaidMessage(message); load(); }}
-              />
-            )}
-            {showPayment && (
-              <PaymentPanel
-                key={`${app.PaidAmount}-${payments.length}`}
-                app={app}
-                payments={payments}
-                canPay={canAct && app.CurrentStep === 4 && role === 'Trustee'}
-                onRecorded={(message) => { setPaidMessage(message); load(); }}
-              />
-            )}
-          {showDecision && (
-            <section className="rounded-xl border border-brand-600/50 bg-slate-900 p-5 sm:p-6">
-              <h3 className="text-base font-semibold text-white">Your decision</h3>
-              <p className="mt-1 text-sm text-slate-300">
-                {role === 'Verifier' && 'Check each document. When every one is accepted, pass the application to the committee.'}
-                {role === 'Committee' && 'Check the details and set the amount. Amounts above the approval limit also need the Trustee / Treasurer.'}
-                {role === 'Trustee' && 'Give final approval for the amount, or send it back.'}
-              </p>
-
-              {role === 'Trustee' && committeeDecision && (
-              <p className="mt-3 text-sm text-slate-300">
-                The committee approved <span className="font-semibold tabular-nums text-white">{formatAmount(committeeDecision.Amount)}</span>
-                {Number(committeeDecision.Amount) < Number(app.AmountRequested) && <span className="text-slate-400"> (asked {formatAmount(app.AmountRequested)})</span>}.
-              </p>
-            )}
-
-            {decidesAmount && (
-              <div className="mt-4">
-                <label htmlFor="amount" className="block text-sm font-medium text-slate-200 mb-1.5">Amount to approve</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">₹</span>
-                  <input
-                    id="amount"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    placeholder="Enter the amount"
-                    value={amount}
-                    onChange={(e) => { setAmount(e.target.value.replace(/\D/g, '').slice(0, 9)); setBudgetWarning(null); }}
-                    className={`${fieldCls} h-11 pl-7 tabular-nums`}
-                  />
-                </div>
-                {Number(amount) > 0 && <p className="mt-1 text-xs text-slate-400 tabular-nums">{formatAmount(amount)}</p>}
-                <p className="mt-1.5 text-xs text-slate-400">
-                  Asked for {formatAmount(app.AmountRequested)}. You can approve less, with a reason.
-                  {role === 'Trustee' && committeeDecision && (
-                    <>
-                      {' '}
-                      <button
-                        type="button"
-                        onClick={() => setAmount(String(committeeDecision.Amount))}
-                        className="text-brand-300 hover:text-brand-200 underline underline-offset-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                      >
-                        Use the committee’s {formatAmount(committeeDecision.Amount)}
-                      </button>
-                    </>
+        {/* The rail: the amount, who has it, and the decision, in one place that stays in view on a wide screen.
+            On a phone it comes first, so the decision is not at the bottom of a long page. */}
+        <div className="flex flex-col gap-4 min-w-0 order-1 lg:order-none lg:col-start-2 lg:row-start-1 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+          <aside className="rounded-xl glass-panel divide-y divide-slate-800" aria-label="Decide">
+            <div className="p-5">
+              <p className="text-xs text-slate-500">Amount asked</p>
+              <p className="mt-0.5 text-2xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
+              <p className="mt-0.5 text-sm text-slate-400">{app.Category} · {app.AcademicYear}</p>
+              {(finalAmount || policyAllows !== null) && (
+                <dl className="mt-3 grid grid-cols-2 gap-x-4 text-sm">
+                  {policyAllows !== null && (
+                    <div><dt className="text-xs text-slate-500">Policy allows</dt><dd className="text-slate-100 tabular-nums">{formatAmount(policyAllows) || '₹0'}</dd></div>
                   )}
-                </p>
-              </div>
-            )}
-
-            {(mode || lowerThanAsked) && (
-                <div className="mt-4">
-                  <label htmlFor="note" className="block text-sm font-medium text-slate-200 mb-1.5">
-                    {mode ? reasonLabel : 'Why less than was asked?'} <span className="font-normal text-slate-500">The family will read this.</span>
-                  </label>
-                  <textarea
-                    id="note"
-                    rows={3}
-                    maxLength={300}
-                    autoFocus={Boolean(mode)}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    className={`${fieldCls} py-2`}
-                  />
-                </div>
-              )}
-
-              {decidesAmount && !mode && !(Number(amount) > 0) && (
-              <p className="mt-3 text-xs text-slate-400" role="status">Enter the amount to approve to continue.</p>
-            )}
-            {outstanding > 0 && !mode && (
-                <p className="mt-4 text-sm text-warning-400" role="status">
-                  {outstanding} {outstanding === 1 ? 'document is' : 'documents are'} still to be accepted before you can pass this on.
-                </p>
-              )}
-              {actionError && <p role="alert" className="mt-3 text-sm text-danger-400">{actionError}</p>}
-              {budgetWarning && (
-                <div role="alert" className="mt-4 rounded-lg border border-warning-800/60 bg-warning-950/40 p-3">
-                  <p className="flex items-start gap-2 text-sm text-warning-200">
-                    <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{budgetWarning}</span>
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button variant="primary" size="sm" onClick={() => act('approve', { anyway: true })} isLoading={busy === 'approve'} disabled={busy !== null}>
-                      Approve anyway
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setBudgetWarning(null)} disabled={busy !== null}>Not now</Button>
-                  </div>
-                </div>
-              )}
-
-              {!mode ? (
-                <div className="mt-4 flex flex-col gap-2">
-                  <Button variant="primary" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={busy !== null || outstanding > 0 || (decidesAmount && !(Number(amount) > 0))}>
-                    {approveLabel}
-                  </Button>
-                  <Button variant="secondary" onClick={() => { setMode('return'); setActionError(null); }} disabled={busy !== null}>
-                    Send back to the family…
-                  </Button>
-                  <Button variant="outline" onClick={() => { setMode('reject'); setActionError(null); }} disabled={busy !== null} className="!text-danger-300 hover:!border-danger-500">
-                    Do not approve…
-                  </Button>
-                </div>
-              ) : (
-                <div className="mt-4 flex flex-col gap-2">
-                  <Button variant={mode === 'reject' ? 'danger' : 'primary'} onClick={() => act(mode)} isLoading={busy === mode} disabled={busy !== null}>
-                    {mode === 'return' ? 'Send back to the family' : 'Do not approve'}
-                  </Button>
-                  <Button variant="ghost" onClick={cancelMode} disabled={busy !== null}>Cancel</Button>
-                </div>
-              )}
-            </section>
-          )}
-                {/* What the application is about */}
-            <section className="rounded-xl glass-panel overflow-hidden" aria-label="The application">
-              <div className="px-5 py-4">
-                <p className="text-xs text-slate-500">Amount asked</p>
-                <p className="mt-0.5 text-2xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
-                {Number(app.ApprovedAmount) > 0 && (
-                  <p className="mt-0.5 text-sm text-success-300">Approved <span className="font-semibold tabular-nums">{formatAmount(app.ApprovedAmount)}</span></p>
-                )}
-                <p className="mt-1 text-sm text-slate-400">{app.Category} · {app.AcademicYear}</p>
-              </div>
-
-              {facts.length > 0 && (
-                <dl className="px-5 py-4 border-t border-slate-800 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                  {facts.map(([label, value]) => (
-                    <div key={label} className="min-w-0">
-                      <dt className="text-xs text-slate-500">{label}</dt>
-                      <dd className="mt-0.5 text-slate-100 break-words">{value}</dd>
-                    </div>
-                  ))}
+                  {finalAmount && (
+                    <div><dt className="text-xs text-slate-500">Approved</dt><dd className="text-success-300 font-medium tabular-nums">{formatAmount(app.ApprovedAmount)}</dd></div>
+                  )}
                 </dl>
               )}
-
-              {writings.length > 0 && (
-                <div className="px-5 py-4 border-t border-slate-800 flex flex-col gap-4 text-sm">
-                  {writings.map(([label, text]) => (
-                    <div key={label}>
-                      <h4 className="text-xs text-slate-500">{label}</h4>
-                      <p className="mt-0.5 text-slate-100 whitespace-pre-line break-words">{text}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
               {app.Eligibility && (
-                <div className="px-5 py-4 border-t border-slate-800">
-                  <div className="flex items-start gap-3">
-                    {app.Eligibility.eligible
-                      ? <CheckCircle2 className="w-5 h-5 flex-shrink-0 mt-0.5 text-success-400" aria-hidden="true" />
-                      : <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5 text-warning-400" aria-hidden="true" />}
-                    <div className="min-w-0">
-                      <p className="text-sm text-slate-200">
-                        <span className={`font-medium ${app.Eligibility.eligible ? 'text-success-300' : 'text-warning-300'}`}>
-                          {app.Eligibility.eligible ? 'Meets the policy rules' : 'May not meet the policy rules'}
-                        </span>
-                      </p>
-                      {(app.Eligibility.specialCase || app.Eligibility.loanOnly) && (
-                        <p className="mt-1.5 flex flex-wrap gap-1.5">
-                          {app.Eligibility.specialCase && <Badge variant="info" size="sm">Special case: lower-income family</Badge>}
-                          {app.Eligibility.loanOnly && <Badge variant="brand" size="sm">Loan only</Badge>}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  {policyLines.length > 0 && (
-                    <ul className="mt-3 flex flex-col gap-2 text-sm text-warning-300">
-                      {policyLines.map((line) => (
-                        <li key={line} className="flex items-start gap-2">
-                          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
-                          <span>{line}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                <p className={`mt-3 flex items-center gap-1.5 text-sm ${app.Eligibility.eligible ? 'text-success-300' : 'text-warning-300'}`}>
+                  {app.Eligibility.eligible
+                    ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+                    : <AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden="true" />}
+                  {app.Eligibility.eligible ? 'Meets the policy rules' : 'May not meet the policy rules'}
+                </p>
               )}
+              {(app.Eligibility?.specialCase || app.Eligibility?.loanOnly) && (
+                <p className="mt-1.5 pl-[1.375rem] text-xs text-slate-400">
+                  {[app.Eligibility.specialCase && 'Special case: lower-income family', app.Eligibility.loanOnly && 'Loan only'].filter(Boolean).join(' · ')}
+                </p>
+              )}
+            </div>
 
-              {costs.totalExpenses > 0 && (
-                <div className="px-5 py-4 border-t border-slate-800">
-                  <h4 className="text-xs text-slate-500">Costs for the year</h4>
-                  <dl className="mt-2 text-sm divide-y divide-slate-800">
-                    <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Total costs</dt><dd className="text-slate-100 tabular-nums">{formatAmount(costs.totalExpenses)}</dd></div>
-                    {costs.tuitionFees > 0 && (
-                      <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">of which tuition fees</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.tuitionFees)}</dd></div>
-                    )}
-                    {costs.otherScholarship > 0 && (
-                      <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Other scholarships</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.otherScholarship)}</dd></div>
-                    )}
-                    {costs.parentContrib > 0 && (
-                      <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Family’s own contribution</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.parentContrib)}</dd></div>
-                    )}
-                    <div className="py-2 flex justify-between gap-4"><dt className="font-medium text-white">Left to cover</dt><dd className="font-semibold text-white tabular-nums">{formatAmount(toCover) || '₹0'}</dd></div>
-                    {costs.hostelMonths > 0 && (
-                      <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Lives away from home</dt><dd className="text-slate-100">{costs.hostelMonths} {costs.hostelMonths === 1 ? 'month' : 'months'} of hostel</dd></div>
-                    )}
-                  </dl>
-                </div>
-              )}
-            </section>
+            {showHold && (
+              <div className="p-5">
+                <HoldPanel
+                  appId={app.AppID}
+                  hold={hold}
+                  canTake={detail.canTake}
+                  canReassign={detail.canReassign}
+                  colleagues={detail.colleagues || []}
+                  onChanged={(message) => { setPaidMessage(message); load(); }}
+                />
+              </div>
+            )}
+
+            {decisionBlock && <div className="p-5">{decisionBlock}</div>}
+
+            {readOnlyLine && (
+              <p className="p-5 flex items-start gap-2 text-sm text-slate-400">
+                <Info className="w-4 h-4 flex-shrink-0 mt-0.5 text-slate-500" aria-hidden="true" />
+                <span>{readOnlyLine}</span>
+              </p>
+            )}
+          </aside>
+
+          {showPayment && (
+            <PaymentPanel
+              key={`${app.PaidAmount}-${payments.length}`}
+              app={app}
+              payments={payments}
+              canPay={canAct && app.CurrentStep === 4 && role === 'Trustee'}
+              onRecorded={(message) => { setPaidMessage(message); load(); }}
+            />
+          )}
         </div>
       </div>
     </FormPage>
