@@ -829,6 +829,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-11-24:**
+- Admin → Downloads: applications (by year and kind) and families (by status) for Excel, and the activity log with its own filters. They hold what a report needs only: no incomes, phone numbers, addresses, answers or documents. Each download is recorded in the activity log, without the data. Admin → Privacy laid out as settings cards.
 - Owner decided: the bell for everyone (also families not yet accepted), with a short message when something new arrives; families are told about their registration and data requests, Verifiers about new applications and families, Administrators about new data requests (§12.1).
 - Owner decided: no "Take the next one". Staff choose an application from the list and take it themselves (R68).
 - Admin → Payments: every payment made, with totals by kind, filters (dates, scholarship or loan, bank transfer or cheque), 10 or 25 a page, and a download for Excel (CSV) of everything that matches. Each download is recorded in the activity log, without the data itself.

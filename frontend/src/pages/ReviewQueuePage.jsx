@@ -17,9 +17,10 @@ import { formatAmount, formatDate, WORKFLOW_STEPS, currentStepOf, isLoanApp } fr
 const kindOf = (app) => (isLoanApp(app) ? 'Loan' : 'Scholarship');
 import { documentState, filtersFor, sortsFor, sortApplications } from '../utils/queue';
 import { ROLE_LABELS, ROLE_JOBS } from '../utils/roles';
-import { Inbox, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, FileText, UserCheck, User, Banknote, CircleDot, Search, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
+import { Inbox, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, FileText, UserCheck, User, Banknote, CircleDot, Search } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
+import { SortHeader } from '../components/common/SortHeader';
 import { Pager } from './ActivityLogPage';
 
 const SORT_KEY = 'ks_queue_sort';
@@ -104,29 +105,6 @@ function Waited({ app }) {
 const columns = (role) => (role === 'Verifier'
   ? 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_7rem_6rem_6.5rem_5.5rem_minmax(0,8rem)_1rem]'
   : 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_6rem_6.5rem_5.5rem_minmax(0,9rem)_1rem]');
-
-// A column name that sorts. The first click picks the more useful order; the next turns it round. The arrow and the
-// words say which way it is sorted now, so it does not rely on the arrow alone.
-function SortHeader({ label, ids, words, current, onSort, right = false }) {
-  const at = ids.indexOf(current);
-  const next = at === 0 ? ids[1] : ids[0];
-  const Arrow = at === 1 ? ArrowUp : ArrowDown;
-  return (
-    <span className={right ? 'flex justify-end' : 'flex'}>
-      <button
-        type="button"
-        onClick={() => onSort(next)}
-        aria-label={`${label}: sort ${words[ids.indexOf(next)]}${at === -1 ? '' : `. Now ${words[at]}`}`}
-        className={`-mx-1 px-1 inline-flex items-center gap-1 rounded cursor-pointer hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${at === -1 ? '' : 'text-slate-200'}`}
-      >
-        {label}
-        {at === -1
-          ? <ArrowUpDown className="w-3.5 h-3.5 opacity-50" aria-hidden="true" />
-          : <Arrow className="w-3.5 h-3.5" aria-hidden="true" />}
-      </button>
-    </span>
-  );
-}
 
 // One application on one line. The whole line opens it.
 function QueueRow({ app, role, onOpen }) {

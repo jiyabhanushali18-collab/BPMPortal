@@ -3445,6 +3445,7 @@ test('an oversized request is refused as too large, and broken JSON as invalid, 
 // ── Payments for the Administrator, and the download for Excel ──
 
 test('only an Administrator lists and downloads payments; the download is safe in Excel and is recorded', async () => {
+  const orders = [];
   const rows = [
     { PaymentID: 2, AppID: 14, Amount: 40000, PaidOn: new Date('2026-11-20T06:00:00Z'), Method: 'Cheque', Reference: '=HYPERLINK("http://evil.example","Click")', PaidTo: 'Asha "A" Patel', RecordedByName: 'Tara Trustee', RecordedAt: new Date('2026-11-20T06:00:00Z') },
     { PaymentID: 1, AppID: 15, Amount: 25000, PaidOn: new Date('2026-11-10T06:00:00Z'), Method: 'Bank transfer', Reference: 'UTR123', PaidTo: 'Ravi B', RecordedByName: 'Tara Trustee', RecordedAt: new Date('2026-11-10T06:00:00Z') },
@@ -3454,7 +3455,7 @@ test('only an Administrator lists and downloads payments; the download is safe i
   mock.method(Payment, 'find', (q) => {
     seen.push(q);
     const list = q.AppID?.$in ? rows.filter((r) => q.AppID.$in.includes(r.AppID)) : rows;
-    return { select: async () => list, sort: () => ({ skip: () => ({ limit: async () => list }), then: (ok, fail) => Promise.resolve(list).then(ok, fail) }) };
+    return { select: async () => list, sort: (order) => { orders.push(order); return { skip: () => ({ limit: async () => list }), then: (ok, fail) => Promise.resolve(list).then(ok, fail) }; } };
   });
   mock.method(Application, 'find', (q) => ({ select: async () => (q.Category ? apps.filter((a) => a.Category === q.Category) : apps.filter((a) => q.AppID.$in.includes(a.AppID))) }));
 
@@ -3475,6 +3476,11 @@ test('only an Administrator lists and downloads payments; the download is safe i
   assert.equal(f.Method, 'Cheque');
   assert.equal(f.PaidOn.$gte.toISOString(), '2026-10-31T18:30:00.000Z');
   await call('GET', '/api/admin/payments?method=Cash&kind=anything', { headers: asUser(6) });
+  // The order: largest first when asked; anything unknown is newest first
+  await call('GET', '/api/admin/payments?sort=high', { headers: asUser(6) });
+  assert.deepEqual(orders.at(-1), { Amount: -1, PaidOn: -1 });
+  await call('GET', '/api/admin/payments?sort=%24where', { headers: asUser(6) });
+  assert.deepEqual(orders.at(-1), { PaidOn: -1, PaymentID: -1 });
   assert.equal(seen.at(-1).Method, undefined);
   assert.equal(seen.at(-1).AppID, undefined);
 
@@ -3494,4 +3500,48 @@ test('only an Administrator lists and downloads payments; the download is safe i
   assert.equal(entry.ByMemberID, 6);
   assert.equal(entry.Detail.rows, 2);
   assert.ok(!JSON.stringify(entry).includes('UTR123')); // the record says what was downloaded, not the data
+});
+
+test('only an Administrator downloads applications, families and the activity log; the files hold no income or private details', async () => {
+  const csvOf = async (path) => {
+    const res = await fetch(base + path, { headers: asUser(6) });
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get('content-type'), /text\/csv/);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+    return bytes.subarray(3).toString('utf8');
+  };
+  for (const path of ['/api/admin/applications/export', '/api/admin/families/export', '/api/admin/activity/export']) {
+    for (const user of [1, 3, 4, 5]) assert.equal((await call('GET', path, { headers: asUser(user) })).status, 403, `${path} as ${user}`);
+    assert.equal((await call('GET', path)).status, 401);
+  }
+
+  // Applications: the numbers and where each stands, never the family's answers
+  const apps = await csvOf('/api/admin/applications/export?year=2026-27&kind=loan');
+  assert.match(apps, /^"Application","Family ID","Student","Kind"/);
+  assert.equal(apps.includes('fatherMonthlyIncome'), false);
+  let entry = auditStore.find((e) => e.Action === 'applications downloaded');
+  assert.deepEqual([entry.ByMemberID, entry.Detail.year, entry.Detail.kind], [6, '2026-27', 'loan']);
+
+  // Families: counts only, no income, jobs, numbers or address
+  waiting();
+  households['FAM-W'].Address = { Street: 'Main Road' };
+  const fams = await csvOf('/api/admin/families/export?status=Pending');
+  assert.match(fams, /"FAM-W","Waiting to be accepted","Wita W"/);
+  assert.equal(fams.includes('FAM-A'), false); // only the status asked for
+  for (const secret of ['999111', 'Secret job', 'Main Road']) assert.equal(fams.includes(secret), false, secret);
+  entry = auditStore.find((e) => e.Action === 'families downloaded');
+  assert.equal(entry.Detail.status, 'Pending');
+
+  // The activity log: the same filters as the page; the record of the download does not repeat a searched name
+  let seen = null;
+  mock.method(AuditLog, 'find', (q) => { seen = q; return { sort: () => ({ skip: () => ({ limit: async () => [
+    { At: new Date('2026-11-24T04:30:00Z'), ByName: 'Vera Verifier', Action: 'family accepted', Target: 'FAM-W', Detail: { reason: '' } },
+  ] }) }) }; });
+  const log = await csvOf('/api/admin/activity/export?action=family%20accepted&by=Vera&from=2026-11-01&before=2026-11-02T00:00:00Z');
+  assert.equal(seen.Action, 'family accepted');
+  assert.equal(seen.At.$lt, undefined); // paging is not part of a download
+  assert.match(log, /"2026-11-24 10:00","Vera Verifier","family accepted","FAM-W"/);
+  entry = auditStore.find((e) => e.Action === 'activity log downloaded');
+  assert.equal(JSON.stringify(entry).includes('Vera'), false);
 });

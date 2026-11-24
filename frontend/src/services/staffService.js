@@ -148,19 +148,23 @@ export async function fetchAdminPayments(params = {}) {
   return apiRequest(`/api/admin/payments${q ? `?${q}` : ''}`);
 }
 
-// Administrator: everything that matches the filters, as a file Excel opens (recorded in the activity log)
-export async function downloadPayments(params = {}) {
+// Administrator: a file Excel opens, of everything that matches the filters (each download is recorded in the activity log)
+async function saveCsv(what, params = {}) {
   const q = paymentQuery({ ...params, page: '', limit: '' });
-  const blob = await apiBlob(`/api/admin/payments/export${q ? `?${q}` : ''}`);
+  const blob = await apiBlob(`/api/admin/${what}/export${q ? `?${q}` : ''}`);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `bharapar-setu-payments-${new Date().toLocaleDateString('en-CA')}.csv`; // today, YYYY-MM-DD, on this device
+  link.download = `bharapar-setu-${what}-${new Date().toLocaleDateString('en-CA')}.csv`; // today, YYYY-MM-DD, on this device
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+export const downloadPayments = (params) => saveCsv('payments', params); // from, to, kind, method
+export const downloadApplications = (params) => saveCsv('applications', params); // year, kind
+export const downloadFamilies = (params) => saveCsv('families', params); // status
+export const downloadActivity = (params) => saveCsv('activity', params); // action, by, from, to
 
 // Administrator: the activity log, newest first (spec P16)
 export async function fetchActivity(params = {}) {

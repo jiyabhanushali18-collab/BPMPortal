@@ -6,8 +6,8 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, RefreshCw, Radio } from 'lucide-react';
-import { fetchActivity } from '../services/staffService';
+import { ArrowLeft, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, RefreshCw, Radio, Download } from 'lucide-react';
+import { fetchActivity, downloadActivity } from '../services/staffService';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -150,6 +150,7 @@ export function ActivityLogPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [live, setLive] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [fresh, setFresh] = useState(() => new Set()); // just arrived in the live view, marked for a moment
   const [waitingNew, setWaitingNew] = useState(0); // arrived while reading a later page
   const newest = useRef(null);
@@ -241,6 +242,19 @@ export function ActivityLogPage() {
   const first = total === 0 ? 0 : (page - 1) * limit + 1;
   const last = Math.min(total, (page - 1) * limit + entries.length);
 
+  // Everything the filters show, not only this page (at most 10,000 entries)
+  const download = async () => {
+    setDownloading(true);
+    setError(null);
+    try {
+      await downloadActivity(Object.fromEntries(Object.entries(filters).filter(([, v]) => v)));
+    } catch (err) {
+      setError(err.message || 'We could not download the activity log.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   let lastDay = '';
 
   return (
@@ -260,6 +274,7 @@ export function ActivityLogPage() {
               {live ? 'Live' : 'Go live'}
             </Button>
             <Button size="sm" variant="secondary" icon={RefreshCw} onClick={load} isLoading={loading && Boolean(data)}>Refresh</Button>
+            <Button size="sm" variant="secondary" icon={Download} onClick={download} isLoading={downloading} disabled={!total}>Download for Excel</Button>
           </>
         }
       />

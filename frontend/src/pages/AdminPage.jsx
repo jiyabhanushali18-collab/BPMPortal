@@ -5,8 +5,10 @@ import { useAuth } from '../hooks/useAuth';
 import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
 import { ChevronRight, ChevronLeft, PencilLine, Trash2, MessageSquareWarning, Download } from 'lucide-react';
 import { Pager } from './ActivityLogPage';
+import { SortHeader } from '../components/common/SortHeader';
 import {
   fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings, fetchOverview, fetchAdminPayments, downloadPayments,
+  downloadApplications, downloadFamilies,
   fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember,
 } from '../services/staffService';
 import { Badge } from '../components/common/Badge';
@@ -660,90 +662,156 @@ function ApprovalLimit({ onSaved }) {
 }
 
 // ── Privacy settings (spec P13, P18) ───────────────────────────
+// Two settings cards, like Money and How work moves: who answers families' questions about their data, and which
+// staff roles may open uploaded documents. Each saves on its own; Save shows only when something changed.
 const STAFF_ROLES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
+const DOCUMENT_ROLE_ABOUT = {
+  Verifier: 'Checks the documents before an application goes to the committee.',
+  Committee: 'Reviews the application and sets the amount.',
+  Trustee: 'Gives final approval and records payments.',
+  Admin: 'Runs the portal. Does not decide applications.',
+};
 
-function PrivacySettings({ onSaved }) {
-  const [name, setName] = useState('');
-  const [contact, setContact] = useState('');
-  const [roles, setRoles] = useState(null);
-  const [busy, setBusy] = useState(null);
+function PrivacyContactCard({ onSaved }) {
+  const [saved, setSaved] = useState(null);
+  const [values, setValues] = useState(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    let ignore = false;
     fetchSettings()
       .then((s) => {
-        setName(s.privacyContact?.name || '');
-        setContact(s.privacyContact?.contact || '');
-        setRoles(s.documentRoles || STAFF_ROLES);
+        if (ignore) return;
+        const start = { name: s.privacyContact?.name || '', contact: s.privacyContact?.contact || '' };
+        setSaved(start);
+        setValues(start);
       })
-      .catch(() => setRoles(STAFF_ROLES));
+      .catch(() => {});
+    return () => { ignore = true; };
   }, []);
 
-  const saveContact = async () => {
-    setBusy('contact');
+  if (!values) return null;
+  const changed = values.name !== saved.name || values.contact !== saved.contact;
+  const set = (key) => (e) => { setValues((v) => ({ ...v, [key]: e.target.value })); setError(null); };
+
+  const save = async () => {
+    setBusy(true);
     setError(null);
     try {
-      const res = await saveSettings({ privacyContact: { name, contact } });
-      onSaved(res.settings.privacyContact ? `Families now see ${res.settings.privacyContact.name} as the privacy contact.` : 'The privacy contact is cleared. Families are told to contact the Mandal office.');
+      const res = await saveSettings({ privacyContact: { name: values.name, contact: values.contact } });
+      const now = { name: res.settings.privacyContact?.name || '', contact: res.settings.privacyContact?.contact || '' };
+      setSaved(now);
+      setValues(now);
+      onSaved(res.settings.privacyContact ? `Families now see ${now.name} as the privacy contact.` : 'The privacy contact is cleared. Families are told to contact the Mandal office.');
     } catch (err) {
       setError(err.message || 'We could not save this.');
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
-  const saveRoles = async () => {
-    setBusy('roles');
+
+  return (
+    <section className="rounded-xl glass-panel" aria-labelledby="contact-title">
+      <CardHeader id="contact-title" title="Privacy contact" about="Who answers families’ questions about their data. Families see this name and contact with their data and in the privacy notice." />
+      <div className="divide-y divide-slate-800 border-t border-slate-800">
+        <SettingRow label="Name" about="A person or a role, for example “Mandal secretary”." htmlFor="privacy-name">
+          <input id="privacy-name" type="text" maxLength={100} value={values.name} onChange={set('name')} placeholder="Not set" className={`${fieldCls} !h-9 w-full`} />
+        </SettingRow>
+        <SettingRow label="Phone or email" about="How families reach them." htmlFor="privacy-contact">
+          <input id="privacy-contact" type="text" maxLength={150} value={values.contact} onChange={set('contact')} placeholder="Not set" className={`${fieldCls} !h-9 w-full`} />
+        </SettingRow>
+      </div>
+      <CardFooter
+        note={saved.name ? `Families now see ${saved.name}.` : 'Not set: families are told to contact the Mandal office.'}
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { setValues(saved); setError(null); }}
+        label="Save contact"
+      />
+    </section>
+  );
+}
+
+function DocumentRolesCard({ onSaved }) {
+  const [saved, setSaved] = useState(null);
+  const [roles, setRoles] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let ignore = false;
+    fetchSettings()
+      .then((s) => { if (!ignore) { const start = s.documentRoles || STAFF_ROLES; setSaved(start); setRoles(start); } })
+      .catch(() => { if (!ignore) { setSaved(STAFF_ROLES); setRoles(STAFF_ROLES); } });
+    return () => { ignore = true; };
+  }, []);
+
+  if (!roles) return null;
+  const changed = STAFF_ROLES.some((r) => roles.includes(r) !== saved.includes(r));
+
+  const save = async () => {
+    setBusy(true);
     setError(null);
     try {
       const res = await saveSettings({ documentRoles: roles });
+      setSaved(res.settings.documentRoles);
       setRoles(res.settings.documentRoles);
       onSaved(res.settings.documentRoles.length ? `Documents can now be opened by: ${res.settings.documentRoles.map((r) => ROLE_LABELS[r]).join(', ')}.` : 'No staff role can open documents now.');
     } catch (err) {
       setError(err.message || 'We could not save this.');
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  if (!roles) return null;
   return (
-    <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">Privacy contact</h3>
-      <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-        The person who answers families’ questions about their data. Families see this name and contact with their data.
-      </p>
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div className="flex-1 min-w-[12rem]">
-          <label htmlFor="privacy-name" className="block text-sm font-medium text-slate-200 mb-1.5">Name</label>
-          <input id="privacy-name" type="text" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className={`${fieldCls} w-full`} />
-        </div>
-        <div className="flex-1 min-w-[12rem]">
-          <label htmlFor="privacy-contact" className="block text-sm font-medium text-slate-200 mb-1.5">Phone or email</label>
-          <input id="privacy-contact" type="text" maxLength={150} value={contact} onChange={(e) => setContact(e.target.value)} className={`${fieldCls} w-full`} />
-        </div>
-        <Button variant="primary" onClick={saveContact} isLoading={busy === 'contact'}>Save contact</Button>
+    <section className="rounded-xl glass-panel" aria-labelledby="docroles-title">
+      <CardHeader id="docroles-title" title="Who may open uploaded documents" about="Documents can hold Aadhaar cards and bank details. Each time someone opens one, it is recorded in the activity log." />
+      <div className="divide-y divide-slate-800 border-t border-slate-800">
+        {STAFF_ROLES.map((r) => {
+          const on = roles.includes(r);
+          return (
+            <SettingRow key={r} label={ROLE_LABELS[r]} about={DOCUMENT_ROLE_ABOUT[r]} htmlFor={`docrole-${r}`}>
+              <label className="flex items-center sm:justify-end gap-3 cursor-pointer select-none">
+                <span className={`text-sm ${on ? 'text-slate-200' : 'text-slate-500'}`}>{on ? 'Can open' : 'Cannot open'}</span>
+                <input
+                  id={`docrole-${r}`}
+                  type="checkbox"
+                  role="switch"
+                  checked={on}
+                  onChange={(e) => { setRoles((prev) => (e.target.checked ? [...prev, r] : prev.filter((x) => x !== r))); setError(null); }}
+                  className="peer sr-only"
+                />
+                <span aria-hidden="true" className={`relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand-400 ${on ? 'bg-brand-600' : 'bg-slate-700'}`}>
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-on-brand shadow transition-transform ${on ? 'translate-x-[1.125rem]' : 'translate-x-0.5'}`} />
+                </span>
+              </label>
+            </SettingRow>
+          );
+        })}
       </div>
-
-      <fieldset className="mt-6">
-        <legend className="text-sm font-medium text-slate-200">Who may open uploaded documents</legend>
-        <p className="mt-1 text-sm text-slate-400 max-w-2xl">Until the Mandal decides, every staff role may. Each opening is recorded.</p>
-        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-          {STAFF_ROLES.map((r) => (
-            <label key={r} className="flex items-center gap-2 text-sm text-slate-200 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={roles.includes(r)}
-                onChange={(e) => setRoles((prev) => (e.target.checked ? [...prev, r] : prev.filter((x) => x !== r)))}
-                className="w-4 h-4 rounded accent-brand-600 cursor-pointer"
-              />
-              {ROLE_LABELS[r]}
-            </label>
-          ))}
-        </div>
-        <div className="mt-3"><Button variant="secondary" onClick={saveRoles} isLoading={busy === 'roles'}>Save who may open documents</Button></div>
-      </fieldset>
-      {error && <p role="alert" className="mt-2 text-sm text-danger-400">{error}</p>}
+      <CardFooter
+        note={saved.length === STAFF_ROLES.length ? 'Every staff role may, until the Mandal decides.' : saved.length === 0 ? 'No staff role can open documents now.' : `Now: ${saved.map((r) => ROLE_LABELS[r]).join(', ')}.`}
+        error={error}
+        changed={changed}
+        busy={busy}
+        onSave={save}
+        onReset={() => { setRoles(saved); setError(null); }}
+        label="Save"
+      />
     </section>
+  );
+}
+
+function PrivacySettings({ onSaved }) {
+  return (
+    <>
+      <PrivacyContactCard onSaved={onSaved} />
+      <DocumentRolesCard onSaved={onSaved} />
+    </>
   );
 }
 
@@ -993,6 +1061,7 @@ const EMPTY_PAY_FILTERS = { from: '', to: '', kind: '', method: '' };
 function PaymentsSection() {
   const [filters, setFilters] = useState(EMPTY_PAY_FILTERS);
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState('newest'); // newest, oldest, high or low; the download follows it too
   const [limit, setLimit] = useState(10);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1003,14 +1072,15 @@ function PaymentsSection() {
   useEffect(() => {
     let ignore = false;
     setLoading(true);
-    fetchAdminPayments({ ...filters, page, limit })
+    fetchAdminPayments({ ...filters, sort, page, limit })
       .then((res) => { if (!ignore) { setData(res); setError(null); } })
       .catch((err) => { if (!ignore) setError(err.message || 'We could not load the payments.'); })
       .finally(() => { if (!ignore) setLoading(false); });
     return () => { ignore = true; };
-  }, [filters, page, limit]);
+  }, [filters, sort, page, limit]);
 
   const set = (key) => (e) => { setFilters((f) => ({ ...f, [key]: e.target.value })); setPage(1); setDownloaded(null); };
+  const changeSort = (id) => { setSort(id); setPage(1); };
   const filtered = Object.values(filters).some(Boolean);
   const totals = data?.totals || { amount: 0, count: 0, scholarship: 0, loan: 0 };
   const rows = data?.payments || [];
@@ -1021,7 +1091,7 @@ function PaymentsSection() {
     setDownloading(true);
     setError(null);
     try {
-      await downloadPayments(filters);
+      await downloadPayments({ ...filters, sort });
       setDownloaded(`Downloaded ${totals.count} ${totals.count === 1 ? 'payment' : 'payments'}. Open the file with Excel or Google Sheets.`);
     } catch (err) {
       setError(err.message || 'We could not download the payments.');
@@ -1086,7 +1156,10 @@ function PaymentsSection() {
 
       <section className="rounded-xl glass-panel overflow-hidden" aria-label="Payments" aria-busy={loading}>
         <div className="hidden md:grid grid-cols-[7rem_minmax(0,1fr)_6rem_7rem_minmax(0,1fr)] gap-4 px-4 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500">
-          <span>Paid on</span><span>Student</span><span>Kind</span><span className="text-right">Amount</span><span>How, and to whom</span>
+          <SortHeader label="Paid on" ids={['newest', 'oldest']} words={['newest first', 'oldest first']} current={sort} onSort={changeSort} />
+          <span>Student</span><span>Kind</span>
+          <SortHeader label="Amount" right ids={['high', 'low']} words={['largest first', 'smallest first']} current={sort} onSort={changeSort} />
+          <span>How, and to whom</span>
         </div>
         {!data && loading && <div className="py-12 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
         {data && rows.length === 0 && (
@@ -1133,6 +1206,110 @@ function PaymentsSection() {
   );
 }
 
+// ── Downloads for reports ──────────────────────────────────────
+// One card per list: what is in it, a choice or two, and the button. The files hold what a report needs and no more:
+// no incomes, phone numbers, addresses or documents. Each download is recorded in the activity log.
+function DownloadCard({ id, title, about, holds, children, onDownload, onSaved }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onDownload();
+      onSaved(`${title} downloaded. Open the file with Excel or Google Sheets.`);
+    } catch (err) {
+      setError(err.message || 'We could not download this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="rounded-xl glass-panel" aria-labelledby={id}>
+      <CardHeader id={id} title={title} about={about} />
+      {children && <div className="divide-y divide-slate-800 border-t border-slate-800">{children}</div>}
+      <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/30 rounded-b-xl flex flex-wrap items-center justify-between gap-3">
+        <p className={`text-sm ${error ? 'text-danger-400' : 'text-slate-500'}`} role={error ? 'alert' : undefined}>{error || holds}</p>
+        <Button size="sm" variant="secondary" icon={Download} onClick={run} isLoading={busy}>Download for Excel</Button>
+      </div>
+    </section>
+  );
+}
+
+function DownloadsSection({ onSaved }) {
+  const [years, setYears] = useState([]);
+  const [appYear, setAppYear] = useState('');
+  const [appKind, setAppKind] = useState('');
+  const [famStatus, setFamStatus] = useState('');
+
+  useEffect(() => {
+    let ignore = false;
+    fetchSettings().then((s) => { if (!ignore) setYears(s.budget?.years || []); }).catch(() => {});
+    return () => { ignore = true; };
+  }, []);
+
+  const selectCls = `${fieldCls} !h-9 w-full text-sm cursor-pointer`;
+  return (
+    <>
+      <DownloadCard
+        id="dl-apps"
+        title="Applications"
+        about="Every application, with where it stands and the amounts."
+        holds="Number, family ID, student, kind, course, status, stage, date sent and amounts. No income or answers."
+        onDownload={() => downloadApplications({ year: appYear, kind: appKind })}
+        onSaved={onSaved}
+      >
+        <SettingRow label="Academic year" htmlFor="dl-year">
+          <SelectBox id="dl-year" value={appYear} onChange={(e) => setAppYear(e.target.value)} className={selectCls}>
+            <option value="">All years</option>
+            {years.map((y) => <option key={y} value={y}>{y}</option>)}
+          </SelectBox>
+        </SettingRow>
+        <SettingRow label="Kind" htmlFor="dl-kind">
+          <SelectBox id="dl-kind" value={appKind} onChange={(e) => setAppKind(e.target.value)} className={selectCls}>
+            <option value="">Scholarships and loans</option>
+            <option value="scholarship">Scholarships</option>
+            <option value="loan">Loans</option>
+          </SelectBox>
+        </SettingRow>
+      </DownloadCard>
+
+      <DownloadCard
+        id="dl-families"
+        title="Families"
+        about="Every registered family, and where it stands."
+        holds="Family ID, status, who registered it and when, who decided, and how many people, students and applications. No incomes, phone numbers or addresses."
+        onDownload={() => downloadFamilies({ status: famStatus })}
+        onSaved={onSaved}
+      >
+        <SettingRow label="Status" htmlFor="dl-status">
+          <SelectBox id="dl-status" value={famStatus} onChange={(e) => setFamStatus(e.target.value)} className={selectCls}>
+            <option value="">All families</option>
+            <option value="Accepted">Accepted</option>
+            <option value="Pending">Waiting to be accepted</option>
+            <option value="Not accepted">Not accepted</option>
+          </SelectBox>
+        </SettingRow>
+      </DownloadCard>
+
+      <section className="rounded-xl glass-panel divide-y divide-slate-800" aria-label="Other downloads">
+        {[
+          ['Payments', 'With dates and kind to choose, under Payments.', '/admin/payments'],
+          ['Activity log', 'With the log’s own filters, on the activity log page.', '/admin/activity'],
+        ].map(([label, about, to]) => (
+          <Link key={to} to={to} className="px-5 py-4 flex items-center justify-between gap-4 hover:bg-slate-800/40 transition-colors first:rounded-t-xl last:rounded-b-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-white">{label}</span>
+              <span className="block text-sm text-slate-400">{about}</span>
+            </span>
+            <ChevronRight className="w-4 h-4 shrink-0 text-slate-500" aria-hidden="true" />
+          </Link>
+        ))}
+      </section>
+    </>
+  );
+}
+
 // One job at a time, each with its own address (/admin/people, /admin/requests …)
 const SECTIONS = [
   { id: 'people', label: 'People and roles', about: 'Who works on applications, and the title families see.' },
@@ -1141,6 +1318,7 @@ const SECTIONS = [
   { id: 'payments', label: 'Payments', about: 'Every payment made, with totals. Download them for Excel.' },
   { id: 'work', label: 'How work moves', about: 'How long each stage may take, and how applications are shared out.' },
   { id: 'privacy', label: 'Privacy', about: 'Who answers families’ privacy questions, and which roles may open documents.' },
+  { id: 'downloads', label: 'Downloads', about: 'Lists for Excel, for reports. Each download is recorded in the activity log.' },
 ];
 
 export function AdminPage() {
@@ -1177,6 +1355,7 @@ export function AdminPage() {
     ),
     privacy: <PrivacySettings onSaved={setMessage} />,
     payments: <PaymentsSection />,
+    downloads: <DownloadsSection onSaved={setMessage} />,
   }[current.id];
 
   const navItem = 'flex items-center justify-between gap-2 whitespace-nowrap px-3 py-2 rounded-lg text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';

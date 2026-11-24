@@ -234,23 +234,31 @@ const dateParam = (v) => {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d;
 };
+// What the log page and its download both narrow by: the action, a person's name (matched as plain text), and days
+// (Indian time, both days included). `before` and `after` are for the pages and the live view.
+function activityFilter(query) {
+  const filter = {};
+  if (typeof query.action === 'string' && query.action) filter.Action = query.action.slice(0, 60);
+  if (typeof query.by === 'string' && query.by.trim()) {
+    filter.ByName = { $regex: escapeRegex(query.by.trim().slice(0, 60)), $options: 'i' };
+  }
+  const at = {};
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(query.from || '') ? dateParam(`${query.from}T00:00:00+05:30`) : null;
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(query.to || '') ? dateParam(`${query.to}T23:59:59.999+05:30`) : null;
+  if (from) at.$gte = from;
+  if (to) at.$lte = to;
+  const before = dateParam(query.before);
+  const after = dateParam(query.after);
+  if (before) at.$lt = before;
+  if (after) at.$gt = after;
+  if (Object.keys(at).length) filter.At = at;
+  return filter;
+}
+
 router.get('/activity', async (req, res) => {
   try {
-    const filter = {};
-    if (typeof req.query.action === 'string' && req.query.action) filter.Action = req.query.action.slice(0, 60);
-    if (typeof req.query.by === 'string' && req.query.by.trim()) {
-      filter.ByName = { $regex: escapeRegex(req.query.by.trim().slice(0, 60)), $options: 'i' };
-    }
-    const at = {};
-    const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? dateParam(`${req.query.from}T00:00:00+05:30`) : null;
-    const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? dateParam(`${req.query.to}T23:59:59.999+05:30`) : null;
-    if (from) at.$gte = from;
-    if (to) at.$lte = to;
-    const before = dateParam(req.query.before);
+    const filter = activityFilter(req.query);
     const after = dateParam(req.query.after);
-    if (before) at.$lt = before;
-    if (after) at.$gt = after;
-    if (Object.keys(at).length) filter.At = at;
     const limit = ACTIVITY_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
     const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
     const live = Boolean(after);
@@ -367,6 +375,9 @@ router.post('/requests/:id/decision', async (req, res) => {
 // The download holds everything that matches, and each download is recorded in the activity log (it holds names and
 // bank references).
 const PAYMENT_SIZES = [10, 25];
+// The orders a payments list can come in; newest first unless asked
+const PAYMENT_ORDERS = { newest: { PaidOn: -1, PaymentID: -1 }, oldest: { PaidOn: 1, PaymentID: 1 }, high: { Amount: -1, PaidOn: -1 }, low: { Amount: 1, PaidOn: -1 } };
+const paymentOrder = (q) => PAYMENT_ORDERS[q.sort] || PAYMENT_ORDERS.newest;
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
 const KIND_CATEGORY = { scholarship: 'Scholarship', loan: 'Education Loan' };
 
@@ -404,7 +415,7 @@ router.get('/payments', async (req, res) => {
     const limit = PAYMENT_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
     const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
     const [rows, all] = await Promise.all([
-      Payment.find(filter).sort({ PaidOn: -1, PaymentID: -1 }).skip((page - 1) * limit).limit(limit),
+      Payment.find(filter).sort(paymentOrder(req.query)).skip((page - 1) * limit).limit(limit),
       Payment.find(filter).select('AppID Amount'),
     ]);
     // Totals of everything that matches, by kind
@@ -436,29 +447,93 @@ const csvCell = (v) => {
 };
 const isoDay = (d) => (d ? new Date(new Date(d).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10) : '');
 
+// Rows as a CSV file that Excel opens: numbers (the columns in `numeric`) as numbers, everything else as safe text.
+// The mark at the start tells Excel the file is UTF-8, so names and the rupee sign show correctly.
+function sendCsv(res, name, head, rows, numeric = []) {
+  const lines = [head.map(csvCell).join(',')];
+  for (const row of rows) lines.push(row.map((v, i) => (numeric.includes(i) ? String(v ?? '') : csvCell(v))).join(','));
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="bharapar-setu-${name}-${isoDay(new Date())}.csv"`,
+    'Cache-Control': 'no-store',
+  });
+  res.send(`\ufeff${lines.join('\r\n')}\r\n`);
+}
+
+// Each download is recorded (who, when, how many rows, which filters), never the data itself
+const recordDownload = (req, action, rows, filters) => AuditLog.create({
+  ByMemberID: req.user.memberID, ByName: req.user.name, Action: action, Detail: { rows, ...filters },
+});
+
 router.get('/payments/export', async (req, res) => {
   try {
     const filter = await paymentFilter(req.query);
-    const payments = await describePayments(await Payment.find(filter).sort({ PaidOn: -1, PaymentID: -1 }));
+    const payments = await describePayments(await Payment.find(filter).sort(paymentOrder(req.query)));
     const head = ['Payment no.', 'Paid on', 'Application', 'Student', 'Kind', 'Amount (Rs)', 'Method', 'Reference', 'Paid to', 'Recorded by', 'Recorded on'];
-    const lines = [head.map(csvCell).join(',')];
-    for (const p of payments) {
-      lines.push([
-        p.PaymentID, isoDay(p.PaidOn), p.AppUID, p.ApplicantName, p.Kind, p.Amount, p.Method, p.Reference, p.PaidTo, p.RecordedByName, isoDay(p.RecordedAt),
-      ].map((v, i) => (i === 5 || i === 0 ? String(v ?? '') : csvCell(v))).join(','));
-    }
+    const rows = payments.map((p) => [
+      p.PaymentID, isoDay(p.PaidOn), p.AppUID, p.ApplicantName, p.Kind, p.Amount, p.Method, p.Reference, p.PaidTo, p.RecordedByName, isoDay(p.RecordedAt),
+    ]);
     // The file holds names and bank references: who downloaded what is recorded, without the data itself
-    await AuditLog.create({
-      ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'payments downloaded',
-      Detail: { rows: payments.length, from: req.query.from || '', to: req.query.to || '', kind: req.query.kind || '', method: req.query.method || '' },
-    });
-    res.set({
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="bharapar-setu-payments-${isoDay(new Date())}.csv"`,
-      'Cache-Control': 'no-store',
-    });
-    // The mark at the start tells Excel the file is UTF-8, so names and the rupee sign show correctly
-    res.send(`﻿${lines.join('\r\n')}\r\n`);
+    await recordDownload(req, 'payments downloaded', rows.length,
+      { from: req.query.from || '', to: req.query.to || '', kind: req.query.kind || '', method: req.query.method || '' });
+    sendCsv(res, 'payments', head, rows, [0, 5]);
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Downloads for reports: applications, families and the activity log ──
+// Each holds what a report needs and no more: no incomes, phone numbers, addresses or documents.
+const STAGE_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
+
+// Applications, optionally for one academic year (2026-27) and one kind
+router.get('/applications/export', async (req, res) => {
+  try {
+    const filter = {};
+    if (/^\d{4}-\d{2}$/.test(req.query.year || '')) filter.AcademicYear = req.query.year;
+    if (KIND_CATEGORY[req.query.kind]) filter.Category = KIND_CATEGORY[req.query.kind];
+    const apps = await Application.find(filter).sort({ AppID: 1 });
+    const head = ['Application', 'Family ID', 'Student', 'Kind', 'Academic year', 'Course', 'School or college', 'Status', 'Stage',
+      'Sent on', 'Costs to cover or to borrow (Rs)', 'Approved (Rs)', 'Paid (Rs)'];
+    const rows = apps.map((a) => [
+      a.AppUID, a.FamilyID, a.ApplicantName, a.Category === 'Education Loan' ? 'Loan' : 'Scholarship', a.AcademicYear, a.CourseName,
+      a.InstitutionName, a.Status === 'Rejected' ? 'Not approved' : a.Status, STAGE_NAMES[(a.CurrentStep || 1) - 1] || '',
+      isoDay(a.SubmittedDate), a.AmountRequested || 0, a.ApprovedAmount || 0, a.PaidAmount || 0,
+    ]);
+    await recordDownload(req, 'applications downloaded', rows.length, { year: filter.AcademicYear || '', kind: req.query.kind || '' });
+    sendCsv(res, 'applications', head, rows, [10, 11, 12]);
+  } catch(e) { serverError(res, e); }
+});
+
+// Families: who registered and when, where they stand, and how many people, students and applications
+const HOUSEHOLD_STATUSES = ['Accepted', 'Pending', 'Not accepted'];
+router.get('/families/export', async (req, res) => {
+  try {
+    const filter = HOUSEHOLD_STATUSES.includes(req.query.status) ? { Status: req.query.status } : {};
+    const [households, people, apps] = await Promise.all([Household.find(filter), FamilyMember.find({}), Application.find({})]);
+    const count = (list, familyId, test = () => true) => list.filter((x) => x.FamilyID === familyId && test(x)).length;
+    const rows = [...households].sort((a, b) => String(a.FamilyID).localeCompare(String(b.FamilyID))).map((h) => [
+      h.FamilyID, h.Status === 'Pending' ? 'Waiting to be accepted' : h.Status, h.RegisteredByName || '', isoDay(h.RegisteredAt),
+      h.DecidedByName || '', isoDay(h.DecidedAt), count(people, h.FamilyID), count(people, h.FamilyID, (m) => m.Occupation === 'Student'),
+      count(apps, h.FamilyID),
+    ]);
+    const head = ['Family ID', 'Status', 'Registered by', 'Registered on', 'Decided by', 'Decided on', 'People', 'Students', 'Applications'];
+    await recordDownload(req, 'families downloaded', rows.length, { status: filter.Status || '' });
+    sendCsv(res, 'families', head, rows, [6, 7, 8]);
+  } catch(e) { serverError(res, e); }
+});
+
+// The activity log, with the same filters as the page, newest first (at most 10,000 entries)
+const describeDetail = (d) => (d && typeof d === 'object'
+  ? Object.entries(d).filter(([, v]) => v !== '' && v !== null && v !== undefined).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('; ')
+  : String(d || ''));
+router.get('/activity/export', async (req, res) => {
+  try {
+    const entries = await AuditLog.find(activityFilter({ ...req.query, before: undefined, after: undefined })).sort({ At: -1 }).skip(0).limit(10000);
+    const head = ['When (India time)', 'Who', 'Action', 'About', 'Details'];
+    const when = (d) => (d ? new Date(new Date(d).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ') : '');
+    const rows = entries.map((e) => [when(e.At), e.ByName, e.Action, e.Target || e.FamilyID || '', describeDetail(e.Detail)]);
+    await recordDownload(req, 'activity log downloaded', rows.length,
+      { action: req.query.action || '', by: req.query.by ? 'a name' : '', from: req.query.from || '', to: req.query.to || '' });
+    sendCsv(res, 'activity', head, rows);
   } catch(e) { serverError(res, e); }
 });
 
