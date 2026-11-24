@@ -40,7 +40,8 @@ function Part({ title, about, children }) {
   );
 }
 
-function PersonDetail({ person, isYou, onChanged, onBack }) {
+// bare: no header of its own, for a page that already shows who the person is (Admin → Users → a person)
+export function PersonDetail({ person, isYou, onChanged, onBack, bare = false }) {
   const [role, setRole] = useState(person.Role);
   const [designation, setDesignation] = useState(person.Designation || '');
   const [busy, setBusy] = useState(null); // 'role' | 'title' | 'signout'
@@ -71,6 +72,9 @@ function PersonDetail({ person, isYou, onChanged, onBack }) {
 
   return (
     <article className="rounded-xl glass-panel" aria-labelledby="person-title">
+      {bare ? (
+        <h2 id="person-title" className="px-5 pt-4 text-base font-semibold text-white">Role and access</h2>
+      ) : (
       <header className="px-5 py-4 border-b border-slate-800">
         <button type="button" onClick={onBack} className="lg:hidden mb-2 -ml-1 inline-flex items-center gap-1 rounded text-sm text-slate-400 hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
           <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" /> Everyone
@@ -86,6 +90,7 @@ function PersonDetail({ person, isYou, onChanged, onBack }) {
           <div className="flex gap-1.5"><dt className="text-slate-500">Family</dt><dd className="font-mono text-xs leading-5 text-slate-200">{person.FamilyID || '—'}</dd></div>
         </dl>
       </header>
+      )}
 
       <div className="px-5 py-4 divide-y divide-slate-800">
         <Part title="Role" about={isYou ? 'You cannot change your own role. Another Administrator can.' : 'Only staff roles can open the Review queue. Everyone starts as a family member.'}>
@@ -200,8 +205,8 @@ function PeopleSection({ meId, onChanged }) {
           ))}
         </div>
         <div className="w-full sm:w-72">
-          <label htmlFor="search" className="sr-only">Search by name or email</label>
-          <input id="search" type="search" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); setSelectedId(null); }} placeholder="Search by name or email" className={`${fieldCls} !h-9 w-full`} />
+          <label htmlFor="search" className="sr-only">Search by name, email or family ID</label>
+          <input id="search" type="search" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); setSelectedId(null); }} placeholder="Name, email or family ID" className={`${fieldCls} !h-9 w-full`} />
         </div>
       </div>
 
@@ -1395,6 +1400,12 @@ export function AdminPage() {
               </li>
             ))}
             <li className="flex-shrink-0 md:mt-2 md:pt-2 md:border-t md:border-slate-800">
+              <Link to="/admin/users" className={`${navItem} text-slate-400 hover:text-white hover:bg-slate-900`}>
+                Users
+                <ChevronRight className="hidden md:block w-4 h-4 text-slate-600" strokeWidth={1.75} aria-hidden="true" />
+              </Link>
+            </li>
+            <li className="flex-shrink-0">
               <Link to="/admin/activity" className={`${navItem} text-slate-400 hover:text-white hover:bg-slate-900`}>
                 Activity log
                 <ChevronRight className="hidden md:block w-4 h-4 text-slate-600" strokeWidth={1.75} aria-hidden="true" />

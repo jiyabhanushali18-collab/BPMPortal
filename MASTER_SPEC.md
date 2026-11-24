@@ -829,6 +829,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-11-24:**
+- Admin → Users: a separate page listing every account (name, email, role and title, family ID and its status, people and applications in the family, date joined), searched, filtered by role and family status, sorted by date joined or applications, 10 or 25 a page. No income, phone, address or documents. Opening a person shows their own page (owner: kept separate from Admin → People): role and title changed there, sign out everywhere, the family and its status, the people in it (relation, age, occupation, studies), its applications and data requests, and their latest 10 actions. No income, phone, address, date of birth or documents; each opening is recorded in the activity log. No "last signed in" (owner's decision: not recorded).
 - Admin → Downloads: applications (by year and kind) and families (by status) for Excel, and the activity log with its own filters. They hold what a report needs only: no incomes, phone numbers, addresses, answers or documents. Each download is recorded in the activity log, without the data. Admin → Privacy laid out as settings cards.
 - Owner decided: the bell for everyone (also families not yet accepted), with a short message when something new arrives; families are told about their registration and data requests, Verifiers about new applications and families, Administrators about new data requests (§12.1).
 - Owner decided: no "Take the next one". Staff choose an application from the list and take it themselves (R68).

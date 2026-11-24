@@ -168,6 +168,17 @@ export const downloadApplications = (params) => saveCsv('applications', params);
 export const downloadFamilies = (params) => saveCsv('families', params); // status
 export const downloadActivity = (params) => saveCsv('activity', params); // action, by, from, to
 
+// Administrator: everyone with an account, 10 or 25 a page. params: q, role, status, sort, page, limit
+export async function fetchUsers(params = {}) {
+  const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  return apiRequest(`/api/admin/users${query ? `?${query}` : ''}`);
+}
+
+// Administrator: one account in full (recorded in the activity log)
+export async function fetchUser(memberId) {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(memberId)}`);
+}
+
 // Administrator: the activity log, newest first (spec P16)
 export async function fetchActivity(params = {}) {
   const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
