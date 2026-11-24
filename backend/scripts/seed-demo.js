@@ -11,7 +11,7 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const mongoose = require('mongoose');
 const {
-  Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, PrivacyRequest, getNextSequence,
+  Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, PrivacyRequest, Notice, getNextSequence,
 } = require('../models');
 const storage = require('../storage');
 const { checkPolicy, cleanInput, isInPerson } = require('../routes/eligibility');
@@ -75,6 +75,9 @@ async function removeDemo() {
   await FamilyMember.deleteMany({ FamilyID: DEMO_FAMILY });
   await Household.deleteMany({ FamilyID: DEMO_FAMILY });
   await PrivacyRequest.deleteMany({ FamilyID: DEMO_FAMILY });
+  // The bell: notices about demo families, and those for demo accounts about anyone
+  const demoIds = (await Member.find({ IsDemo: true })).map((m) => m.MemberID);
+  await Notice.deleteMany({ $or: [{ FamilyID: DEMO_FAMILY }, { MemberID: { $in: demoIds } }] });
   await Member.deleteMany({ IsDemo: true });
   return { applications: ids.length, documents: docs.length };
 }

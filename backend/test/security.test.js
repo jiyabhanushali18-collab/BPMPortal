@@ -206,7 +206,7 @@ beforeEach(() => {
   const noticesFor = (q) => noticeStore.filter((n) => (q._id === undefined || n._id === q._id) && (q.MemberID === undefined || n.MemberID === q.MemberID)
     && (q.FamilyID === undefined || n.FamilyID === q.FamilyID) && (q.AppID === undefined || n.AppID === q.AppID)
     && (q.ReadAt !== null || n.ReadAt === null));
-  mock.method(Notice, 'create', async (doc) => { const row = { _id: `n${noticeStore.length + 1}`, At: new Date(Date.now() + noticeStore.length), ReadAt: null, ...doc }; noticeStore.push(row); return row; });
+  mock.method(Notice, 'create', async (doc) => { const row = { _id: String(noticeStore.length + 1).padStart(24, '0'), At: new Date(Date.now() + noticeStore.length), ReadAt: null, ...doc }; noticeStore.push(row); return row; });
   mock.method(Notice, 'insertMany', async (docs) => Promise.all(docs.map((d) => Notice.create(d))));
   mock.method(Notice, 'find', (q) => {
     const rows = () => noticesFor(q).sort((a, b) => b.At - a.At);
@@ -2254,6 +2254,7 @@ test('staff are told about new work for their role, families about their registr
   assert.equal((await call('POST', '/api/notices/read', { headers: asUser(1), body: { noticeId: first.NoticeID } })).status, 200);
   assert.equal((await noticesOf(1)).unread, 0);
   assert.equal((await call('POST', '/api/notices/read', { headers: asUser(1), body: { noticeId: { $ne: 'x' } } })).status, 400);
+  assert.equal((await call('POST', '/api/notices/read', { headers: asUser(1), body: { noticeId: 'abc' } })).status, 400); // not an id: refused, not a crash
 });
 
 test('only the Trustee / Treasurer can record a payment', async () => {
@@ -3051,6 +3052,7 @@ function privacyStore() {
   mock.method(PrivacyRequest, 'create', async (doc) => { const row = { Status: 'Open', Reply: '', At: new Date(), ...doc, save: async () => {} }; rows.push(row); return row; });
   mock.method(PrivacyRequest, 'find', (q) => ({ sort: () => ({ limit: async () => pick(q), then: (ok, fail) => Promise.resolve(pick(q)).then(ok, fail) }) }));
   mock.method(PrivacyRequest, 'findOne', async (q) => pick(q)[0] || null);
+  mock.method(PrivacyRequest, 'countDocuments', async (q) => pick(q).length);
   return rows;
 }
 
@@ -3095,6 +3097,13 @@ test('a family sends requests about its own data only, and sees only its own', a
   assert.equal((await call('POST', '/api/family/requests', { headers: asUser(7), body: { kind: 'erasure', text: 'Again' } })).status, 400); // one open at a time
   const other = await call('GET', '/api/family/requests', { headers: asUser(2) });
   assert.deepEqual(other.json.requests, []);
+  // At most 5 waiting at once, so one account cannot flood the office
+  for (let i = 0; i < 3; i += 1) assert.equal((await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'complaint', text: `More ${i}` } })).status, 200);
+  const sixth = await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'complaint', text: 'One too many' } });
+  assert.equal(sixth.status, 400);
+  assert.match(sixth.json.message, /5 requests waiting/);
+  rows.forEach((r) => { r.Status = 'Done'; });
+  assert.equal((await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'complaint', text: 'After answers' } })).status, 200); // answered ones do not count
 });
 
 test('only an Administrator decides requests, never for their own family, and "not done" needs a reason', async () => {
@@ -3493,6 +3502,11 @@ test('only an Administrator lists and downloads payments; the download is safe i
   assert.deepEqual(orders.at(-1), { Amount: -1, PaidOn: -1 });
   await call('GET', '/api/admin/payments?sort=%24where', { headers: asUser(6) });
   assert.deepEqual(orders.at(-1), { PaidOn: -1, PaymentID: -1 });
+  // Names built into every object are not orders or kinds: newest first, no crash
+  assert.equal((await call('GET', '/api/admin/payments?sort=constructor', { headers: asUser(6) })).status, 200);
+  assert.deepEqual(orders.at(-1), { PaidOn: -1, PaymentID: -1 });
+  assert.equal((await call('GET', '/api/admin/payments?kind=constructor', { headers: asUser(6) })).status, 200);
+  assert.equal(seen.at(-1).AppID, undefined);
   assert.equal(seen.at(-1).Method, undefined);
   assert.equal(seen.at(-1).AppID, undefined);
 

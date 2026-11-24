@@ -24,7 +24,7 @@ router.post('/read', async (req, res) => {
   try {
     const query = { MemberID: req.user.memberID, ReadAt: null };
     if (req.body?.noticeId !== undefined) {
-      if (typeof req.body.noticeId !== 'string' || !/^[\w-]{1,40}$/.test(req.body.noticeId)) return res.status(400).json({ success: false, message: 'Invalid notice' });
+      if (typeof req.body.noticeId !== 'string' || !/^[a-f0-9]{24}$/i.test(req.body.noticeId)) return res.status(400).json({ success: false, message: 'Invalid notice' });
       query._id = req.body.noticeId;
     } else if (req.body?.appId !== undefined) {
       const appId = Number(req.body.appId);

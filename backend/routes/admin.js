@@ -381,7 +381,9 @@ router.post('/requests/:id/decision', async (req, res) => {
 const PAYMENT_SIZES = [10, 25];
 // The orders a payments list can come in; newest first unless asked
 const PAYMENT_ORDERS = { newest: { PaidOn: -1, PaymentID: -1 }, oldest: { PaidOn: 1, PaymentID: 1 }, high: { Amount: -1, PaidOn: -1 }, low: { Amount: 1, PaidOn: -1 } };
-const paymentOrder = (q) => PAYMENT_ORDERS[q.sort] || PAYMENT_ORDERS.newest;
+// Only the table's own entries: a name like "constructor" is built into every object and must not count
+const own = (table, key) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : null);
+const paymentOrder = (q) => own(PAYMENT_ORDERS, q.sort) || PAYMENT_ORDERS.newest;
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
 const KIND_CATEGORY = { scholarship: 'Scholarship', loan: 'Education Loan' };
 
@@ -392,8 +394,8 @@ async function paymentFilter(query) {
   const to = day(query.to, true);
   if (from || to) filter.PaidOn = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   if (PAYMENT_METHODS.includes(query.method)) filter.Method = query.method;
-  if (KIND_CATEGORY[query.kind]) {
-    const apps = await Application.find({ Category: KIND_CATEGORY[query.kind] }).select('AppID');
+  if (own(KIND_CATEGORY, query.kind)) {
+    const apps = await Application.find({ Category: own(KIND_CATEGORY, query.kind) }).select('AppID');
     filter.AppID = { $in: apps.map((a) => a.AppID) };
   }
   return filter;
@@ -493,7 +495,7 @@ router.get('/applications/export', async (req, res) => {
   try {
     const filter = {};
     if (/^\d{4}-\d{2}$/.test(req.query.year || '')) filter.AcademicYear = req.query.year;
-    if (KIND_CATEGORY[req.query.kind]) filter.Category = KIND_CATEGORY[req.query.kind];
+    if (own(KIND_CATEGORY, req.query.kind)) filter.Category = own(KIND_CATEGORY, req.query.kind);
     const apps = await Application.find(filter).sort({ AppID: 1 });
     const head = ['Application', 'Family ID', 'Student', 'Kind', 'Academic year', 'Course', 'School or college', 'Status', 'Stage',
       'Sent on', 'Costs to cover or to borrow (Rs)', 'Approved (Rs)', 'Paid (Rs)'];
