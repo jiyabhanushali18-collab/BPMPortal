@@ -543,6 +543,8 @@ From the original form [CONFIRMED]: **bank account details** (student or parent)
 
 **Staff** are notified when an application reaches their stage, and get a daily summary of their queue and of overdue items.
 
+*(Built 24 Nov 2026, owner's decision, in the portal only: the bell is shown to everyone signed in, also to a family that is not accepted yet. A family is told when its registration is accepted or not accepted, and when the office answers one of its data requests (every sign-in account of the family). Verifiers are told about each new application, each one sent in again after corrections, and each new family to accept. Administrators are told about each new data request, by its kind (delete, correct, question or complaint), never its text. Staff are never told about their own family. When something new arrives while a person is using the portal, a short message appears under the bell for a few seconds. The office's notices are not in a family's "Download our data". The email channel and the daily summary are still to be switched on.)*
+
 ### 12.2 Official documents [PROPOSED]
 Generated automatically. Each carries the Mandal's name, a reference number and the date. Each is downloadable from the family's account and kept on record.
 
@@ -827,6 +829,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-11-24:**
+- Owner decided: the bell for everyone (also families not yet accepted), with a short message when something new arrives; families are told about their registration and data requests, Verifiers about new applications and families, Administrators about new data requests (§12.1).
 - Owner decided: no "Take the next one". Staff choose an application from the list and take it themselves (R68).
 - Admin → Payments: every payment made, with totals by kind, filters (dates, scholarship or loan, bank transfer or cheque), 10 or 25 a page, and a download for Excel (CSV) of everything that matches. Each download is recorded in the activity log, without the data itself.
 - Families' data requests are handled as an inbox (a list, and the open request with its decision); deleting asks for the family's ID to be typed (P11, P12).

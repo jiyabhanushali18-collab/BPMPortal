@@ -191,6 +191,8 @@ function ApproverRoute({ household }) {
 function ReviewRoute({ ctx }) {
   const navigate = useNavigate();
   const appId = asId(useParams().appId);
+  // Opening it marks this person's notices about it as read
+  useEffect(() => { if (appId) markNoticesRead(appId).catch(() => {}); }, [appId]);
   // Back to the queue as it was left: the same search, filter and page (only ever a queue address)
   const from = useLocation().state?.from;
   const queue = typeof from === 'string' && /^\/review(\?|$)/.test(from) ? from : TAB_PATHS.review;

@@ -7,6 +7,7 @@ const { AuditLog, Notice, FamilyMember, Application, ApplicationDraft, Applicati
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
+const { notifyStaff } = require('../notices');
 // Keep the occupations and boards in step with routes/eligibility.js and frontend/src/utils/education.js
 const OCCUPATIONS = [
   'Student', 'Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Homemaker', 'Retired', 'Not working',
@@ -502,6 +503,7 @@ router.post('/register', async (req, res) => {
       { upsert: true }
     );
     await recordChange(req, 'family sent to the office');
+    await notifyStaff(['Verifier'], { familyId, kind: 'new family' });
     res.json({ success: true, status: 'Pending', message: 'Your family was sent to the Mandal. You can use the portal once it is accepted.' });
   } catch(e) { serverError(res, e); }
 });
@@ -552,7 +554,9 @@ router.get('/my-data', async (req, res) => {
         documents: docs.map((d) => ({ AppID: d.AppID, DocType: d.DocType, FileName: d.FileName, Status: d.Status, UploadedAt: d.UploadedAt })),
         payments: payments.map((p) => ({ AppID: p.AppID, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo })),
         requests: requests.map(requestForFamily),
-        notices: notices.map((n) => ({ MemberID: n.MemberID, AppUID: n.AppUID, Kind: n.Kind, At: n.At, ReadAt: n.ReadAt })),
+        // Only the family's own notices: those for staff about this family stay in the office
+        notices: notices.filter((n) => accounts.some((m) => m.MemberID === n.MemberID))
+          .map((n) => ({ MemberID: n.MemberID, AppUID: n.AppUID, Kind: n.Kind, Detail: n.Detail || '', At: n.At, ReadAt: n.ReadAt })),
         unsentApplication: draft ? { Step: draft.Step, Answers: draft.Answers, SavedByName: draft.SavedByName, UpdatedAt: draft.UpdatedAt } : null,
       },
     });
@@ -599,6 +603,7 @@ router.post('/requests', async (req, res) => {
       AppID: appId,
       Text: words,
     });
+    await notifyStaff(['Admin'], { familyId: req.user.familyId, kind: 'new request', detail: kind });
     res.json({ success: true, request: requestForFamily(request), message: 'Your request was sent to the office.' });
   } catch(e) { serverError(res, e); }
 });

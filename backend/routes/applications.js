@@ -9,6 +9,7 @@ const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
+const { notifyStaff } = require('../notices');
 const { currentAcademicYear } = require('../budget');
 
 // Every application of the signed-in person's household, so a spouse sees what the other spouse sent in
@@ -294,6 +295,8 @@ router.post('/submit', readSubmission, async (req, res) => {
 
     // The half-filled form is no longer needed (a failure here must not undo the application)
     await ApplicationDraft.deleteOne({ FamilyID: req.user.familyId }).catch(() => {});
+    // The Verifiers have new work
+    await notifyStaff(['Verifier'], { familyId: app.FamilyID, kind: 'new application', app });
 
     res.json({ success: true, application: forFamily(app), message: `Application ${appUid} submitted successfully!` });
   } catch(e) {
@@ -336,6 +339,7 @@ router.post('/:id/resubmit', async (req, res) => {
     await app.save();
     await WorkflowStep.updateMany({ AppID: appId, StepNumber: { $gt: 1 } }, { Status: 'Pending' });
     await WorkflowStep.updateOne({ AppID: appId, StepNumber: 1 }, { Status: 'In Progress', Comments: '' });
+    await notifyStaff(['Verifier'], { familyId: app.FamilyID, kind: 'sent in again', app });
 
     res.json({ success: true, application: forFamily(app), message: 'Application sent in again.' });
   } catch(e) { serverError(res, e); }

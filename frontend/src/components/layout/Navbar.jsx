@@ -159,7 +159,8 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
         {/* The two controls on the right: updates, and the person's own menu */}
         {user && (
           <div className="order-2 xl:order-3 ml-auto h-14 xl:h-16 flex items-center gap-1 flex-shrink-0">
-            {!limited && <NoticeBell refreshKey={refreshKey ?? activeTab} />}
+            {/* Also before the family is accepted: that is when "Your family was accepted" arrives */}
+            <NoticeBell refreshKey={refreshKey ?? activeTab} />
             <AccountMenu
               user={user}
               newReply={newReply}

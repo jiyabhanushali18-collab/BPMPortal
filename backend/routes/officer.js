@@ -14,7 +14,7 @@ const mailer = require('../mailer');
 const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
 const H = require('../holds');
-const { notifyApplicant } = require('../notices');
+const { notifyApplicant, notifyFamily } = require('../notices');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -197,6 +197,7 @@ router.post('/households/:familyId/decision', async (req, res) => {
         DecidedBy: req.user.memberID, DecidedByName: req.user.name, DecidedAt: new Date(),
       },
     });
+    await notifyFamily(household.FamilyID, decision === 'accept' ? 'family accepted' : 'family not accepted');
     res.json({ success: true, message: decision === 'accept' ? 'The family was accepted.' : 'The family was sent back with your reason.' });
   } catch(e) { serverError(res, e); }
 });

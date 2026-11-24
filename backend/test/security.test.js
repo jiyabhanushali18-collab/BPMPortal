@@ -203,10 +203,11 @@ beforeEach(() => {
   mock.method(WorkflowStep, 'updateMany', async () => ({}));
   // Notices for applicants, like the database: the person's own, newest first
   noticeStore = [];
-  const noticesFor = (q) => noticeStore.filter((n) => (q.MemberID === undefined || n.MemberID === q.MemberID)
+  const noticesFor = (q) => noticeStore.filter((n) => (q._id === undefined || n._id === q._id) && (q.MemberID === undefined || n.MemberID === q.MemberID)
     && (q.FamilyID === undefined || n.FamilyID === q.FamilyID) && (q.AppID === undefined || n.AppID === q.AppID)
     && (q.ReadAt !== null || n.ReadAt === null));
   mock.method(Notice, 'create', async (doc) => { const row = { _id: `n${noticeStore.length + 1}`, At: new Date(Date.now() + noticeStore.length), ReadAt: null, ...doc }; noticeStore.push(row); return row; });
+  mock.method(Notice, 'insertMany', async (docs) => Promise.all(docs.map((d) => Notice.create(d))));
   mock.method(Notice, 'find', (q) => {
     const rows = () => noticesFor(q).sort((a, b) => b.At - a.At);
     return { sort: () => ({ limit: async (n) => rows().slice(0, n), then: (ok, fail) => Promise.resolve(rows()).then(ok, fail) }) };
@@ -2196,6 +2197,53 @@ test('a person sees and marks only their own notices, which never hold the amoun
   assert.equal((await call('POST', '/api/notices/read', { body: {} })).status, 401);
 });
 
+test('staff are told about new work for their role, families about their registration and requests; nobody else (§12.2)', async () => {
+  // A new application: each Verifier is told; not the family, not the other roles
+  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers })).status, 200);
+  const verifier = await noticesOf(3);
+  assert.deepEqual(verifier.notices.map((n) => n.Kind), ['new application']);
+  assert.equal(verifier.notices[0].AppID, createdApps[0].AppID);
+  for (const user of [1, 7, 2, 4, 5, 6]) assert.deepEqual((await noticesOf(user)).notices, [], `user ${user}`);
+
+  // A data request: each Administrator is told its kind, never its text
+  noticeStore = [];
+  privacyStore();
+  assert.equal((await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'erasure', text: 'Please delete our data.' } })).status, 200);
+  const admin = await noticesOf(6);
+  assert.deepEqual(admin.notices.map((n) => [n.Kind, n.Detail]), [['new request', 'erasure']]);
+  assert.equal(JSON.stringify(admin).includes('Please delete'), false);
+  for (const user of [1, 3, 4, 5]) assert.deepEqual((await noticesOf(user)).notices, [], `user ${user}`);
+
+  // An Administrator's own family's request goes to the other Administrators only (here: none)
+  noticeStore = [];
+  assert.equal((await call('POST', '/api/family/requests', { headers: asUser(6), body: { kind: 'complaint', text: 'Mine' } })).status, 200);
+  assert.equal(noticeStore.length, 0);
+
+  // A family accepted: every sign-in account of that family, not the Verifier's own family or anyone else
+  noticeStore = [];
+  waiting();
+  MEMBERS.push({ MemberID: 30, Name: 'Wita W', FamilyID: 'FAM-W', Role: 'Member' });
+  try {
+    assert.equal((await decide(3, 'FAM-W', { decision: 'accept' })).status, 200);
+    assert.deepEqual(noticeStore.map((n) => [n.MemberID, n.Kind]), [[30, 'family accepted']]);
+  } finally { MEMBERS.pop(); }
+
+  // A request answered: the family is told
+  noticeStore = [];
+  const rows = privacyStore();
+  rows.push({ RequestID: 9, FamilyID: 'FAM-A', ByName: 'Asha A', Kind: 'complaint', Text: 'Why?', Status: 'Open', save: async () => {} });
+  assert.equal((await call('POST', '/api/admin/requests/9/decision', { headers: asUser(6), body: { decision: 'not done', reply: 'Because.' } })).status, 200);
+  assert.deepEqual(noticeStore.map((n) => [n.MemberID, n.Kind]).sort(), [[1, 'request answered'], [7, 'request answered']]);
+
+  // One notice is marked read by its id, and only by the person it is for
+  const first = (await noticesOf(1)).notices[0];
+  assert.equal((await call('POST', '/api/notices/read', { headers: asUser(7), body: { noticeId: first.NoticeID } })).status, 200);
+  assert.equal((await noticesOf(1)).unread, 1);
+  assert.equal((await call('POST', '/api/notices/read', { headers: asUser(1), body: { noticeId: first.NoticeID } })).status, 200);
+  assert.equal((await noticesOf(1)).unread, 0);
+  assert.equal((await call('POST', '/api/notices/read', { headers: asUser(1), body: { noticeId: { $ne: 'x' } } })).status, 400);
+});
+
 test('only the Trustee / Treasurer can record a payment', async () => {
   for (const user of [1, 2, 3, 4, 6]) assert.equal((await pay(user, 14, goodPayment)).status, 403, `user ${user}`);
   assert.equal((await call('POST', '/api/officer/applications/14/payments', { body: goodPayment })).status, 401);
@@ -3000,7 +3048,9 @@ test('a family downloads only its own data, with who it is shared with, and neve
   draftStore['FAM-A'] = { FamilyID: 'FAM-A', Step: 2, Answers: { fatherIncome: '30000' }, SavedByName: 'Asha A' };
   draftStore['FAM-B'] = { FamilyID: 'FAM-B', Step: 1, Answers: { reason: 'Family B draft' }, SavedByName: 'Bharat B' };
   noticeStore.push({ MemberID: 1, FamilyID: 'FAM-A', AppID: 4, AppUID: 'APP-A-4', Kind: 'returned', At: new Date(), ReadAt: null },
-    { MemberID: 2, FamilyID: 'FAM-B', AppID: 5, AppUID: 'APP-B-5', Kind: 'approved', At: new Date(), ReadAt: null });
+    { MemberID: 2, FamilyID: 'FAM-B', AppID: 5, AppUID: 'APP-B-5', Kind: 'approved', At: new Date(), ReadAt: null },
+    // The Verifier's notice about this family's new application stays in the office
+    { MemberID: 3, FamilyID: 'FAM-A', AppID: 4, AppUID: 'APP-A-4', Kind: 'new application', At: new Date(), ReadAt: null });
   const r = await call('GET', '/api/family/my-data', { headers: asUser(1) });
   assert.equal(r.status, 200);
   const data = r.json.data;
@@ -3012,7 +3062,7 @@ test('a family downloads only its own data, with who it is shared with, and neve
   assert.deepEqual(data.unsentApplication.Answers, { fatherIncome: '30000' }); // the half-filled form is theirs too
   assert.equal(text.includes('Child B'), false); // nothing of family B
   assert.equal(text.includes('Family B draft'), false);
-  assert.deepEqual(data.notices.map((n) => n.AppUID), ['APP-A-4']); // its own notices only
+  assert.deepEqual(data.notices.map((n) => [n.AppUID, n.Kind]), [['APP-A-4', 'returned']]); // its own notices only, not the office's
   assert.equal(text.includes('APP-B-5'), false);
   assert.equal(text.includes('Staff only note'), false);
   assert.equal(text.includes('HeldBy'), false); // who works on it stays in the office

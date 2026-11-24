@@ -8,6 +8,7 @@ const { getSetting, setSetting, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUI
 const { FREE } = require('../holds');
 const { KINDS, currentAcademicYear } = require('../budget');
 const { serverError } = require('../serverError');
+const { notifyFamily } = require('../notices');
 
 const ROLES = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -354,6 +355,8 @@ router.post('/requests/:id/decision', async (req, res) => {
       Target: request.FamilyID,
       Detail: { requestId, kind: request.Kind, decision, ...(erased || {}) },
     });
+    // The family is told, unless its data was just deleted (then there is nobody left to tell)
+    if (!erased) await notifyFamily(request.FamilyID, 'request answered', request.Kind);
     res.json({ success: true, request: describeRequest(request) });
   } catch(e) { serverError(res, e); }
 });
