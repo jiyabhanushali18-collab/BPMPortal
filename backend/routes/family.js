@@ -614,6 +614,7 @@ router.get('/my-data', async (req, res) => {
 });
 
 const REQUEST_KINDS = ['correction', 'erasure', 'complaint'];
+const MAX_OPEN_REQUESTS = 5;
 const requestForFamily = (r) => ({
   RequestID: r.RequestID, Kind: r.Kind, AppID: r.AppID, Text: r.Text, ByName: r.ByName, At: r.At,
   Status: r.Status, Reply: r.Reply, DecidedByName: r.DecidedByName, DecidedAt: r.DecidedAt,
@@ -640,6 +641,10 @@ router.post('/requests', async (req, res) => {
       if (!named || named.FamilyID !== req.user.familyId) {
         return res.status(400).json({ success: false, message: 'Please choose one of your family’s applications.' });
       }
+    }
+    // At most a few waiting at once, so one account cannot flood the Administrators' inbox and bells
+    if (await PrivacyRequest.countDocuments({ FamilyID: req.user.familyId, Status: 'Open' }) >= MAX_OPEN_REQUESTS) {
+      return res.status(400).json({ success: false, message: `Your family already has ${MAX_OPEN_REQUESTS} requests waiting. The office will answer those first.` });
     }
     if (kind === 'erasure' && await PrivacyRequest.findOne({ FamilyID: req.user.familyId, Kind: 'erasure', Status: 'Open' })) {
       return res.status(400).json({ success: false, message: 'Your family has already asked for its data to be deleted. The office will reply.' });

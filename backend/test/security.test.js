@@ -206,7 +206,7 @@ beforeEach(() => {
   const noticesFor = (q) => noticeStore.filter((n) => (q._id === undefined || n._id === q._id) && (q.MemberID === undefined || n.MemberID === q.MemberID)
     && (q.FamilyID === undefined || n.FamilyID === q.FamilyID) && (q.AppID === undefined || n.AppID === q.AppID)
     && (q.ReadAt !== null || n.ReadAt === null));
-  mock.method(Notice, 'create', async (doc) => { const row = { _id: `n${noticeStore.length + 1}`, At: new Date(Date.now() + noticeStore.length), ReadAt: null, ...doc }; noticeStore.push(row); return row; });
+  mock.method(Notice, 'create', async (doc) => { const row = { _id: String(noticeStore.length + 1).padStart(24, '0'), At: new Date(Date.now() + noticeStore.length), ReadAt: null, ...doc }; noticeStore.push(row); return row; });
   mock.method(Notice, 'insertMany', async (docs) => Promise.all(docs.map((d) => Notice.create(d))));
   mock.method(Notice, 'find', (q) => {
     const rows = () => noticesFor(q).sort((a, b) => b.At - a.At);
@@ -2402,6 +2402,7 @@ test('staff are told about new work for their role, families about their registr
   assert.equal((await call('POST', '/api/notices/read', { headers: asUser(1), body: { noticeId: first.NoticeID } })).status, 200);
   assert.equal((await noticesOf(1)).unread, 0);
   assert.equal((await call('POST', '/api/notices/read', { headers: asUser(1), body: { noticeId: { $ne: 'x' } } })).status, 400);
+  assert.equal((await call('POST', '/api/notices/read', { headers: asUser(1), body: { noticeId: 'abc' } })).status, 400); // not an id: refused, not a crash
 });
 
 test('only the Trustee / Treasurer can record a payment', async () => {
@@ -3199,6 +3200,7 @@ function privacyStore() {
   mock.method(PrivacyRequest, 'create', async (doc) => { const row = { Status: 'Open', Reply: '', At: new Date(), ...doc, save: async () => {} }; rows.push(row); return row; });
   mock.method(PrivacyRequest, 'find', (q) => ({ sort: () => ({ limit: async () => pick(q), then: (ok, fail) => Promise.resolve(pick(q)).then(ok, fail) }) }));
   mock.method(PrivacyRequest, 'findOne', async (q) => pick(q)[0] || null);
+  mock.method(PrivacyRequest, 'countDocuments', async (q) => pick(q).length);
   return rows;
 }
 
@@ -3243,6 +3245,13 @@ test('a family sends requests about its own data only, and sees only its own', a
   assert.equal((await call('POST', '/api/family/requests', { headers: asUser(7), body: { kind: 'erasure', text: 'Again' } })).status, 400); // one open at a time
   const other = await call('GET', '/api/family/requests', { headers: asUser(2) });
   assert.deepEqual(other.json.requests, []);
+  // At most 5 waiting at once, so one account cannot flood the office
+  for (let i = 0; i < 3; i += 1) assert.equal((await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'complaint', text: `More ${i}` } })).status, 200);
+  const sixth = await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'complaint', text: 'One too many' } });
+  assert.equal(sixth.status, 400);
+  assert.match(sixth.json.message, /5 requests waiting/);
+  rows.forEach((r) => { r.Status = 'Done'; });
+  assert.equal((await call('POST', '/api/family/requests', { headers: asUser(1), body: { kind: 'complaint', text: 'After answers' } })).status, 200); // answered ones do not count
 });
 
 test('only an Administrator decides requests, never for their own family, and "not done" needs a reason', async () => {
@@ -3644,6 +3653,11 @@ test('only an Administrator lists and downloads payments; the download is safe i
   assert.deepEqual(orders.at(-1), { Amount: -1, PaidOn: -1 });
   await call('GET', '/api/admin/payments?sort=%24where', { headers: asUser(6) });
   assert.deepEqual(orders.at(-1), { PaidOn: -1, PaymentID: -1 });
+  // Names built into every object are not orders or kinds: newest first, no crash
+  assert.equal((await call('GET', '/api/admin/payments?sort=constructor', { headers: asUser(6) })).status, 200);
+  assert.deepEqual(orders.at(-1), { PaidOn: -1, PaymentID: -1 });
+  assert.equal((await call('GET', '/api/admin/payments?kind=constructor', { headers: asUser(6) })).status, 200);
+  assert.equal(seen.at(-1).AppID, undefined);
   assert.equal(seen.at(-1).Method, undefined);
   assert.equal(seen.at(-1).AppID, undefined);
 
@@ -3663,6 +3677,88 @@ test('only an Administrator lists and downloads payments; the download is safe i
   assert.equal(entry.ByMemberID, 6);
   assert.equal(entry.Detail.rows, 2);
   assert.ok(!JSON.stringify(entry).includes('UTR123')); // the record says what was downloaded, not the data
+});
+
+test('Admin > Users: only an Administrator, no private details, with filters, order and pages', async () => {
+  const accounts = [
+    { MemberID: 1, Name: 'Asha A', Email: 'asha@x.test', FamilyID: 'FAM-A', Role: 'Member', AnnualIncome: 999111, Mobile: '9876500001', CreatedAt: new Date('2026-01-05') },
+    { MemberID: 3, Name: 'Vera Verifier', Email: 'vera@x.test', FamilyID: 'FAM-S', Role: 'Verifier', Designation: 'Office volunteer', CreatedAt: new Date('2026-02-01') },
+    { MemberID: 2, Name: 'Bharat B', Email: 'bharat@x.test', FamilyID: 'FAM-B', Role: 'Member', CreatedAt: new Date('2026-03-01') },
+  ];
+  let seen = null;
+  const found = () => accounts.filter((m) => !seen?.Role || (seen.Role.$in ? seen.Role.$in.includes(m.Role) : seen.Role.$nin ? !seen.Role.$nin.includes(m.Role) : m.Role === seen.Role));
+  mock.method(Member, 'countDocuments', async (q) => { seen = q; return found().length; });
+  mock.method(Member, 'find', (q) => { seen = q; const rows = () => found().sort((a, b) => b.CreatedAt - a.CreatedAt);
+    return { sort: () => ({ skip: (n) => ({ limit: async (m) => rows().slice(n, n + m) }), then: (ok, fail) => Promise.resolve(rows()).then(ok, fail) }) }; });
+  mock.method(Household, 'find', async () => [{ FamilyID: 'FAM-A', Status: 'Accepted' }, { FamilyID: 'FAM-B', Status: 'Pending' }]);
+  mock.method(Household, 'distinct', async () => ['FAM-A', 'FAM-B']);
+  mock.method(FamilyMember, 'find', async () => [{ FamilyID: 'FAM-A' }, { FamilyID: 'FAM-A' }, { FamilyID: 'FAM-B' }]);
+  mock.method(Application, 'find', async () => [{ FamilyID: 'FAM-A', Status: 'Paid' }, { FamilyID: 'FAM-A', Status: 'In Review' }, { FamilyID: 'FAM-B', Status: 'Submitted' }]);
+
+  for (const user of [1, 3, 4, 5]) assert.equal((await call('GET', '/api/admin/users', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/admin/users')).status, 401);
+
+  const r = await call('GET', '/api/admin/users', { headers: asUser(6) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.total, 3);
+  const asha = r.json.users.find((u) => u.MemberID === 1);
+  assert.deepEqual([asha.FamilyStatus, asha.People, asha.Applications, asha.OpenApplications], ['Accepted', 2, 2, 1]);
+  assert.equal(r.json.users.find((u) => u.MemberID === 3).FamilyStatus, 'none'); // not registered
+  for (const secret of ['999111', '9876500001', 'AnnualIncome', 'Mobile', 'GoogleId']) assert.equal(JSON.stringify(r.json).includes(secret), false, secret);
+
+  // The search is plain text; role and status narrow; nonsense is ignored
+  await call('GET', `/api/admin/users?q=${encodeURIComponent('a.*(')}`, { headers: asUser(6) });
+  assert.equal(seen.$or[0].Name.$regex, String.raw`a\.\*\(`);
+  await call('GET', '/api/admin/users?role=staff', { headers: asUser(6) });
+  assert.ok(seen.Role.$in.includes('Verifier'));
+  await call('GET', '/api/admin/users?role=Trustee&status=Pending', { headers: asUser(6) });
+  assert.equal(seen.Role, 'Trustee');
+  assert.deepEqual(seen.FamilyID.$in, ['FAM-A', 'FAM-B']);
+  await call('GET', '/api/admin/users?status=none', { headers: asUser(6) });
+  assert.deepEqual(seen.FamilyID.$nin, ['FAM-A', 'FAM-B']);
+  await call('GET', '/api/admin/users?role=God&status=x', { headers: asUser(6) });
+  assert.equal(seen.Role, undefined);
+  assert.equal(seen.FamilyID, undefined);
+
+  // Most applications first, counted over everyone who matches; then pages
+  const most = (await call('GET', '/api/admin/users?sort=apps', { headers: asUser(6) })).json;
+  assert.equal(most.users[0].FamilyID, 'FAM-A');
+  const paged = (await call('GET', '/api/admin/users?limit=10&page=2', { headers: asUser(6) })).json;
+  assert.deepEqual([paged.page, paged.users.length, paged.pages], [2, 0, 1]);
+  assert.equal((await call('GET', '/api/admin/users?limit=500', { headers: asUser(6) })).json.limit, 10);
+});
+
+test('Admin > Users > a person: only an Administrator, no private details, and the opening is recorded', async () => {
+  mock.method(Household, 'findOne', async () => ({ FamilyID: 'FAM-A', Status: 'Accepted', RegisteredByName: 'Asha A', RegisteredAt: new Date('2026-01-05'), Address: { Street: 'Secret Street' } }));
+  mock.method(FamilyMember, 'find', async () => [
+    { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son', DOB: '2010-06-01', Occupation: 'Student', Education: 'Class 11', SchoolCollege: 'Shree Bharapar Vidyalaya', AnnualIncome: 0, Mobile: '' },
+    { FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Occupation: 'Salaried job', AnnualIncome: 999111, Mobile: '9876500001', BloodGroup: 'O+' },
+  ]);
+  mock.method(Application, 'find', async () => [{ AppID: 4, AppUID: 'APP-A-4', FamilyID: 'FAM-A', ApplicantName: 'Child A', Category: 'Scholarship', Status: 'In Review', CurrentStep: 2, AmountRequested: 40000, Details: { answers: { fatherMonthlyIncome: 77777 } } }]);
+  const rows = privacyStore();
+  rows.push({ RequestID: 1, FamilyID: 'FAM-A', Kind: 'complaint', Text: 'Private words', Status: 'Open', At: new Date() });
+  mock.method(AuditLog, 'find', () => ({ sort: () => ({ limit: async () => [{ At: new Date(), Action: 'family member added', Target: 'FAM-A' }] }) }));
+
+  for (const user of [1, 3, 4, 5]) assert.equal((await call('GET', '/api/admin/users/1', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/admin/users/1')).status, 401);
+  assert.equal((await call('GET', '/api/admin/users/abc', { headers: asUser(6) })).status, 400);
+  assert.equal((await call('GET', '/api/admin/users/999', { headers: asUser(6) })).status, 404);
+
+  const before = auditStore.length;
+  const r = await call('GET', '/api/admin/users/1', { headers: asUser(6) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.user.Name, 'Asha A');
+  assert.equal(r.json.family.Status, 'Accepted');
+  assert.deepEqual(r.json.people.map((p) => p.Name), ['Child A', 'Asha A']);
+  assert.equal(r.json.people[0].Studying, 'Class 11, Shree Bharapar Vidyalaya');
+  assert.equal(typeof r.json.people[0].Age, 'number');
+  assert.equal(r.json.applications[0].AppUID, 'APP-A-4');
+  assert.equal(r.json.requests[0].Kind, 'complaint');
+  assert.equal(r.json.activity[0].Action, 'family member added');
+  const text = JSON.stringify(r.json);
+  for (const secret of ['999111', '9876500001', 'Secret Street', '1980-01-01', 'O+', '77777', 'Private words']) assert.equal(text.includes(secret), false, secret);
+  const entry = auditStore.slice(before).find((e) => e.Action === 'user details opened');
+  assert.deepEqual([entry.ByMemberID, entry.Target, entry.Detail.memberId], [6, 'FAM-A', 1]);
 });
 
 test('only an Administrator downloads applications, families and the activity log; the files hold no income or private details', async () => {

@@ -23,7 +23,8 @@ const PEOPLE_PAGE = 10;
 router.get('/members', async (req, res) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
-    const search = q ? { $or: [{ Name: { $regex: escapeRegex(q), $options: 'i' } }, { Email: { $regex: escapeRegex(q), $options: 'i' } }] } : {};
+    const like = { $regex: escapeRegex(q), $options: 'i' };
+    const search = q ? { $or: [{ Name: like }, { Email: like }, { FamilyID: like }] } : {};
     const kind = req.query.kind === 'staff' ? STAFF_ONLY : req.query.kind === 'family' ? FAMILY_ONLY : {};
     const filter = { ...search, ...kind };
     // 10 a page, so the list stays beside the person it opens; the search reaches everyone
@@ -380,7 +381,9 @@ router.post('/requests/:id/decision', async (req, res) => {
 const PAYMENT_SIZES = [10, 25];
 // The orders a payments list can come in; newest first unless asked
 const PAYMENT_ORDERS = { newest: { PaidOn: -1, PaymentID: -1 }, oldest: { PaidOn: 1, PaymentID: 1 }, high: { Amount: -1, PaidOn: -1 }, low: { Amount: 1, PaidOn: -1 } };
-const paymentOrder = (q) => PAYMENT_ORDERS[q.sort] || PAYMENT_ORDERS.newest;
+// Only the table's own entries: a name like "constructor" is built into every object and must not count
+const own = (table, key) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : null);
+const paymentOrder = (q) => own(PAYMENT_ORDERS, q.sort) || PAYMENT_ORDERS.newest;
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
 const KIND_CATEGORY = { scholarship: 'Scholarship', loan: 'Education Loan' };
 
@@ -391,8 +394,8 @@ async function paymentFilter(query) {
   const to = day(query.to, true);
   if (from || to) filter.PaidOn = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   if (PAYMENT_METHODS.includes(query.method)) filter.Method = query.method;
-  if (KIND_CATEGORY[query.kind]) {
-    const apps = await Application.find({ Category: KIND_CATEGORY[query.kind] }).select('AppID');
+  if (own(KIND_CATEGORY, query.kind)) {
+    const apps = await Application.find({ Category: own(KIND_CATEGORY, query.kind) }).select('AppID');
     filter.AppID = { $in: apps.map((a) => a.AppID) };
   }
   return filter;
@@ -492,7 +495,7 @@ router.get('/applications/export', async (req, res) => {
   try {
     const filter = {};
     if (/^\d{4}-\d{2}$/.test(req.query.year || '')) filter.AcademicYear = req.query.year;
-    if (KIND_CATEGORY[req.query.kind]) filter.Category = KIND_CATEGORY[req.query.kind];
+    if (own(KIND_CATEGORY, req.query.kind)) filter.Category = own(KIND_CATEGORY, req.query.kind);
     const apps = await Application.find(filter).sort({ AppID: 1 });
     const head = ['Application', 'Family ID', 'Student', 'Kind', 'Academic year', 'Course', 'School or college', 'Status', 'Stage',
       'Sent on', 'Costs to cover or to borrow (Rs)', 'Approved (Rs)', 'Paid (Rs)'];
@@ -537,6 +540,123 @@ router.get('/activity/export', async (req, res) => {
     await recordDownload(req, 'activity log downloaded', rows.length,
       { action: req.query.action || '', by: req.query.by ? 'a name' : '', from: req.query.from || '', to: req.query.to || '' });
     sendCsv(res, 'activity', head, rows);
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Users: everyone with an account, for the Administrator's overview (Admin → Users) ──
+// One row per sign-in account: who they are, their role, their family and where it stands, how many people and
+// applications the family has, and when the account was made. No income, phone, address or documents.
+// Filters (all optional): q (name, email or family ID, matched as plain text), role ('family', 'staff' or one staff
+// role), status (the family's: Accepted, Pending, Not accepted, or none = not registered yet). sort: newest (default),
+// oldest, or apps (most applications first). 10 or 25 a page.
+const USER_SIZES = [10, 25];
+const USER_STATUSES = ['Accepted', 'Pending', 'Not accepted', 'none'];
+const STAFF_ROLE_NAMES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
+
+router.get('/users', async (req, res) => {
+  try {
+    const filter = {};
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
+    if (q) {
+      const like = { $regex: escapeRegex(q), $options: 'i' };
+      filter.$or = [{ Name: like }, { Email: like }, { FamilyID: like }];
+    }
+    const role = req.query.role;
+    if (role === 'family') Object.assign(filter, FAMILY_ONLY);
+    else if (role === 'staff') Object.assign(filter, STAFF_ONLY);
+    else if (STAFF_ROLE_NAMES.includes(role)) filter.Role = role;
+    const status = USER_STATUSES.includes(req.query.status) ? req.query.status : '';
+    if (status === 'none') filter.FamilyID = { $nin: await Household.distinct('FamilyID') };
+    else if (status) filter.FamilyID = { $in: (await Household.find({ Status: status })).map((h) => h.FamilyID) };
+
+    const limit = USER_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
+    const sort = ['newest', 'oldest', 'apps'].includes(req.query.sort) ? req.query.sort : 'newest';
+    const total = await Member.countDocuments(filter);
+
+    // A page of accounts. "Most applications" is counted across everyone who matches, then paged.
+    let members;
+    if (sort === 'apps') {
+      const all = await Member.find(filter).sort({ CreatedAt: -1 });
+      const apps = await Application.find({ FamilyID: { $in: [...new Set(all.map((m) => m.FamilyID))] } });
+      const count = new Map();
+      for (const a of apps) count.set(a.FamilyID, (count.get(a.FamilyID) || 0) + 1);
+      members = all.sort((a, b) => (count.get(b.FamilyID) || 0) - (count.get(a.FamilyID) || 0)).slice((page - 1) * limit, page * limit);
+    } else {
+      members = await Member.find(filter).sort({ CreatedAt: sort === 'oldest' ? 1 : -1, MemberID: 1 }).skip((page - 1) * limit).limit(limit);
+    }
+
+    // What each family on this page looks like
+    const families = [...new Set(members.map((m) => m.FamilyID))];
+    const [households, people, apps] = await Promise.all([
+      Household.find({ FamilyID: { $in: families } }),
+      FamilyMember.find({ FamilyID: { $in: families } }),
+      Application.find({ FamilyID: { $in: families } }),
+    ]);
+    const statusOf = new Map(households.map((h) => [h.FamilyID, h.Status]));
+    const countIn = (list, familyId, test = () => true) => list.filter((x) => x.FamilyID === familyId && test(x)).length;
+    res.json({
+      success: true,
+      users: members.map((m) => ({
+        MemberID: m.MemberID, Name: m.Name, Email: m.Email, Role: m.Role || 'Member', Designation: m.Designation || '',
+        FamilyID: m.FamilyID, FamilyStatus: statusOf.get(m.FamilyID) || 'none',
+        People: countIn(people, m.FamilyID),
+        Applications: countIn(apps, m.FamilyID),
+        OpenApplications: countIn(apps, m.FamilyID, (a) => OPEN_APPLICATION.includes(a.Status)),
+        CreatedAt: m.CreatedAt,
+      })),
+      total, page, limit, sort, pages: Math.max(1, Math.ceil(total / limit)),
+    });
+  } catch(e) { serverError(res, e); }
+});
+
+// One account in full, for Admin → Users → a person: the account, the family and where it stands, the people in it,
+// its applications and data requests, and what this person did lately. Never income, phone, address, date of birth
+// (the age only) or documents. Opening it is recorded, as opening an application is.
+const ageFrom = (dob) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob || '')) return null;
+  const born = new Date(`${dob}T00:00:00Z`);
+  const now = new Date();
+  let age = now.getUTCFullYear() - born.getUTCFullYear();
+  if (now.getUTCMonth() < born.getUTCMonth() || (now.getUTCMonth() === born.getUTCMonth() && now.getUTCDate() < born.getUTCDate())) age -= 1;
+  return age >= 0 && age < 130 ? age : null;
+};
+
+router.get('/users/:id', async (req, res) => {
+  try {
+    const memberId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(memberId) || memberId < 1) return res.status(400).json({ success: false, message: 'Invalid person' });
+    const m = await Member.findOne({ MemberID: memberId });
+    if (!m) return res.status(404).json({ success: false, message: 'Person not found' });
+    const [household, people, apps, requests, activity] = await Promise.all([
+      Household.findOne({ FamilyID: m.FamilyID }),
+      FamilyMember.find({ FamilyID: m.FamilyID }),
+      Application.find({ FamilyID: m.FamilyID }),
+      PrivacyRequest.find({ FamilyID: m.FamilyID }).sort({ RequestID: -1 }),
+      AuditLog.find({ ByMemberID: memberId }).sort({ At: -1 }).limit(10),
+    ]);
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'user details opened', Target: m.FamilyID, Detail: { memberId } });
+    const sorted = (list, key, dir = 1) => [...list].sort((a, b) => dir * ((a[key] ?? 0) > (b[key] ?? 0) ? 1 : (a[key] ?? 0) < (b[key] ?? 0) ? -1 : 0));
+    res.json({
+      success: true,
+      user: { ...describe(m), CreatedAt: m.CreatedAt, IsYou: m.MemberID === req.user.memberID },
+      family: household ? {
+        FamilyID: household.FamilyID, Status: household.Status, Reason: household.Reason || '',
+        RegisteredByName: household.RegisteredByName || '', RegisteredAt: household.RegisteredAt || null,
+        DecidedByName: household.DecidedByName || '', DecidedAt: household.DecidedAt || null,
+      } : { FamilyID: m.FamilyID, Status: 'none' },
+      people: sorted(people, 'FamilyMemberID').map((x) => ({
+        FamilyMemberID: x.FamilyMemberID, Name: x.Name, Relation: x.Relation, Age: ageFrom(x.DOB), Gender: x.Gender || '',
+        Occupation: x.Occupation || '', Studying: x.Occupation === 'Student' ? [x.Education || x.CurrentClass, x.SchoolCollege].filter(Boolean).join(', ') : '',
+      })),
+      applications: sorted(apps, 'AppID', -1).map((a) => ({
+        AppID: a.AppID, AppUID: a.AppUID, ApplicantName: a.ApplicantName, Category: a.Category, AcademicYear: a.AcademicYear,
+        Status: a.Status, CurrentStep: a.CurrentStep, AmountRequested: a.AmountRequested || 0, ApprovedAmount: a.ApprovedAmount || 0,
+        PaidAmount: a.PaidAmount || 0, SubmittedDate: a.SubmittedDate,
+      })),
+      requests: requests.map((r) => ({ RequestID: r.RequestID, Kind: r.Kind, At: r.At, Status: r.Status, DecidedAt: r.DecidedAt || null })),
+      activity: activity.map((e) => ({ At: e.At, Action: e.Action, Target: e.Target || '' })),
+    });
   } catch(e) { serverError(res, e); }
 });
 
