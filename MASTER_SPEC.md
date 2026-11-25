@@ -187,12 +187,14 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 - **R11 [CONFIRMED]** **Anyone in the household can add, edit or remove household members.** "Anyone" means any signed-in person who belongs to that household. People outside it have no access.
 - **R12 [PROPOSED]** A member who has an application in progress cannot be removed. Removal is a soft delete that keeps the history. *(Built: the server refuses to remove someone with an application in progress, and the person who registered the family cannot be removed while others are in it. Finished applications keep the person's name. A true soft delete is not built yet.)*
 - **R13 [PROPOSED]** Every detail is marked **self-declared** or **verified** (checked by the office). Verification is done only by staff.
-- **R14 [PROPOSED] Yearly check-up** ("Please check your family's details once a year").
+- **R14 [CONFIRMED by the owner, 24 Nov 2026] Yearly check-up** ("Please check your family's details once a year").
   - *In one line:* once a year, before the first application of that year, the family confirms that its details are still correct.
   - *How it works:* the portal shows each person with their class, school or college, job and income, and asks "Is this still correct?" The family taps **Yes, correct**, or fixes what changed first. Any household member can do it. It takes about a minute.
   - *Why:* the Mandal decides money based on the student's **current** class, school and the family's **current** income. A family that registered two years ago would otherwise be judged on old facts.
   - *Example:* last year Riya was in Class 10 and her father earned ₹30,000 a month. This year she is in Class 11 at a new school and he earns ₹45,000. Without the check-up, her application would be judged on last year's facts.
-  - It does not block browsing the portal; it only has to be done before submitting. The month it opens is [UNDECIDED].
+  - It does not block browsing the portal; it only has to be done before submitting.
+  - *When it is due:* **12 months after the last check** (owner, 24 Nov 2026), so each family has its own year; there is no fixed month. Registering, or being accepted by the office, counts as the first check.
+  - *Built (24 Nov 2026):* when it is due, the apply form shows each person and asks "Yes, all correct" before the form opens, and the Family Hub shows a reminder. The server refuses to send a new application while it is due (saving the half-filled form still works); correcting a returned application is not held up. Who confirmed it, and when, is kept with the household.
 - **R15 [ON HOLD] Mandal membership** (belonging to the Mandal, **not** being staff). *Do not build yet (§0.1).*
   - *In one line:* the portal records whether a family is a member of the Mandal and since when, and only the office can confirm it.
   - *What it means:* a **member** is a family that belongs to the Mandal community, like a registered member of a society. It has nothing to do with being a committee member or an approver; those are staff roles (§2). Policy Rule 1 says support goes only to families that have been Mandal members for **at least 2 years**.
@@ -217,6 +219,14 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
   - If the contact does not answer, the Verifier tries another adult listed. If nobody answers the household stays waiting; it is never rejected automatically. The Verifier may choose "Not accepted" with a reason such as "We could not reach you", and the family fixes the number and sends it again. A family may also visit the office.
   - A phone call proves the number works and the person answers, not that they belong to the village; the Verifier uses local knowledge.
 - **R16 [PROPOSED]** Because anyone can edit, **every household change is recorded** (who, what, when) and shown to the household under "Recent changes" (§13.3). *(Built 23 Nov 2026: adding, editing and removing a person, the home address, the number of people, and sending the family to the office are written to the activity log with the family's ID; the Family Hub shows who did which, to whom, and when. The old and new values are not kept.)*
+- **R73 [CONFIRMED by the owner, 24 Nov 2026] Changes to a verified family wait for a Verifier.**
+  - *In one line:* once a family is accepted, a change to what the Verifier checked is sent to the office and applies only if a Verifier accepts it; the family's details stay as verified until then.
+  - *What counts:* adding or removing a person; a person's name, relation, date of birth, gender or mobile number; the home address, a person's own or temporary address; and the number of people in the family. Class, school, job, income and the rest do not count: they are checked with documents on every application, and the yearly check-up (R14) keeps them current.
+  - *How it works:* the family edits as usual. If the edit changes something that counts, **the whole edit** (including anything else changed in it) is sent to the office as one set and nothing changes yet. An edit that changes nothing that counts saves at once. The member form's buttons are **Save changes** and **Don't save and exit** (which leaves the details untouched). One save is one set, even when it saves the home address and the person together.
+  - *While it waits:* the family keeps using the whole portal and **can still apply, on its verified details**. Only one set waits at a time: until it is decided, the family cannot send another change that counts, or edit a person (or the address) that is waiting. **A sent change cannot be taken back** by the family. Staff see a note on the family's applications that a change is waiting.
+  - *The Verifier:* sees each change, now and wanted, under **Review, Changed families**, with the numbers to call, and **accepts** it (it is applied, and shows under "Recent changes" as made by the person who sent it) or **sends it back** with a reason (nothing is applied; the family sees the reason). Only a Verifier decides, never for their own household; an Administrator can look. Verifiers are told by the bell; the family is told of the decision.
+  - *Kept:* the values only while the set waits. After a decision only who decided, when and how many changes are kept, in the activity log.
+  - *Not covered:* a family still registering or waiting to be accepted; the Verifier checks the whole household then.
 - **R19 [PROPOSED]** Once §4.1 is confirmed: a person joins a household only by **invitation** from an existing member (or a manual link by the office). Invites expire and can be cancelled.
 
 ### 4.4 Family head [CONFIRMED]
@@ -238,7 +248,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 | The student really belongs to the household | Verifier | Document check | Student's or parents' Aadhaar and school records show matching names |
 | The same student claimed twice | System flags, Verifier decides | At submission | Same name and date of birth found in another household or application (R17) |
 
-Once a household is verified, it stays verified. Only a **new** student or a **changed head** is re-checked, for that person only.
+Once a household is verified, it stays verified, and **its verified details stay in use**. A later change to what the Verifier checked is not applied until a Verifier accepts it (**R73**).
 
 **Why this is enough:** the risk of "anyone can edit" is someone adding a stranger as a "son" to claim money. The safeguards are invite-only joining, the change record (R16), verification at document check, and the lock on removing people with open applications (R12).
 

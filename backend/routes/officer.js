@@ -15,6 +15,7 @@ const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
 const H = require('../holds');
 const { notifyApplicant, notifyFamily } = require('../notices');
+const R = require('../recheck');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -105,8 +106,10 @@ router.get('/summary', async (req, res) => {
     const filter = QUEUE_FILTER[req.user.role];
     const chat = await chatCounts(req.user);
     if (!filter) return res.json({ success: true, waiting: 0, oldestWaitingDays: 0, canDecide: false, ...chat });
+    // New families, and accepted families whose changes wait to be checked again (spec R73)
     const households = req.user.role === 'Verifier'
       ? (await Household.find({ Status: 'Pending' })).filter((h) => h.FamilyID !== req.user.familyId).length
+        + (await Household.find({ Status: 'Accepted' })).filter((h) => h.FamilyID !== req.user.familyId && R.isPending(h)).length
       : 0;
     const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
     res.json({
@@ -199,6 +202,73 @@ router.post('/households/:familyId/decision', async (req, res) => {
     });
     await notifyFamily(household.FamilyID, decision === 'accept' ? 'family accepted' : 'family not accepted');
     res.json({ success: true, message: decision === 'accept' ? 'The family was accepted.' : 'The family was sent back with your reason.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Accepted families whose checked details changed (spec R73) ──
+// The Verifier sees each change, old and new, and accepts it or sends it back with a reason. An Administrator can look.
+router.get('/household-changes', async (req, res) => {
+  try {
+    if (!canSeeHouseholds(req.user.role)) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+    }
+    const changed = (await Household.find({ Status: 'Accepted' }))
+      .filter((h) => R.isPending(h) && h.FamilyID !== req.user.familyId); // never their own household
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'changed families list opened', Target: '', Detail: { role: req.user.role, families: changed.length } });
+    const families = [];
+    for (const h of changed) {
+      const people = await FamilyMember.find({ FamilyID: h.FamilyID }).sort({ FamilyMemberID: 1 });
+      const waiting = R.changesView(h);
+      families.push({
+        FamilyID: h.FamilyID,
+        RegisteredByName: h.RegisteredByName,
+        ...waiting, // At, ByName, Version, Changes
+        WaitingDays: daysSince(waiting.At),
+        // The family as verified, with the numbers to phone about the change
+        People: people.map((p) => ({ Name: p.Name, Relation: p.Relation, Mobile: p.Mobile || '', MobileShared: !!p.MobileShared })),
+      });
+    }
+    families.sort((a, b) => a.Version - b.Version);
+    res.json({ success: true, families, canDecide: req.user.role === 'Verifier' });
+  } catch(e) { serverError(res, e); }
+});
+
+router.post('/household-changes/:familyId/decision', async (req, res) => {
+  try {
+    if (req.user.role !== 'Verifier') {
+      return res.status(403).json({ success: false, message: 'Only a Verifier can check a family’s changes.' });
+    }
+    const { decision } = req.body;
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+    if (!['accept', 'send back'].includes(decision)) return res.status(400).json({ success: false, message: 'Invalid request' });
+    if (decision === 'send back' && !reason) return res.status(400).json({ success: false, message: 'Please write why, so the family knows. They will read it.' });
+    const household = await Household.findOne({ FamilyID: req.params.familyId });
+    if (!household || household.FamilyID === req.user.familyId || !R.isPending(household)) {
+      return res.status(404).json({ success: false, message: 'There are no changes to check for this family.' });
+    }
+    if (Number(req.body.version) !== R.changesView(household).Version) {
+      return res.status(409).json({ success: false, message: 'These changes are no longer the ones waiting. Please open the family again.' });
+    }
+    const count = household.Proposal.Items.length;
+    const proposedBy = { ByMemberID: household.Proposal.ByMemberID, ByName: household.Proposal.ByName };
+    if (decision === 'accept') {
+      const applied = await R.applyProposal(household, require('./family').removalBlock);
+      if (applied.error) return res.status(409).json({ success: false, message: applied.error });
+      await Household.updateOne({ FamilyID: household.FamilyID }, {
+        $set: { Proposal: null, RecheckReason: '', RecheckSentBackAt: null, RecheckedAt: new Date(), RecheckedBy: req.user.memberID, RecheckedByName: req.user.name },
+      });
+      // The family's "Recent changes" show the change as made by the person who sent it, now that it applies
+      for (const [action, person] of applied.done) {
+        await AuditLog.create({ ...proposedBy, FamilyID: household.FamilyID, Action: action, Target: person });
+      }
+    } else {
+      // Sent back: nothing is applied, and the family's details stay as they were
+      await Household.updateOne({ FamilyID: household.FamilyID }, { $set: { Proposal: null, RecheckReason: reason, RecheckSentBackAt: new Date() } });
+    }
+    // Who decided, and how many changes; never the values themselves
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: decision === 'accept' ? 'family changes accepted' : 'family changes sent back', Target: household.FamilyID, Detail: { changes: count } });
+    await notifyFamily(household.FamilyID, decision === 'accept' ? 'changes accepted' : 'changes sent back');
+    res.json({ success: true, message: decision === 'accept' ? 'The changes were accepted and are now in the family’s details.' : 'The changes were sent back. The family’s details stay as they were.' });
   } catch(e) { serverError(res, e); }
 });
 
@@ -382,6 +452,8 @@ router.get('/applications/:id', async (req, res) => {
     // The Verifier is told about another application still going for the same student (R17); the Trustee / Treasurer
     // and the Administrator see what is left in this year's budget for this kind of support (R33, §7.1.1)
     const extra = { Changes: changesFor(req.user.role, app) }; // what the family changed after it was sent back (R8)
+    // The family changed something the Verifier checked, not checked again yet (spec R73)
+    extra.HouseholdRecheck = R.isPending(await Household.findOne({ FamilyID: app.FamilyID }));
     if (req.user.role === 'Verifier') extra.SameStudent = await sameStudent(app);
     if (req.user.role === 'Trustee' || req.user.role === 'Admin') extra.BudgetLeft = await remainingFor(app);
     res.json({

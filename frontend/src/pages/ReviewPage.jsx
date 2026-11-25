@@ -815,6 +815,13 @@ export function ReviewPage({ appId, onBack, onDone }) {
             </Alert>
           )}
 
+          {/* The family asked to change details the Verifier checked; until accepted, its verified details are used (spec R73) */}
+          {app.HouseholdRecheck && (
+            <Alert type="info">
+              This family has asked to change some checked details (for example a name, phone number or address), and the change is waiting for a Verifier.
+              This application uses the family’s details as verified.
+            </Alert>
+          )}
           {Array.isArray(app.Changes) && <ChangesCard changes={app.Changes} />}
           {isVerifier ? (
             <>

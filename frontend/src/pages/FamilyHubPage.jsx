@@ -15,6 +15,8 @@ import { Users, UserPlus, ShieldCheck, Download, AlertTriangle, ChevronRight, Ch
 import { formatDate } from '../utils/applications';
 import { Link } from 'react-router-dom';
 import { TAB_PATHS } from '../utils/routes';
+import { DetailsCheck } from '../components/family/DetailsCheck';
+import { ChangesWaiting } from '../components/family/ChangesWaiting';
 import { NOTICE_PATH } from './PrivacyNoticePage';
 import { PageHeader } from '../components/layout/PageHeader';
 
@@ -429,6 +431,15 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
             {error}{' '}
             <button type="button" onClick={loadMembers} className="underline cursor-pointer font-medium">Try again</button>
           </Alert>
+        )}
+        {/* Changes waiting for the office, or why the last ones were sent back (spec R73) */}
+        {familyId && !isLoading && status === 'Accepted' && <ChangesWaiting recheck={registration?.recheck} />}
+        {/* The yearly check-up (spec R14): a reminder only; it never blocks the Family Hub */}
+        {familyId && !isLoading && status === 'Accepted' && registration?.detailsCheck?.due && (
+          <DetailsCheck
+            lastCheckedAt={registration.detailsCheck.lastCheckedAt}
+            onConfirmed={(res) => { setMessage(res.message || 'Thank you. Your family’s details are confirmed.'); onRegistrationChange?.(); }}
+          />
         )}
 
         {!familyId ? (
