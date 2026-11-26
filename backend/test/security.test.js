@@ -320,6 +320,7 @@ test('family A cannot delete a member of family B', async () => {
 });
 
 test('a new family member always goes into the signed-in user\'s own family', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { ...{ educationLevel: 'Std 5 to 7', occupation: 'Not working' }, familyId: 'FAM-B', name: 'Sneaky', relation: 'Son', guardianConsent: true } });
   assert.equal(r.status, 200);
   const added = familyStore.find((m) => m.Name === 'Sneaky');
@@ -327,6 +328,7 @@ test('a new family member always goes into the signed-in user\'s own family', as
 });
 
 test("anyone in the household can edit a member, but not another family's", async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const ok = await call('PUT', '/api/family/10', { headers: asUser(1), body: { educationLevel: 'Std 5 to 7', occupation: 'Not working', name: 'Child A Renamed', relation: 'Son', dob: '2010-01-01' } });
   assert.equal(ok.status, 200);
   assert.equal(familyStore.find((m) => m.FamilyMemberID === 10).Name, 'Child A Renamed');
@@ -342,7 +344,107 @@ test("anyone in the household can edit a member, but not another family's", asyn
   assert.equal(bad.status, 400);
 });
 
+// Families still registering: their edits save at once, as the Verifier checks the whole household later
+const registering = () => { households['FAM-A'].Status = 'Draft'; households['FAM-B'].Status = 'Draft'; };
+
+// ── An accepted family's changes to checked details wait for a Verifier (spec R73) ──
+const editChild = (user, changes = {}) => call('PUT', '/api/family/10', {
+  headers: asUser(user),
+  body: { educationLevel: 'Std 5 to 7', occupation: 'Student', schoolCollege: 'Shree Vidyalaya', education: 'Class 6', name: 'Child A', relation: 'Son', dob: '2010-01-01', gender: 'Male', ...changes },
+});
+const childA = () => familyStore.find((m) => m.FamilyMemberID === 10);
+const verifiedChildA = () => Object.assign(childA(), { DOB: new Date('2010-01-01'), Gender: 'Male', SchoolCollege: 'Shree Vidyalaya', Education: 'Class 6' });
+
+test('an edit to a checked detail is held whole, the verified details stay, and the family can still apply', async () => {
+  verifiedChildA();
+  // Class, school, job and the like alone save at once, as before
+  assert.equal((await editChild(1, { education: 'Class 7' })).status, 200);
+  assert.equal(childA().Education, 'Class 7');
+  assert.equal(households['FAM-A'].Proposal ?? null, null);
+  // A name change in the same edit as a class change: nothing changes yet, the whole edit waits
+  const sent = await editChild(1, { name: 'Child A Renamed', education: 'Class 8' });
+  assert.equal(sent.status, 200);
+  assert.equal(sent.json.pending, true);
+  assert.equal(childA().Name, 'Child A');
+  assert.equal(childA().Education, 'Class 7');
+  assert.deepEqual(households['FAM-A'].Proposal.Items[0].Changes, [{ What: 'Name', Old: 'Child A', New: 'Child A Renamed' }]);
+  // Verifiers are told, never this family
+  assert.ok(noticeStore.some((n) => n.Kind === 'family changed' && n.MemberID === 3));
+  assert.equal(noticeStore.some((n) => n.Kind === 'family changed' && [1, 7].includes(n.MemberID)), false);
+  // The family sees what waits; another family sees nothing
+  const mine = await call('GET', '/api/family/registration/status', { headers: asUser(7) });
+  assert.equal(mine.json.recheck.waiting.Changes[0].New, 'Child A Renamed');
+  assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(2) })).json.recheck.waiting, null);
+  // One set at a time, and it cannot be undone by editing again
+  assert.equal((await editChild(7, { name: 'Child A' })).status, 409);
+  assert.equal((await editChild(1, { education: 'Class 9' })).status, 409); // the person waiting is not edited meanwhile
+  const add = await call('POST', '/api/family/add', { headers: asUser(1), body: { educationLevel: 'Std 5 to 7', occupation: 'Not working', name: 'New Baby', relation: 'Son', dob: '2025-01-01', gender: 'Male', guardianConsent: true } });
+  assert.equal(add.status, 409);
+  assert.equal((await call('PUT', '/api/family/member-count', { headers: asUser(1), body: { memberCount: 4 } })).status, 409);
+  // The family still applies, on its verified details
+  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers })).status, 200);
+});
+
+test('requests of one save join one set; adding and removing people also wait', async () => {
+  households['FAM-A'].MemberCount = 1;
+  const set = { changeSet: 'save-1' };
+  assert.equal((await call('PUT', '/api/family/member-count', { headers: asUser(1), body: { memberCount: 2, ...set } })).json.pending, true);
+  const add = await call('POST', '/api/family/add', { headers: asUser(1), body: { educationLevel: 'Std 5 to 7', occupation: 'Not working', name: 'New Baby', relation: 'Son', dob: '2025-01-01', gender: 'Male', guardianConsent: true, ...set } });
+  assert.equal(add.json.pending, true);
+  assert.equal(familyStore.some((m) => m.Name === 'New Baby'), false);
+  assert.equal(households['FAM-A'].MemberCount, 1);
+  assert.deepEqual(households['FAM-A'].Proposal.Items.map((i) => i.Kind), ['home', 'add']);
+  // Someone else in the family, or the same id from another person, does not join it
+  assert.equal((await call('DELETE', '/api/family/10', { headers: asUser(7), body: set })).status, 409);
+  assert.equal(familyStore.some((m) => m.FamilyMemberID === 10), true);
+});
+
+test('a family not accepted yet saves its edits at once', async () => {
+  households['FAM-A'].Status = 'Pending';
+  verifiedChildA();
+  assert.equal((await editChild(1, { name: 'Child A Renamed' })).status, 200);
+  assert.equal(childA().Name, 'Child A Renamed');
+  assert.equal(households['FAM-A'].Proposal ?? null, null);
+});
+
+test('only a Verifier accepts or sends back changes, never for their own family; accepting applies them, sending back changes nothing', async () => {
+  verifiedChildA();
+  await editChild(1, { name: 'Child A Renamed', education: 'Class 8' });
+  for (const user of [1, 2, 4, 5]) assert.equal((await call('GET', '/api/officer/household-changes', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/officer/household-changes')).status, 401);
+  assert.equal((await call('GET', '/api/officer/household-changes', { headers: asUser(6) })).status, 200); // the Administrator looks
+  const fam = (await call('GET', '/api/officer/household-changes', { headers: asUser(3) })).json.families.find((f) => f.FamilyID === 'FAM-A');
+  assert.equal(fam.Changes[0].Old, 'Child A');
+  const decide = (user, familyId, body) => call('POST', `/api/officer/household-changes/${familyId}/decision`, { headers: asUser(user), body });
+  for (const user of [1, 4, 5, 6]) assert.equal((await decide(user, 'FAM-A', { decision: 'accept', version: fam.Version })).status, 403);
+  assert.equal((await decide(3, 'FAM-A', { decision: 'send back', version: fam.Version })).status, 400); // a reason is needed
+  assert.equal((await decide(3, 'FAM-A', { decision: 'accept', version: fam.Version - 1 })).status, 409); // not the set they saw
+  // Sent back: nothing changes, and the family reads why
+  assert.equal((await decide(3, 'FAM-A', { decision: 'send back', version: fam.Version, reason: 'Please call us about the new name.' })).status, 200);
+  assert.equal(childA().Name, 'Child A');
+  assert.equal(households['FAM-A'].Proposal, null);
+  assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(1) })).json.recheck.sentBack.Reason, 'Please call us about the new name.');
+  assert.ok(noticeStore.some((n) => n.Kind === 'changes sent back' && n.MemberID === 1));
+  // Sent again, and accepted: the whole edit applies, and shows in "Recent changes" as made by the family
+  await editChild(1, { name: 'Child A Shah', education: 'Class 8' });
+  const again = (await call('GET', '/api/officer/household-changes', { headers: asUser(3) })).json.families.find((f) => f.FamilyID === 'FAM-A');
+  assert.equal((await decide(3, 'FAM-A', { decision: 'accept', version: again.Version })).status, 200);
+  assert.equal(childA().Name, 'Child A Shah');
+  assert.equal(childA().Education, 'Class 8');
+  assert.equal(households['FAM-A'].Proposal, null);
+  assert.equal(households['FAM-A'].RecheckedBy, 3);
+  assert.ok(auditStore.some((e) => e.Action === 'family member edited' && e.FamilyID === 'FAM-A' && e.ByMemberID === 1));
+  assert.ok(auditStore.some((e) => e.Action === 'family changes accepted' && e.Target === 'FAM-A'));
+  assert.equal(JSON.stringify(auditStore.filter((e) => /family changes/.test(e.Action))).includes('Child A'), false); // no values in the log
+  assert.ok(noticeStore.some((n) => n.Kind === 'changes accepted' && n.MemberID === 1));
+  // A Verifier never checks their own household
+  households['FAM-S'] = { FamilyID: 'FAM-S', Status: 'Accepted', Proposal: { At: new Date(), ByName: 'Vera', Items: [{ Kind: 'home', Set: { MemberCount: 3 }, Changes: [{ What: 'Number of people in the family', Old: '2', New: '3' }] }] } };
+  assert.equal((await call('GET', '/api/officer/household-changes', { headers: asUser(3) })).json.families.some((f) => f.FamilyID === 'FAM-S'), false);
+  assert.equal((await decide(3, 'FAM-S', { decision: 'accept', version: households['FAM-S'].Proposal.At.getTime() })).status, 404);
+});
+
 test('household changes are recorded and shown only to that household, under "Recent changes"', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   // Like the database: the family's entries of the household kinds, newest first
   mock.method(AuditLog, 'find', (q) => ({
     sort: () => ({ limit: async (n) => auditStore.filter((e) => e.FamilyID === q.FamilyID && q.Action.$in.includes(e.Action)).reverse().slice(0, n) }),
@@ -400,6 +502,34 @@ test('applications belong to the signed-in user, whatever the request says', asy
   assert.equal(r.status, 200);
   assert.equal(createdApps[0].MemberID, 1);
   assert.equal(createdApps[0].FamilyID, 'FAM-A');
+});
+
+test('the yearly check-up: sending waits until the family confirms its details, and only its own household', async () => {
+  const yearAgo = new Date();
+  yearAgo.setMonth(yearAgo.getMonth() - 13);
+  households['FAM-A'].DecidedAt = yearAgo; // accepted over 12 months ago, never checked
+  households['FAM-B'].DecidedAt = yearAgo;
+  const status = await call('GET', '/api/family/registration/status', { headers: asUser(1) });
+  assert.equal(status.json.detailsCheck.due, true);
+  const refused = await submitApp(1, { studentId: 10, category: 'Scholarship', answers });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.json.code, 'DETAILS_CHECK_DUE');
+  assert.equal(createdApps.length, 0);
+  // Someone else in the household confirms; the family comes from the session, not the request
+  assert.equal((await call('POST', '/api/family/details-check')).status, 401);
+  const ok = await call('POST', '/api/family/details-check', { headers: asUser(7), body: { familyId: 'FAM-B' } });
+  assert.equal(ok.status, 200);
+  assert.equal(households['FAM-A'].DetailsCheckedBy, 7);
+  assert.ok(households['FAM-A'].DetailsCheckedAt instanceof Date);
+  assert.equal(households['FAM-B'].DetailsCheckedAt, undefined); // another family's check is untouched
+  assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(2) })).json.detailsCheck.due, true);
+  // Now it can be sent
+  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers })).status, 200);
+  // Recently accepted families are not asked, and a family not accepted yet has nothing to check
+  households['FAM-B'].DecidedAt = new Date();
+  assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(2) })).json.detailsCheck.due, false);
+  households['FAM-B'].Status = 'Pending';
+  assert.equal((await call('POST', '/api/family/details-check', { headers: asUser(2) })).status, 409);
 });
 
 test('a student from another family cannot be used', async () => {
@@ -1437,6 +1567,7 @@ test('someone with an application in progress cannot be removed, and nothing is 
 });
 
 test('someone with no open applications can be removed', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Aunt A', Relation: 'Other Dependent' });
   const view = await call('GET', '/api/family/member/11', { headers: asUser(1) });
   assert.equal(view.json.removal.allowed, true);
@@ -1455,6 +1586,7 @@ test('the person who registered the family cannot be removed while others are in
 });
 
 test('what is entered for a person is checked on the server', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const good = { name: 'Neha A', relation: 'Daughter', dob: '2012-03-04', gender: 'Female', bloodGroup: 'O+', annualIncome: 0 };
   assert.equal((await addMember(1, good)).status, 200);
   for (const [why, change] of [
@@ -1475,6 +1607,7 @@ test('what is entered for a person is checked on the server', async () => {
 });
 
 test('very long text is cut to a sensible length, and only the fields that exist are saved', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const r = await addMember(1, { name: 'N'.repeat(500), relation: 'Son', occupation: 'Student', schoolCollege: 'S'.repeat(500), education: 'E'.repeat(500), role: 'Admin', FamilyID: 'FAM-B', Role: 'Admin' });
   assert.equal(r.status, 200);
   const saved = familyStore.find((m) => m.Name.startsWith('NNN'));
@@ -1486,6 +1619,7 @@ test('very long text is cut to a sensible length, and only the fields that exist
 });
 
 test('a family has only one person marked Self', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   assert.equal((await addMember(1, { name: 'Asha A', relation: 'Self', mobile: '9876543210' })).status, 200);
   const second = await addMember(1, { name: 'Another A', relation: 'Self', mobile: '9876543212' });
   assert.equal(second.status, 400);
@@ -1712,6 +1846,7 @@ test('a family cannot accept itself again after it was decided', async () => {
 });
 
 test('the household address is one for the whole family, needs every part, and is private to it', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const put = (user, body) => call('PUT', '/api/family/address', { headers: asUser(user), body });
   for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
     assert.equal((await put(1, { ...HOME, [missing]: '  ' })).status, 400, missing);
@@ -1719,7 +1854,7 @@ test('the household address is one for the whole family, needs every part, and i
   assert.equal((await put(1, { ...HOME, pincode: '12345' })).status, 400); // 6 digits
   assert.equal((await put(1, { ...HOME, pincode: '12ab56' })).status, 400);
   assert.equal((await put(1, { ...HOME, familyId: 'FAM-B', Status: 'Accepted' })).status, 200);
-  assert.equal(households['FAM-A'].Status, 'Accepted'); // the address never changes where the household stands
+  assert.equal(households['FAM-A'].Status, 'Draft'); // the address never changes where the household stands
   assert.equal(households['FAM-A'].Address.Street, 'Station Road');
   assert.equal((await put(7, { ...HOME, street: 'Other Road' })).status, 200); // anyone in the household
   assert.equal((await call('GET', '/api/family/address', { headers: asUser(1) })).json.address.street, 'Other Road');
@@ -1730,6 +1865,7 @@ test('the household address is one for the whole family, needs every part, and i
 });
 
 test('a mobile number is asked for adults only, and must be a real 10-digit number', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const adult = { name: 'Adult A', relation: 'Brother', dob: '1990-02-02' };
   assert.equal((await addMember(1, adult)).status, 400); // no number
   for (const bad of ['12345', '0123456789', '98765 4321x', '5876543210', 'abcdefghij']) {
@@ -1749,6 +1885,7 @@ test('a mobile number is asked for adults only, and must be a real 10-digit numb
 });
 
 test('an adult with no phone can use a number that already belongs to someone in the family', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   familyStore.push({ FamilyMemberID: 40, FamilyID: 'FAM-A', Name: 'Owner A', Relation: 'Father', DOB: '1960-01-01', Mobile: '9876500001', MobileShared: false });
   familyStore.push({ FamilyMemberID: 50, FamilyID: 'FAM-B', Name: 'Owner B', Relation: 'Father', DOB: '1960-01-01', Mobile: '9876500002', MobileShared: false });
   const grandma = { name: 'Grandma A', relation: 'Mother', dob: '1940-01-01', mobileShared: true };
@@ -1880,6 +2017,7 @@ test('everyone needs a highest education level and an occupation, chosen from th
 });
 
 test('only a student has a school or college and something they are studying now', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { name: 'Stu A', relation: 'Brother', dob: '2005-01-01', mobile: '9876500011', educationLevel: 'Std 11 to 12', email: 'family@example.com' };
   const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...base, ...extra } });
   assert.equal((await add({ occupation: 'Student' })).status, 400); // a student needs both
@@ -1896,6 +2034,7 @@ test('only a student has a school or college and something they are studying now
 });
 
 test('yearly income is asked only of someone who earns, and is zero for everyone else', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { dob: '1985-01-01', mobile: '9876500012', educationLevel: 'Graduation', email: 'family@example.com' };
   const add = (name, extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { name, relation: 'Brother', ...base, ...extra } });
   for (const occupation of ['Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Retired']) {
@@ -1923,6 +2062,7 @@ test('a household cannot be sent to the office while someone is missing their ed
 });
 
 test('medical insurance needs the company or scheme when it is Yes, and keeps nothing when it is No', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { name: 'Cover A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500020' };
   const cover = { medInsurance: true, medInsuranceType: 'Private policy' };
   assert.equal((await addMember(1, { ...base, ...cover })).status, 400); // Yes needs the details
@@ -1988,6 +2128,7 @@ test('the profile of who verified a household is only for that household, and sh
 // ── Where each person lives ─────────────────────────────────────
 
 test('a person lives at the household address unless the family gives another, and then it is checked', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { name: 'Away A', relation: 'Son', dob: '2015-05-05' };
   const away = { house: 'Room 4, Hostel B', street: 'College Road', area: 'Bhuj', landmark: 'Near the bus stand', city: 'Bhuj', state: 'Gujarat', pincode: '370001' };
 
@@ -2016,6 +2157,7 @@ test('a person lives at the household address unless the family gives another, a
 });
 
 test('the person marked Self always lives at the household address', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const r = await addMember(1, { name: 'Head A', relation: 'Self', dob: '1980-01-01', mobile: '9876500030', sameAddress: false, address: { house: 'x' } });
   assert.equal(r.status, 200); // the household address is theirs; nothing else to give
   assert.equal(familyStore.find((m) => m.Name === 'Head A').SameAddress, true);
@@ -2024,6 +2166,7 @@ test('the person marked Self always lives at the household address', async () =>
 // ── Details brought back from the original form (spec §4.2) ─────
 
 test('the original form\'s details are checked, and only what applies to the person is kept', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const adult = { name: 'Orig A', relation: 'Uncle', dob: '1980-01-01', mobile: '9876500040' };
   assert.equal((await addMember(1, { ...adult, relation: 'Neighbour' })).status, 400); // not on the list
   assert.equal((await addMember(1, { ...adult, maritalStatus: 'Engaged' })).status, 400);
@@ -2062,6 +2205,7 @@ test('the original form\'s details are checked, and only what applies to the per
 });
 
 test('the original form\'s details of a person cannot be changed by another family', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   await addMember(1, { name: 'Orig P', relation: 'Aunt', dob: '1975-01-01', mobile: '9876500042', email: 'p@example.com' });
   const p = familyStore.find((m) => m.Name === 'Orig P');
   const r = await call('PUT', `/api/family/${p.FamilyMemberID}`, { headers: asUser(2), body: { ...BASICS, name: 'Orig P', relation: 'Aunt', dob: '1975-01-01', mobile: '9876500042', email: 'other@example.com' } });
@@ -2070,6 +2214,7 @@ test('the original form\'s details of a person cannot be changed by another fami
 });
 
 test('status and life insurance are optional and checked, and the family form never keeps an Aadhaar number', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { name: 'Aad A', relation: 'Uncle', dob: '1980-01-01', mobile: '9876500050' };
   assert.equal((await addMember(1, { ...base, lifeStatus: 'Sleeping' })).status, 400);
   assert.equal((await addMember(1, { ...base, lifeInsuranceAmount: 'a lot' })).status, 400);
@@ -2084,6 +2229,7 @@ test('status and life insurance are optional and checked, and the family form ne
 });
 
 test('the family details are saved with the home address, checked, and only for that family', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const put = (user, body) => call('PUT', '/api/family/address', { headers: asUser(user), body });
   assert.equal((await put(1, { ...HOME, rationCard: 'Purple' })).status, 400);
   assert.equal((await put(1, { ...HOME, businessType: 'Space travel' })).status, 400);
@@ -2098,6 +2244,7 @@ test('the family details are saved with the home address, checked, and only for 
 });
 
 test('an address needs the city and the state from the list', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { name: 'City A', relation: 'Son', dob: '2015-05-05', sameAddress: false };
   const away = { house: '4', street: 'College Road', area: 'Bhuj', landmark: 'Near the bus stand', city: 'Bhuj', state: 'Gujarat', pincode: '370001' };
   assert.equal((await addMember(1, { ...base, address: { ...away, city: ' ' } })).status, 400);
@@ -2110,6 +2257,7 @@ test('an address needs the city and the state from the list', async () => {
 });
 
 test('a temporary or correspondence address is optional, but needs every part when given, and Yes then No clears it', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { name: 'Temp A', relation: 'Son', dob: '2015-05-05' };
   const temp = { house: '7, Shanti Flats', street: 'Ring Road', area: 'Ahmedabad', landmark: 'Near the mall', city: 'Ahmedabad', state: 'Gujarat', pincode: '380001' };
 
@@ -3311,6 +3459,7 @@ test('the committee sees the family\'s reason, board and other new answers, but 
 
 // ── Email is required for adults (owner, 22 Nov 2026) ──────────
 test('an adult must give an email address, a child is never asked, and registering waits for every adult\'s email', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const adult = { name: 'Mail A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500060' };
   const none = await addMember(1, { ...adult, email: '' });
   assert.equal(none.status, 400);
@@ -3366,6 +3515,7 @@ test('a reply must answer a message that is still there, and a removed message i
 
 // ── Parent or guardian consent for children (spec P21) ─────────
 test('a child is saved only with a parent or guardian consent, recorded from the sign-in and kept on later edits', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const child = { name: 'Little A', relation: 'Daughter', dob: '2016-03-03', gender: 'Female' };
   const without = await addMember(1, { ...child, guardianConsent: false });
   assert.equal(without.status, 400);
@@ -3443,6 +3593,7 @@ test('a family is sent to the office only when the number it gave matches the pe
 });
 
 test('the number is checked, saved only for your own family, and sent back with the family status', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const put = (user, body) => call('PUT', '/api/family/member-count', { headers: asUser(user), body });
   for (const bad of [0, -1, 31, 'five', 2.5]) assert.equal((await put(1, { memberCount: bad })).status, 400, String(bad));
   assert.equal((await put(1, { memberCount: 5, familyId: 'FAM-B' })).status, 200);

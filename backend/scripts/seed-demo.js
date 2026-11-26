@@ -268,7 +268,7 @@ async function createDemo() {
   staff.verifier3 = await makeLogin({ name: 'Vanita Verifier', role: 'Verifier', designation: 'Office volunteer, document checks', familyId: 'DEMO-S8', note: 'A third Verifier, with nothing held. Good for trying "Pass it to a colleague".' });
 
   // Family 1: Patel
-  const ramesh = await makeLogin({ name: 'Ramesh Patel', familyId: 'DEMO-F1', note: 'Two applications: one waiting at Document check, one with the committee. Good for trying the apply flow.' });
+  const ramesh = await makeLogin({ name: 'Ramesh Patel', familyId: 'DEMO-F1', note: 'Two applications: one waiting at Document check, one with the committee. Good for trying the apply flow, and the yearly check of the family’s details is due.' });
   const rameshPerson = await addPerson('DEMO-F1', { name: 'Ramesh Patel', relation: 'Self', dob: '1974-03-12', occupation: 'Shop owner', education: 'B.Com', income: 540000, blood: 'B+', married: true, set: {
     LifeStatus: 'Earning', LifeInsuranceAmount: 1000000, MedInsurance: true, MedInsuranceType: 'Private policy', MedInsuranceDetails: 'Star Health family floater', MedInsuranceAmount: 500000,
     Hobby: 'Cricket', Suggestions: 'A small library in the Mandal hall',
@@ -301,7 +301,8 @@ async function createDemo() {
 
   // Families 1 to 3 have finished registering. Family 4 has not, so the first-time screen can be tried.
   const familyDetails = {
-    'DEMO-F1': { BusinessType: 'Retail shop or kirana', BusinessAddress: 'Patel General Store, Main Bazaar, Bharapar', RationCard: 'Yellow (APL)', MemberCount: 5 },
+    // Family 1 last checked its details 13 months ago, so the yearly check-up (spec R14) shows before it applies
+    'DEMO-F1': { BusinessType: 'Retail shop or kirana', BusinessAddress: 'Patel General Store, Main Bazaar, Bharapar', RationCard: 'Yellow (APL)', MemberCount: 5, DetailsCheckedAt: daysAgo(395), DetailsCheckedByName: 'Ramesh Patel' },
     'DEMO-F2': { BusinessType: 'Private job', RationCard: 'White', MemberCount: 4 },
     'DEMO-F3': { BusinessType: 'Self-employed', BusinessAddress: 'Gami Construction, Station Road, Bhuj', RationCard: 'White', MemberCount: 4 },
   };

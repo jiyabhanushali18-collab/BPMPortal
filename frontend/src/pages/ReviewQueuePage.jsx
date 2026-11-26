@@ -5,8 +5,9 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { fetchQueue, fetchHouseholds } from '../services/staffService';
+import { fetchQueue, fetchHouseholds, fetchHouseholdChanges } from '../services/staffService';
 import { HouseholdRequests } from '../components/review/HouseholdRequests';
+import { ChangedFamilies } from '../components/review/ChangedFamilies';
 import { Card, CardBody } from '../components/common/Card';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
@@ -171,11 +172,13 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   // New households waiting to be accepted: only the Verifier decides, and an Administrator can look
   const [households, setHouseholds] = useState([]);
   const [canDecideHouseholds, setCanDecideHouseholds] = useState(false);
+  // Accepted families whose changes to checked details wait for a Verifier (spec R73)
+  const [changed, setChanged] = useState([]);
   const seesHouseholds = role === 'Verifier' || role === 'Admin';
   // What is shown lives in the page address, so coming back from an application lands on the same view:
   // tab, show (the filter), with (who has it, for the Administrator), q (search), sort, page, limit
   const [params, setParams] = useSearchParams();
-  const view = params.get('tab') === 'families' ? 'families' : params.get('tab') === 'applications' ? 'applications' : null;
+  const view = ['families', 'changes', 'applications'].includes(params.get('tab')) ? params.get('tab') : null;
   const filterId = params.get('show') || 'all';
   const withId = params.get('with') || '';
   const kindId = ['scholarship', 'loan'].includes(params.get('kind')) ? params.get('kind') : '';
@@ -211,6 +214,9 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
     fetchHouseholds()
       .then((res) => { if (!ignore) { setHouseholds(res.households); setCanDecideHouseholds(res.canDecide); } })
       .catch((err) => { if (!ignore) setError(err.message || 'We could not load the new families.'); });
+    fetchHouseholdChanges()
+      .then((res) => { if (!ignore) setChanged(res.families); })
+      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the changed families.'); });
     return () => { ignore = true; };
   }, [seesHouseholds]);
 
@@ -280,8 +286,12 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const toPay = list.filter((a) => a.Status === 'Approved').reduce((sum, a) => sum + Math.max(0, (a.ApprovedAmount || 0) - (a.PaidAmount || 0)), 0);
 
   // Start on the applications, unless only new families are waiting
-  const showSwitch = seesHouseholds && households.length > 0;
-  const current = !showSwitch ? 'applications' : view || (applications && list.length === 0 ? 'families' : 'applications');
+  const showSwitch = seesHouseholds && (households.length > 0 || changed.length > 0);
+  const current = !showSwitch ? 'applications'
+    : view === 'families' && households.length > 0 ? 'families'
+    : view === 'changes' && changed.length > 0 ? 'changes'
+    : view === 'applications' || (applications && list.length > 0) ? 'applications'
+    : households.length > 0 ? 'families' : 'changes';
 
   // One line under the title: how much this person holds, and for the Trustee what is still to pay
   const meta = applications && (takesWork || toPay > 0) && (
@@ -322,7 +332,8 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
             {[
               ['applications', 'Applications', list.length],
               ['families', 'New families', households.length],
-            ].map(([id, label, count]) => (
+              ['changes', 'Changed families', changed.length],
+            ].filter(([id, , count]) => id === 'applications' || count > 0).map(([id, label, count]) => (
               <button
                 key={id}
                 type="button"
@@ -348,6 +359,19 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
               canDecide={canDecideHouseholds}
               onDecided={(familyId, text) => {
                 setHouseholds((prev) => prev.filter((h) => h.FamilyID !== familyId));
+                setMessage(text);
+              }}
+            />
+          </div>
+        )}
+
+        {current === 'changes' && (
+          <div id="panel-changes" role="tabpanel" aria-labelledby="tab-changes">
+            <ChangedFamilies
+              families={changed}
+              canDecide={canDecideHouseholds}
+              onDecided={(familyId, text) => {
+                setChanged((prev) => prev.filter((f) => f.FamilyID !== familyId));
                 setMessage(text);
               }}
             />
