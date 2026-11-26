@@ -11,7 +11,17 @@ export async function fetchFamilyMembers(familyId) {
 // Where the household stands: None, Pending, Accepted or Not accepted (with the reason). Nothing else opens until Accepted.
 export async function fetchRegistration() {
   const data = await apiRequest('/api/family/registration/status');
-  return { status: data.status || 'None', reason: data.reason || '', decidedBy: data.decidedBy || null, decidedAt: data.decidedAt || null };
+  return {
+    status: data.status || 'None', reason: data.reason || '', decidedBy: data.decidedBy || null, decidedAt: data.decidedAt || null,
+    detailsCheck: data.detailsCheck || { due: false, lastCheckedAt: null, byName: '' }, // the yearly check-up (spec R14)
+    // Changes to checked details waiting for a Verifier, or why the last ones were sent back (spec R73)
+    recheck: data.recheck || { waiting: null, sentBack: null },
+  };
+}
+
+// Someone in the household confirms the family's details are still correct (the yearly check-up, spec R14)
+export async function confirmFamilyDetails() {
+  return apiRequest('/api/family/details-check', { method: 'POST' });
 }
 
 // The family says everyone who lives in the home is listed

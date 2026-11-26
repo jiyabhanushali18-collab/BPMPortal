@@ -300,6 +300,20 @@ const HouseholdSchema = new mongoose.Schema({
   MemberCount: { type: Number, default: 0 }, // how many people the family says it has
   // Who agreed to the privacy notice when the family was sent to the office, when, and which version (spec P22)
   Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
+  // The yearly check-up (spec R14): who last confirmed the family's details are still correct, and when.
+  // Until the first one, registering or being accepted counts (see detailsCheck.js).
+  DetailsCheckedAt: { type: Date, default: null },
+  DetailsCheckedBy: { type: Number, default: null },
+  DetailsCheckedByName: { type: String, default: '' },
+  // After acceptance: one set of changes to what the Verifier checked, waiting for a Verifier (spec R73; recheck.js).
+  // Nothing in it is applied until a Verifier accepts it. { SetID, At, ByMemberID, ByName,
+  //   Items: [{ Kind: 'edit' | 'add' | 'remove' | 'home', PersonID, Person, Set, Changes: [{ What, Old, New }] }] }
+  Proposal: { type: mongoose.Schema.Types.Mixed, default: null },
+  RecheckReason: { type: String, default: '' }, // why a Verifier sent the last changes back, shown to the family
+  RecheckSentBackAt: { type: Date, default: null },
+  RecheckedAt: { type: Date, default: null }, // the last time a Verifier accepted changes
+  RecheckedBy: { type: Number, default: null },
+  RecheckedByName: { type: String, default: '' },
   Reason: { type: String, default: '' }, // shown to the family when not accepted
   DecidedBy: { type: Number },
   DecidedByName: { type: String, default: '' },
@@ -337,7 +351,9 @@ const NoticeSchema = new mongoose.Schema({
   Kind: {
     type: String, required: true,
     enum: ['returned', 'approved', 'not approved', 'paid', 'family accepted', 'family not accepted', 'request answered',
-      'new application', 'sent in again', 'new family', 'new request'],
+      'new application', 'sent in again', 'new family', 'new request',
+      // an accepted family changed something the Verifier checked, and the Verifier's answer (spec R73)
+      'family changed', 'changes accepted', 'changes sent back'],
   },
   Detail: { type: String, default: '' }, // for a data request, its kind (correction, erasure, complaint)
   At: { type: Date, default: Date.now },

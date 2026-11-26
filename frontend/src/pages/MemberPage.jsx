@@ -113,8 +113,9 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
     setRemoving(true);
     setRemoveError(null);
     try {
-      await deleteFamilyMember(member.FamilyMemberID);
-      onRemoved(`${member.Name} was removed from your family.`);
+      const res = await deleteFamilyMember(member.FamilyMemberID);
+      // In an accepted family, removing someone waits for the office (spec R73)
+      onRemoved(res?.pending ? res.message : `${member.Name} was removed from your family.`);
     } catch (err) {
       setRemoveError(err.message || 'We could not remove this person.');
       setRemoving(false);

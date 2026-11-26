@@ -8,6 +8,8 @@ const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
 const { notifyStaff } = require('../notices');
+const { isCheckDue, lastChecked } = require('../detailsCheck');
+const R = require('../recheck');
 // Keep the occupations and boards in step with routes/eligibility.js and frontend/src/utils/education.js
 const OCCUPATIONS = [
   'Student', 'Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Homemaker', 'Retired', 'Not working',
@@ -275,7 +277,36 @@ router.get('/registration/status', async (req, res) => {
       decidedAt: household && ['Accepted', 'Not accepted'].includes(household.Status) ? household.DecidedAt || null : null,
       // How many people the family says are in it, to compare with the people listed (spec R55a). 0 = not said yet.
       memberCount: household?.MemberCount || 0,
+      // The yearly check-up (spec R14): due before the next application is sent
+      detailsCheck: {
+        due: isCheckDue(household),
+        lastCheckedAt: lastChecked(household),
+        byName: household?.DetailsCheckedAt ? household.DetailsCheckedByName : '',
+      },
+      // Changes waiting for a Verifier to check them again (spec R73); applying waits until then
+      // Changes to checked details waiting for a Verifier (spec R73), or why the last ones were sent back
+      recheck: {
+        waiting: R.changesView(household),
+        sentBack: R.isAccepted(household) && household.RecheckSentBackAt ? { At: household.RecheckSentBackAt, Reason: household.RecheckReason } : null,
+      },
     });
+  } catch(e) { serverError(res, e); }
+});
+
+// Anyone in the household confirms its details are still correct (spec R14). Only for the caller's own,
+// accepted household; the family comes from the session, never from the browser.
+router.post('/details-check', async (req, res) => {
+  try {
+    const household = await Household.findOne({ FamilyID: req.user.familyId });
+    if (!household || household.Status !== 'Accepted') {
+      return res.status(409).json({ success: false, message: 'Your family has not been accepted yet, so there is nothing to check.' });
+    }
+    const at = new Date();
+    await Household.updateOne(
+      { FamilyID: req.user.familyId },
+      { $set: { DetailsCheckedAt: at, DetailsCheckedBy: req.user.memberID, DetailsCheckedByName: req.user.name } }
+    );
+    res.json({ success: true, detailsCheck: { due: false, lastCheckedAt: at, byName: req.user.name }, message: 'Thank you. Your family’s details are confirmed.' });
   } catch(e) { serverError(res, e); }
 });
 
@@ -413,6 +444,17 @@ router.put('/address', async (req, res) => {
     const extra = cleanFamilyDetails(req.body || {});
     if (extra.error) return res.status(400).json({ success: false, message: extra.error });
     const set = { ...Object.fromEntries(Object.entries(cleaned.value).map(([field, value]) => [`Address.${field}`, value])), ...extra.value };
+    // An accepted family's address or size waits for a Verifier; the whole edit is held until then (spec R73)
+    const household = await Household.findOne({ FamilyID: req.user.familyId });
+    if (R.isAccepted(household)) {
+      const changes = R.homeChanges(household, set);
+      if (changes.length > 0) {
+        const sent = await R.propose(req, household, { Kind: 'home', PersonID: null, Person: '', Set: set, Changes: changes });
+        if (sent.error) return res.status(409).json({ success: false, message: sent.error });
+        return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
+      }
+      if (R.waitingFor(household, 'home')) return res.status(409).json({ success: false, message: 'Your home address is waiting for the office to check a change. You can change it again once that is checked.' });
+    }
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: set }, { upsert: true });
     await recordChange(req, 'home address changed');
     res.json({ success: true, message: 'The home address was saved.' });
@@ -426,6 +468,12 @@ router.put('/member-count', async (req, res) => {
     const count = Number(req.body.memberCount);
     if (!Number.isInteger(count) || count < 1 || count > 30) {
       return res.status(400).json({ success: false, message: 'Please choose the number of people in your family.' });
+    }
+    const household = await Household.findOne({ FamilyID: req.user.familyId });
+    if (R.isAccepted(household) && count !== (household.MemberCount || 0)) {
+      const sent = await R.propose(req, household, { Kind: 'home', PersonID: null, Person: '', Set: { MemberCount: count }, Changes: R.homeChanges(household, { MemberCount: count }) });
+      if (sent.error) return res.status(409).json({ success: false, message: sent.error });
+      return res.json({ success: true, pending: true, memberCount: household.MemberCount || 0, message: R.SENT_MESSAGE }); // spec R73
     }
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: { MemberCount: count } }, { upsert: true });
     await recordChange(req, 'family size changed');
@@ -544,6 +592,8 @@ router.get('/my-data', async (req, res) => {
           Address: household.Address, BusinessType: household.BusinessType, BusinessAddress: household.BusinessAddress,
           RationCard: household.RationCard, MemberCount: household.MemberCount, DecidedByName: household.DecidedByName, DecidedAt: household.DecidedAt,
           Consent: household.Consent || null,
+          // Changes to what the Verifier checked, still waiting to be checked again (spec R73)
+          ChangesWaiting: R.changesView(household), ChangesSentBackReason: household.RecheckReason || '',
         } : null,
         people: people.map(plain),
         // Each application, and the answers as first sent if the family corrected it after it was sent back (their own data)
@@ -673,6 +723,17 @@ router.post('/add', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Someone in this family is already marked as Self.' });
     }
 
+    // Someone new in an accepted family is added only once a Verifier accepts them (spec R73)
+    const household = await Household.findOne({ FamilyID: familyId });
+    if (R.isAccepted(household)) {
+      const sent = await R.propose(req, household, {
+        Kind: 'add', PersonID: null, Person: details.Name, Set: details,
+        Changes: [{ What: 'Added to the family', Old: '', New: R.summary(details) }],
+      });
+      if (sent.error) return res.status(409).json({ success: false, message: sent.error });
+      return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
+    }
+
     const newMember = await FamilyMember.create({
       FamilyMemberID: await getNextSequence('familyMemberId'),
       FamilyID: familyId,
@@ -717,6 +778,19 @@ router.put('/:id', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Someone in this family is already marked as Self.' });
     }
 
+    // In an accepted family, an edit to a checked detail is held, whole, until a Verifier accepts it (spec R73)
+    const household = await Household.findOne({ FamilyID: familyId });
+    if (R.isAccepted(household)) {
+      const changes = R.personChanges(existing, details);
+      if (changes.length > 0) {
+        const sent = await R.propose(req, household, { Kind: 'edit', PersonID: id, Person: existing.Name, Set: details, Changes: changes });
+        if (sent.error) return res.status(409).json({ success: false, message: sent.error });
+        return res.json({ success: true, pending: true, member: existing, message: R.SENT_MESSAGE });
+      }
+      if (R.waitingFor(household, id)) {
+        return res.status(409).json({ success: false, message: `${existing.Name} has a change waiting for the office to check. You can edit them again once it is checked.` });
+      }
+    }
     const member = await FamilyMember.findOneAndUpdate(
       { FamilyMemberID: id, FamilyID: familyId },
       { $set: details },
@@ -742,6 +816,16 @@ router.delete('/:id', async (req, res) => {
     const reason = await removalBlock(member, familyId);
     if (reason) return res.status(409).json({ success: false, message: reason });
 
+    // In an accepted family, removing someone waits for a Verifier (spec R73)
+    const household = await Household.findOne({ FamilyID: familyId });
+    if (R.isAccepted(household)) {
+      const sent = await R.propose(req, household, {
+        Kind: 'remove', PersonID: id, Person: member.Name, Set: {},
+        Changes: [{ What: 'Removed from the family', Old: R.summary(member), New: '' }],
+      });
+      if (sent.error) return res.status(409).json({ success: false, message: sent.error });
+      return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
+    }
     const result = await FamilyMember.deleteOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!result.deletedCount) return res.status(404).json({ success: false, message: 'Member not found' });
     await recordChange(req, 'family member removed', member.Name);
@@ -750,3 +834,4 @@ router.delete('/:id', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.removalBlock = removalBlock; // also when a Verifier accepts a removal (recheck.js)
