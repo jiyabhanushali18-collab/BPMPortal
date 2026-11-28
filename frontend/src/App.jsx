@@ -88,6 +88,7 @@ function MemberFormRoute({ ctx, editing }) {
   const record = useRecord(() => (editing ? fetchMemberProfile(memberId).then((d) => d.member) : Promise.resolve(null)), `${editing}-${memberId}`);
   const done = (message) => {
     ctx.setNotice(message);
+    ctx.onRegistrationChange?.(); // a change may now be waiting for the office (spec R73)
     navigate(editing ? memberPath(memberId) : TAB_PATHS.family);
   };
   return (
@@ -96,6 +97,7 @@ function MemberFormRoute({ ctx, editing }) {
         <MemberFormPage
           familyId={ctx.user?.FamilyID}
           member={member}
+          accepted={ctx.registration?.status === 'Accepted'}
           onCancel={() => navigate(editing ? memberPath(memberId) : TAB_PATHS.family)}
           onSaved={done}
         />
@@ -116,7 +118,7 @@ function PersonRoute({ ctx }) {
       onBack={() => navigate(TAB_PATHS.family)}
       onEdit={() => navigate(`${memberPath(memberId)}/edit`)}
       onOpenApplication={(app) => navigate(applicationPath(app.AppID))}
-      onRemoved={(message) => { ctx.setNotice(message); navigate(TAB_PATHS.family); }}
+      onRemoved={(message) => { ctx.setNotice(message); ctx.onRegistrationChange?.(); navigate(TAB_PATHS.family); }}
     />
   );
 }
@@ -244,7 +246,7 @@ export default function App() {
     if (!accepted) { navigate(TAB_PATHS.family); return; }
     navigate(student?.FamilyMemberID ? `/applications/new?student=${student.FamilyMemberID}` : '/applications/new');
   };
-  const ctx = { user, notice, setNotice };
+  const ctx = { user, notice, setNotice, registration, onRegistrationChange: loadRegistration };
 
   // Initial loading state while verifying stored session
   if (isLoading) {

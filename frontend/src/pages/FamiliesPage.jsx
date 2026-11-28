@@ -2,12 +2,14 @@
 // applications (spec §4.5, owner 29 Nov 2026). Waiting families come oldest first; accepted and not-accepted ones stay
 // here to look up. A family opens on its own page with everything about it and the decision. An Administrator can look.
 // What is shown lives in the page address, so coming back from a family lands on the same list.
+// Changes waiting: accepted families whose checked details changed, checked again by a Verifier (spec R73).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ChevronRight, Search, Users } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilies } from '../services/staffService';
+import { fetchFamilies, fetchHouseholdChanges } from '../services/staffService';
+import { ChangedFamilies } from '../components/review/ChangedFamilies';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
@@ -21,6 +23,7 @@ const TABS = [
   { id: 'Pending', label: 'Waiting' },
   { id: 'Accepted', label: 'Accepted' },
   { id: 'Not accepted', label: 'Not accepted' },
+  { id: 'changes', label: 'Changes' },
 ];
 const COLUMNS = 'md:grid-cols-[minmax(0,1.6fr)_5rem_6.5rem_minmax(0,1.2fr)_1rem]';
 const days = (n) => (n === 0 ? 'Today' : `${n} ${n === 1 ? 'day' : 'days'}`);
@@ -38,7 +41,9 @@ export function FamiliesPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const notice = location.state?.notice;
+  const [changed, setChanged] = useState(null); // the families with changes waiting, on that tab
+  const [message, setMessage] = useState(null);
+  const notice = message || location.state?.notice;
   const top = useRef(null);
 
   const update = useCallback((changes, { replace = false } = {}) => {
@@ -59,13 +64,19 @@ export function FamiliesPage() {
   useEffect(() => {
     let ignore = false;
     setLoading(true);
-    fetchFamilies({ status, q, page, limit })
-      .then((res) => { if (!ignore) { setData(res); setError(null); } })
+    const changes = status === 'changes';
+    // On the changes tab the list only supplies the counts
+    Promise.all([
+      fetchFamilies(changes ? {} : { status, q, page, limit }),
+      changes ? fetchHouseholdChanges() : null,
+    ])
+      .then(([res, ch]) => { if (!ignore) { setData(res); setChanged(ch ? ch.families : null); setError(null); } })
       .catch((err) => { if (!ignore) setError(err.message || 'We could not load the families.'); })
       .finally(() => { if (!ignore) setLoading(false); });
     return () => { ignore = true; };
   }, [status, q, page, limit]);
 
+  const showChanges = status === 'changes';
   const rows = data?.families || [];
   const total = data?.total || 0;
   const pages = data?.pages || 1;
@@ -91,23 +102,43 @@ export function FamiliesPage() {
         {error && <Alert type="error">{error}</Alert>}
 
         {/* Waiting, accepted, not accepted */}
-        <div role="tablist" aria-label="Families" className="flex gap-1 border-b border-slate-800 overflow-hidden">
-          {TABS.map((t) => (
+        <div role="tablist" aria-label="Families" className="flex gap-1 border-b border-slate-800 overflow-x-auto">
+          {TABS.filter((t) => t.id !== 'changes' || showChanges || data?.counts?.Changes > 0).map((t) => (
             <button
               key={t.id}
               type="button"
               role="tab"
+              ref={status === t.id ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
               aria-selected={status === t.id}
-              onClick={() => { update({ status: t.id === 'Pending' ? '' : t.id }); }}
-              className={`-mb-px px-3 sm:px-4 h-10 border-b-2 text-sm whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 rounded-t ${
+              onClick={() => { setMessage(null); update({ status: t.id === 'Pending' ? '' : t.id }); }}
+              className={`-mb-px shrink-0 px-2.5 sm:px-4 h-10 border-b-2 text-sm whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 rounded-t ${
                 status === t.id ? 'border-brand-400 text-white font-medium' : 'border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
-              {t.label} <span className="ml-1 tabular-nums text-slate-500">{data?.counts?.[t.id] ?? ''}</span>
+              {t.label} <span className="ml-1 tabular-nums text-slate-500">{data?.counts?.[t.id === 'changes' ? 'Changes' : t.id] ?? ''}</span>
             </button>
           ))}
         </div>
 
+        {showChanges && changed && (changed.length > 0 ? (
+          <ChangedFamilies
+            families={changed}
+            canDecide={!!data?.canDecide}
+            onDecided={(familyId, text) => {
+              setChanged((prev) => prev.filter((f) => f.FamilyID !== familyId));
+              setData((prev) => prev && { ...prev, counts: { ...prev.counts, Changes: Math.max(0, (prev.counts.Changes || 1) - 1) } });
+              setMessage(text);
+            }}
+          />
+        ) : (
+          <div className="rounded-xl glass-panel px-5 py-12 flex flex-col items-center gap-2 text-center">
+            <Users className="w-6 h-6 text-slate-500" aria-hidden="true" />
+            <p className="text-sm text-slate-400">No family has changes waiting to be checked.</p>
+          </div>
+        ))}
+        {showChanges && !changed && loading && <div className="py-12 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+
+        {!showChanges && (
         <section className="rounded-xl glass-panel overflow-hidden" aria-labelledby="families-title" aria-busy={loading}>
           <h2 id="families-title" className="sr-only">{TABS.find((t) => t.id === status).label} families</h2>
           <div className="px-4 sm:px-5 py-3 border-b border-slate-800">
@@ -198,6 +229,7 @@ export function FamiliesPage() {
             </div>
           )}
         </section>
+        )}
       </div>
     </div>
   );

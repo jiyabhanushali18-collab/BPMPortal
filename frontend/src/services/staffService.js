@@ -25,6 +25,19 @@ export async function decideHousehold(familyId, decision, reason = '') {
   });
 }
 
+// Accepted families whose changes to checked details wait for a Verifier (spec R73)
+export async function fetchHouseholdChanges() {
+  const data = await apiRequest('/api/officer/household-changes');
+  return { families: data.families || [], canDecide: !!data.canDecide };
+}
+
+export async function decideHouseholdChanges(familyId, decision, version, reason = '') {
+  return apiRequest(`/api/officer/household-changes/${encodeURIComponent(familyId)}/decision`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, version, reason }),
+  });
+}
+
 // Record a payment on an approved application (Trustee / Treasurer only)
 export async function recordPayment(appId, body) {
   return apiRequest(`/api/officer/applications/${appId}/payments`, { method: 'POST', body: JSON.stringify(body) });

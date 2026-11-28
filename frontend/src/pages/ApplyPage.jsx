@@ -9,7 +9,8 @@ import { Spinner } from '../components/common/Spinner';
 import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { DocumentChecklist } from '../components/applications/DocumentChecklist';
 import { submitApplication, updateApplicationAnswers, checkEligibility, fetchApplications, fetchDraft, saveDraft, deleteDraft } from '../services/applicationService';
-import { fetchFamilyMembers } from '../services/familyService';
+import { fetchFamilyMembers, fetchRegistration } from '../services/familyService';
+import { DetailsCheck } from '../components/family/DetailsCheck';
 import { formatAmount, normalizeStatus } from '../utils/applications';
 import { prepareFile } from '../utils/files';
 import { getStoredToken } from '../utils/storage';
@@ -262,6 +263,8 @@ export function ApplyPage({ familyId, initialStudentId = null, editApplication =
   const [applications, setApplications] = useState([]);
   const [draft, setDraft] = useState(null);
   const [loadError, setLoadError] = useState(null);
+  // The yearly check-up (spec R14): asked before a new application, never when correcting a sent one
+  const [check, setCheck] = useState(null);
 
   useEffect(() => {
     let ignore = false;
@@ -271,11 +274,13 @@ export function ApplyPage({ familyId, initialStudentId = null, editApplication =
       fetchApplications().catch(() => []),
       // Correcting a sent application never uses the half-filled form
       editApplication ? null : fetchDraft().catch(() => null),
+      editApplication ? null : fetchRegistration().then((r) => r.detailsCheck).catch(() => null),
     ])
-      .then(([members, apps, saved]) => {
+      .then(([members, apps, saved, detailsCheck]) => {
         if (ignore) return;
         setDraft(saved);
         setApplications(apps);
+        setCheck(detailsCheck);
         setFamilyMembers(members);
       })
       .catch((err) => { if (!ignore) setLoadError(err.message || 'We could not load your family.'); });
@@ -293,6 +298,18 @@ export function ApplyPage({ familyId, initialStudentId = null, editApplication =
             <p className="text-sm text-slate-400">Loading your family…</p>
           </div>
         )}
+      </FormPage>
+    );
+  }
+
+  if (check?.due) {
+    return (
+      <FormPage backLabel="Back to applications" onBack={onBack} title="Apply for support">
+        <DetailsCheck
+          members={familyMembers}
+          lastCheckedAt={check.lastCheckedAt}
+          onConfirmed={(res) => setCheck(res.detailsCheck)}
+        />
       </FormPage>
     );
   }

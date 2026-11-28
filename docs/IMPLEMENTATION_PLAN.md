@@ -68,7 +68,7 @@ From the legal checklist the owner shared. A lawyer still has to confirm what ap
 - ☑ Signed out after 30 minutes without use, in the browser and on the server; no "Remember me".
 - ☑ Parent or guardian consent for each child under 18, recorded once; registering and applying wait for it; the person marked Self must be an adult.
 - ☑ A privacy notice page, consent at registration (with the notice version), and a consent line on each application (23 Nov 2026). Still open: the wording checked by the trustees and lawyer, and whether families registered earlier must agree (Q-P3).
-- ☐ Only what is needed: the owner reviews the new fields; a "check your details" step before sending; deleting old refused and withdrawn applications after a set time.
+- ☐ Only what is needed: the owner reviews the new fields; a "check your details" step before sending (built 24 Nov 2026: the yearly check-up, R14); deleting old refused and withdrawn applications after a set time.
 - ☐ A written breach plan, and a way to email the families affected.
 - ☐ Emails when a privacy request arrives (to Administrators) and when it is answered (to the family).
 - ☐ Backups and a restore test on the hosting service (not code).

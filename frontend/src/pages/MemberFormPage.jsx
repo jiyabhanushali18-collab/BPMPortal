@@ -167,7 +167,7 @@ function Field({ id, label, optional, hint, error, wide, children }) {
   );
 }
 
-export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
+export function MemberFormPage({ familyId, member = null, accepted = false, onCancel, onSaved }) {
   const isEdit = Boolean(member);
   const [formData, setFormData] = useState(() => (member ? formFromMember(member) : emptyForm));
   const [isLoading, setIsLoading] = useState(false);
@@ -318,15 +318,18 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
     }
 
     setIsLoading(true);
+    // One save is one set of changes: in an accepted family, the home address and the person go to the office together (spec R73)
+    const changeSet = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       if (showAddress) {
-        const saved = await saveAddress({ ...address, ...familyDetails });
+        const saved = await saveAddress({ ...address, ...familyDetails, changeSet });
         if (!saved?.success) {
           setError(saved?.message || 'We could not save the home address. Please try again.');
           return;
         }
       }
       const payload = {
+        changeSet,
         familyId,
         name: fullName,
         relation: formData.relation,
@@ -365,7 +368,8 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
       };
       const res = isEdit ? await updateFamilyMember(member.FamilyMemberID, payload) : await addFamilyMember(payload);
       if (res?.success) {
-        onSaved(isEdit ? `${fullName} was updated.` : `${fullName} was added to your family.`);
+        // An accepted family's change to checked details waits for the office; its details stay as they are until then
+        onSaved(res.pending ? res.message : isEdit ? `${fullName} was updated.` : `${fullName} was added to your family.`);
       } else {
         setError(res?.message || `Failed to ${isEdit ? 'save' : 'add'} family member.`);
       }
@@ -382,10 +386,12 @@ export function MemberFormPage({ familyId, member = null, onCancel, onSaved }) {
         backLabel="Back to Family Hub"
         onBack={onCancel}
         title={isEdit ? 'Edit family member' : 'Add family member'}
-        subtitle={isEdit ? `Changes apply to family ${familyId}.` : `They will be added to family ${familyId}.`}
+        subtitle={accepted
+          ? `Your family is verified. ${isEdit ? 'A change to a name, relation, date of birth, gender, phone number or address' : 'A new person'} goes to the office to check first, with everything else you change here. Until the office accepts it, your details stay as they are.`
+          : isEdit ? `Changes apply to family ${familyId}.` : `They will be added to family ${familyId}.`}
         actions={
           <>
-            <Button variant="ghost" onClick={onCancel} disabled={isLoading}>Cancel</Button>
+            <Button variant="ghost" onClick={onCancel} disabled={isLoading}>Don’t save and exit</Button>
             <Button variant="primary" type="submit" isLoading={isLoading}>{isEdit ? 'Save changes' : 'Add member'}</Button>
           </>
         }

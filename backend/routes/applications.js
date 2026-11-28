@@ -3,7 +3,8 @@
 const express = require('express');
 const router  = express.Router();
 const multer = require('multer');
-const { Application, ApplicationDraft, ApplicationDocument, FamilyMember, Member, WorkflowStep, Payment, getNextSequence, NOTICE_VERSION } = require('../models');
+const { Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, Member, WorkflowStep, Payment, getNextSequence, NOTICE_VERSION } = require('../models');
+const { isCheckDue } = require('../detailsCheck');
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
@@ -208,6 +209,11 @@ router.post('/submit', readSubmission, async (req, res) => {
     // Each application has its own agreement to the privacy notice (spec P22)
     if (body.agreeNotice !== true) {
       return res.status(400).json({ success: false, message: 'Please tick the box to agree to the Mandal using these details, as the privacy notice says.' });
+    }
+    // Once every 12 months the family confirms its details are still correct before sending (spec R14)
+    const household = await Household.findOne({ FamilyID: req.user.familyId });
+    if (isCheckDue(household)) {
+      return res.status(409).json({ success: false, code: 'DETAILS_CHECK_DUE', message: 'Please check your family’s details are still correct before sending. Your form is saved.' });
     }
     const { courseName, institutionName, remarks } = body;
     const files = req.files || [];
