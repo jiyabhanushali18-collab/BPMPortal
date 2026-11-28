@@ -30,6 +30,8 @@ import { AdminPage } from './pages/AdminPage';
 import { ActivityLogPage } from './pages/ActivityLogPage';
 import { UsersPage } from './pages/UsersPage';
 import { UserDetailPage } from './pages/UserDetailPage';
+import { FamiliesPage } from './pages/FamiliesPage';
+import { FamilyReviewPage } from './pages/FamilyReviewPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { TeamChatPage } from './pages/TeamChatPage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
@@ -352,6 +354,8 @@ export default function App() {
               element={onlyStaff(staff, <ReviewQueuePage onOpen={(app) => navigate(reviewPath(app.AppID), { state: { from: location.pathname + location.search } })} notice={notice} onNoticeShown={() => setNotice(null)} />)}
             />
             <Route path="/review/:appId" element={onlyStaff(staff, <ReviewRoute ctx={ctx} />)} />
+            <Route path="/families" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamiliesPage />)} />
+            <Route path="/families/:familyId" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamilyReviewPage key={location.pathname} />)} />
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
             <Route path="/overview" element={onlyStaff(user?.Role === 'Trustee' || user?.Role === 'Admin', <OverviewPage />)} />
             <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />

@@ -1,0 +1,204 @@
+// src/pages/FamiliesPage.jsx — Families: the Verifier's job of accepting new families, kept apart from reviewing
+// applications (spec §4.5, owner 29 Nov 2026). Waiting families come oldest first; accepted and not-accepted ones stay
+// here to look up. A family opens on its own page with everything about it and the decision. An Administrator can look.
+// What is shown lives in the page address, so coming back from a family lands on the same list.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertTriangle, ChevronRight, Search, Users } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
+import { fetchFamilies } from '../services/staffService';
+import { PageHeader } from '../components/layout/PageHeader';
+import { Alert } from '../components/common/Alert';
+import { Spinner } from '../components/common/Spinner';
+import { SelectBox } from '../components/common/FormControls';
+import { Pager } from './ActivityLogPage';
+import { fieldCls } from '../utils/formFields';
+import { formatDate } from '../utils/applications';
+
+const SIZES = [10, 25];
+const TABS = [
+  { id: 'Pending', label: 'Waiting' },
+  { id: 'Accepted', label: 'Accepted' },
+  { id: 'Not accepted', label: 'Not accepted' },
+];
+const COLUMNS = 'md:grid-cols-[minmax(0,1.6fr)_5rem_6.5rem_minmax(0,1.2fr)_1rem]';
+const days = (n) => (n === 0 ? 'Today' : `${n} ${n === 1 ? 'day' : 'days'}`);
+
+export function FamiliesPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const status = TABS.some((t) => t.id === params.get('status')) ? params.get('status') : 'Pending';
+  const q = params.get('q') || '';
+  const limit = SIZES.includes(Number(params.get('limit'))) ? Number(params.get('limit')) : SIZES[0];
+  const page = Math.max(1, parseInt(params.get('page'), 10) || 1);
+  const [search, setSearch] = useState(q);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const notice = location.state?.notice;
+  const top = useRef(null);
+
+  const update = useCallback((changes, { replace = false } = {}) => {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, String(v)) : next.delete(k)));
+      if (!('page' in changes) || next.get('page') === '1') next.delete('page');
+      return next;
+    }, { replace });
+  }, [setParams]);
+
+  // The typed search reaches the address after a short pause
+  useEffect(() => {
+    const t = setTimeout(() => { if (search.trim() !== q) update({ q: search.trim() }, { replace: true }); }, 300);
+    return () => clearTimeout(t);
+  }, [search, q, update]);
+
+  useEffect(() => {
+    let ignore = false;
+    setLoading(true);
+    fetchFamilies({ status, q, page, limit })
+      .then((res) => { if (!ignore) { setData(res); setError(null); } })
+      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the families.'); })
+      .finally(() => { if (!ignore) setLoading(false); });
+    return () => { ignore = true; };
+  }, [status, q, page, limit]);
+
+  const rows = data?.families || [];
+  const total = data?.total || 0;
+  const pages = data?.pages || 1;
+  const first = total === 0 ? 0 : (page - 1) * limit + 1;
+  const last = Math.min(total, (page - 1) * limit + rows.length);
+  const waiting = status === 'Pending';
+  const open = (f) => navigate(`/families/${encodeURIComponent(f.FamilyID)}`, { state: { from: location.pathname + location.search } });
+  const go = (n) => { update({ page: n }); top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+
+  return (
+    <div className="w-full animate-fade-in">
+      <PageHeader
+        compact
+        context={user?.Role === 'Admin' ? 'Administrator' : 'Verifier'}
+        title="Families"
+        description={user?.Role === 'Verifier'
+          ? 'Check each new family by phone, then accept it or send it back. Until accepted, a family can use nothing else in the portal.'
+          : 'Families registered with the Mandal. Only a Verifier accepts them.'}
+      />
+
+      <div ref={top} className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4 scroll-mt-4">
+        {notice && <Alert type="success">{notice}</Alert>}
+        {error && <Alert type="error">{error}</Alert>}
+
+        {/* Waiting, accepted, not accepted */}
+        <div role="tablist" aria-label="Families" className="flex gap-1 border-b border-slate-800 overflow-hidden">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={status === t.id}
+              onClick={() => { update({ status: t.id === 'Pending' ? '' : t.id }); }}
+              className={`-mb-px px-3 sm:px-4 h-10 border-b-2 text-sm whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 rounded-t ${
+                status === t.id ? 'border-brand-400 text-white font-medium' : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {t.label} <span className="ml-1 tabular-nums text-slate-500">{data?.counts?.[t.id] ?? ''}</span>
+            </button>
+          ))}
+        </div>
+
+        <section className="rounded-xl glass-panel overflow-hidden" aria-labelledby="families-title" aria-busy={loading}>
+          <h2 id="families-title" className="sr-only">{TABS.find((t) => t.id === status).label} families</h2>
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-800">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" aria-hidden="true" />
+              <label htmlFor="families-search" className="sr-only">Search families</label>
+              <input id="families-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, family ID or mobile number" autoComplete="off" className={`${fieldCls} !h-9 pl-9`} />
+            </div>
+          </div>
+
+          <div className={`hidden md:grid ${COLUMNS} gap-4 px-5 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500`}>
+            <span>Family</span>
+            <span className="text-right">People</span>
+            <span className="text-right">Applications</span>
+            <span>{waiting ? 'Sent, and waiting' : 'Decided'}</span>
+            <span />
+          </div>
+
+          {!data && loading && <div className="py-12 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+          {data && rows.length === 0 && (
+            <div className="px-5 py-12 flex flex-col items-center gap-2 text-center">
+              <Users className="w-6 h-6 text-slate-500" aria-hidden="true" />
+              <p className="text-sm text-slate-400">
+                {q ? 'No family matches your search.' : waiting ? 'No family is waiting to be accepted.' : status === 'Accepted' ? 'No family has been accepted yet.' : 'No family has been sent back.'}
+              </p>
+            </div>
+          )}
+
+          {rows.length > 0 && (
+            <ul className={`divide-y divide-slate-800 transition-opacity duration-150 ${loading ? 'opacity-60' : ''}`}>
+              {rows.map((f) => (
+                <li key={f.FamilyID} className={`relative group px-4 sm:px-5 py-3 hover:bg-slate-800/40 focus-within:bg-slate-800/40 transition-colors md:grid ${COLUMNS} md:gap-4 md:items-center`}>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-medium leading-5">
+                      <button type="button" onClick={() => open(f)} className="text-left text-white group-hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 after:absolute after:inset-0">
+                        {f.RegisteredByName || 'New family'}’s family
+                      </button>
+                    </h3>
+                    <p className="flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
+                      <span className="font-mono">{f.FamilyID}</span>
+                      {f.Concerns > 0 && (
+                        <span className="inline-flex items-center gap-1 text-warning-300">
+                          <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                          {f.Concerns === 1 ? '1 thing to check' : `${f.Concerns} things to check`}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <p className="hidden md:block text-right text-sm text-slate-300 tabular-nums">{f.People}</p>
+                  <p className="hidden md:block text-right text-sm text-slate-300 tabular-nums">{f.Applications || '—'}</p>
+                  <p className="hidden md:block min-w-0 text-sm text-slate-300">
+                    {waiting ? (
+                      <>
+                        <span className="block">{formatDate(f.RegisteredAt)}</span>
+                        <span className={`block text-xs tabular-nums ${f.WaitingDays >= 7 ? 'text-warning-300' : 'text-slate-500'}`}>waiting {days(f.WaitingDays).toLowerCase()}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="block">{formatDate(f.DecidedAt)}</span>
+                        {f.DecidedByName && <span className="block text-xs text-slate-500 truncate">by {f.DecidedByName}</span>}
+                      </>
+                    )}
+                  </p>
+                  <ChevronRight className="hidden md:block w-4 h-4 text-slate-600 group-hover:text-brand-300" aria-hidden="true" />
+                  {/* On a phone: the facts on one quiet line */}
+                  <p className="md:hidden mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-400 tabular-nums">
+                    <span>{f.People} {f.People === 1 ? 'person' : 'people'}</span>
+                    {f.Applications > 0 && <span>{f.Applications} {f.Applications === 1 ? 'application' : 'applications'}</span>}
+                    <span>{waiting ? `Waiting ${days(f.WaitingDays).toLowerCase()}` : `Decided ${formatDate(f.DecidedAt)}`}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {data && total > 0 && (
+            <div className="px-4 sm:px-5 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
+                <span className="tabular-nums">Showing <span className="text-slate-300">{first}–{last}</span> of <span className="text-slate-300">{total}</span></span>
+                <label className="inline-flex items-center gap-2 whitespace-nowrap">
+                  <span>Per page</span>
+                  <SelectBox value={String(limit)} onChange={(e) => update({ limit: e.target.value === String(SIZES[0]) ? '' : e.target.value })} className={`${fieldCls} !h-8 !w-20 text-xs cursor-pointer`} aria-label="Families per page">
+                    {SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </SelectBox>
+                </label>
+              </div>
+              <Pager page={Math.min(page, pages)} pages={pages} onGo={go} />
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

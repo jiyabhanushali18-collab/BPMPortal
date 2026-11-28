@@ -7,10 +7,15 @@ export async function fetchSummary() {
   return apiRequest('/api/officer/summary');
 }
 
-// New households waiting to be accepted
-export async function fetchHouseholds() {
-  const data = await apiRequest('/api/officer/households');
-  return { households: data.households || [], canDecide: !!data.canDecide };
+// Families (Verifier and Administrator). params: status ('Pending', 'Accepted', 'Not accepted'), q, page, limit
+export async function fetchFamilies(params = {}) {
+  const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  return apiRequest(`/api/officer/families${query ? `?${query}` : ''}`);
+}
+
+// One family in full (recorded in the activity log)
+export async function fetchFamily(familyId) {
+  return apiRequest(`/api/officer/families/${encodeURIComponent(familyId)}`);
 }
 
 export async function decideHousehold(familyId, decision, reason = '') {
