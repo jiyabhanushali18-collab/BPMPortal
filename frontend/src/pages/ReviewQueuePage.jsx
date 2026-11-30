@@ -1,13 +1,11 @@
 // src/pages/ReviewQueuePage.jsx — Staff work queue: what is waiting for the signed-in role, one line each, with the
 // columns needed to choose what to open. The application itself opens on its own page, which needs the full width.
-// The Verifier and Administrator switch between applications and new families, so one list is in view at a time.
+// Accepting new families is its own page (Families); this one is for applications only.
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { fetchQueue, fetchHouseholds, fetchHouseholdChanges } from '../services/staffService';
-import { HouseholdRequests } from '../components/review/HouseholdRequests';
-import { ChangedFamilies } from '../components/review/ChangedFamilies';
+import { fetchQueue } from '../services/staffService';
 import { Card, CardBody } from '../components/common/Card';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
@@ -169,16 +167,9 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const [limits, setLimits] = useState({ held: 0, maxHeld: 0 });
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
-  // New households waiting to be accepted: only the Verifier decides, and an Administrator can look
-  const [households, setHouseholds] = useState([]);
-  const [canDecideHouseholds, setCanDecideHouseholds] = useState(false);
-  // Accepted families whose changes to checked details wait for a Verifier (spec R73)
-  const [changed, setChanged] = useState([]);
-  const seesHouseholds = role === 'Verifier' || role === 'Admin';
   // What is shown lives in the page address, so coming back from an application lands on the same view:
   // tab, show (the filter), with (who has it, for the Administrator), q (search), sort, page, limit
   const [params, setParams] = useSearchParams();
-  const view = ['families', 'changes', 'applications'].includes(params.get('tab')) ? params.get('tab') : null;
   const filterId = params.get('show') || 'all';
   const withId = params.get('with') || '';
   const kindId = ['scholarship', 'loan'].includes(params.get('kind')) ? params.get('kind') : '';
@@ -197,7 +188,6 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
       return next;
     }, { replace });
   }, [setParams]);
-  const setView = (id) => update({ tab: id });
   const setFilterId = (id) => update({ show: id === 'all' ? '' : id });
 
   useEffect(() => {
@@ -208,17 +198,6 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
     return () => { ignore = true; };
   }, []);
 
-  useEffect(() => {
-    if (!seesHouseholds) return undefined;
-    let ignore = false;
-    fetchHouseholds()
-      .then((res) => { if (!ignore) { setHouseholds(res.households); setCanDecideHouseholds(res.canDecide); } })
-      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the new families.'); });
-    fetchHouseholdChanges()
-      .then((res) => { if (!ignore) setChanged(res.families); })
-      .catch((err) => { if (!ignore) setError(err.message || 'We could not load the changed families.'); });
-    return () => { ignore = true; };
-  }, [seesHouseholds]);
 
   // A message from the review page, shown once
   useEffect(() => {
@@ -285,14 +264,6 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   const atLimit = limits.maxHeld > 0 && limits.held >= limits.maxHeld;
   const toPay = list.filter((a) => a.Status === 'Approved').reduce((sum, a) => sum + Math.max(0, (a.ApprovedAmount || 0) - (a.PaidAmount || 0)), 0);
 
-  // Start on the applications, unless only new families are waiting
-  const showSwitch = seesHouseholds && (households.length > 0 || changed.length > 0);
-  const current = !showSwitch ? 'applications'
-    : view === 'families' && households.length > 0 ? 'families'
-    : view === 'changes' && changed.length > 0 ? 'changes'
-    : view === 'applications' || (applications && list.length > 0) ? 'applications'
-    : households.length > 0 ? 'families' : 'changes';
-
   // One line under the title: how much this person holds, and for the Trustee what is still to pay
   const meta = applications && (takesWork || toPay > 0) && (
     <p className="flex flex-wrap gap-x-4 gap-y-1">
@@ -327,59 +298,8 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
           </div>
         )}
 
-        {showSwitch && (
-          <div role="tablist" aria-label="What to review" className="flex gap-1 border-b border-slate-800">
-            {[
-              ['applications', 'Applications', list.length],
-              ['families', 'New families', households.length],
-              ['changes', 'Changed families', changed.length],
-            ].filter(([id, , count]) => id === 'applications' || count > 0).map(([id, label, count]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`tab-${id}`}
-                aria-selected={current === id}
-                aria-controls={`panel-${id}`}
-                onClick={() => setView(id)}
-                className={`-mb-px px-3 sm:px-4 h-10 border-b-2 text-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 rounded-t ${
-                  current === id ? 'border-brand-400 text-white font-medium' : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {label} <span className="ml-1 tabular-nums text-slate-500">{count}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {current === 'families' && (
-          <div id="panel-families" role={showSwitch ? 'tabpanel' : undefined} aria-labelledby={showSwitch ? 'tab-families' : undefined}>
-            <HouseholdRequests
-              households={households}
-              canDecide={canDecideHouseholds}
-              onDecided={(familyId, text) => {
-                setHouseholds((prev) => prev.filter((h) => h.FamilyID !== familyId));
-                setMessage(text);
-              }}
-            />
-          </div>
-        )}
-
-        {current === 'changes' && (
-          <div id="panel-changes" role="tabpanel" aria-labelledby="tab-changes">
-            <ChangedFamilies
-              families={changed}
-              canDecide={canDecideHouseholds}
-              onDecided={(familyId, text) => {
-                setChanged((prev) => prev.filter((f) => f.FamilyID !== familyId));
-                setMessage(text);
-              }}
-            />
-          </div>
-        )}
-
-        {current === 'applications' && applications && (
-          <div id="panel-applications" role={showSwitch ? 'tabpanel' : undefined} aria-labelledby={showSwitch ? 'tab-applications' : undefined}>
+        {applications && (
+          <div>
             {list.length > 0 ? (
               <section ref={top} aria-labelledby="queue-title" className="rounded-xl glass-panel overflow-hidden scroll-mt-20">
                 <h2 id="queue-title" className="sr-only">Applications</h2>
@@ -500,7 +420,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
                   <Inbox className="w-6 h-6 text-slate-500" aria-hidden="true" />
                   <h2 className="text-base font-medium text-white">No applications are waiting for you</h2>
                   <p className="text-sm text-slate-400">
-                    {showSwitch ? 'New families are waiting in the other tab.' : 'New applications for your stage will appear here.'}
+                    New applications for your stage will appear here.
                   </p>
                 </CardBody>
               </Card>

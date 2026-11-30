@@ -125,50 +125,124 @@ router.get('/summary', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
-// New households waiting to be accepted. A Verifier decides; an Administrator can only see the list.
-// The Verifier phones the household to check it (spec R56), so the card shows the adults' mobile numbers and the home address.
-// Income and other private details are never shown.
+// ── Families: the Verifier accepts new families (spec §4.5, R56) ──
+// A separate job from reviewing applications. The Verifier sees each family in full, including income and health
+// details (owner's decision, 29 Nov 2026), because they verify the household by phone and in person. An Administrator
+// can look but not decide. Committee and Trustee never see this. Nobody sees their own family. Opening one is recorded.
 const canSeeHouseholds = (role) => role === 'Verifier' || role === 'Admin';
-// The parts of an address the Verifier needs to find the home
-const addressParts = (a) => (a ? { House: a.House, Street: a.Street, Area: a.Area, Landmark: a.Landmark, City: a.City || '', State: a.State || '', Pincode: a.Pincode } : null);
+const addressParts = (a) => (a ? { House: a.House || '', Street: a.Street || '', Area: a.Area || '', Landmark: a.Landmark || '', City: a.City || '', State: a.State || '', Pincode: a.Pincode || '' } : null);
+// Every part given, as the family form asks (the same rule the screens use)
+const addressComplete = (a) => Boolean(a && ['House', 'Street', 'Area', 'Landmark', 'City', 'State', 'Pincode'].every((k) => String(a[k] || '').trim() !== ''));
+const FAMILY_STATUSES = ['Pending', 'Accepted', 'Not accepted'];
+const FAMILY_SIZES = [10, 25];
+const adultAt = (p) => isAdult(p.DOB, p.Relation);
 
-router.get('/households', async (req, res) => {
+// Numbers in this family that another family also lists: worth a second look
+async function numbersElsewhere(familyId, people) {
+  const numbers = people.map((p) => p.Mobile).filter(Boolean);
+  if (numbers.length === 0) return new Set();
+  const others = await FamilyMember.find({ Mobile: { $in: numbers }, FamilyID: { $ne: familyId } });
+  return new Set(others.map((p) => p.Mobile));
+}
+
+// The things worth checking twice, in plain words
+function concernsOf(h, people, elsewhere) {
+  const found = [];
+  if (!addressComplete(h.Address)) found.push('The home address is incomplete');
+  if (h.MemberCount > 0 && h.MemberCount !== people.length) {
+    found.push(`The family said ${h.MemberCount} ${h.MemberCount === 1 ? 'person lives' : 'people live'} in the home, but listed ${people.length}`);
+  }
+  const noPhone = people.filter((p) => !p.Mobile && adultAt(p));
+  if (noPhone.length > 0) found.push(`No mobile number for ${noPhone.map((p) => p.Name).join(', ')}`);
+  if (people.some((p) => p.Mobile && elsewhere.has(p.Mobile))) found.push('A number is also used by another family');
+  return found;
+}
+
+// The list: waiting (oldest first), accepted or not accepted (latest decided first). q: family ID, the name of the
+// person who registered, anyone listed, or a mobile number (all as plain text).
+router.get('/families', async (req, res) => {
   try {
-    if (!canSeeHouseholds(req.user.role)) {
-      return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+    if (!canSeeHouseholds(req.user.role)) return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+    const status = FAMILY_STATUSES.includes(req.query.status) ? req.query.status : 'Pending';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
+    const limit = FAMILY_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
+    const mine = (h) => h.FamilyID !== req.user.familyId;
+    const all = (await Household.find({ Status: { $in: FAMILY_STATUSES } })).filter(mine);
+    const counts = Object.fromEntries(FAMILY_STATUSES.map((st) => [st, all.filter((h) => h.Status === st).length]));
+    counts.Changes = all.filter((h) => h.Status === 'Accepted' && R.isPending(h)).length; // changes waiting (spec R73)
+    let list = all.filter((h) => h.Status === status);
+    if (q) {
+      const like = new RegExp(escapeRegex(q), 'i');
+      const byPerson = new Set((await FamilyMember.find({ $or: [{ Name: like }, { Mobile: like }] })).map((p) => p.FamilyID));
+      list = list.filter((h) => like.test(h.FamilyID) || like.test(h.RegisteredByName || '') || byPerson.has(h.FamilyID));
     }
-    const waiting = (await Household.find({ Status: 'Pending' }).sort({ RegisteredAt: 1 }))
-      .filter((h) => h.FamilyID !== req.user.familyId); // never their own household
-    // Opening the list (with phone numbers and addresses) is recorded (spec P15)
-    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'new families list opened', Target: '', Detail: { role: req.user.role, families: waiting.length } });
-    const households = [];
-    for (const h of waiting) {
-      const [people, logins] = await Promise.all([
-        FamilyMember.find({ FamilyID: h.FamilyID }).sort({ FamilyMemberID: 1 }),
-        Member.find({ FamilyID: h.FamilyID }),
-      ]);
-      // A number that is also in another household is worth a second look
-      const numbers = people.map((p) => p.Mobile).filter(Boolean);
-      const elsewhere = numbers.length > 0 ? await FamilyMember.find({ Mobile: { $in: numbers }, FamilyID: { $ne: h.FamilyID } }) : [];
-      const seenElsewhere = new Set(elsewhere.map((p) => p.Mobile));
-      households.push({
-        FamilyID: h.FamilyID,
-        RegisteredAt: h.RegisteredAt,
-        RegisteredByName: h.RegisteredByName,
-        WaitingDays: daysSince(h.RegisteredAt),
-        SignedInAs: logins.map((m) => ({ Name: m.Name, Email: m.Email })),
-        Address: addressParts(h.Address),
-        MemberCount: h.MemberCount || 0, // how many the family says live in the home, to compare with the people listed
-        People: people.map((p) => ({
-          Name: p.Name, Relation: p.Relation, DOB: p.DOB, Gender: p.Gender,
-          Mobile: p.Mobile || '', MobileShared: !!p.MobileShared, MobileInOtherHousehold: !!p.Mobile && seenElsewhere.has(p.Mobile),
-          // Someone who lives somewhere else gives their own address
-          OwnAddress: p.SameAddress === false ? addressParts(p.Address) : null,
-          TempAddress: p.HasTempAddress ? addressParts(p.TempAddress) : null,
-        })),
+    list.sort(status === 'Pending'
+      ? (a, b) => new Date(a.RegisteredAt || 0) - new Date(b.RegisteredAt || 0)
+      : (a, b) => new Date(b.DecidedAt || 0) - new Date(a.DecidedAt || 0));
+    const total = list.length;
+    const shown = list.slice((page - 1) * limit, page * limit);
+    const ids = shown.map((h) => h.FamilyID);
+    const [people, apps] = await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Application.find({ FamilyID: { $in: ids } })]);
+    const families = [];
+    for (const h of shown) {
+      const theirs = people.filter((p) => p.FamilyID === h.FamilyID);
+      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, await numbersElsewhere(h.FamilyID, theirs)) : [];
+      families.push({
+        FamilyID: h.FamilyID, Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
+        WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
+        People: theirs.length, Applications: apps.filter((a) => a.FamilyID === h.FamilyID).length, Concerns: concerns.length,
       });
     }
-    res.json({ success: true, households, canDecide: req.user.role === 'Verifier' });
+    res.json({ success: true, families, counts, status, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)), canDecide: req.user.role === 'Verifier' });
+  } catch(e) { serverError(res, e); }
+});
+
+// One family in full, for the Verifier (and the Administrator, to look)
+router.get('/families/:familyId', async (req, res) => {
+  try {
+    if (!canSeeHouseholds(req.user.role)) return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+    const h = await Household.findOne({ FamilyID: String(req.params.familyId).slice(0, 40) });
+    if (!h || h.FamilyID === req.user.familyId || !FAMILY_STATUSES.includes(h.Status)) return res.status(404).json({ success: false, message: 'Family not found' });
+    const [people, logins, apps, history] = await Promise.all([
+      FamilyMember.find({ FamilyID: h.FamilyID }).sort({ FamilyMemberID: 1 }),
+      Member.find({ FamilyID: h.FamilyID }),
+      Application.find({ FamilyID: h.FamilyID }).sort({ SubmittedDate: -1 }),
+      AuditLog.find({ FamilyID: h.FamilyID }).sort({ At: -1 }).limit(30),
+    ]);
+    const elsewhere = await numbersElsewhere(h.FamilyID, people);
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'family opened', Target: h.FamilyID, Detail: { role: req.user.role } });
+    res.json({
+      success: true,
+      canDecide: req.user.role === 'Verifier' && h.Status === 'Pending',
+      family: {
+        FamilyID: h.FamilyID, Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
+        WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
+        Address: addressParts(h.Address), AddressComplete: addressComplete(h.Address), BusinessType: h.BusinessType || '', BusinessAddress: h.BusinessAddress || '',
+        RationCard: h.RationCard || '', MemberCount: h.MemberCount || 0,
+        Consent: h.Consent ? { ByName: h.Consent.ByName || '', At: h.Consent.At || null, Version: h.Consent.Version || '' } : null,
+      },
+      concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere) : [],
+      people: people.map((p) => ({
+        FamilyMemberID: p.FamilyMemberID, Name: p.Name, Relation: p.Relation, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
+        Mobile: p.Mobile || '', MobileShared: Boolean(p.MobileShared), MobileInOtherHousehold: Boolean(p.Mobile && elsewhere.has(p.Mobile)), Email: p.Email || '',
+        EducationLevel: p.EducationLevel || '', Education: p.Education || '', SchoolCollege: p.SchoolCollege || '', CurrentClass: p.CurrentClass || '',
+        Board: p.Board || '', Stream: p.Stream || '', ResultStatus: p.ResultStatus || '', LastResultPct: p.LastResultPct ?? null, InHostel: Boolean(p.InHostel),
+        Occupation: p.Occupation || '', AnnualIncome: p.AnnualIncome || 0, LifeStatus: p.LifeStatus || '',
+        BloodGroup: p.BloodGroup || '', MedInsurance: Boolean(p.MedInsurance), MedInsuranceType: p.MedInsuranceType || '', MedInsuranceDetails: p.MedInsuranceDetails || '',
+        MedInsuranceAmount: p.MedInsuranceAmount || 0, LifeInsuranceAmount: p.LifeInsuranceAmount || 0,
+        Hobby: p.Hobby || '', Ambition: p.Ambition || '', Suggestions: p.Suggestions || '',
+        OwnAddress: p.SameAddress === false ? addressParts(p.Address) : null,
+        TempAddress: p.HasTempAddress ? addressParts(p.TempAddress) : null,
+        GuardianConsent: p.GuardianConsent ? { ByName: p.GuardianConsent.ByName || '', At: p.GuardianConsent.At || null } : null,
+      })),
+      accounts: logins.map((m) => ({ Name: m.Name, Email: m.Email || '', Role: m.Role || 'Member', CreatedAt: m.CreatedAt || null })),
+      applications: apps.map((a) => ({
+        AppID: a.AppID, AppUID: a.AppUID, ApplicantName: a.ApplicantName, Category: a.Category, AcademicYear: a.AcademicYear,
+        Status: a.Status, CurrentStep: a.CurrentStep, AmountRequested: a.AmountRequested || 0, SubmittedDate: a.SubmittedDate,
+      })),
+      history: history.map((e) => ({ At: e.At, By: e.ByName, Action: e.Action, About: e.Target || '', Reason: e.Detail?.reason || '' })),
+    });
   } catch(e) { serverError(res, e); }
 });
 
@@ -199,6 +273,10 @@ router.post('/households/:familyId/decision', async (req, res) => {
         Reason: decision === 'accept' ? '' : reason,
         DecidedBy: req.user.memberID, DecidedByName: req.user.name, DecidedAt: new Date(),
       },
+    });
+    await AuditLog.create({
+      ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: household.FamilyID, Target: household.FamilyID,
+      Action: decision === 'accept' ? 'family accepted' : 'family sent back', Detail: decision === 'accept' ? {} : { reason },
     });
     await notifyFamily(household.FamilyID, decision === 'accept' ? 'family accepted' : 'family not accepted');
     res.json({ success: true, message: decision === 'accept' ? 'The family was accepted.' : 'The family was sent back with your reason.' });

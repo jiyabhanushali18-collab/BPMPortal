@@ -80,13 +80,16 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
     return () => { live = false; };
   }, [user?.FamilyID, user?.MemberID, activeTab, onPrivacy]);
 
-  const waitingTotal = (summary?.waiting || 0) + (summary?.householdsWaiting || 0);
+  const waitingTotal = summary?.waiting || 0;
+  const familiesWaiting = summary?.householdsWaiting || 0;
 
   const allItems = [
     { id: 'home',         label: 'Dashboard' },
     { id: 'family',       label: 'Family Hub' },
     { id: 'applications', label: 'Applications' },
-    ...(isStaffRole(user?.Role) ? [{ id: 'review', label: 'Review' }, { id: 'team', label: 'Team' }] : []),
+    ...(isStaffRole(user?.Role) ? [{ id: 'review', label: 'Review' }] : []),
+    ...(user?.Role === 'Verifier' || user?.Role === 'Admin' ? [{ id: 'families', label: 'Families' }] : []),
+    ...(isStaffRole(user?.Role) ? [{ id: 'team', label: 'Team' }] : []),
     ...(user?.Role === 'Trustee' || user?.Role === 'Admin' ? [{ id: 'overview', label: 'Overview' }] : []),
     ...(user?.Role === 'Admin' ? [{ id: 'admin', label: 'Admin' }] : []),
   ];
@@ -95,6 +98,9 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
   const countFor = (id) => {
     if (id === 'review' && summary?.canDecide && waitingTotal > 0) {
       return <Count value={waitingTotal} label={`${waitingTotal} waiting for you`} />;
+    }
+    if (id === 'families' && familiesWaiting > 0) {
+      return <Count value={familiesWaiting} label={`${familiesWaiting} ${familiesWaiting === 1 ? 'family' : 'families'} waiting`} />;
     }
     if (id === 'team' && activeTab !== 'team' && summary?.chatUnread > 0) {
       const mentions = summary.chatMentions > 0 ? `, ${summary.chatMentions} mention you` : '';

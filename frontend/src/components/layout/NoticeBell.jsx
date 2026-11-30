@@ -30,10 +30,10 @@ function describe(n) {
     case 'request answered': return { text: 'The office answered your request about your data.', to: '/account/privacy' };
     case 'new application': return { text: `New application: ${which}.`, to: reviewPath(n.AppID) };
     case 'sent in again': return { text: `Sent in again after corrections: ${which}.`, to: reviewPath(n.AppID) };
-    case 'new family': return { text: 'A new family is waiting to be accepted.', to: '/review?tab=families' };
+    case 'new family': return { text: 'A new family is waiting to be accepted.', to: '/families' };
     case 'changes accepted': return { text: 'The office accepted your family’s changes. They are now in your details.', to: '/family' };
     case 'changes sent back': return { text: 'The office did not accept your family’s changes. Open the Family Hub to see why.', to: '/family' };
-    case 'family changed': return { text: 'A family changed details you checked. Please look at the change.', to: '/review?tab=changes' };
+    case 'family changed': return { text: 'A family changed details you checked. Please look at the change.', to: '/families?status=changes' };
     case 'new request': return { text: `A family asked ${REQUEST_WORDS[n.Detail] || 'something about its data'}.`, to: '/admin/requests' };
     default: return { text: n.AppUID ? `${which} has an update.` : 'There is an update.', to: n.AppID ? applicationPath(n.AppID) : '/' };
   }

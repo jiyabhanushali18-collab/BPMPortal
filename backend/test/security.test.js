@@ -63,7 +63,7 @@ beforeEach(() => {
     'FAM-B': { FamilyID: 'FAM-B', Status: 'Accepted' },
   };
   mock.method(Household, 'findOne', async (q) => households[q.FamilyID] || null);
-  const waitingHouseholds = (q) => Object.values(households).filter((h) => !q || !q.Status || h.Status === q.Status);
+  const waitingHouseholds = (q) => Object.values(households).filter((h) => !q || !q.Status || (q.Status.$in ? q.Status.$in.includes(h.Status) : h.Status === q.Status));
   mock.method(Household, 'find', (q) => ({ sort: async () => waitingHouseholds(q), then: (ok, fail) => Promise.resolve(waitingHouseholds(q)).then(ok, fail) }));
   mock.method(Household, 'updateOne', async (q, update) => {
     const row = { Status: 'Draft', ...(households[q.FamilyID] || {}), FamilyID: q.FamilyID };
@@ -163,7 +163,11 @@ beforeEach(() => {
   mock.method(Setting, 'findOne', async (q) => (q.Key in settingsStore ? { Key: q.Key, Value: settingsStore[q.Key] } : null));
   mock.method(Setting, 'updateOne', async (q, doc) => { settingsStore[q.Key] = doc.Value; return {}; });
   mock.method(AuditLog, 'create', async (doc) => { auditStore.push(doc); return doc; });
-  const householdOf = (q) => familyStore.filter((m) => (q.FamilyID === undefined || (typeof q.FamilyID === 'object' ? m.FamilyID !== q.FamilyID.$ne : m.FamilyID === q.FamilyID)) && (!q.Mobile || q.Mobile.$in.includes(m.Mobile)));
+  // A family's history: its own entries, newest first
+  mock.method(AuditLog, 'find', (q) => ({ sort: () => ({ limit: async (n) => auditStore.filter((e) => !q?.FamilyID || e.FamilyID === q.FamilyID).reverse().slice(0, n) }) }));
+  const familyIdMatches = (want, id) => want === undefined || (typeof want === 'object' ? (want.$in ? want.$in.includes(id) : id !== want.$ne) : id === want);
+  const householdOf = (q) => familyStore.filter((m) => familyIdMatches(q.FamilyID, m.FamilyID) && (!q.Mobile || q.Mobile.$in.includes(m.Mobile))
+    && (!q.$or || q.$or.some((c) => Object.entries(c).every(([k, re]) => re.test(m[k] || '')))));
   mock.method(FamilyMember, 'find', (q) => ({ sort: async () => householdOf(q), then: (ok, fail) => Promise.resolve(householdOf(q)).then(ok, fail) }));
   // Looking up a student by id finds them in the store; a name lookup (duplicate check) finds nothing
   mock.method(FamilyMember, 'findOne', async (q) => {
@@ -1950,32 +1954,53 @@ const waiting = () => {
 };
 const decide = (user, familyId, body) => call('POST', `/api/officer/households/${familyId}/decision`, { headers: asUser(user), body });
 
-test('a Verifier sees new households with who is in them, but no income or private details', async () => {
+const families = (user, query = '') => call('GET', `/api/officer/families${query}`, { headers: asUser(user) });
+const family = (user, id) => call('GET', `/api/officer/families/${id}`, { headers: asUser(user) });
+
+test('the families list: Verifier and Administrator only, never their own family, by status, searched as plain text', async () => {
   waiting();
-  const r = await call('GET', '/api/officer/households', { headers: asUser(3) });
+  const r = await families(3);
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json.households.map((h) => h.FamilyID), ['FAM-W']); // not their own household (FAM-S)
-  assert.equal(r.json.households[0].People[0].Name, 'Wita W');
-  assert.equal(JSON.stringify(r.json).includes('999111'), false);
-  assert.equal(JSON.stringify(r.json).includes('Secret job'), false);
+  assert.deepEqual(r.json.families.map((f) => f.FamilyID), ['FAM-W']); // waiting is the default; not their own (FAM-S)
+  assert.equal(r.json.families[0].People, 1);
   assert.equal(r.json.canDecide, true);
-  assert.equal((await call('GET', '/api/officer/households', { headers: asUser(6) })).json.canDecide, false); // an Administrator can only look
-  for (const user of [1, 4, 5]) assert.equal((await call('GET', '/api/officer/households', { headers: asUser(user) })).status, 403);
-  assert.equal((await call('GET', '/api/officer/households')).status, 401);
+  assert.equal(r.json.counts.Pending, 1);
+  assert.equal(r.json.counts.Accepted, 2); // FAM-A and FAM-B
+  assert.deepEqual((await families(3, '?status=Accepted')).json.families.map((f) => f.FamilyID).sort(), ['FAM-A', 'FAM-B']);
+  assert.equal((await families(3, '?status=Nonsense')).json.status, 'Pending');
+  assert.deepEqual((await families(3, '?q=wita')).json.families.map((f) => f.FamilyID), ['FAM-W']);
+  assert.equal((await families(3, `?q=${encodeURIComponent('.*')}`)).json.total, 0); // a pattern is plain text
+  assert.equal((await families(6)).json.canDecide, false); // an Administrator can only look
+  for (const user of [1, 4, 5]) assert.equal((await families(user)).status, 403);
+  assert.equal((await call('GET', '/api/officer/families')).status, 401);
 });
 
-test('the Verifier sees the adults\' numbers and the home address, and a number that is in another household', async () => {
+test('the Verifier sees one family in full, including income (owner, 29 Nov 2026); the opening is recorded', async () => {
   waiting();
   households['FAM-W'].Address = { House: '9', Street: 'Main Road', Area: 'Bharapar', Landmark: 'Near the school', Pincode: '370165' };
-  familyStore.find((m) => m.FamilyID === 'FAM-W').Mobile = '9876500002';
+  households['FAM-W'].RationCard = 'Yellow (APL)';
+  const wita = familyStore.find((m) => m.FamilyID === 'FAM-W');
+  wita.Mobile = '9876500002';
+  wita.BloodGroup = 'O+';
   familyStore.push({ FamilyMemberID: 60, FamilyID: 'FAM-B', Name: 'Owner B', Relation: 'Father', DOB: '1960-01-01', Mobile: '9876500002' });
-  const r = await call('GET', '/api/officer/households', { headers: asUser(3) });
-  const card = r.json.households.find((h) => h.FamilyID === 'FAM-W');
-  assert.equal(card.Address.Street, 'Main Road');
-  assert.equal(card.People[0].Mobile, '9876500002');
-  assert.equal(card.People[0].MobileInOtherHousehold, true); // worth a second look
-  assert.equal(JSON.stringify(r.json).includes('999111'), false); // still no income
-  for (const user of [1, 4, 5]) assert.equal((await call('GET', '/api/officer/households', { headers: asUser(user) })).status, 403); // numbers are for the office only
+  const before = auditStore.length;
+  const r = await family(3, 'FAM-W');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.canDecide, true);
+  assert.equal(r.json.family.Address.Street, 'Main Road');
+  assert.equal(r.json.family.RationCard, 'Yellow (APL)');
+  const person = r.json.people[0];
+  assert.deepEqual([person.Name, person.AnnualIncome, person.Occupation, person.BloodGroup, person.Mobile], ['Wita W', 999111, 'Secret job', 'O+', '9876500002']);
+  assert.equal(person.MobileInOtherHousehold, true); // worth a second look
+  assert.ok(r.json.concerns.some((c) => /another family/.test(c)));
+  assert.ok(r.json.concerns.some((c) => /address is incomplete/.test(c))); // no city or state
+  assert.ok(auditStore.slice(before).some((e) => e.Action === 'family opened' && e.Target === 'FAM-W' && e.ByMemberID === 3));
+  assert.equal(JSON.stringify(auditStore.slice(before)).includes('999111'), false); // the record says who opened it, not what they saw
+  // An Administrator can look but not decide; everyone else, and their own family, is refused
+  assert.equal((await family(6, 'FAM-W')).json.canDecide, false);
+  for (const user of [1, 4, 5]) assert.equal((await family(user, 'FAM-W')).status, 403);
+  assert.equal((await family(3, 'FAM-S')).status, 404); // their own household
+  assert.equal((await family(3, 'FAM-NOPE')).status, 404);
 });
 
 test('only a Verifier accepts a household; not accepting needs a reason; never their own household', async () => {
@@ -1989,6 +2014,7 @@ test('only a Verifier accepts a household; not accepting needs a reason; never t
 
   assert.equal((await decide(3, 'FAM-W', { decision: 'not accept', reason: 'Please list your parents.' })).status, 200);
   assert.equal(households['FAM-W'].Status, 'Not accepted');
+  assert.ok(auditStore.some((e) => e.Action === 'family sent back' && e.FamilyID === 'FAM-W' && e.Detail.reason === 'Please list your parents.'));
   assert.equal(households['FAM-W'].DecidedBy, 3); // who decided is recorded
   assert.equal((await decide(3, 'FAM-W', { decision: 'accept' })).status, 409); // already decided
 
@@ -2289,21 +2315,19 @@ test('a temporary or correspondence address is optional, but needs every part wh
   assert.equal(familyStore.find((m) => m.Name === 'Temp C').TempAddress.House, '');
 });
 
-test('the Verifier sees a temporary address on the new-family card, and only where one was given', async () => {
+test('the Verifier sees a temporary address on the family page, and only where one was given', async () => {
   waiting();
   familyStore.push({ FamilyMemberID: 72, FamilyID: 'FAM-W', Name: 'Temp W', Relation: 'Son', DOB: '2005-01-01', HasTempAddress: true, TempAddress: { House: '7', Street: 'Ring Road', Area: 'Ahmedabad', Landmark: 'Near the mall', Pincode: '380001' } });
-  const r = await call('GET', '/api/officer/households', { headers: asUser(3) });
-  const people = r.json.households.find((h) => h.FamilyID === 'FAM-W').People;
+  const { people } = (await call('GET', '/api/officer/families/FAM-W', { headers: asUser(3) })).json;
   assert.equal(people.find((p) => p.Name === 'Temp W').TempAddress.Street, 'Ring Road');
   assert.equal(people.find((p) => p.Name === 'Wita W').TempAddress, null);
-  for (const user of [1, 4, 5]) assert.equal((await call('GET', '/api/officer/households', { headers: asUser(user) })).status, 403);
+  for (const user of [1, 4, 5]) assert.equal((await call('GET', '/api/officer/families/FAM-W', { headers: asUser(user) })).status, 403);
 });
 
 test('the Verifier sees the own address of someone who lives elsewhere', async () => {
   waiting();
   familyStore.push({ FamilyMemberID: 71, FamilyID: 'FAM-W', Name: 'Elsewhere W', Relation: 'Son', DOB: '2005-01-01', SameAddress: false, Address: { House: 'Room 9', Street: 'Hostel Road', Area: 'Bhuj', Landmark: 'Near college', Pincode: '370001' } });
-  const r = await call('GET', '/api/officer/households', { headers: asUser(3) });
-  const people = r.json.households.find((h) => h.FamilyID === 'FAM-W').People;
+  const { people } = (await call('GET', '/api/officer/families/FAM-W', { headers: asUser(3) })).json;
   assert.equal(people.find((p) => p.Name === 'Elsewhere W').OwnAddress.House, 'Room 9');
   assert.equal(people.find((p) => p.Name === 'Wita W').OwnAddress, null);
 });
@@ -3325,14 +3349,15 @@ test('the privacy contact is set by an Administrator only, and families see it',
   assert.deepEqual(seen.json.privacyContact, { name: 'Mandal office', contact: 'office@example.com' });
 });
 
-test('staff opening an application or the new families list is recorded, without the personal data', async () => {
+test('staff opening an application or a family is recorded, without the personal data', async () => {
   assert.equal((await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).status, 200);
   const opened = auditStore.find((e) => e.Action === 'application opened');
   assert.equal(opened.ByMemberID, 3);
   assert.equal(opened.Detail.appId, 5);
   assert.equal(JSON.stringify(opened).includes('123456'), false); // never the income or other details
-  await call('GET', '/api/officer/households', { headers: asUser(3) });
-  assert.ok(auditStore.some((e) => e.Action === 'new families list opened' && e.ByMemberID === 3));
+  households['FAM-W'] = { FamilyID: 'FAM-W', Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Wita W' };
+  await call('GET', '/api/officer/families/FAM-W', { headers: asUser(3) });
+  assert.ok(auditStore.some((e) => e.Action === 'family opened' && e.ByMemberID === 3));
 });
 
 test('only an Administrator reads the activity log', async () => {
