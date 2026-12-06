@@ -78,6 +78,7 @@ function Person({ p }) {
   const adult = isAdultPerson(p.DOB, p.Relation);
   const groups = [
     ['Personal', [
+      ['Name as on Aadhaar', p.AadhaarName],
       ['Date of birth', p.DOB && formatDate(p.DOB)],
       ['Marital status', p.MaritalStatus],
       ['Blood group', p.BloodGroup],
@@ -227,8 +228,9 @@ export function FamilyReviewPage() {
         title={`${name}’s family`}
         meta={
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-mono text-xs text-slate-300">{family.FamilyID}</span>
+            <span className="font-mono text-xs text-slate-300">{family.FamilyRef || family.FamilyID}</span>
             <Status value={family.Status} />
+            {family.JoinedAt && <span>Joined {formatDate(family.JoinedAt)}</span>}
             <span>Sent {formatDate(family.RegisteredAt)}{pending && `, waiting ${family.WaitingDays === 0 ? 'since today' : `${family.WaitingDays} ${family.WaitingDays === 1 ? 'day' : 'days'}`}`}</span>
           </span>
         }

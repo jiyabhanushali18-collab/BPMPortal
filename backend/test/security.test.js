@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
+const { Member, FamilyMember, Household, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
@@ -29,7 +29,7 @@ const MEMBERS = [
   { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 
-let noticeStore, draftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
+let noticeStore, draftStore, memberDraftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
 const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
 
@@ -224,6 +224,12 @@ beforeEach(() => {
   mock.method(ApplicationDraft, 'findOne', async (q) => draftStore[q.FamilyID] || null);
   mock.method(ApplicationDraft, 'updateOne', async (q, update) => { draftStore[q.FamilyID] = { FamilyID: q.FamilyID, ...update.$set }; return {}; });
   mock.method(ApplicationDraft, 'deleteOne', async (q) => { delete draftStore[q.FamilyID]; return {}; });
+  memberDraftStore = {};
+  mock.method(MemberDraft, 'findOne', async (q) => memberDraftStore[`${q.FamilyID}:${q.PersonID}`] || null);
+  mock.method(MemberDraft, 'find', async (q) => Object.values(memberDraftStore).filter((d) => d.FamilyID === q.FamilyID));
+  mock.method(MemberDraft, 'updateOne', async (q, update) => { memberDraftStore[`${q.FamilyID}:${q.PersonID}`] = { FamilyID: q.FamilyID, PersonID: q.PersonID, ...update.$set }; return {}; });
+  mock.method(MemberDraft, 'deleteOne', async (q) => { delete memberDraftStore[`${q.FamilyID}:${q.PersonID}`]; return {}; });
+  mock.method(MemberDraft, 'deleteMany', async (q) => { for (const k of Object.keys(memberDraftStore)) if (memberDraftStore[k].FamilyID === q.FamilyID) delete memberDraftStore[k]; return {}; });
   docStore = [];
   const query = (rows) => ({ sort: () => query(rows), select: () => query(rows), then: (ok, fail) => Promise.resolve(rows).then(ok, fail) });
   mock.method(ApplicationDocument, 'find', (q) => query(docStore.filter((d) => (q.AppID?.$in ? q.AppID.$in.includes(d.AppID) : d.AppID === q.AppID))));
@@ -278,6 +284,10 @@ test('signed-out requests are refused everywhere', async () => {
     ['POST', '/api/applications/4/withdraw'],
     ['POST', '/api/applications/submit'],
     ['GET', '/api/applications/draft'],
+    ['GET', '/api/family/member-draft/0'],
+    ['GET', '/api/family/member-drafts'],
+    ['PUT', '/api/family/member-draft/0'],
+    ['DELETE', '/api/family/member-draft/0'],
     ['PUT', '/api/applications/draft'],
     ['DELETE', '/api/applications/draft'],
     ['POST', '/api/eligibility/check-policy'],
@@ -3828,4 +3838,111 @@ test('only an Administrator downloads applications, families and the activity lo
   assert.match(log, /"2026-11-24 10:00","Vera Verifier","family accepted","FAM-W"/);
   entry = auditStore.find((e) => e.Action === 'activity log downloaded');
   assert.equal(JSON.stringify(entry).includes('Vera'), false);
+});
+
+// ── The family reference, like BPM-NANDA-0001-2026 ──────────────
+
+test('the reference uses the head\'s surname, a count for that surname, and the year accepted', async () => {
+  const { headOf, surnameKey, format } = require('../familyRef');
+  assert.equal(surnameKey('Rahul Raju Nanda'), 'NANDA');
+  assert.equal(surnameKey('  asha  b. Shah-Patel '), 'SHAHPATEL');
+  assert.equal(surnameKey(''), 'FAMILY');
+  assert.equal(format('NANDA', 7), 'BPM-NANDA-0007');
+  // The oldest adult is the head, whatever order the people were added in
+  const people = [{ Name: 'Kid K Mange', Relation: 'Son', DOB: '2015-01-01' }, { Name: 'A B Nanda', Relation: 'Self', DOB: '1985-05-05' }, { Name: 'G H Mav', Relation: 'Father', DOB: '1955-02-02' }];
+  assert.equal(headOf(people).Name, 'G H Mav');
+});
+
+test('accepting a family gives it a reference once; each surname counts on its own; the activity log never holds the surname', async () => {
+  const { RefCounter } = require('../models');
+  const counters = {};
+  mock.method(RefCounter, 'findByIdAndUpdate', async (id) => { counters[id] = (counters[id] || 0) + 1; return { seq: counters[id] }; });
+  waiting();
+  households['FAM-W2'] = { FamilyID: 'FAM-W2', Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Nina N' };
+  households['FAM-W3'] = { FamilyID: 'FAM-W3', Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Nari N' };
+  familyStore.find((m) => m.FamilyID === 'FAM-W').Name = 'Wita Raj Nanda';
+  familyStore.push({ FamilyMemberID: 33, FamilyID: 'FAM-W2', Name: 'Nina Raj Nanda', Relation: 'Self', DOB: '1975-01-01' });
+  familyStore.push({ FamilyMemberID: 34, FamilyID: 'FAM-W3', Name: 'Nari Raj Mange', Relation: 'Self', DOB: '1975-01-01' });
+  const before = auditStore.length;
+  for (const id of ['FAM-W', 'FAM-W2', 'FAM-W3']) assert.equal((await decide(3, id, { decision: 'accept' })).status, 200);
+  assert.equal(households['FAM-W'].FamilyRef, 'BPM-NANDA-0001');
+  assert.ok(households['FAM-W'].JoinedAt instanceof Date); // the day they joined is saved
+  assert.equal(households['FAM-W2'].FamilyRef, 'BPM-NANDA-0002');
+  assert.equal(households['FAM-W3'].FamilyRef, 'BPM-MANGE-0001'); // another surname starts again at 1
+  assert.equal(JSON.stringify(auditStore.slice(before)).includes('NANDA'), false);
+  // Asking again never changes it or uses another number
+  const { assignReference } = require('../familyRef');
+  assert.equal(await assignReference(households['FAM-W']), 'BPM-NANDA-0001');
+  assert.equal(counters.NANDA, 2);
+  // A family sent back gets none
+  households['FAM-W4'] = { FamilyID: 'FAM-W4', Status: 'Pending', RegisteredAt: new Date() };
+  assert.equal((await decide(3, 'FAM-W4', { decision: 'not accept', reason: 'Please list your parents.' })).status, 200);
+  assert.equal(households['FAM-W4'].FamilyRef, undefined);
+});
+
+test('a family sees only its own reference; staff can search by it', async () => {
+  households['FAM-A'].FamilyRef = 'BPM-ASHA-0001';
+  households['FAM-B'].FamilyRef = 'BPM-BHARAT-0001';
+  assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(1) })).json.familyRef, 'BPM-ASHA-0001');
+  assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(2) })).json.familyRef, 'BPM-BHARAT-0001');
+  assert.deepEqual((await families(3, '?status=Accepted&q=BHARAT-0001')).json.families.map((f) => f.FamilyID), ['FAM-B']);
+});
+
+// ── The half-filled "add family member" form is kept ────────────
+
+test('a half-filled form is saved for the household, read back, and kept only for the signed-in family', async () => {
+  const draft = { form: { firstName: 'Neha', surnamePick: 'Mange', lastName: 'Mange' }, address: { house: '12' }, family: { memberCount: '4' }, own: {} };
+  assert.equal((await call('GET', '/api/family/member-draft/0')).status, 401);
+  assert.equal((await call('PUT', '/api/family/member-draft/0', { headers: asUser(1), body: { data: draft } })).status, 200);
+  const mine = await call('GET', '/api/family/member-draft/0', { headers: asUser(1) });
+  assert.equal(mine.json.draft.Data.form.firstName, 'Neha');
+  assert.equal(mine.json.draft.SavedByName, 'Asha A'); // from the sign-in, never the browser
+  // Another family sees nothing, and cannot reach this one's by sending its ID
+  assert.equal((await call('GET', '/api/family/member-draft/0', { headers: asUser(2) })).json.draft, null);
+  await call('PUT', '/api/family/member-draft/0', { headers: asUser(2), body: { familyId: 'FAM-A', data: { form: { firstName: 'Bob' } } } });
+  assert.equal((await call('GET', '/api/family/member-draft/0', { headers: asUser(1) })).json.draft.Data.form.firstName, 'Neha');
+  assert.equal(memberDraftStore['FAM-B:0'].Data.form.firstName, 'Bob');
+  // Deleting only removes the family's own
+  assert.equal((await call('DELETE', '/api/family/member-draft/0', { headers: asUser(2) })).status, 200);
+  assert.ok(memberDraftStore['FAM-A:0'] && !memberDraftStore['FAM-B:0']);
+});
+
+test('the half-filled form is checked: odd shapes are refused, the parent\'s consent is never kept, and only the family\'s own people can have one', async () => {
+  const put = (id, data, user = 1) => call('PUT', `/api/family/member-draft/${id}`, { headers: asUser(user), body: { data } });
+  for (const bad of [null, [], { other: {} }, { form: [] }, { form: { 'bad key!': 'x' } }, { form: { a: { nested: 1 } } }, { form: { a: 'x'.repeat(4001) } }, { $where: {} }]) {
+    assert.equal((await put(0, bad)).status, 400);
+  }
+  assert.equal((await call('GET', '/api/family/member-draft/abc', { headers: asUser(1) })).status, 400);
+  assert.equal((await call('GET', '/api/family/member-draft/-1', { headers: asUser(1) })).status, 400);
+  assert.equal((await put(0, { form: { firstName: 'Neha' }, where: { step: 3 } })).status, 200); // the step they reached is kept too
+  assert.equal(memberDraftStore['FAM-A:0'].Data.where.step, 3);
+  assert.equal((await put(0, { where: 3 })).status, 400);
+  assert.equal((await put(0, { form: { firstName: 'Neha', guardianConsent: true } })).status, 200);
+  assert.equal(memberDraftStore['FAM-A:0'].Data.form.guardianConsent, undefined);
+  assert.equal((await put(10, { form: { firstName: 'Child' } })).status, 200); // FAM-A's own person
+  assert.equal((await put(20, { form: { firstName: 'Spy' } })).status, 404); // FAM-B's person
+  assert.equal(memberDraftStore['FAM-A:20'], undefined);
+});
+
+test('saving the person removes the half-filled form; it is in the family\'s download', async () => {
+  const body = { educationLevel: 'Std 5 to 7', occupation: 'Not working', name: 'New Baby', relation: 'Son', dob: '2025-01-01', gender: 'Male', guardianConsent: true };
+  await call('PUT', '/api/family/member-draft/0', { headers: asUser(1), body: { data: { form: { firstName: 'New' } } } });
+  const data = await call('GET', '/api/family/my-data', { headers: asUser(1) });
+  assert.equal(data.json.data.unsentFamilyMembers[0].Data.form.firstName, 'New');
+  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body })).status, 200);
+  assert.equal(memberDraftStore['FAM-A:0'], undefined);
+});
+
+test('the half-filled form is deleted after 6 months, like the apply form', () => {
+  const ttl = MemberDraft.schema.indexes().find(([fields]) => fields.UpdatedAt === 1);
+  assert.ok(ttl && ttl[1].expireAfterSeconds > 0);
+});
+
+test('the Family Hub reminder lists only the family\'s own half-filled forms, by first name and date, never the details', async () => {
+  await call('PUT', '/api/family/member-draft/0', { headers: asUser(1), body: { data: { form: { firstName: 'Neha', annualIncome: '999111' } } } });
+  await call('PUT', '/api/family/member-draft/0', { headers: asUser(2), body: { data: { form: { firstName: 'Bob' } } } });
+  const r = await call('GET', '/api/family/member-drafts', { headers: asUser(1) });
+  assert.deepEqual(r.json.drafts.map((d) => [d.PersonID, d.Name]), [[0, 'Neha']]);
+  assert.equal(JSON.stringify(r.json).includes('999111'), false);
+  assert.equal((await call('GET', '/api/family/member-drafts', { headers: asUser(2) })).json.drafts[0].Name, 'Bob');
 });

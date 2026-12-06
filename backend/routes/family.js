@@ -3,7 +3,7 @@
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
 const router  = express.Router();
-const { AuditLog, Notice, FamilyMember, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
+const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
@@ -169,6 +169,7 @@ function cleanDetails(body, currentRelation = null) {
   return {
     value: {
       Name: name,
+      AadhaarName: text(body.aadhaarName, 100),
       Relation: relation,
       DOB: dob,
       Gender: gender,
@@ -272,6 +273,8 @@ router.get('/registration/status', async (req, res) => {
       success: true,
       status: household && household.Status !== 'Draft' ? household.Status : 'None',
       reason: household && household.Status === 'Not accepted' ? household.Reason : '',
+      familyRef: household?.FamilyRef || '', // given when the family is accepted
+      joinedAt: household?.JoinedAt || null,
       // Who decided, and when, once it has been decided
       decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,
       decidedAt: household && ['Accepted', 'Not accepted'].includes(household.Status) ? household.DecidedAt || null : null,
@@ -567,7 +570,7 @@ router.get('/my-data', async (req, res) => {
   try {
     const familyId = req.user.familyId;
     const { forFamily } = require('./applications');
-    const [household, people, accounts, apps, docs, payments, requests, draft, notices] = await Promise.all([
+    const [household, people, accounts, apps, docs, payments, requests, draft, memberDrafts, notices] = await Promise.all([
       Household.findOne({ FamilyID: familyId }),
       FamilyMember.find({ FamilyID: familyId }).sort({ FamilyMemberID: 1 }),
       Member.find({ FamilyID: familyId }),
@@ -576,6 +579,7 @@ router.get('/my-data', async (req, res) => {
       Payment.find({ FamilyID: familyId }).sort({ PaidOn: 1 }),
       PrivacyRequest.find({ FamilyID: familyId }).sort({ RequestID: 1 }),
       ApplicationDraft.findOne({ FamilyID: familyId }),
+      MemberDraft.find({ FamilyID: familyId }),
       Notice.find({ FamilyID: familyId }).sort({ At: 1 }),
     ]);
     const plain = (d) => { const { _id, __v, ...rest } = typeof d.toObject === 'function' ? d.toObject() : d; return rest; };
@@ -588,7 +592,7 @@ router.get('/my-data', async (req, res) => {
         privacyContact: await getSetting(PRIVACY_CONTACT, null),
         signInAccounts: accounts.map((m) => ({ Name: m.Name, Email: m.Email, CreatedAt: m.CreatedAt })),
         family: household ? {
-          Status: household.Status, Reason: household.Reason, RegisteredAt: household.RegisteredAt,
+          FamilyRef: household.FamilyRef || '', JoinedAt: household.JoinedAt || null, Status: household.Status, Reason: household.Reason, RegisteredAt: household.RegisteredAt,
           Address: household.Address, BusinessType: household.BusinessType, BusinessAddress: household.BusinessAddress,
           RationCard: household.RationCard, MemberCount: household.MemberCount, DecidedByName: household.DecidedByName, DecidedAt: household.DecidedAt,
           Consent: household.Consent || null,
@@ -607,6 +611,7 @@ router.get('/my-data', async (req, res) => {
         // Only the family's own notices: those for staff about this family stay in the office
         notices: notices.filter((n) => accounts.some((m) => m.MemberID === n.MemberID))
           .map((n) => ({ MemberID: n.MemberID, AppUID: n.AppUID, Kind: n.Kind, Detail: n.Detail || '', At: n.At, ReadAt: n.ReadAt })),
+        unsentFamilyMembers: memberDrafts.map((d) => ({ PersonID: d.PersonID, Data: d.Data, SavedByName: d.SavedByName, UpdatedAt: d.UpdatedAt })),
         unsentApplication: draft ? { Step: draft.Step, Answers: draft.Answers, SavedByName: draft.SavedByName, UpdatedAt: draft.UpdatedAt } : null,
       },
     });
@@ -660,6 +665,81 @@ router.post('/requests', async (req, res) => {
     });
     await notifyStaff(['Admin'], { familyId: req.user.familyId, kind: 'new request', detail: kind });
     res.json({ success: true, request: requestForFamily(request), message: 'Your request was sent to the office.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── The half-filled "add family member" form (spec §4.2). Only the signed-in person's own household reads or changes it. ──
+const DRAFT_GROUPS = ['form', 'address', 'family', 'own', 'where']; // 'where' is the step the person had reached
+const DRAFT_KEYS = 60;
+const DRAFT_TEXT = 4000;
+const NEVER_KEPT = ['guardianConsent']; // consent must be given each time, never restored
+// Only five flat lists of short names and plain values are kept, so nothing odd reaches the database. The form checks it all when it is saved.
+function cleanMemberDraft(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const clean = {};
+  for (const [group, values] of Object.entries(data)) {
+    if (!DRAFT_GROUPS.includes(group) || !values || typeof values !== 'object' || Array.isArray(values)) return null;
+    const entries = Object.entries(values).filter(([key]) => !NEVER_KEPT.includes(key));
+    if (entries.length > DRAFT_KEYS) return null;
+    clean[group] = {};
+    for (const [key, value] of entries) {
+      if (!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(key)) return null;
+      const plain = value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+        || (typeof value === 'string' && value.length <= DRAFT_TEXT);
+      if (!plain) return null;
+      clean[group][key] = value;
+    }
+  }
+  return clean;
+}
+// Once the person is saved (or sent to the office), what was half-filled is no longer needed
+const dropDraft = (familyId, personId) => MemberDraft.deleteOne({ FamilyID: familyId, PersonID: personId }).catch(() => {});
+const personIdOf = (req) => (/^\d{1,9}$/.test(req.params.personId) ? Number(req.params.personId) : null);
+
+// What is half-filled, for the reminder on the Family Hub: who it is for and when, never the details
+router.get('/member-drafts', async (req, res) => {
+  try {
+    const drafts = await MemberDraft.find({ FamilyID: req.user.familyId });
+    res.json({
+      success: true,
+      drafts: drafts.map((d) => ({ PersonID: d.PersonID, Name: String(d.Data?.form?.firstName || '').slice(0, 60), UpdatedAt: d.UpdatedAt })),
+    });
+  } catch(e) { serverError(res, e); }
+});
+
+router.get('/member-draft/:personId', async (req, res) => {
+  try {
+    const personId = personIdOf(req);
+    if (personId === null) return res.status(400).json({ success: false, message: 'Invalid request' });
+    const d = await MemberDraft.findOne({ FamilyID: req.user.familyId, PersonID: personId });
+    res.json({ success: true, draft: d ? { Data: d.Data || {}, SavedByName: d.SavedByName, UpdatedAt: d.UpdatedAt } : null });
+  } catch(e) { serverError(res, e); }
+});
+
+router.put('/member-draft/:personId', async (req, res) => {
+  try {
+    const personId = personIdOf(req);
+    const data = cleanMemberDraft(req.body?.data);
+    if (personId === null || !data) return res.status(400).json({ success: false, message: 'We could not save what you typed.' });
+    // Someone already in the family, and only from this household
+    if (personId > 0 && !(await FamilyMember.findOne({ FamilyMemberID: personId, FamilyID: req.user.familyId }))) {
+      return res.status(404).json({ success: false, message: 'Member not found' });
+    }
+    await MemberDraft.updateOne(
+      { FamilyID: req.user.familyId, PersonID: personId },
+      { $set: { Data: data, SavedBy: req.user.memberID, SavedByName: req.user.name, UpdatedAt: new Date() } },
+      { upsert: true }
+    );
+    res.json({ success: true });
+  } catch(e) { serverError(res, e); }
+});
+
+router.delete('/member-draft/:personId', async (req, res) => {
+  try {
+    const personId = personIdOf(req);
+    if (personId === null) return res.status(400).json({ success: false, message: 'Invalid request' });
+    await MemberDraft.deleteOne({ FamilyID: req.user.familyId, PersonID: personId });
+    res.json({ success: true });
   } catch(e) { serverError(res, e); }
 });
 
@@ -731,6 +811,7 @@ router.post('/add', async (req, res) => {
         Changes: [{ What: 'Added to the family', Old: '', New: R.summary(details) }],
       });
       if (sent.error) return res.status(409).json({ success: false, message: sent.error });
+      await dropDraft(familyId, 0);
       return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
     }
 
@@ -741,6 +822,7 @@ router.post('/add', async (req, res) => {
       ...details,
     });
     await recordChange(req, 'family member added', newMember.Name);
+    await dropDraft(familyId, 0);
     res.json({ success: true, member: newMember, message: 'Family member added successfully' });
   } catch(e) { serverError(res, e); }
 });
@@ -785,6 +867,7 @@ router.put('/:id', async (req, res) => {
       if (changes.length > 0) {
         const sent = await R.propose(req, household, { Kind: 'edit', PersonID: id, Person: existing.Name, Set: details, Changes: changes });
         if (sent.error) return res.status(409).json({ success: false, message: sent.error });
+        await dropDraft(familyId, id);
         return res.json({ success: true, pending: true, member: existing, message: R.SENT_MESSAGE });
       }
       if (R.waitingFor(household, id)) {
@@ -798,6 +881,7 @@ router.put('/:id', async (req, res) => {
     );
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
     await recordChange(req, 'family member edited', member.Name);
+    await dropDraft(familyId, id);
 
     res.json({ success: true, member, message: 'Family member updated' });
   } catch(e) { serverError(res, e); }

@@ -3,6 +3,7 @@
 // and never on an application from its own household.
 const express = require('express');
 const router  = express.Router();
+const { assignReference } = require('../familyRef');
 const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
@@ -175,7 +176,7 @@ router.get('/families', async (req, res) => {
     if (q) {
       const like = new RegExp(escapeRegex(q), 'i');
       const byPerson = new Set((await FamilyMember.find({ $or: [{ Name: like }, { Mobile: like }] })).map((p) => p.FamilyID));
-      list = list.filter((h) => like.test(h.FamilyID) || like.test(h.RegisteredByName || '') || byPerson.has(h.FamilyID));
+      list = list.filter((h) => like.test(h.FamilyID) || like.test(h.FamilyRef || '') || like.test(h.RegisteredByName || '') || byPerson.has(h.FamilyID));
     }
     list.sort(status === 'Pending'
       ? (a, b) => new Date(a.RegisteredAt || 0) - new Date(b.RegisteredAt || 0)
@@ -189,7 +190,7 @@ router.get('/families', async (req, res) => {
       const theirs = people.filter((p) => p.FamilyID === h.FamilyID);
       const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, await numbersElsewhere(h.FamilyID, theirs)) : [];
       families.push({
-        FamilyID: h.FamilyID, Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
+        FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
         People: theirs.length, Applications: apps.filter((a) => a.FamilyID === h.FamilyID).length, Concerns: concerns.length,
       });
@@ -216,7 +217,7 @@ router.get('/families/:familyId', async (req, res) => {
       success: true,
       canDecide: req.user.role === 'Verifier' && h.Status === 'Pending',
       family: {
-        FamilyID: h.FamilyID, Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
+        FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', JoinedAt: h.JoinedAt || null, Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
         Address: addressParts(h.Address), AddressComplete: addressComplete(h.Address), BusinessType: h.BusinessType || '', BusinessAddress: h.BusinessAddress || '',
         RationCard: h.RationCard || '', MemberCount: h.MemberCount || 0,
@@ -224,7 +225,7 @@ router.get('/families/:familyId', async (req, res) => {
       },
       concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere) : [],
       people: people.map((p) => ({
-        FamilyMemberID: p.FamilyMemberID, Name: p.Name, Relation: p.Relation, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
+        FamilyMemberID: p.FamilyMemberID, Name: p.Name, AadhaarName: p.AadhaarName || '', Relation: p.Relation, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
         Mobile: p.Mobile || '', MobileShared: Boolean(p.MobileShared), MobileInOtherHousehold: Boolean(p.Mobile && elsewhere.has(p.Mobile)), Email: p.Email || '',
         EducationLevel: p.EducationLevel || '', Education: p.Education || '', SchoolCollege: p.SchoolCollege || '', CurrentClass: p.CurrentClass || '',
         Board: p.Board || '', Stream: p.Stream || '', ResultStatus: p.ResultStatus || '', LastResultPct: p.LastResultPct ?? null, InHostel: Boolean(p.InHostel),
@@ -274,6 +275,11 @@ router.post('/households/:familyId/decision', async (req, res) => {
         DecidedBy: req.user.memberID, DecidedByName: req.user.name, DecidedAt: new Date(),
       },
     });
+    // An accepted family gets its reference (like BPM-NANDA-0001-2026) once. If it cannot be made now, the family is
+    // still accepted and `npm run backfill:refs` gives it one.
+    if (decision === 'accept') {
+      try { await assignReference(household); } catch (e) { console.error('Could not give the family a reference.'); }
+    }
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: household.FamilyID, Target: household.FamilyID,
       Action: decision === 'accept' ? 'family accepted' : 'family sent back', Detail: decision === 'accept' ? {} : { reason },

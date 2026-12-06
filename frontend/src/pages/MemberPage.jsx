@@ -158,6 +158,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
       <Details
         title="Personal details"
         rows={[
+          ['Name as on Aadhaar', member.AadhaarName],
           ['Date of birth', member.DOB ? `${formatDate(member.DOB)}${age ? ` (${age})` : ''}` : ''],
           ['Gender', member.Gender],
           ...(isAdultPerson(member.DOB, member.Relation) ? [['Mobile', member.Mobile ? `${member.Mobile}${member.MobileShared ? ' (another family member’s number)' : ''}` : '']] : []),
