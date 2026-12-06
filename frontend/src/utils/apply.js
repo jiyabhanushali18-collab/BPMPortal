@@ -21,11 +21,24 @@ export function classOptions(level) {
 export function guessLevel(member) {
   const text = `${member.Education || ''} ${member.SchoolCollege || ''}`;
   const classMatch = text.match(/(?:class|std\.?|standard|grade)\s*(\d{1,2})/i);
-  const science = /tech|engineer|\bb\.?e\b|science|\bb\.?sc\b|bca|mbbs|pharm|medical|arch|\bit\b/i.test(text);
+  const science = /tech|engineer|\bb\.?e\b|science|\bb\.?sc\b|bca|mbbs|pharm|medical|arch|\bit\b/i.test(text)
+    || ['Science', 'Engineering', 'Medical', 'Pharmacy', 'Computer science or IT'].includes(member.Stream); // the faculty on the Family Hub
 
   let level = '';
   let currentStd = '';
-  if (classMatch) {
+  // The level on the Family Hub ("11th Std", "Graduation - 2nd year") says it directly
+  const saved = member.EducationLevel || '';
+  const savedStd = /^(\d{1,2})(?:st|nd|rd|th) Std$/.exec(saved);
+  if (savedStd && +savedStd[1] >= 1 && +savedStd[1] <= 12) {
+    level = +savedStd[1] <= 8 ? 'std1to8' : 'std9to12';
+    currentStd = savedStd[1];
+  } else if (/^Diploma/.test(saved)) {
+    level = 'diploma';
+  } else if (/^(Masters|Doctorate)/.test(saved)) {
+    level = 'pg';
+  } else if (/^Graduation/.test(saved)) {
+    level = 'graduation';
+  } else if (classMatch) {
     const n = Number(classMatch[1]);
     if (n >= 1 && n <= 12) {
       level = n <= 8 ? 'std1to8' : 'std9to12';

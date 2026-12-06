@@ -66,7 +66,7 @@ export function PrivacyNoticePage() {
         <Part title="What we collect">
           <List items={[
             <><span className="text-slate-100">When you sign in:</span> your name, email address and picture from your Google account.</>,
-            <><span className="text-slate-100">About each person in your family:</span> name, relation, gender, date of birth, mobile number and email (for adults), education, occupation, marital status and insurance details. Blood group only if you choose to give it. For students: school or college, class, stream and results.</>,
+            <><span className="text-slate-100">About each person in your family:</span> name, relation, gender, date of birth, mobile number and email (for adults), level of education and faculty, occupation, marital status and insurance details. Blood group only if you choose to give it. For students: school or college and results.</>,
             <><span className="text-slate-100">About your family:</span> your home address, how many people are in the family, the nature of business and the colour of your ration card.</>,
             <><span className="text-slate-100">When you apply:</span> the course and its costs, the family’s income, the parents’ occupations, the bank account for the payment, and the documents you upload, such as marksheets, fee receipts and the Aadhaar card.</>,
             <><span className="text-slate-100">What staff do:</span> who opened which application or document, and when.</>,

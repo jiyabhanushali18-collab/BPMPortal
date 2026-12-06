@@ -107,17 +107,19 @@ function occupationFor(text) {
   if (/shop|business|contractor|tailor/.test(t)) return 'Business';
   return 'Not working';
 }
-const levelForClass = (n) => (n <= 0 ? 'No schooling' : n <= 4 ? 'Std 1 to 4' : n <= 7 ? 'Std 5 to 7' : n === 8 ? 'Std 8' : n <= 10 ? 'Std 9 to 10' : 'Std 11 to 12');
-// For a student the written education is what they are studying now, so the highest level completed is the one before it
-function educationLevelFor(education, studying) {
+const nth = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+const stdLevel = (n) => (n <= 0 ? 'No schooling' : `${nth(Math.min(n, 12))} Std`);
+// The level they are at now (a student), or the last one they studied (everyone else), from the written education
+function educationLevelFor(education) {
   const t = (education || '').toLowerCase();
   const cls = /(?:class|std)\s*(\d{1,2})/.exec(t);
-  if (cls) return levelForClass(studying ? +cls[1] - 1 : +cls[1]);
-  if (/diploma|iti/.test(t)) return studying ? 'Std 9 to 10' : 'Diploma or ITI';
-  if (/mba|m\.?com|m\.?ed|m\.?sc|master/.test(t)) return studying ? 'Graduation' : 'Post-graduation';
-  if (/b\.?tech|b\.?e|b\.?com|b\.?ed|b\.?sc|degree/.test(t)) return studying ? 'Std 11 to 12' : 'Graduation';
-  if (/hsc/.test(t)) return 'Std 11 to 12';
-  return 'Std 9 to 10';
+  if (cls) return stdLevel(+cls[1]);
+  const year = /(\d)(?:st|nd|rd|th)\s*year/.exec(t);
+  if (/diploma|iti/.test(t)) return `Diploma or ITI - ${nth(year ? +year[1] : 3)} year`;
+  if (/mba|m\.?com|m\.?ed|m\.?sc|master/.test(t)) return `Masters - ${nth(year ? Math.min(+year[1], 2) : 2)} year`;
+  if (/b\.?tech|b\.?e|b\.?com|b\.?ed|b\.?sc|degree/.test(t)) return `Graduation - ${nth(year ? +year[1] : 3)} year`;
+  if (/hsc/.test(t)) return '12th Std';
+  return '10th Std';
 }
 
 async function addPerson(familyId, p) {
@@ -132,7 +134,7 @@ async function addPerson(familyId, p) {
     DOB: p.dob || '',
     Gender: p.gender || 'Male',
     BloodGroup: p.blood || '',
-    EducationLevel: educationLevelFor(p.education, student),
+    EducationLevel: educationLevelFor(p.education),
     Education: student ? p.education || '' : '',
     SchoolCollege: student ? p.school || '' : '',
     Occupation: occupation,
@@ -275,12 +277,12 @@ async function createDemo() {
   } });
   await addPerson('DEMO-F1', { name: 'Kanta Patel', relation: 'Spouse (Husband / Wife)', dob: '1978-07-02', gender: 'Female', occupation: 'Homemaker', education: 'HSC', blood: 'O+' });
   const yash = await addPerson('DEMO-F1', { name: 'Yash Patel', relation: 'Son', dob: '2005-11-20', education: 'B.Tech (2nd year)', school: 'Government Engineering College, Bhuj', occupation: 'Student', blood: 'B+', set: {
-    Board: 'GTU', CurrentClass: 'Second year', Stream: 'Engineering (B.Tech, B.E.)', ResultStatus: 'Result known', LastResultPct: 81.5, InHostel: true, LifeStatus: 'Studying',
+    Board: 'GTU', Stream: 'Engineering', ResultStatus: 'Result known', LastResultPct: 81.5, InHostel: true, LifeStatus: 'Studying',
     Hobby: 'Robotics', Ambition: 'Civil engineer',
     HasTempAddress: true, TempAddress: { House: 'Room 214, Boys Hostel', Street: 'College Road', Area: 'Mirzapar', Landmark: 'Opposite the college gate', City: 'Bhuj', State: 'Gujarat', Pincode: '370001' },
   } });
   const riya = await addPerson('DEMO-F1', { name: 'Riya Patel', relation: 'Daughter', dob: '2009-04-15', gender: 'Female', education: 'Class 11 Science', school: 'Shree Bharapar Vidyalaya', occupation: 'Student', blood: 'A+', set: {
-    Board: 'GSEB (Gujarat State Board)', CurrentClass: 'Std 11', Stream: 'Science (PCB: Physics, Chemistry, Biology)', ResultStatus: 'Result known', LastResultPct: 85, LifeStatus: 'Studying',
+    Board: 'GSEB (Gujarat State Board)', Stream: 'Science', ResultStatus: 'Result known', LastResultPct: 85, LifeStatus: 'Studying',
     Hobby: 'Drawing', Ambition: 'Doctor',
   } });
   await addPerson('DEMO-F1', { name: 'Devji Patel', relation: 'Father', dob: '1948-01-05', occupation: 'Retired', blood: 'AB+' });

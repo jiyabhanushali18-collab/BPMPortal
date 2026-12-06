@@ -94,9 +94,8 @@ export function sortMembers(members) {
 // What is missing that matters, in plain words. Used to nudge the family, never to block them.
 export function missingDetails(member) {
   const missing = [];
-  const adult = !isChildRelation(member.Relation) && !(getAge(member.DOB) !== null && getAge(member.DOB) < 18);
-  if (!member.DOB && adult) missing.push('date of birth');
-  if (!member.EducationLevel) missing.push('highest education level');
+  if (!member.DOB) missing.push('date of birth'); // required for everyone
+  if (!member.EducationLevel) missing.push('current level of education');
   if (!member.Occupation || !OCCUPATIONS.includes(member.Occupation)) missing.push('occupation');
   if (isAdultPerson(member.DOB, member.Relation) && !member.Mobile) missing.push('mobile number');
   if (isStudentMember(member) && !member.SchoolCollege) missing.push('school or college');

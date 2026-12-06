@@ -181,14 +181,13 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
       <Details
         title="Education and work"
         rows={[
-          ['Highest education level', member.EducationLevel],
+          ['Current level of education', member.EducationLevel],
+          ['Faculty / field of study', member.Stream],
           ['Occupation', member.Occupation],
           ...(isStudentMember(member) ? [
             ['School or college', member.SchoolCollege],
-            ['Studying now', member.Education],
+            ['Course', member.Education],
             ['Education board', member.Board],
-            ['Current class or year', member.CurrentClass],
-            ['Stream', member.Stream],
             ['Last result', [member.ResultStatus, member.LastResultPct !== null && member.LastResultPct !== undefined && `${member.LastResultPct}%`].filter(Boolean).join(', ')],
             ['Stays in a hostel', yesNo(member.InHostel)],
           ] : []),

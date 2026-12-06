@@ -19,9 +19,9 @@
 - **Counter:** running numbers for IDs.
 
 ## A person's details (FamilyMember)
-- **Always:** name, relation, date of birth, gender, blood group (optional, never guessed), highest education level, occupation, `LifeStatus` (optional), `LifeInsuranceAmount`, medical insurance (`MedInsurance`, `MedInsuranceType`, `MedInsuranceDetails`, `MedInsuranceAmount`), interests (`Hobby`, `Ambition`, `Suggestions`).
+- **Always:** name, relation, date of birth, gender, blood group (optional, never guessed), current level of education (`EducationLevel`, one list from "1st Std" to "Doctorate"), faculty or field of study (`Stream`, optional, from the 11th Std up; the typed name when "Others"), occupation, `LifeStatus` (optional), `LifeInsuranceAmount`, medical insurance (`MedInsurance`, `MedInsuranceType`, `MedInsuranceDetails`, `MedInsuranceAmount`), interests (`Hobby`, `Ambition`, `Suggestions`).
 - **Adults only:** `Mobile` (or another family member's, `MobileShared`), `Email` (required), `MaritalStatus` (`IsMarried` is kept in step for older screens).
-- **Students only:** `SchoolCollege`, `Education` (studying now), and optional `Board`, `CurrentClass`, `Stream`, `ResultStatus`, `LastResultPct` (empty stays empty), `InHostel`.
+- **Students only:** `SchoolCollege`, `Education` (studying now), and optional `Board`, `ResultStatus`, `LastResultPct` (empty stays empty), `InHostel`.
 - **Earners only:** `AnnualIncome`.
 - **Children under 18 only:** `GuardianConsent` (`ByMemberID`, `ByName`, `At`, `Version`): who agreed, as parent or guardian, and when (spec P21). Set once, never changed.
 - **Addresses:** `SameAddress`, or their own `Address`; an optional `TempAddress` (`HasTempAddress`). Every address has house, street, area, landmark, city, state and PIN code.

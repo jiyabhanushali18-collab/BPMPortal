@@ -96,7 +96,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   AnnualIncome: { type: Number, default: 0 },
   // A student only, all optional (spec §4.2)
   Board: { type: String, default: '' },
-  CurrentClass: { type: String, default: '' },
+  CurrentClass: { type: String, default: '' }, // older records only; it is now part of EducationLevel and is cleared when saved
   Stream: { type: String, default: '' },
   LastResultPct: { type: Number, default: null },
   InHostel: { type: Boolean, default: false },

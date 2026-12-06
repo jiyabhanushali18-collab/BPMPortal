@@ -1,10 +1,52 @@
 // src/utils/education.js — The lists the member form chooses from (spec section 4.2).
 // Keep these in step with the lists in backend/routes/family.js, which checks them again on the server.
 
+const nth = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+const years = (name, count) => Array.from({ length: count }, (_, i) => `${name} - ${nth(i + 1)} year`);
+// The level someone is at now (or the last one they studied), from school to a doctorate
 export const EDUCATION_LEVELS = [
-  'No schooling', 'Std 1 to 4', 'Std 5 to 7', 'Std 8', 'Std 9 to 10', 'Std 11 to 12',
-  'Diploma or ITI', 'Graduation', 'Post-graduation', 'Professional degree', 'Doctorate',
+  'No schooling', 'Playgroup or Nursery', 'Junior KG', 'Senior KG', ...Array.from({ length: 12 }, (_, i) => `${nth(i + 1)} Std`),
+  ...years('Diploma or ITI', 3), ...years('Graduation', 5), 'Masters - 1st year', 'Masters - 2nd year', 'Professional degree', 'Doctorate',
 ];
+// Faculty or field of study: asked from the 11th Std upwards, optional. "Others" lets the person type it.
+export const FACULTIES = ['Science', 'Commerce', 'Arts', 'Engineering', 'Medical', 'Law', 'Management', 'Computer science or IT', 'Pharmacy', 'Education', 'Others'];
+// The youngest age at which each level is possible (spec §4.2, PROPOSED). Generous on purpose: it only stops
+// clear mistakes such as a 5-year-old in Masters. Keep in step with backend/routes/family.js.
+export function minAgeFor(level) {
+  const pre = { 'Playgroup or Nursery': 2, 'Junior KG': 3, 'Senior KG': 4 }[level];
+  if (pre) return pre;
+  const std = /^(\d{1,2})(?:st|nd|rd|th) Std$/.exec(level || '');
+  if (std) return +std[1] + 4;
+  const year = /^(Diploma or ITI|Graduation|Masters) - (\d)(?:st|nd|rd|th) year$/.exec(level || '');
+  if (year) return { 'Diploma or ITI': 13, Graduation: 16, Masters: 19 }[year[1]] + +year[2];
+  return { 'Professional degree': 18, Doctorate: 21 }[level] || 0;
+}
+// Retired is not possible this young (PROPOSED)
+export const MIN_RETIRED_AGE = 35;
+// The hostel question starts at the 7th Std, as on the application form
+export const asksHostel = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('7th Std');
+// A surname typed in "Other", tidied: "mange" and "MANGE" become "Mange", "d'souza" becomes "D'Souza"; a mixed one like "DeSouza" stays as typed
+export const tidySurname = (text) => String(text || '').trim().replace(/\s+/g, ' ').split(' ')
+  .map((word) => (word === word.toLowerCase() || word === word.toUpperCase() ? word.toLowerCase().replace(/(^|['-])([a-z])/g, (m, sep, ch) => sep + ch.toUpperCase()) : word))
+  .join(' ');
+
+// Playgroup, Nursery and KG come before the 1st Std and have no results
+export const isPreSchool = (level) => ['Playgroup or Nursery', 'Junior KG', 'Senior KG'].includes(level);
+// From a diploma upwards it is a course at a college, so the course name is asked
+export const isCollegeLevel = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('Diploma or ITI - 1st year');
+export const needsFaculty = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('11th Std');
+
+// A person saved before the new list: the class or year they were in becomes the level; otherwise they choose again
+export function legacyLevel(member) {
+  const c = String(member.CurrentClass || '');
+  const std = /^Std (\d{1,2})$/.exec(c);
+  if (std && +std[1] >= 1 && +std[1] <= 12) return `${nth(+std[1])} Std`;
+  const year = ['First', 'Second', 'Third', 'Fourth', 'Fifth'].indexOf(c.replace(' year', ''));
+  if (c.endsWith(' year') && year >= 0) return `Graduation - ${nth(year + 1)} year`;
+  if (c === 'PG first year') return 'Masters - 1st year';
+  if (c === 'PG second year') return 'Masters - 2nd year';
+  return member.EducationLevel === 'No schooling' ? 'No schooling' : '';
+}
 
 export const OCCUPATIONS = [
   'Student', 'Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Homemaker', 'Retired', 'Not working',
@@ -27,10 +69,6 @@ export const BOARDS = [
   'SSC / HSC (Maharashtra State Board)', 'GSEB (Gujarat State Board)', 'CBSE', 'ICSE / ISC', 'IB', 'NIOS',
   'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university', 'Other',
 ];
-export const CLASSES = [
-  ...Array.from({ length: 12 }, (_, i) => `Std ${i + 1}`),
-  'First year', 'Second year', 'Third year', 'Fourth year', 'Fifth year', 'PG first year', 'PG second year',
-];
 export const STREAMS = [
   'Science (PCM: Physics, Chemistry, Maths)', 'Science (PCB: Physics, Chemistry, Biology)', 'Science (PCMB: all four)',
   'Engineering (B.Tech, B.E.)', 'Medical (MBBS, BDS, Nursing)', 'Pharmacy (B.Pharm, D.Pharm)', 'Computer science or IT (BCA)',
@@ -45,109 +83,5 @@ export const RATION_CARDS = ['Yellow (APL)', 'White', 'Green (BPL)', 'Blue (AAY)
 export const BUSINESS_TYPES = [
   'Retail shop or kirana', 'Wholesale trading', 'IT or software services', 'Doctor', 'Chartered accountant or finance', 'Farming',
   'Hotel, restaurant or catering', 'Government service', 'Private job', 'Self-employed', 'Retired or pensioner', 'Homemaker', 'Student', 'Other',
-];
-// The schools and colleges of the original form. Offered as suggestions; any other name can be typed.
-export const SCHOOLS = [
-  "St. Mary's School, Mumbai",
-  "Cathedral & John Connon School, Mumbai",
-  "Campion School, Mumbai",
-  "St. Xavier's High School, Mumbai",
-  "St. Anne's High School, Mumbai",
-  "Don Bosco High School, Mumbai",
-  "Holy Family High School, Mumbai",
-  "St. Joseph's High School, Mumbai",
-  "Loreto Convent High School, Mumbai",
-  "Aryan Education Society School, Mumbai",
-  "New Era High School, Mumbai",
-  "Ryan International School, Mumbai",
-  "Vibgyor High School, Mumbai",
-  "Jankidevi Public School, Mumbai",
-  "Bombay Scottish School, Mumbai",
-  "Greenlawns High School, Mumbai",
-  "Jasudben ML School, Mumbai",
-  "Hill Grange High School, Mumbai",
-  "Maneckji Cooper Education Trust School, Mumbai",
-  "Nahar International School, Mumbai",
-  "D.G. Ruparel College, Mumbai",
-  "Balmohan Vidyamandir, Mumbai",
-  "Dadar Parsee Youth Assembly School, Mumbai",
-  "Saraswati Vidya Mandir, Mumbai",
-  "Bal Shiksha Mandir, Mumbai",
-  "Vile Parle Kelavni Mandal, Mumbai",
-  "Podar International School (SSC), Mumbai",
-  "Swami Vivekanand International School, Mumbai",
-  "Guru Nanak High School, Mumbai",
-  "Smt. Sulochanadevi Singhania School, Thane",
-  "Shishuvan School, Mumbai",
-  "Balbharati School, Mumbai",
-  "Manav Mandir High School, Mumbai",
-  "Uttan High School, Mumbai",
-  "SIES High School, Mumbai",
-  "Ghatkopar English High School, Mumbai",
-  "Rajasthani Sammelan's School, Mumbai",
-  "Modern English School, Mumbai",
-  "New English High School, Mumbai",
-  "St. Xavier's College, Mumbai",
-  "Jai Hind College, Mumbai",
-  "KC College, Mumbai",
-  "HR College of Commerce, Mumbai",
-  "Mithibai College, Mumbai",
-  "Bhavan's College, Mumbai",
-  "Wilson College, Mumbai",
-  "Sophia College for Women, Mumbai",
-  "VJTI, Mumbai",
-  "ICT Mumbai (UDCT)",
-  "Narsee Monjee College, Mumbai",
-  "K.J. Somaiya College, Mumbai",
-  "Sathaye College, Mumbai",
-  "Poddar College, Mumbai",
-  "NM College, Mumbai",
-  "Lala Lajpatrai College, Mumbai",
-  "Ramnarain Ruia College, Mumbai",
-  "Elphinstone College, Mumbai",
-  "Shree Swaminarayan Gurukul, Ahmedabad",
-  "Udgam School for Children, Ahmedabad",
-  "Anand Niketan School, Ahmedabad",
-  "DPS Bopal, Ahmedabad",
-  "Delhi Public School, Ahmedabad",
-  "Zydus School for Excellence, Ahmedabad",
-  "The Riverside School, Ahmedabad",
-  "New Tulip International School, Ahmedabad",
-  "Nalanda International School, Ahmedabad",
-  "St. Kabir School, Ahmedabad",
-  "Surat International School, Surat",
-  "New Horizon School, Surat",
-  "Billabong High International School, Vadodara",
-  "DPS Vadodara",
-  "Bright Day School, Surat",
-  "Sheth C.N. Vidyalaya, Ahmedabad",
-  "Podar International School, Surat",
-  "Kamani Science School, Ahmedabad",
-  "Saraswati Vidhyalay, Ahmedabad",
-  "P.P. Savani Vidyabhavan, Surat",
-  "Shree S.V. High School, Surat",
-  "Manekchowk High School, Ahmedabad",
-  "Lalbhai Dalpatbhai School, Ahmedabad",
-  "Sardar Patel High School, Ahmedabad",
-  "Gujarat High School, Ahmedabad",
-  "Hansol Kelvani Mandal School, Ahmedabad",
-  "Khergam Primary School, Navsari",
-  "G.D. Sompura High School, Mehsana",
-  "Anand Vidhyalay, Anand",
-  "Gopinath Vidya Mandir, Rajkot",
-  "Shri Jageshar Vidyamandir, Rajkot",
-  "Pratap Vidyalaya, Bhavnagar",
-  "Swami Sahjanand Kelavani Mandal, Godhra",
-  "Gujarat University, Ahmedabad",
-  "HL College of Commerce, Ahmedabad",
-  "GLS University, Ahmedabad",
-  "CEPT University, Ahmedabad",
-  "Nirma University, Ahmedabad",
-  "Dhirubhai Ambani Institute, Gandhinagar",
-  "SVNIT, Surat",
-  "MS University, Vadodara",
-  "SP University, Vallabh Vidyanagar",
-  "BVM Engineering College, Vallabh Vidyanagar",
-  "South Gujarat University, Surat",
 ];
 export const STATES = ['Gujarat', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Rajasthan', 'Madhya Pradesh', 'Delhi', 'Goa', 'Other'];

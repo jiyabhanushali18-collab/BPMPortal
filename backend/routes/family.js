@@ -28,9 +28,9 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // What can be chosen. Keep the relations in step with the list in the Add member form.
 const RELATIONS = [
   'Self', 'Spouse (Husband / Wife)', 'Son', 'Daughter', 'Father', 'Mother', 'Brother', 'Sister',
-  'Half-brother', 'Half-sister', 'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter',
+  'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter',
   'Son-in-law', 'Daughter-in-law', 'Father-in-law', 'Mother-in-law', 'Brother-in-law', 'Sister-in-law',
-  'Uncle', 'Aunt', 'Nephew', 'Niece', 'Cousin', 'Guardian', 'Other Dependent',
+  'Uncle', 'Aunt', 'Nephew', 'Niece', 'Cousin', 'Guardian',
   // the rest of the original form's list
   'Grandfather (father\'s side)', 'Grandmother (father\'s side)', 'Grandfather (mother\'s side)', 'Grandmother (mother\'s side)',
   'Uncle (Kaka)', 'Aunt (Kaki)', 'Uncle (Mama)', 'Aunt (Mami)', 'Uncle (Fua)', 'Aunt (Foi)', 'Ward', 'Other',
@@ -38,18 +38,6 @@ const RELATIONS = [
 // Brought back from the original form (spec §4.2). Keep these in step with frontend/src/utils/education.js.
 const MARITAL_STATUSES = ['Unmarried', 'Married', 'Divorced', 'Widowed'];
 const INSURANCE_TYPES = ['Ayushman Bharat (government)', 'Other government scheme', 'Private policy'];
-const CLASSES = [
-  ...Array.from({ length: 12 }, (_, i) => `Std ${i + 1}`),
-  'First year', 'Second year', 'Third year', 'Fourth year', 'Fifth year', 'PG first year', 'PG second year',
-];
-const STREAMS = [
-  'Science (PCM: Physics, Chemistry, Maths)', 'Science (PCB: Physics, Chemistry, Biology)', 'Science (PCMB: all four)',
-  'Engineering (B.Tech, B.E.)', 'Medical (MBBS, BDS, Nursing)', 'Pharmacy (B.Pharm, D.Pharm)', 'Computer science or IT (BCA)',
-  'Architecture (B.Arch)', 'Commerce (Std 11 to 12, B.Com)', 'Business administration (BBA)', 'CA (Chartered accountancy)',
-  'Finance, banking or insurance', 'Arts (Std 11 to 12, BA)', 'Law (LLB)', 'Education (B.Ed, D.Ed)', 'Social work (MSW)',
-  'Journalism or mass communication', 'Fine arts, design or fashion', 'MBA or PGDM', 'MBA Finance', 'MBA HR', 'MBA Marketing',
-  'Diploma, ITI or polytechnic', 'Vocational or skill course', 'M.Sc. or M.Tech.', 'M.Com.', 'M.A.', 'PhD or doctorate', 'Other',
-];
 const LIFE_STATUSES = ['Dependent', 'Earning', 'Studying', 'Retired'];
 const RESULT_STATUSES = ['Result known', 'Result awaited', 'First year, no earlier result'];
 const RATION_CARDS = ['Yellow (APL)', 'White', 'Green (BPL)', 'Blue (AAY)', 'Pink', 'Orange (PHH)'];
@@ -61,7 +49,39 @@ const STATES = ['Gujarat', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Rajasthan'
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GENDERS = ['Male', 'Female', 'Other'];
 // Keep these lists in step with frontend/src/utils/education.js (spec section 4.2)
-const EDUCATION_LEVELS = ['No schooling', 'Std 1 to 4', 'Std 5 to 7', 'Std 8', 'Std 9 to 10', 'Std 11 to 12', 'Diploma or ITI', 'Graduation', 'Post-graduation', 'Professional degree', 'Doctorate'];
+const nth = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+const years = (name, count) => Array.from({ length: count }, (_, i) => `${name} - ${nth(i + 1)} year`);
+// The level someone is at now (or the last one they studied), from school to a doctorate
+const EDUCATION_LEVELS = [
+  'No schooling', 'Playgroup or Nursery', 'Junior KG', 'Senior KG', ...Array.from({ length: 12 }, (_, i) => `${nth(i + 1)} Std`),
+  ...years('Diploma or ITI', 3), ...years('Graduation', 5), 'Masters - 1st year', 'Masters - 2nd year', 'Professional degree', 'Doctorate',
+];
+const FACULTIES = ['Science', 'Commerce', 'Arts', 'Engineering', 'Medical', 'Law', 'Management', 'Computer science or IT', 'Pharmacy', 'Education', 'Others'];
+// Faculty or field of study is asked from the 11th Std upwards
+const asksFaculty = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('11th Std');
+// From a diploma upwards a student also gives the course name (a school student's class is the level itself)
+// The youngest age at which each level is possible (PROPOSED; keep in step with frontend/src/utils/education.js)
+function minAgeFor(level) {
+  const pre = { 'Playgroup or Nursery': 2, 'Junior KG': 3, 'Senior KG': 4 }[level];
+  if (pre) return pre;
+  const std = /^(\d{1,2})(?:st|nd|rd|th) Std$/.exec(level || '');
+  if (std) return +std[1] + 4;
+  const year = /^(Diploma or ITI|Graduation|Masters) - (\d)(?:st|nd|rd|th) year$/.exec(level || '');
+  if (year) return { 'Diploma or ITI': 13, Graduation: 16, Masters: 19 }[year[1]] + +year[2];
+  return { 'Professional degree': 18, Doctorate: 21 }[level] || 0;
+}
+const MIN_RETIRED_AGE = 35; // PROPOSED
+const asksHostel = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('7th Std');
+// Whole years on today's date, or null without a date of birth
+function ageOn(dob, today = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob || '');
+  if (!m) return null;
+  let age = today.getFullYear() - +m[1];
+  if (today.getMonth() + 1 < +m[2] || (today.getMonth() + 1 === +m[2] && today.getDate() < +m[3])) age -= 1;
+  return age;
+}
+const isPreSchool = (level) => ['Playgroup or Nursery', 'Junior KG', 'Senior KG'].includes(level); // no results yet
+const isCollegeLevel = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('Diploma or ITI - 1st year');
 // Everyone who may have an income is asked for it; only a student, a homemaker and someone not working are not
 const EARNERS = OCCUPATIONS.filter((o) => !['Student', 'Homemaker', 'Not working'].includes(o));
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
@@ -71,27 +91,37 @@ const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Ap
 const MOBILE = /^[6-9]\d{9}$/;
 const PINCODE = /^\d{6}$/;
 
+// Letters, with a single space, hyphen or apostrophe between them ("Ravi-Kumar", "D'Souza"); never numbers or dots
+const ONLY_LETTERS = /^[A-Za-z]+(?:[ '-][A-Za-z]+)*$/;
+// Phones type curly apostrophes; they are kept as a plain one
+const plainName = (v) => v.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ');
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isSelf = (relation) => /^self/i.test(relation || '');
 
 // Check what was sent and tidy it up. `currentRelation` lets an older saved relation stay as it is when someone is edited.
 function cleanDetails(body, currentRelation = null) {
-  const name = text(body.name, 100);
+  const name = plainName(text(body.name, 100));
   if (!name) return { error: 'Please enter a name.' };
+  // Letters only, with a space, hyphen or apostrophe between them (owner, 6 Dec 2026)
+  if (!ONLY_LETTERS.test(name)) return { error: 'A name can have only letters, with a space, hyphen or apostrophe between them.' };
+  const aadhaarName = plainName(text(body.aadhaarName, 100));
+  if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
 
   const relation = typeof body.relation === 'string' ? body.relation : '';
   if (!RELATIONS.includes(relation) && relation !== currentRelation) {
     return { error: 'Please choose a relation from the list.' };
   }
 
-  const gender = body.gender || 'Male';
+  const gender = typeof body.gender === 'string' ? body.gender : ''; // never assumed
   if (!GENDERS.includes(gender)) return { error: 'Please choose Male, Female or Other.' };
 
   const bloodGroup = body.bloodGroup || '';
   if (bloodGroup && !BLOOD_GROUPS.includes(bloodGroup)) return { error: 'Please choose a blood group from the list.' };
 
+  // Required for everyone (owner, 6 Dec 2026)
+  if (!body.dob) return { error: 'Please enter the date of birth.' };
   let dob = '';
-  if (body.dob) {
+  {
     const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(body.dob));
     const date = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : null;
     if (!date || Number.isNaN(date.getTime()) || date.getUTCFullYear() < 1900) return { error: 'Please enter a valid date of birth.' };
@@ -100,17 +130,27 @@ function cleanDetails(body, currentRelation = null) {
   }
 
   const educationLevel = typeof body.educationLevel === 'string' ? body.educationLevel : '';
-  if (!EDUCATION_LEVELS.includes(educationLevel)) return { error: 'Please choose the highest education level.' };
+  if (!EDUCATION_LEVELS.includes(educationLevel)) return { error: 'Please choose the current level of education.' };
+  // Optional. "Others" needs the name typed in; that name is what is kept.
+  let faculty = '';
+  if (asksFaculty(educationLevel) && body.stream) {
+    if (!FACULTIES.includes(body.stream)) return { error: 'Please choose the faculty or field of study from the list.' };
+    faculty = body.stream === 'Others' ? text(body.streamOther, 80) : body.stream;
+    if (!faculty) return { error: 'Please type the faculty or field of study.' };
+  }
 
   const occupation = typeof body.occupation === 'string' ? body.occupation : '';
   if (!OCCUPATIONS.includes(occupation)) return { error: 'Please choose an occupation from the list.' };
+  const age = ageOn(dob);
+  if (age !== null && age < minAgeFor(educationLevel)) return { error: `${educationLevel} is not possible at ${age}. Please check the level or the date of birth.` };
+  if (age !== null && occupation === 'Retired' && age < MIN_RETIRED_AGE) return { error: `Retired is not possible at ${age}. Please check the occupation or the date of birth.` };
 
-  // Only a student has a school or college and something they are studying now
+  // Only a student has a school or college; from a diploma up, also the course name
   const isStudent = occupation === 'Student';
   const schoolCollege = isStudent ? text(body.schoolCollege, 150) : '';
-  const studyingNow = isStudent ? text(body.education, 100) : '';
+  const studyingNow = isStudent && isCollegeLevel(educationLevel) ? text(body.education, 100) : '';
   if (isStudent && !schoolCollege) return { error: 'Please enter the school or college.' };
-  if (isStudent && !studyingNow) return { error: 'Please enter what they are studying now, for example Class 11 Science.' };
+  if (isStudent && isCollegeLevel(educationLevel) && !studyingNow) return { error: 'Please enter the course name, for example B.Com or ITI Electrician.' };
 
   // Only someone who earns has a yearly income; it is 0 for everyone else
   let income = 0;
@@ -156,12 +196,12 @@ function cleanDetails(body, currentRelation = null) {
   // A student only, all optional
   const pick = (value, list) => (isStudent && typeof value === 'string' && list.includes(value) ? value : '');
   if (isStudent) {
-    for (const [value, list, what] of [[body.board, BOARDS, 'board'], [body.currentClass, CLASSES, 'class or year'], [body.stream, STREAMS, 'stream'], [body.resultStatus, RESULT_STATUSES, 'result status']]) {
+    for (const [value, list, what] of [[body.board, BOARDS, 'board'], [body.resultStatus, RESULT_STATUSES, 'result status']]) {
       if (value && !list.includes(value)) return { error: `Please choose the ${what} from the list.` };
     }
   }
   let lastResultPct = null;
-  if (isStudent && body.lastResultPct !== '' && body.lastResultPct !== undefined && body.lastResultPct !== null) {
+  if (isStudent && !isPreSchool(educationLevel) && body.lastResultPct !== '' && body.lastResultPct !== undefined && body.lastResultPct !== null) {
     lastResultPct = Number(body.lastResultPct);
     if (!Number.isFinite(lastResultPct) || lastResultPct < 0 || lastResultPct > 100) return { error: 'Please enter the last result as a number from 0 to 100.' };
   }
@@ -169,7 +209,7 @@ function cleanDetails(body, currentRelation = null) {
   return {
     value: {
       Name: name,
-      AadhaarName: text(body.aadhaarName, 100),
+      AadhaarName: aadhaarName,
       Relation: relation,
       DOB: dob,
       Gender: gender,
@@ -186,12 +226,12 @@ function cleanDetails(body, currentRelation = null) {
       MedInsuranceAmount: medInsuranceAmount,
       Occupation: occupation,
       AnnualIncome: income,
-      Board: pick(body.board, BOARDS),
-      CurrentClass: pick(body.currentClass, CLASSES),
-      Stream: pick(body.stream, STREAMS),
+      Board: isPreSchool(educationLevel) ? '' : pick(body.board, BOARDS),
+      CurrentClass: '', // now part of the level of education
+      Stream: faculty,
       LastResultPct: lastResultPct,
-      InHostel: isStudent && body.inHostel === true,
-      ResultStatus: pick(body.resultStatus, RESULT_STATUSES),
+      InHostel: isStudent && asksHostel(educationLevel) && body.inHostel === true,
+      ResultStatus: isPreSchool(educationLevel) ? '' : pick(body.resultStatus, RESULT_STATUSES),
       LifeStatus: lifeStatus,
       LifeInsuranceAmount: lifeInsuranceAmount,
       Hobby: text(body.hobby, 200),
@@ -509,9 +549,9 @@ router.post('/register', async (req, res) => {
     if (!addressComplete(addressOf(existing))) {
       return res.status(400).json({ success: false, message: 'Please add your home address first.' });
     }
-    const incomplete = people.filter((m) => !EDUCATION_LEVELS.includes(m.EducationLevel) || !OCCUPATIONS.includes(m.Occupation));
+    const incomplete = people.filter((m) => !m.DOB || !EDUCATION_LEVELS.includes(m.EducationLevel) || !OCCUPATIONS.includes(m.Occupation));
     if (incomplete.length > 0) {
-      return res.status(400).json({ success: false, message: `Please add the education level and occupation for ${incomplete.map((m) => m.Name).join(', ')}.` });
+      return res.status(400).json({ success: false, message: `Please add the date of birth, education level and occupation for ${incomplete.map((m) => m.Name).join(', ')}.` });
     }
     const noPhone = people.filter((m) => isAdult(m.DOB, m.Relation) && !m.Mobile);
     if (noPhone.length > 0) {

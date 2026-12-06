@@ -84,10 +84,10 @@ function Person({ p }) {
       ['Blood group', p.BloodGroup],
     ]],
     ['Studies', [
-      ['Education', p.EducationLevel],
+      ['Current level of education', p.EducationLevel],
+      ['Faculty / field of study', p.Stream],
       ['Studying', [p.Education || p.CurrentClass, p.SchoolCollege].filter(Boolean).join(', ')],
       ['Board', p.Board],
-      ['Stream', p.Stream],
       ['Result', p.LastResultPct !== null && p.LastResultPct !== undefined && p.LastResultPct !== '' ? `${p.LastResultPct}%` : p.ResultStatus],
       ['Lives in a hostel', p.InHostel && 'Yes'],
     ]],

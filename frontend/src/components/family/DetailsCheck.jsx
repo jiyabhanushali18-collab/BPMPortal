@@ -15,7 +15,7 @@ import { Check, ClipboardCheck } from 'lucide-react';
 function personLine(m) {
   const student = isStudentMember(m);
   return [
-    student && (m.CurrentClass || m.Education) && `studying ${m.CurrentClass || m.Education}`,
+    student && (m.EducationLevel || m.CurrentClass || m.Education) && `studying ${m.EducationLevel || m.CurrentClass || m.Education}`,
     student && m.SchoolCollege,
     !student && m.Occupation,
     m.AnnualIncome > 0 && `earns ${formatAmount(m.AnnualIncome)} a year`,
