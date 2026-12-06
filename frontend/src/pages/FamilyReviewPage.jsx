@@ -81,6 +81,10 @@ function Person({ p }) {
       ['Name as on Aadhaar', p.AadhaarName],
       ['Date of birth', p.DOB && formatDate(p.DOB)],
       ['Marital status', p.MaritalStatus],
+      // The person's own answers, for the Verifier to check (spec R15)
+      ['Bharapar Pragati Mandal member', p.BpmMember === true ? (p.BpmDepartment ? `Yes, ${p.BpmDepartment}` : 'Yes') : p.BpmMember === false ? 'No' : ''],
+      ['Committee position', p.BpmMember !== true ? '' : p.BpmCommittee === true ? [p.BpmPosition, p.BpmTerm && p.BpmTerm.replace('-', ' to ')].filter(Boolean).join(', ') : p.BpmCommittee === false ? 'No' : ''],
+      ['Bhanu Samaj lifetime member', p.BhanuLifeMember === true ? 'Yes' : p.BhanuLifeMember === false ? 'No' : ''],
       ['Blood group', p.BloodGroup],
     ]],
     ['Studies', [

@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { FormPage, FormSection } from '../components/layout/FormPage';
 import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Alert';
-import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddressAndFamily, saveAddress, fetchMemberDraft, saveMemberDraft, deleteMemberDraft } from '../services/familyService';
+import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddressAndFamily, saveAddress, fetchMemberDraft, saveMemberDraft, deleteMemberDraft, fetchCommittee } from '../services/familyService';
 import { getStoredToken } from '../utils/storage';
 import { AddressFields } from '../components/family/AddressFields';
 import { EMPTY_ADDRESS, addressComplete, addressProblems, addressFromSaved, addressLine } from '../utils/address';
@@ -13,7 +13,7 @@ import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/Fo
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
 import {
-  EDUCATION_LEVELS, FACULTIES, needsFaculty, isCollegeLevel, isPreSchool, legacyLevel, minAgeFor, MIN_RETIRED_AGE, asksHostel, tidySurname, OCCUPATIONS, isEarner,
+  EDUCATION_LEVELS, FACULTIES, needsFaculty, isCollegeLevel, isPreSchool, legacyLevel, minAgeFor, MIN_RETIRED_AGE, asksHostel, tidySurname, BPM_DEPARTMENTS, NOT_A_SURNAME, OCCUPATIONS, isEarner,
   SURNAMES, MARITAL_STATUSES, INSURANCE_TYPES, BOARDS,
   LIFE_STATUSES, RESULT_STATUSES, RATION_CARDS, BUSINESS_TYPES,
 } from '../utils/education';
@@ -111,6 +111,12 @@ const emptyForm = {
   mobile: '',
   mobileShared: false,
   sameAddress: true, // lives at the household's address
+  bpmMember: null, // adults: member of Bharapar Pragati Mandal? Yes or No, never assumed
+  bhanuLifeMember: null, // adults: lifetime member of Bhanu Samaj? Yes or No, never assumed
+  bpmDepartment: '', // asked when they are a Bharapar Pragati Mandal member
+  bpmCommittee: null, // a member: do they hold a position on the committee? Yes or No, never assumed
+  bpmPosition: '', // on the committee: which position
+  bpmTerm: '', // on the committee: which 3-year term
 };
 
 // Fill the form from a saved member (the saved name is one string)
@@ -155,6 +161,12 @@ function formFromMember(member) {
     mobile: member.Mobile || '',
     mobileShared: Boolean(member.MobileShared),
     sameAddress: member.SameAddress !== false,
+    bpmMember: typeof member.BpmMember === 'boolean' ? member.BpmMember : null,
+    bhanuLifeMember: typeof member.BhanuLifeMember === 'boolean' ? member.BhanuLifeMember : null,
+    bpmDepartment: BPM_DEPARTMENTS.includes(member.BpmDepartment) ? member.BpmDepartment : '',
+    bpmCommittee: typeof member.BpmCommittee === 'boolean' ? member.BpmCommittee : null,
+    bpmPosition: member.BpmPosition || '',
+    bpmTerm: member.BpmTerm || '',
   };
 }
 
@@ -171,7 +183,7 @@ const ADDRESS_PARTS = ['house', 'street', 'area', 'landmark', 'city', 'state', '
 function stepOf(key) {
   if (key === 'memberCount' || key === 'businessType' || key === 'rationCard' || key.startsWith('address-') || key.startsWith('own-')) return 2;
   if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome'].includes(key)) return 3;
-  if (['mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent'].includes(key)) return 4;
+  if (['mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm', 'bhanuLifeMember'].includes(key)) return 4;
   return 1;
 }
 
@@ -265,6 +277,14 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
       .catch(() => setAddressKnown(true)) // if we cannot tell, do not block the form; the server checks it when registering
       .finally(() => setLoadsDone((n) => n + 1));
   }, [familyId, member]);
+
+  // The committee positions and terms (the term list follows the Administrator's setting)
+  const [committee, setCommittee] = useState({ positions: [], terms: [] });
+  useEffect(() => {
+    fetchCommittee().then(setCommittee).catch(() => { /* the questions show once the lists arrive; the server checks the answers */ });
+  }, []);
+  // A saved older term stays selectable when someone is edited
+  const termChoices = formData.bpmTerm && !committee.terms.includes(formData.bpmTerm) ? [formData.bpmTerm, ...committee.terms] : committee.terms;
 
   useEffect(() => {
     fetchMemberDraft(personId).then(setDraft).catch(() => setDraft(null));
@@ -432,7 +452,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
   const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarName', 'dob', 'bloodGroup',
     'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map((n) => `address-${n}`), ...ADDRESS_PARTS.map((n) => `own-${n}`),
     'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome',
-    'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent'];
+    'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm', 'bhanuLifeMember'];
   const firstProblem = (found, onlyStep = null) => problemFields.find((k) => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
   // Next: check this step only, so a mistake shows up where it was made
   const goNext = () => {
@@ -455,14 +475,17 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
     if (!firstWord) found.firstName = 'Please enter the first name.';
     else if (!/\s/.test(firstWord) && !ONLY_LETTERS.test(firstWord)) found.firstName = 'Please use letters only. A hyphen or apostrophe must be between letters.';
     else if (/\s/.test(firstWord)) found.firstName = 'Please enter the first name only. Put the father’s name in Middle name and the family name in Surname.';
+    else if (NOT_A_SURNAME.test(firstWord)) found.firstName = 'Please enter the first name, not Bhanushali.';
     else if (surnameWords.includes(firstWord.toLowerCase())) found.firstName = 'This is a surname. Please enter the first name only, and choose the surname below.';
     if (!formData.aadhaarName.trim()) found.aadhaarName = 'Please enter the name exactly as it is on the Aadhaar card.';
     else if (!ONLY_LETTERS.test(formData.aadhaarName.trim().replace(/\s+/g, ' '))) found.aadhaarName = 'Please use letters only, as on the card. A hyphen or apostrophe must be between letters.';
     if (!formData.middleName.trim()) found.middleName = 'Please enter the middle name.';
     else if (!ONLY_LETTERS.test(formData.middleName.trim().replace(/\s+/g, ' '))) found.middleName = 'Please use letters only. A hyphen or apostrophe must be between letters.';
+    else if (NOT_A_SURNAME.test(formData.middleName)) found.middleName = 'Please enter the middle name, not Bhanushali.';
     if (!formData.surnamePick) found.surnamePick = 'Please choose the surname, or choose Other.';
     else if (!formData.lastName.trim()) found.lastName = 'Please type the surname.';
     else if (!ONLY_LETTERS.test(formData.lastName.trim().replace(/\s+/g, ' '))) found.lastName = 'Please use letters only. A hyphen or apostrophe must be between letters.';
+    else if (NOT_A_SURNAME.test(formData.lastName)) found.lastName = 'Please type your family surname (for example Mange or Mav), not Bhanushali.';
     if (!formData.dob) {
       found.dob = 'Please choose the date of birth.';
     } else if (!isRealDate(formData.dob)) {
@@ -487,6 +510,12 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
     if (isStudent && !formData.schoolCollege.trim()) found.schoolCollege = 'Please enter the school or college.';
     if (isStudent && isCollegeLevel(formData.educationLevel) && !formData.education.trim()) found.education = 'Please enter the course name.';
     if (formData.medInsurance === null) found.medInsurance = 'Please choose Yes or No.';
+    if (needsMobile && formData.bpmMember === null) found.bpmMember = 'Please choose Yes or No.';
+    if (needsMobile && formData.bpmMember === true && !formData.bpmDepartment) found.bpmDepartment = 'Please choose the department.';
+    if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === null) found.bpmCommittee = 'Please choose Yes or No.';
+    if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === true && !formData.bpmPosition) found.bpmPosition = 'Please choose the position.';
+    if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === true && !formData.bpmTerm) found.bpmTerm = 'Please choose the term.';
+    if (needsMobile && formData.bhanuLifeMember === null) found.bhanuLifeMember = 'Please choose Yes or No.';
     if (formData.medInsurance && !formData.medInsuranceType) found.medInsuranceType = 'Please choose the type of insurance.';
     if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
     if (needsMobile && !formData.email.trim()) found.email = 'Please enter an email address. Family members can share one.';
@@ -579,6 +608,12 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         guardianConsent: needsConsent ? guardianConsent : undefined,
         mobile: needsMobile ? formData.mobile : '',
         mobileShared: needsMobile && formData.mobileShared,
+        bpmMember: needsMobile ? formData.bpmMember : null,
+        bhanuLifeMember: needsMobile ? formData.bhanuLifeMember : null,
+        bpmDepartment: needsMobile && formData.bpmMember === true ? formData.bpmDepartment : '',
+        bpmCommittee: needsMobile && formData.bpmMember === true ? formData.bpmCommittee : null,
+        bpmPosition: needsMobile && formData.bpmMember === true && formData.bpmCommittee === true ? formData.bpmPosition : '',
+        bpmTerm: needsMobile && formData.bpmMember === true && formData.bpmCommittee === true ? formData.bpmTerm : '',
         sameAddress: showAddress ? true : formData.sameAddress,
         address: showOwnAddress ? ownAddress : undefined,
       };
@@ -1217,6 +1252,56 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
               <Field id="ambition" label="What do they want to become?" optional>
                 <input id="ambition" type="text" name="ambition" maxLength={200} value={formData.ambition} onChange={handleChange} className={fieldCls} />
               </Field>
+            </FormSection>
+          )}
+
+          {/* Membership: adults only, their own answer, checked by the Verifier (spec R15). The department comes later. */}
+          {needsMobile && (
+            <FormSection title="Membership" description="Your own answer. The office checks it.">
+              {[
+                ['bpmMember', `Is ${formData.firstName.trim() || 'this person'} a member of Bharapar Pragati Mandal?`],
+                ['bhanuLifeMember', `Is ${formData.firstName.trim() || 'this person'} a lifetime member of Bhanu Samaj?`],
+              ].map(([key, question]) => (
+                <div key={key} className="sm:col-span-2">
+                  <span id={`${key}-label`} className={labelCls}>{question}</span>
+                  <YesNo id={key} name={key} labelledBy={`${key}-label`} describedBy={errors[key] ? `${key}-error` : undefined} value={formData[key]} onChange={(v) => setField(key, v)} />
+                  {errors[key] && <p id={`${key}-error`} role="alert" className="mt-1.5 text-sm text-danger-400">{errors[key]}</p>}
+                  {key === 'bpmMember' && formData.bpmMember === true && (
+                    <div className="mt-4 sm:max-w-sm">
+                      <Field id="bpmDepartment" label="Which department?" error={errors.bpmDepartment}>
+                        <SelectBox id="bpmDepartment" name="bpmDepartment" aria-invalid={Boolean(errors.bpmDepartment)} value={formData.bpmDepartment} onChange={handleChange} className={`${fieldCls}${errors.bpmDepartment ? errorCls : ''}`}>
+                          <option value="">Choose one</option>
+                          {BPM_DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                        </SelectBox>
+                      </Field>
+                    </div>
+                  )}
+                  {/* A member: a position on the committee, and for which 3-year term (owner, 7 Dec 2026) */}
+                  {key === 'bpmMember' && formData.bpmMember === true && committee.terms.length > 0 && (
+                    <div className="mt-5">
+                      <span id="bpmCommittee-label" className={labelCls}>Does {formData.firstName.trim() || 'this person'} hold a position on the Mandal committee?</span>
+                      <YesNo id="bpmCommittee" name="bpmCommittee" labelledBy="bpmCommittee-label" describedBy={errors.bpmCommittee ? 'bpmCommittee-error' : undefined} value={formData.bpmCommittee} onChange={(v) => setField('bpmCommittee', v)} />
+                      {errors.bpmCommittee && <p id="bpmCommittee-error" role="alert" className="mt-1.5 text-sm text-danger-400">{errors.bpmCommittee}</p>}
+                      {formData.bpmCommittee === true && (
+                        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
+                          <Field id="bpmPosition" label="Position" error={errors.bpmPosition}>
+                            <SelectBox id="bpmPosition" name="bpmPosition" aria-invalid={Boolean(errors.bpmPosition)} value={formData.bpmPosition} onChange={handleChange} className={`${fieldCls}${errors.bpmPosition ? errorCls : ''}`}>
+                              <option value="">Choose one</option>
+                              {committee.positions.map((p) => <option key={p.name} value={p.name}>{p.label}</option>)}
+                            </SelectBox>
+                          </Field>
+                          <Field id="bpmTerm" label="Term" error={errors.bpmTerm}>
+                            <SelectBox id="bpmTerm" name="bpmTerm" aria-invalid={Boolean(errors.bpmTerm)} value={formData.bpmTerm} onChange={handleChange} className={`${fieldCls}${errors.bpmTerm ? errorCls : ''}`}>
+                              <option value="">Choose one</option>
+                              {termChoices.map((t) => <option key={t} value={t}>{t === committee.terms[0] ? `${t.replace('-', ' to ')} (current term)` : t.replace('-', ' to ')}</option>)}
+                            </SelectBox>
+                          </Field>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
             </FormSection>
           )}
         </div>

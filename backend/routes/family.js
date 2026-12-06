@@ -10,6 +10,7 @@ const { serverError } = require('../serverError');
 const { notifyStaff } = require('../notices');
 const { isCheckDue, lastChecked } = require('../detailsCheck');
 const R = require('../recheck');
+const { POSITIONS, POSITION_NAMES, currentTerms } = require('../committee');
 // Keep the occupations and boards in step with routes/eligibility.js and frontend/src/utils/education.js
 const OCCUPATIONS = [
   'Student', 'Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Homemaker', 'Retired', 'Not working',
@@ -93,17 +94,24 @@ const PINCODE = /^\d{6}$/;
 
 // Letters, with a single space, hyphen or apostrophe between them ("Ravi-Kumar", "D'Souza"); never numbers or dots
 const ONLY_LETTERS = /^[A-Za-z]+(?:[ '-][A-Za-z]+)*$/;
+// The family's own surname is needed, not the community name (as in the original form)
+const NOT_A_SURNAME = /\b(bhanushali|bhanusali|bhansali)\b/i;
+// Bharapar Pragati Mandal's departments, from the original portal. Keep in step with frontend/src/utils/education.js.
+// A department never gives a role or a permission (spec §2).
+const BPM_DEPARTMENTS = ['Accounts', 'Agricultural Development', 'Collections', 'Documentation', 'Education', 'Governance', 'Kutch Work / Development', 'Medical', 'Technology', 'Festival / Sports / Events'];
 // Phones type curly apostrophes; they are kept as a plain one
 const plainName = (v) => v.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ');
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isSelf = (relation) => /^self/i.test(relation || '');
 
 // Check what was sent and tidy it up. `currentRelation` lets an older saved relation stay as it is when someone is edited.
-function cleanDetails(body, currentRelation = null) {
+// `terms` is the committee terms that may be chosen now (committee.js)
+function cleanDetails(body, currentRelation = null, terms = []) {
   const name = plainName(text(body.name, 100));
   if (!name) return { error: 'Please enter a name.' };
   // Letters only, with a space, hyphen or apostrophe between them (owner, 6 Dec 2026)
   if (!ONLY_LETTERS.test(name)) return { error: 'A name can have only letters, with a space, hyphen or apostrophe between them.' };
+  if (NOT_A_SURNAME.test(name)) return { error: 'Please use the family surname (for example Mange or Mav), not Bhanushali.' };
   const aadhaarName = plainName(text(body.aadhaarName, 100));
   if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
 
@@ -175,6 +183,21 @@ function cleanDetails(body, currentRelation = null) {
 
   // Adults only: marital status (one of the list) and an optional email
   const adult = isAdult(dob, relation);
+  // Adults only: membership, their own answer (owner, 6 Dec 2026). Each must be Yes or No; the Verifier checks it.
+  const bpmMember = adult ? body.bpmMember : null;
+  const bhanuLifeMember = adult ? body.bhanuLifeMember : null;
+  if (adult && (typeof bpmMember !== 'boolean' || typeof bhanuLifeMember !== 'boolean')) {
+    return { error: 'Please answer Yes or No to both membership questions.' };
+  }
+  const bpmDepartment = bpmMember === true && typeof body.bpmDepartment === 'string' ? body.bpmDepartment : '';
+  if (bpmMember === true && !BPM_DEPARTMENTS.includes(bpmDepartment)) return { error: 'Please choose the Bharapar Pragati Mandal department.' };
+  // A member says whether they hold a committee position; if so, which one and for which term (owner, 7 Dec 2026)
+  const bpmCommittee = bpmMember === true ? body.bpmCommittee : null;
+  if (bpmMember === true && typeof bpmCommittee !== 'boolean') return { error: 'Please say whether they hold a position on the committee.' };
+  const bpmPosition = bpmCommittee === true && typeof body.bpmPosition === 'string' ? body.bpmPosition : '';
+  const bpmTerm = bpmCommittee === true && typeof body.bpmTerm === 'string' ? body.bpmTerm : '';
+  if (bpmCommittee === true && !POSITION_NAMES.includes(bpmPosition)) return { error: 'Please choose the position on the committee.' };
+  if (bpmCommittee === true && !terms.includes(bpmTerm)) return { error: 'Please choose the term.' };
   let maritalStatus = '';
   if (adult) {
     maritalStatus = typeof body.maritalStatus === 'string' && body.maritalStatus
@@ -230,6 +253,12 @@ function cleanDetails(body, currentRelation = null) {
       MedInsuranceAmount: medInsuranceAmount,
       Occupation: occupation,
       OccupationOther: occupationOther,
+      BpmMember: bpmMember,
+      BhanuLifeMember: bhanuLifeMember,
+      BpmDepartment: bpmDepartment,
+      BpmCommittee: bpmCommittee,
+      BpmPosition: bpmPosition,
+      BpmTerm: bpmTerm,
       AnnualIncome: income,
       Board: isPreSchool(educationLevel) ? '' : pick(body.board, BOARDS),
       CurrentClass: '', // now part of the level of education
@@ -713,6 +742,13 @@ router.post('/requests', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+// The committee positions and terms the member form offers (the term list follows the Administrator's setting)
+router.get('/committee', async (req, res) => {
+  try {
+    res.json({ success: true, positions: POSITIONS.map((p) => ({ name: p.name, label: p.label || p.name, limit: p.limit })), terms: await currentTerms() });
+  } catch(e) { serverError(res, e); }
+});
+
 // ── The half-filled "add family member" form (spec §4.2). Only the signed-in person's own household reads or changes it. ──
 const DRAFT_GROUPS = ['form', 'address', 'family', 'own', 'where']; // 'where' is the step the person had reached
 const DRAFT_KEYS = 60;
@@ -824,7 +860,7 @@ router.get('/member/:id', async (req, res) => {
 
 router.post('/add', async (req, res) => {
   try {
-    const cleaned = cleanDetails(req.body);
+    const cleaned = cleanDetails(req.body, null, await currentTerms());
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
     const familyId = req.user.familyId;
@@ -881,7 +917,7 @@ router.put('/:id', async (req, res) => {
     const existing = await FamilyMember.findOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!existing) return res.status(404).json({ success: false, message: 'Member not found' });
 
-    const cleaned = cleanDetails(req.body, existing.Relation);
+    const cleaned = cleanDetails(req.body, existing.Relation, (await currentTerms()).concat(existing.BpmTerm || [])); // a saved older term can stay
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
     const phone = await mobileFor(req.body, details, familyId, id);

@@ -17,6 +17,7 @@ const dateText = (d) => {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 };
 const PARTS = ['House', 'Street', 'Area', 'Landmark', 'City', 'State', 'Pincode'];
+const yesNoText = (v) => (v === true ? 'Yes' : v === false ? 'No' : '');
 const plainOf = (x) => (x && typeof x.toObject === 'function' ? x.toObject() : x);
 const addressText = (a) => (a ? PARTS.map((k) => String(a[k] || '').trim()).filter(Boolean).join(', ') : '');
 
@@ -28,6 +29,10 @@ const PERSON_FIELDS = [
   ['DOB', 'Date of birth', (m) => dateText(m.DOB)],
   ['Gender', 'Gender', (m) => m.Gender || ''],
   ['Mobile', 'Mobile number', (m) => m.Mobile || ''],
+  ['BpmMember', 'Bharapar Pragati Mandal member', (m) => yesNoText(m.BpmMember)],
+  ['BpmDepartment', 'Bharapar Pragati Mandal department', (m) => m.BpmDepartment || ''],
+  ['BpmPosition', 'Committee position', (m) => (m.BpmCommittee === true ? [m.BpmPosition, m.BpmTerm].filter(Boolean).join(', ') : yesNoText(m.BpmCommittee))],
+  ['BhanuLifeMember', 'Bhanu Samaj lifetime member', (m) => yesNoText(m.BhanuLifeMember)],
   ['OwnAddress', 'Address', (m) => (m.SameAddress === false ? addressText(m.Address) || 'Not given' : 'Same as the home')],
   ['TempAddress', 'Temporary address', (m) => (m.HasTempAddress ? addressText(m.TempAddress) || 'Not given' : 'None')],
 ];

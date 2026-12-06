@@ -56,6 +56,11 @@ export async function fetchMemberProfile(familyMemberId) {
 }
 
 // The half-filled form, kept on the server so it follows the family to another phone (personId 0 = someone new)
+// The committee positions and the terms that may be chosen now
+export async function fetchCommittee() {
+  const data = await apiRequest('/api/family/committee');
+  return data.success ? { positions: data.positions || [], terms: data.terms || [] } : { positions: [], terms: [] };
+}
 export async function fetchMemberDrafts() {
   const data = await apiRequest('/api/family/member-drafts');
   return data.success ? data.drafts || [] : [];

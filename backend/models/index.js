@@ -94,6 +94,14 @@ const FamilyMemberSchema = new mongoose.Schema({
   MedInsuranceAmount: { type: Number, default: 0 }, // amount covered, optional
   Occupation: { type: String, default: '' },
   OccupationOther: { type: String, default: '' }, // typed in when the occupation is "Other"
+  // Adults only: their own answer, Yes (true) or No (false); null when not asked. Checked by the Verifier (spec R15).
+  BpmMember: { type: Boolean, default: null },
+  BhanuLifeMember: { type: Boolean, default: null },
+  BpmDepartment: { type: String, default: '' }, // only when BpmMember is Yes; never a role or permission
+  // Only when BpmMember is Yes: on the committee? (null when not asked), and if so the position and term (committee.js)
+  BpmCommittee: { type: Boolean, default: null },
+  BpmPosition: { type: String, default: '' },
+  BpmTerm: { type: String, default: '' },
   AnnualIncome: { type: Number, default: 0 },
   // A student only, all optional (spec §4.2)
   Board: { type: String, default: '' },
@@ -402,7 +410,7 @@ const MemberDraft = mongoose.model('MemberDraft', MemberDraftSchema);
 const Notice = mongoose.model('Notice', NoticeSchema);
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
-const NOTICE_VERSION = '2026-11-23';
+const NOTICE_VERSION = '2026-12-07';
 
 module.exports = {
   NOTICE_VERSION,

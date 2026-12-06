@@ -678,6 +678,68 @@ function ApprovalLimit({ onSaved }) {
   );
 }
 
+// ── The Mandal committee's current term (owner, 7 Dec 2026) ────
+// Terms last 3 years. Members choose from the current term and the three before it; this moves the list on.
+function CommitteeTermCard({ onSaved }) {
+  const [saved, setSaved] = useState(undefined);
+  const [year, setYear] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    fetchSettings()
+      .then((s) => { setSaved(s.committeeTermStart); setYear(String(s.committeeTermStart)); })
+      .catch(() => setSaved(null));
+  }, []);
+
+  if (saved === undefined || saved === null) return null;
+  const changed = String(saved) !== year;
+  const termOf = (start) => `${start} to ${Number(start) + 3}`;
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveSettings({ committeeTermStart: Number(year) });
+      setSaved(res.settings.committeeTermStart);
+      onSaved(`The current committee term is now ${termOf(res.settings.committeeTermStart)}.`);
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl glass-panel" aria-label="Committee term">
+      <SettingRow
+        label="Current committee term starts in"
+        about="Terms last 3 years. Families choose a committee position for this term or one of the three before it. Change it when a new term begins."
+        htmlFor="term-start"
+      >
+        <input
+          id="term-start"
+          type="text"
+          inputMode="numeric"
+          maxLength={4}
+          value={year}
+          onChange={(e) => { setYear(e.target.value.replace(/\D/g, '').slice(0, 4)); setError(null); }}
+          className={`${fieldCls} !h-9 w-24 tabular-nums`}
+        />
+      </SettingRow>
+      <CardFooter
+        note={`Now ${termOf(saved)}.`}
+        error={error}
+        changed={changed && year.length === 4}
+        busy={busy}
+        onSave={save}
+        onReset={() => { setYear(String(saved)); setError(null); }}
+        label="Save term"
+      />
+    </section>
+  );
+}
+
 // ── Privacy settings (spec P13, P18) ───────────────────────────
 // Two settings cards, like Money and How work moves: who answers families' questions about their data, and which
 // staff roles may open uploaded documents. Each saves on its own; Save shows only when something changed.
@@ -1368,6 +1430,7 @@ export function AdminPage() {
       <>
         <StageDaysSettings onSaved={setMessage} />
         <WorkSettings onSaved={setMessage} />
+        <CommitteeTermCard onSaved={setMessage} />
       </>
     ),
     privacy: <PrivacySettings onSaved={setMessage} />,
