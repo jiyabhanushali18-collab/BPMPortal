@@ -141,6 +141,9 @@ function cleanDetails(body, currentRelation = null) {
 
   const occupation = typeof body.occupation === 'string' ? body.occupation : '';
   if (!OCCUPATIONS.includes(occupation)) return { error: 'Please choose an occupation from the list.' };
+  // "Other" needs the occupation typed in (owner, 6 Dec 2026)
+  const occupationOther = occupation === 'Other' ? text(body.occupationOther, 80).replace(/\s+/g, ' ') : '';
+  if (occupation === 'Other' && !occupationOther) return { error: 'Please type the occupation.' };
   const age = ageOn(dob);
   if (age !== null && age < minAgeFor(educationLevel)) return { error: `${educationLevel} is not possible at ${age}. Please check the level or the date of birth.` };
   if (age !== null && occupation === 'Retired' && age < MIN_RETIRED_AGE) return { error: `Retired is not possible at ${age}. Please check the occupation or the date of birth.` };
@@ -226,6 +229,7 @@ function cleanDetails(body, currentRelation = null) {
       MedInsuranceDetails: medInsuranceDetails,
       MedInsuranceAmount: medInsuranceAmount,
       Occupation: occupation,
+      OccupationOther: occupationOther,
       AnnualIncome: income,
       Board: isPreSchool(educationLevel) ? '' : pick(body.board, BOARDS),
       CurrentClass: '', // now part of the level of education

@@ -4034,3 +4034,16 @@ test('life insurance is kept only from 18', async () => {
   assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { gender: 'Male', name: 'Ravi B Mange', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500066', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000, lifeInsuranceAmount: 500000 } })).status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Ravi B Mange').LifeInsuranceAmount, 500000);
 });
+
+test('an occupation of Other needs it typed in, and it is kept only then', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  const y = new Date().getFullYear();
+  const adult = { gender: 'Male', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500044', email: 'family@example.com', educationLevel: '12th Std', annualIncome: 100000 };
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...adult, ...extra } });
+  assert.equal((await add({ name: 'Ravi B Mange', occupation: 'Other' })).status, 400);
+  assert.equal((await add({ name: 'Ravi B Mange', occupation: 'Other', occupationOther: '   ' })).status, 400);
+  assert.equal((await add({ name: 'Ravi B Mange', occupation: 'Other', occupationOther: ' Electrician ' })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Ravi B Mange').OccupationOther, 'Electrician');
+  assert.equal((await add({ name: 'Sunil B Mange', occupation: 'Business', occupationOther: 'Ignored' })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Sunil B Mange').OccupationOther, '');
+});

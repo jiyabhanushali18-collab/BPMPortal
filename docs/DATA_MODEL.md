@@ -23,6 +23,7 @@
 - **Adults only:** `Mobile` (or another family member's, `MobileShared`), `Email` (required), `MaritalStatus` (`IsMarried` is kept in step for older screens).
 - **Students only:** `SchoolCollege`, `Education` (studying now), and optional `Board`, `ResultStatus`, `LastResultPct` (empty stays empty), `InHostel`.
 - **Earners only:** `AnnualIncome`.
+- **When the occupation is Other:** `OccupationOther`, what was typed (required then; empty otherwise).
 - **Children under 18 only:** `GuardianConsent` (`ByMemberID`, `ByName`, `At`, `Version`): who agreed, as parent or guardian, and when (spec P21). Set once, never changed.
 - **Addresses:** `SameAddress`, or their own `Address`; an optional `TempAddress` (`HasTempAddress`). Every address has house, street, area, landmark, city, state and PIN code.
 - **Never stored:** an Aadhaar number or the name as on the Aadhaar card (spec P9). Families upload the Aadhaar card as a document instead.

@@ -92,6 +92,7 @@ const emptyForm = {
   occupation: '',
   schoolCollege: '', // a student only
   education: '', // what a student is studying now
+  occupationOther: '', // typed in when the occupation is "Other"
   annualIncome: '', // someone who earns only
   maritalStatus: 'Unmarried', // adults only
   email: '', // adults only, optional
@@ -132,6 +133,7 @@ function formFromMember(member) {
     // A faculty from the list is chosen; anything else saved is shown as Others, with what was typed
     stream: FACULTIES.includes(member.Stream) && member.Stream !== 'Others' ? member.Stream : member.Stream ? 'Others' : '',
     streamOther: member.Stream && !(FACULTIES.includes(member.Stream) && member.Stream !== 'Others') ? member.Stream : '',
+    occupationOther: member.Occupation === 'Other' ? member.OccupationOther || '' : '',
     occupation: OCCUPATIONS.includes(member.Occupation) ? member.Occupation : '', // an older typed-in one has to be chosen again
     education: member.Education || '',
     schoolCollege: member.SchoolCollege || '',
@@ -168,7 +170,7 @@ const ADDRESS_PARTS = ['house', 'street', 'area', 'landmark', 'city', 'state', '
 // Which step a box is on
 function stepOf(key) {
   if (key === 'memberCount' || key === 'businessType' || key === 'rationCard' || key.startsWith('address-') || key.startsWith('own-')) return 2;
-  if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome'].includes(key)) return 3;
+  if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome'].includes(key)) return 3;
   if (['mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent'].includes(key)) return 4;
   return 1;
 }
@@ -429,7 +431,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
   const goTo = (n) => { if (applied.current) touched.current = true; setStep(n); window.scrollTo({ top: 0 }); };
   const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarName', 'dob', 'bloodGroup',
     'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map((n) => `address-${n}`), ...ADDRESS_PARTS.map((n) => `own-${n}`),
-    'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome',
+    'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome',
     'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent'];
   const firstProblem = (found, onlyStep = null) => problemFields.find((k) => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
   // Next: check this step only, so a mistake shows up where it was made
@@ -476,6 +478,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
     else if (!formData.educationLevel) found.educationLevel = isStudent ? 'Please choose the class or year they are in now.' : 'Please choose the last level they studied.';
     if (needsFaculty(formData.educationLevel) && formData.stream === 'Others' && !formData.streamOther.trim()) found.streamOther = 'Please type the faculty or field of study.';
     if (asksJob && !formData.occupation) found.occupation = 'Please choose an occupation.';
+    else if (asksJob && formData.occupation === 'Other' && !formData.occupationOther.trim()) found.occupationOther = 'Please type the occupation.';
     else if (asksJob && formData.occupation === 'Retired' && age !== null && age < MIN_RETIRED_AGE) found.occupation = `Retired is not possible at ${age}. Please check the occupation or the date of birth.`;
     // A level this person is too young for is a mistake (only checked when the date of birth is known)
     if (!found.educationLevel && !tooYoung && formData.educationLevel && age !== null && age < minAgeFor(formData.educationLevel)) {
@@ -553,6 +556,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         bloodGroup: formData.bloodGroup,
         educationLevel: tooYoung ? 'No schooling' : formData.educationLevel,
         occupation: isStudent ? 'Student' : asksJob ? formData.occupation : 'Not working',
+        occupationOther: asksJob && formData.occupation === 'Other' ? formData.occupationOther.trim().replace(/\s+/g, ' ') : '',
         education: isStudent && isCollegeLevel(formData.educationLevel) ? formData.education.trim() : '',
         schoolCollege: isStudent ? formData.schoolCollege : '',
         annualIncome: earns ? formData.annualIncome : '',
@@ -1006,6 +1010,24 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
                       {OCCUPATIONS.filter((o) => o !== 'Student').map((o) => <option key={o} value={o}>{o}</option>)}
                     </SelectBox>
                   </Field>
+                  {formData.occupation === 'Other' && (
+                    <Field id="occupationOther" label="Type the occupation" error={errors.occupationOther} hint="For example Electrician or Tailor.">
+                      <input
+                        id="occupationOther"
+                        type="text"
+                        name="occupationOther"
+                        required
+                        aria-required="true"
+                        aria-invalid={Boolean(errors.occupationOther)}
+                        aria-describedby={errors.occupationOther ? 'occupationOther-error' : undefined}
+                        maxLength={80}
+                        autoComplete="off"
+                        value={formData.occupationOther}
+                        onChange={handleChange}
+                        className={`${fieldCls}${errors.occupationOther ? errorCls : ''}`}
+                      />
+                    </Field>
+                  )}
                   {earns && (
                     <Field id="annualIncome" label="Yearly income" error={errors.annualIncome}>
                       <MoneyInput id="annualIncome" value={formData.annualIncome} error={errors.annualIncome} onChange={(v) => setField('annualIncome', v)} />

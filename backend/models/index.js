@@ -93,6 +93,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   MedInsuranceDetails: { type: String, default: '' },
   MedInsuranceAmount: { type: Number, default: 0 }, // amount covered, optional
   Occupation: { type: String, default: '' },
+  OccupationOther: { type: String, default: '' }, // typed in when the occupation is "Other"
   AnnualIncome: { type: Number, default: 0 },
   // A student only, all optional (spec §4.2)
   Board: { type: String, default: '' },

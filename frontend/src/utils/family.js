@@ -12,6 +12,9 @@ export function genderForRelation(relation) {
   return null;
 }
 
+// The occupation in words: what was typed when it is "Other"
+export const occupationText = (member) => (member.Occupation === 'Other' && member.OccupationOther ? member.OccupationOther : member.Occupation || '');
+
 export const isChildRelation = (relation) => CHILD_RELATIONS.includes(relation);
 
 // Whether a mobile number is asked for: 18 or over by date of birth; with no date of birth, by relation (as on the server)

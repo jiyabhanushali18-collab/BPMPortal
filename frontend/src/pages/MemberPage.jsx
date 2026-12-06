@@ -9,7 +9,7 @@ import { Spinner } from '../components/common/Spinner';
 import { fetchMemberProfile, fetchFamilyMembers, deleteFamilyMember } from '../services/familyService';
 import { statusVariant, statusLabel, formatAmount, formatDate, amountOf } from '../utils/applications';
 import { isEarner } from '../utils/education';
-import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson } from '../utils/family';
+import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson, occupationText } from '../utils/family';
 import { addressLine } from '../utils/address';
 import { Pencil, Trash2 } from 'lucide-react';
 
@@ -183,7 +183,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
         rows={[
           ['Current level of education', member.EducationLevel],
           ['Faculty / field of study', member.Stream],
-          ['Occupation', member.Occupation],
+          ['Occupation', occupationText(member)],
           ...(isStudentMember(member) ? [
             ['School or college', member.SchoolCollege],
             ['Course', member.Education],

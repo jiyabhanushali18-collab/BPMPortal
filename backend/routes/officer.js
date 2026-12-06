@@ -229,7 +229,7 @@ router.get('/families/:familyId', async (req, res) => {
         Mobile: p.Mobile || '', MobileShared: Boolean(p.MobileShared), MobileInOtherHousehold: Boolean(p.Mobile && elsewhere.has(p.Mobile)), Email: p.Email || '',
         EducationLevel: p.EducationLevel || '', Education: p.Education || '', SchoolCollege: p.SchoolCollege || '', CurrentClass: p.CurrentClass || '',
         Board: p.Board || '', Stream: p.Stream || '', ResultStatus: p.ResultStatus || '', LastResultPct: p.LastResultPct ?? null, InHostel: Boolean(p.InHostel),
-        Occupation: p.Occupation || '', AnnualIncome: p.AnnualIncome || 0, LifeStatus: p.LifeStatus || '',
+        Occupation: p.Occupation || '', OccupationOther: p.OccupationOther || '', AnnualIncome: p.AnnualIncome || 0, LifeStatus: p.LifeStatus || '',
         BloodGroup: p.BloodGroup || '', MedInsurance: Boolean(p.MedInsurance), MedInsuranceType: p.MedInsuranceType || '', MedInsuranceDetails: p.MedInsuranceDetails || '',
         MedInsuranceAmount: p.MedInsuranceAmount || 0, LifeInsuranceAmount: p.LifeInsuranceAmount || 0,
         Hobby: p.Hobby || '', Ambition: p.Ambition || '',

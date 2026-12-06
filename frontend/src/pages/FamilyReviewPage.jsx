@@ -12,7 +12,7 @@ import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
-import { ageLabel, isAdultPerson } from '../utils/family';
+import { ageLabel, isAdultPerson, occupationText } from '../utils/family';
 import { addressLine } from '../utils/address';
 import { formatAmount, formatDate, statusLabel } from '../utils/applications';
 import { fieldCls, labelCls } from '../utils/formFields';
@@ -92,7 +92,7 @@ function Person({ p }) {
       ['Lives in a hostel', p.InHostel && 'Yes'],
     ]],
     ['Work and money', [
-      ['Occupation', p.Occupation],
+      ['Occupation', occupationText(p)],
       ['Income a year', p.AnnualIncome > 0 && money(p.AnnualIncome)],
       ['Status', p.LifeStatus],
       ['Life insurance', p.LifeInsuranceAmount > 0 && money(p.LifeInsuranceAmount)],

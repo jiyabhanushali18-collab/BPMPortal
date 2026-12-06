@@ -648,7 +648,7 @@ router.get('/users/:id', async (req, res) => {
       } : { FamilyID: m.FamilyID, Status: 'none' },
       people: sorted(people, 'FamilyMemberID').map((x) => ({
         FamilyMemberID: x.FamilyMemberID, Name: x.Name, Relation: x.Relation, Age: ageFrom(x.DOB), Gender: x.Gender || '',
-        Occupation: x.Occupation || '', Studying: x.Occupation === 'Student' ? [x.Education || x.CurrentClass, x.SchoolCollege].filter(Boolean).join(', ') : '',
+        Occupation: x.Occupation === 'Other' && x.OccupationOther ? x.OccupationOther : x.Occupation || '', Studying: x.Occupation === 'Student' ? [x.Education || x.CurrentClass, x.SchoolCollege].filter(Boolean).join(', ') : '',
       })),
       applications: sorted(apps, 'AppID', -1).map((a) => ({
         AppID: a.AppID, AppUID: a.AppUID, ApplicantName: a.ApplicantName, Category: a.Category, AcademicYear: a.AcademicYear,

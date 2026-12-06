@@ -7,7 +7,7 @@ import { fetchApplications } from '../services/applicationService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
 import { fieldCls, labelCls } from '../utils/formFields';
-import { isStudentMember, getFamilyHead, sortMembers, missingDetails, ageLabel, getInitials, isSelfRelation } from '../utils/family';
+import { isStudentMember, getFamilyHead, sortMembers, missingDetails, ageLabel, getInitials, isSelfRelation, occupationText } from '../utils/family';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
@@ -84,7 +84,7 @@ function PersonRow({ member, isHead, onOpen }) {
   const tags = [isHead && 'Family head', student && 'Student'].filter(Boolean);
   const detail = student
     ? [member.SchoolCollege, member.Education && `studying ${member.Education}`].filter(Boolean).join(', ')
-    : [member.Occupation, member.EducationLevel && `education: ${member.EducationLevel}`].filter(Boolean).join(', ');
+    : [occupationText(member), member.EducationLevel && `education: ${member.EducationLevel}`].filter(Boolean).join(', ');
   const missing = missingDetails(member);
 
   return (

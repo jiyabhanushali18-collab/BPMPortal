@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../common/Button';
 import { confirmFamilyDetails } from '../../services/familyService';
-import { isStudentMember, sortMembers, isSelfRelation } from '../../utils/family';
+import { isStudentMember, sortMembers, isSelfRelation, occupationText } from '../../utils/family';
 import { formatAmount, formatDate } from '../../utils/applications';
 import { TAB_PATHS } from '../../utils/routes';
 import { Check, ClipboardCheck } from 'lucide-react';
@@ -17,7 +17,7 @@ function personLine(m) {
   return [
     student && (m.EducationLevel || m.CurrentClass || m.Education) && `studying ${m.EducationLevel || m.CurrentClass || m.Education}`,
     student && m.SchoolCollege,
-    !student && m.Occupation,
+    !student && occupationText(m),
     m.AnnualIncome > 0 && `earns ${formatAmount(m.AnnualIncome)} a year`,
   ].filter(Boolean).join(', ') || 'No class, school, job or income given';
 }
