@@ -245,6 +245,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 - The family ID stays what the server uses to find and protect a family; the reference is a label to quote, shown to the family, the Verifier and the Administrator, and searchable on the Families page.
 - Families accepted before this was built got a reference in order of acceptance (`npm run backfill:refs`).
 - The surname is personal data, so the reference is never put in web addresses or logs.
+- The year is shown **beside** the reference, never inside it [owner, 7 Dec 2026]: the Family Hub shows "Details confirmed for 2027" (the year of the last yearly check-up, R14), and the Verifier's family page shows the joining date and "Last confirmed". The reference itself never changes.
 
 ### 4.4 Family head [CONFIRMED]
 - **H1 [CONFIRMED]** The family head is decided by **age**: the oldest member of the household.

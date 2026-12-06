@@ -409,7 +409,11 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
     <div className="w-full animate-fade-in">
       <PageHeader
         context={familyId && (registration?.familyRef
-          ? <>Family reference <span className="font-mono text-slate-400">{registration.familyRef}</span></>
+          ? <>
+            Family reference <span className="font-mono text-slate-400">{registration.familyRef}</span>
+            {/* The year sits beside the reference, never inside it: the reference people quote stays the same */}
+            {registration.detailsCheck?.lastCheckedAt && <> · Details confirmed for {new Date(registration.detailsCheck.lastCheckedAt).getFullYear()}</>}
+          </>
           : <>Family ID <span className="font-mono text-slate-400">{familyId}</span></>)}
         title="Family Hub"
         meta={familyId && !isLoading && standing && (

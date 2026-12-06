@@ -234,6 +234,7 @@ export function FamilyReviewPage() {
             <span className="font-mono text-xs text-slate-300">{family.FamilyRef || family.FamilyID}</span>
             <Status value={family.Status} />
             {family.JoinedAt && <span>Joined {formatDate(family.JoinedAt)}</span>}
+            {family.LastConfirmedAt && <span>Last confirmed {formatDate(family.LastConfirmedAt)}</span>}
             <span>Sent {formatDate(family.RegisteredAt)}{pending && `, waiting ${family.WaitingDays === 0 ? 'since today' : `${family.WaitingDays} ${family.WaitingDays === 1 ? 'day' : 'days'}`}`}</span>
           </span>
         }

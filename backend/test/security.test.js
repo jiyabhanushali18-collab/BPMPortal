@@ -4112,3 +4112,11 @@ test('a committee member gives a position and a term from the lists; the term li
   const fam = await call('GET', '/api/officer/families/FAM-W', { headers: asUser(3) });
   assert.ok(fam.json.concerns.some((c) => /2 people say they are VP for 2025-2028, but the limit is 1/.test(c)), JSON.stringify(fam.json.concerns));
 });
+
+test('the Verifier sees when an accepted family last confirmed its details, beside a reference that never changes', async () => {
+  households['FAM-B'] = { ...households['FAM-B'], FamilyRef: 'BPM-BHARAT-0001', DecidedAt: new Date('2026-03-01'), DetailsCheckedAt: new Date('2027-02-10') };
+  const r = await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.family.FamilyRef, 'BPM-BHARAT-0001');
+  assert.equal(new Date(r.json.family.LastConfirmedAt).toISOString().slice(0, 10), '2027-02-10');
+});

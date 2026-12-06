@@ -4,6 +4,7 @@
 const express = require('express');
 const router  = express.Router();
 const { assignReference } = require('../familyRef');
+const { lastChecked } = require('../detailsCheck');
 const { limitOf, overLimit: postsOverLimit } = require('../committee');
 // Everyone who says they hold a committee post, to find posts claimed by too many people
 const committeeOverLimit = async () => postsOverLimit((await FamilyMember.find({ BpmCommittee: true })).filter((p) => p.BpmCommittee === true));
@@ -226,7 +227,7 @@ router.get('/families/:familyId', async (req, res) => {
       success: true,
       canDecide: req.user.role === 'Verifier' && h.Status === 'Pending',
       family: {
-        FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', JoinedAt: h.JoinedAt || null, Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
+        FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', JoinedAt: h.JoinedAt || null, LastConfirmedAt: lastChecked(h), Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
         Address: addressParts(h.Address), AddressComplete: addressComplete(h.Address), BusinessType: h.BusinessType || '', BusinessAddress: h.BusinessAddress || '',
         RationCard: h.RationCard || '', MemberCount: h.MemberCount || 0,
