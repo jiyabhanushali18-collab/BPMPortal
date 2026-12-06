@@ -240,7 +240,7 @@ router.get('/families/:familyId', async (req, res) => {
         EducationLevel: p.EducationLevel || '', Education: p.Education || '', SchoolCollege: p.SchoolCollege || '', CurrentClass: p.CurrentClass || '',
         Board: p.Board || '', Stream: p.Stream || '', ResultStatus: p.ResultStatus || '', LastResultPct: p.LastResultPct ?? null, InHostel: Boolean(p.InHostel),
         Occupation: p.Occupation || '', OccupationOther: p.OccupationOther || '',
-        BpmMember: p.BpmMember ?? null, BpmDepartment: p.BpmDepartment || '', BpmCommittee: p.BpmCommittee ?? null, BpmPosition: p.BpmPosition || '', BpmTerm: p.BpmTerm || '', BhanuLifeMember: p.BhanuLifeMember ?? null, AnnualIncome: p.AnnualIncome || 0, LifeStatus: p.LifeStatus || '',
+        BpmMember: p.BpmMember ?? null, BpmDepartment: p.BpmDepartment || '', BpmCommittee: p.BpmCommittee ?? null, BpmPosition: p.BpmPosition || '', BpmTerm: p.BpmTerm || '', AnnualIncome: p.AnnualIncome || 0, LifeStatus: p.LifeStatus || '',
         BloodGroup: p.BloodGroup || '', MedInsurance: Boolean(p.MedInsurance), MedInsuranceType: p.MedInsuranceType || '', MedInsuranceDetails: p.MedInsuranceDetails || '',
         MedInsuranceAmount: p.MedInsuranceAmount || 0, LifeInsuranceAmount: p.LifeInsuranceAmount || 0,
         Hobby: p.Hobby || '', Ambition: p.Ambition || '',

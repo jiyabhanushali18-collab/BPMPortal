@@ -32,7 +32,6 @@ const PERSON_FIELDS = [
   ['BpmMember', 'Bharapar Pragati Mandal member', (m) => yesNoText(m.BpmMember)],
   ['BpmDepartment', 'Bharapar Pragati Mandal department', (m) => m.BpmDepartment || ''],
   ['BpmPosition', 'Committee position', (m) => (m.BpmCommittee === true ? [m.BpmPosition, m.BpmTerm].filter(Boolean).join(', ') : yesNoText(m.BpmCommittee))],
-  ['BhanuLifeMember', 'Bhanu Samaj lifetime member', (m) => yesNoText(m.BhanuLifeMember)],
   ['OwnAddress', 'Address', (m) => (m.SameAddress === false ? addressText(m.Address) || 'Not given' : 'Same as the home')],
   ['TempAddress', 'Temporary address', (m) => (m.HasTempAddress ? addressText(m.TempAddress) || 'Not given' : 'None')],
 ];

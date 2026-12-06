@@ -112,7 +112,6 @@ const emptyForm = {
   mobileShared: false,
   sameAddress: true, // lives at the household's address
   bpmMember: null, // adults: member of Bharapar Pragati Mandal? Yes or No, never assumed
-  bhanuLifeMember: null, // adults: lifetime member of Bhanu Samaj? Yes or No, never assumed
   bpmDepartment: '', // asked when they are a Bharapar Pragati Mandal member
   bpmCommittee: null, // a member: do they hold a position on the committee? Yes or No, never assumed
   bpmPosition: '', // on the committee: which position
@@ -162,7 +161,6 @@ function formFromMember(member) {
     mobileShared: Boolean(member.MobileShared),
     sameAddress: member.SameAddress !== false,
     bpmMember: typeof member.BpmMember === 'boolean' ? member.BpmMember : null,
-    bhanuLifeMember: typeof member.BhanuLifeMember === 'boolean' ? member.BhanuLifeMember : null,
     bpmDepartment: BPM_DEPARTMENTS.includes(member.BpmDepartment) ? member.BpmDepartment : '',
     bpmCommittee: typeof member.BpmCommittee === 'boolean' ? member.BpmCommittee : null,
     bpmPosition: member.BpmPosition || '',
@@ -183,7 +181,7 @@ const ADDRESS_PARTS = ['house', 'street', 'area', 'landmark', 'city', 'state', '
 function stepOf(key) {
   if (key === 'memberCount' || key === 'businessType' || key === 'rationCard' || key.startsWith('address-') || key.startsWith('own-')) return 2;
   if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome'].includes(key)) return 3;
-  if (['mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm', 'bhanuLifeMember'].includes(key)) return 4;
+  if (['mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'].includes(key)) return 4;
   return 1;
 }
 
@@ -452,7 +450,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
   const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarName', 'dob', 'bloodGroup',
     'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map((n) => `address-${n}`), ...ADDRESS_PARTS.map((n) => `own-${n}`),
     'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome',
-    'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm', 'bhanuLifeMember'];
+    'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
   const firstProblem = (found, onlyStep = null) => problemFields.find((k) => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
   // Next: check this step only, so a mistake shows up where it was made
   const goNext = () => {
@@ -515,12 +513,12 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === null) found.bpmCommittee = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === true && !formData.bpmPosition) found.bpmPosition = 'Please choose the position.';
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === true && !formData.bpmTerm) found.bpmTerm = 'Please choose the term.';
-    if (needsMobile && formData.bhanuLifeMember === null) found.bhanuLifeMember = 'Please choose Yes or No.';
     if (formData.medInsurance && !formData.medInsuranceType) found.medInsuranceType = 'Please choose the type of insurance.';
     if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
     if (needsMobile && !formData.email.trim()) found.email = 'Please enter an email address. Family members can share one.';
     else if (needsMobile && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) found.email = 'Please enter a correct email address.';
-    if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please choose how many people are in your family.';
+    if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please enter how many people are in your family.';
+    else if (showAddress && !(Number(familyDetails.memberCount) >= 1 && Number(familyDetails.memberCount) <= 30)) found.memberCount = 'Please enter a number from 1 to 30.';
     if (showAddress && !familyDetails.businessType) found.businessType = 'Please choose the nature of business.';
     if (showAddress && !familyDetails.rationCard) found.rationCard = 'Please choose the colour of the ration card.';
     if (isStudent && !isPreSchool(formData.educationLevel) && formData.lastResultPct !== '' && !(Number(formData.lastResultPct) >= 0 && Number(formData.lastResultPct) <= 100)) found.lastResultPct = 'Please enter a number from 0 to 100.';
@@ -609,7 +607,6 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         mobile: needsMobile ? formData.mobile : '',
         mobileShared: needsMobile && formData.mobileShared,
         bpmMember: needsMobile ? formData.bpmMember : null,
-        bhanuLifeMember: needsMobile ? formData.bhanuLifeMember : null,
         bpmDepartment: needsMobile && formData.bpmMember === true ? formData.bpmDepartment : '',
         bpmCommittee: needsMobile && formData.bpmMember === true ? formData.bpmCommittee : null,
         bpmPosition: needsMobile && formData.bpmMember === true && formData.bpmCommittee === true ? formData.bpmPosition : '',
@@ -841,17 +838,22 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
           {showAddress && (
             <FormSection title="Your family" description="Asked once, by the person who registers the family. We check it against the people you add.">
               <Field id="memberCount" label="How many people are in your family?" error={errors.memberCount} hint="Count everyone, including yourself and anyone studying or working away from home.">
-                <SelectBox
+                {/* Typed, not chosen from a list: digits only, 1 to 30 (as the server checks) */}
+                <input
                   id="memberCount"
+                  type="text"
                   name="memberCount"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={2}
+                  required
+                  aria-required="true"
                   aria-invalid={Boolean(errors.memberCount)}
+                  aria-describedby={errors.memberCount ? 'memberCount-error' : undefined}
                   value={familyDetails.memberCount}
-                  onChange={(e) => setFamilyField('memberCount', e.target.value)}
-                  className={`${fieldCls} sm:max-w-[12rem]${errors.memberCount ? errorCls : ''}`}
-                >
-                  <option value="">Choose</option>
-                  {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
-                </SelectBox>
+                  onChange={(e) => setFamilyField('memberCount', e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 2))}
+                  className={`${fieldCls} w-24 tabular-nums${errors.memberCount ? errorCls : ''}`}
+                />
               </Field>
             </FormSection>
           )}
@@ -1260,7 +1262,6 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
             <FormSection title="Membership" description="Your own answer. The office checks it.">
               {[
                 ['bpmMember', `Is ${formData.firstName.trim() || 'this person'} a member of Bharapar Pragati Mandal?`],
-                ['bhanuLifeMember', `Is ${formData.firstName.trim() || 'this person'} a lifetime member of Bhanu Samaj?`],
               ].map(([key, question]) => (
                 <div key={key} className="sm:col-span-2">
                   <span id={`${key}-label`} className={labelCls}>{question}</span>

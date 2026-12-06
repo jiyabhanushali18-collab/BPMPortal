@@ -183,12 +183,9 @@ function cleanDetails(body, currentRelation = null, terms = []) {
 
   // Adults only: marital status (one of the list) and an optional email
   const adult = isAdult(dob, relation);
-  // Adults only: membership, their own answer (owner, 6 Dec 2026). Each must be Yes or No; the Verifier checks it.
+  // Adults only: membership of Bharapar Pragati Mandal, their own answer (owner, 6 Dec 2026). Yes or No; the Verifier checks it.
   const bpmMember = adult ? body.bpmMember : null;
-  const bhanuLifeMember = adult ? body.bhanuLifeMember : null;
-  if (adult && (typeof bpmMember !== 'boolean' || typeof bhanuLifeMember !== 'boolean')) {
-    return { error: 'Please answer Yes or No to both membership questions.' };
-  }
+  if (adult && typeof bpmMember !== 'boolean') return { error: 'Please answer Yes or No to the membership question.' };
   const bpmDepartment = bpmMember === true && typeof body.bpmDepartment === 'string' ? body.bpmDepartment : '';
   if (bpmMember === true && !BPM_DEPARTMENTS.includes(bpmDepartment)) return { error: 'Please choose the Bharapar Pragati Mandal department.' };
   // A member says whether they hold a committee position; if so, which one and for which term (owner, 7 Dec 2026)
@@ -254,7 +251,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
       Occupation: occupation,
       OccupationOther: occupationOther,
       BpmMember: bpmMember,
-      BhanuLifeMember: bhanuLifeMember,
+      BhanuLifeMember: null, // Bhanu Samaj is no longer asked (owner, 7 Dec 2026); an earlier answer is cleared
       BpmDepartment: bpmDepartment,
       BpmCommittee: bpmCommittee,
       BpmPosition: bpmPosition,
@@ -480,7 +477,7 @@ function cleanFamilyDetails(body) {
   }
   if (body.memberCount !== undefined && body.memberCount !== '') {
     const count = Number(body.memberCount);
-    if (!Number.isInteger(count) || count < 1 || count > 30) return { error: 'Please choose the number of family members.' };
+    if (!Number.isInteger(count) || count < 1 || count > 30) return { error: 'Please enter the number of family members, from 1 to 30.' };
     value.MemberCount = count;
   }
   return { value };
@@ -544,7 +541,7 @@ router.put('/member-count', async (req, res) => {
   try {
     const count = Number(req.body.memberCount);
     if (!Number.isInteger(count) || count < 1 || count > 30) {
-      return res.status(400).json({ success: false, message: 'Please choose the number of people in your family.' });
+      return res.status(400).json({ success: false, message: 'Please enter the number of people in your family, from 1 to 30.' });
     }
     const household = await Household.findOne({ FamilyID: req.user.familyId });
     if (R.isAccepted(household) && count !== (household.MemberCount || 0)) {

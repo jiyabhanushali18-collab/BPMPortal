@@ -172,7 +172,6 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
           ...(isAdultPerson(member.DOB, member.Relation) ? [
             ['Bharapar Pragati Mandal member', member.BpmMember === true && member.BpmDepartment ? `Yes, ${member.BpmDepartment}` : answerText(member.BpmMember)],
             ...(member.BpmMember === true ? [['Committee position', member.BpmCommittee === true ? [member.BpmPosition, member.BpmTerm && member.BpmTerm.replace('-', ' to ')].filter(Boolean).join(', ') : answerText(member.BpmCommittee)]] : []),
-            ['Bhanu Samaj lifetime member', answerText(member.BhanuLifeMember)],
           ] : []),
           ['Status', member.LifeStatus],
           ['Medical insurance', member.MedInsurance

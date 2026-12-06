@@ -4048,16 +4048,16 @@ test('an occupation of Other needs it typed in, and it is kept only then', async
   assert.equal(familyStore.find((m) => m.Name === 'Sunil B Mange').OccupationOther, '');
 });
 
-test('adults answer the two membership questions; children are never asked; a change waits for the Verifier', async () => {
+test('adults answer the membership question; children are never asked; a change waits for the Verifier', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const y = new Date().getFullYear();
   const adult = { gender: 'Male', name: 'Ravi B Mange', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500033', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000 };
   const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...adult, ...extra } });
-  assert.equal((await add({ bpmMember: true })).status, 400); // both are needed
-  assert.equal((await add({ bpmMember: 'yes', bhanuLifeMember: false })).status, 400); // a real Yes or No
+  assert.equal((await add({})).status, 400); // the question must be answered
+  assert.equal((await add({ bpmMember: 'yes' })).status, 400); // a real Yes or No
   assert.equal((await add({ bpmMember: true, bpmDepartment: 'Accounts', bpmCommittee: false, bhanuLifeMember: false })).status, 200);
   const ravi = familyStore.find((m) => m.Name === 'Ravi B Mange');
-  assert.deepEqual([ravi.BpmMember, ravi.BhanuLifeMember], [true, false]);
+  assert.deepEqual([ravi.BpmMember, ravi.BhanuLifeMember], [true, null]); // Bhanu Samaj is no longer kept
   // A child is not asked, and nothing sent for them is kept
   assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { gender: 'Male', name: 'Om B Mange', relation: 'Son', dob: `${y - 10}-01-01`, educationLevel: '4th Std', occupation: 'Not working', guardianConsent: true, bpmMember: true, bhanuLifeMember: true } })).status, 200);
   const om = familyStore.find((m) => m.Name === 'Om B Mange');
