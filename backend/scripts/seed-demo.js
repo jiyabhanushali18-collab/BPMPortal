@@ -273,7 +273,7 @@ async function createDemo() {
   const ramesh = await makeLogin({ name: 'Ramesh Patel', familyId: 'DEMO-F1', note: 'Two applications: one waiting at Document check, one with the committee. Good for trying the apply flow, and the yearly check of the family’s details is due.' });
   const rameshPerson = await addPerson('DEMO-F1', { name: 'Ramesh Patel', relation: 'Self', dob: '1974-03-12', occupation: 'Shop owner', education: 'B.Com', income: 540000, blood: 'B+', married: true, set: {
     LifeStatus: 'Earning', LifeInsuranceAmount: 1000000, MedInsurance: true, MedInsuranceType: 'Private policy', MedInsuranceDetails: 'Star Health family floater', MedInsuranceAmount: 500000,
-    Hobby: 'Cricket', Suggestions: 'A small library in the Mandal hall',
+    Hobby: 'Cricket',
   } });
   await addPerson('DEMO-F1', { name: 'Kanta Patel', relation: 'Spouse (Husband / Wife)', dob: '1978-07-02', gender: 'Female', occupation: 'Homemaker', education: 'HSC', blood: 'O+' });
   const yash = await addPerson('DEMO-F1', { name: 'Yash Patel', relation: 'Son', dob: '2005-11-20', education: 'B.Tech (2nd year)', school: 'Government Engineering College, Bhuj', occupation: 'Student', blood: 'B+', set: {

@@ -4025,3 +4025,12 @@ test('a date of birth is required for everyone, and names have only letters', as
   const nita = familyStore.find((m) => m.Name === 'Nita Bharat Mange'); // extra spaces are tidied
   assert.equal(nita.AadhaarName, 'Nita Bharat Mange');
 });
+
+test('life insurance is kept only from 18', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  const y = new Date().getFullYear();
+  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { gender: 'Male', name: 'Om B Mange', relation: 'Son', dob: `${y - 10}-01-01`, educationLevel: '4th Std', occupation: 'Not working', guardianConsent: true, lifeInsuranceAmount: 500000 } })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Om B Mange').LifeInsuranceAmount, 0);
+  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { gender: 'Male', name: 'Ravi B Mange', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500066', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000, lifeInsuranceAmount: 500000 } })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Ravi B Mange').LifeInsuranceAmount, 500000);
+});

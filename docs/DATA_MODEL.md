@@ -19,7 +19,7 @@
 - **Counter:** running numbers for IDs.
 
 ## A person's details (FamilyMember)
-- **Always:** name, relation, date of birth, gender, blood group (optional, never guessed), current level of education (`EducationLevel`, one list from "1st Std" to "Doctorate"), faculty or field of study (`Stream`, optional, from the 11th Std up; the typed name when "Others"), occupation, `LifeStatus` (optional), `LifeInsuranceAmount`, medical insurance (`MedInsurance`, `MedInsuranceType`, `MedInsuranceDetails`, `MedInsuranceAmount`), interests (`Hobby`, `Ambition`, `Suggestions`).
+- **Always:** name, relation, date of birth, gender, blood group (optional, never guessed), current level of education (`EducationLevel`, one list from "1st Std" to "Doctorate"), faculty or field of study (`Stream`, optional, from the 11th Std up; the typed name when "Others"), occupation, `LifeStatus` (optional), `LifeInsuranceAmount`, medical insurance (`MedInsurance`, `MedInsuranceType`, `MedInsuranceDetails`, `MedInsuranceAmount`), interests (`Hobby`, `Ambition`; `Suggestions` is no longer asked and is cleared when saved).
 - **Adults only:** `Mobile` (or another family member's, `MobileShared`), `Email` (required), `MaritalStatus` (`IsMarried` is kept in step for older screens).
 - **Students only:** `SchoolCollege`, `Education` (studying now), and optional `Board`, `ResultStatus`, `LastResultPct` (empty stays empty), `InHostel`.
 - **Earners only:** `AnnualIncome`.

@@ -109,7 +109,6 @@ function Person({ p }) {
     ['About them', [
       ['Hobby', p.Hobby],
       ['Ambition', p.Ambition],
-      ['Suggestion for the Mandal', p.Suggestions],
       ['Parent’s consent', p.GuardianConsent && `${p.GuardianConsent.ByName || 'Given'}${p.GuardianConsent.At ? `, ${formatDate(p.GuardianConsent.At)}` : ''}`],
     ]],
   ].filter(([, items]) => items.some(([, v]) => v !== '' && v !== null && v !== undefined && v !== false));

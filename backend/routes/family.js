@@ -187,8 +187,9 @@ function cleanDetails(body, currentRelation = null) {
   // From the original form, all optional: status and life insurance. The Aadhaar number is never asked here (owner, 22 Nov 2026).
   const lifeStatus = typeof body.lifeStatus === 'string' ? body.lifeStatus : '';
   if (lifeStatus && !LIFE_STATUSES.includes(lifeStatus)) return { error: 'Please choose the status from the list.' };
+  // Asked only from 18 (owner, 6 Dec 2026)
   let lifeInsuranceAmount = 0;
-  if (body.lifeInsuranceAmount !== '' && body.lifeInsuranceAmount !== undefined && body.lifeInsuranceAmount !== null) {
+  if (ageOn(dob) >= 18 && body.lifeInsuranceAmount !== '' && body.lifeInsuranceAmount !== undefined && body.lifeInsuranceAmount !== null) {
     lifeInsuranceAmount = Number(body.lifeInsuranceAmount);
     if (!Number.isFinite(lifeInsuranceAmount) || lifeInsuranceAmount < 0 || lifeInsuranceAmount > 1e10) return { error: 'Please enter the life insurance amount in rupees, or 0.' };
   }
@@ -236,7 +237,7 @@ function cleanDetails(body, currentRelation = null) {
       LifeInsuranceAmount: lifeInsuranceAmount,
       Hobby: text(body.hobby, 200),
       Ambition: text(body.ambition, 200),
-      Suggestions: text(body.suggestions, 500),
+      Suggestions: '', // no longer asked (owner, 6 Dec 2026); an earlier answer is cleared when the person is saved
     },
   };
 }

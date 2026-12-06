@@ -232,7 +232,7 @@ router.get('/families/:familyId', async (req, res) => {
         Occupation: p.Occupation || '', AnnualIncome: p.AnnualIncome || 0, LifeStatus: p.LifeStatus || '',
         BloodGroup: p.BloodGroup || '', MedInsurance: Boolean(p.MedInsurance), MedInsuranceType: p.MedInsuranceType || '', MedInsuranceDetails: p.MedInsuranceDetails || '',
         MedInsuranceAmount: p.MedInsuranceAmount || 0, LifeInsuranceAmount: p.LifeInsuranceAmount || 0,
-        Hobby: p.Hobby || '', Ambition: p.Ambition || '', Suggestions: p.Suggestions || '',
+        Hobby: p.Hobby || '', Ambition: p.Ambition || '',
         OwnAddress: p.SameAddress === false ? addressParts(p.Address) : null,
         TempAddress: p.HasTempAddress ? addressParts(p.TempAddress) : null,
         GuardianConsent: p.GuardianConsent ? { ByName: p.GuardianConsent.ByName || '', At: p.GuardianConsent.At || null } : null,

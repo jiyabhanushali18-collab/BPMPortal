@@ -108,7 +108,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   // Anyone, all optional
   Hobby: { type: String, default: '' },
   Ambition: { type: String, default: '' },
-  Suggestions: { type: String, default: '' },
+  Suggestions: { type: String, default: '' }, // older records only; no longer asked, cleared when saved
   // Asked for everyone 18 and over; children use the household's number (spec §4.2)
   Mobile: { type: String, default: '', trim: true },
   MobileShared: { type: Boolean, default: false }, // the number is another family member's

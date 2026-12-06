@@ -8,7 +8,7 @@ import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddressAn
 import { getStoredToken } from '../utils/storage';
 import { AddressFields } from '../components/family/AddressFields';
 import { EMPTY_ADDRESS, addressComplete, addressProblems, addressFromSaved, addressLine } from '../utils/address';
-import { isAdultPerson, getFamilyHead, genderForRelation } from '../utils/family';
+import { isAdultPerson, getFamilyHead, genderForRelation, ageLabel } from '../utils/family';
 import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
@@ -98,7 +98,7 @@ const emptyForm = {
   lifeStatus: '',
   lifeInsuranceAmount: '',
   resultStatus: '', // a student only
-  medInsurance: false,
+  medInsurance: null, // Yes or No must be chosen; never assumed
   medInsuranceType: '',
   medInsuranceDetails: '',
   medInsuranceAmount: '',
@@ -107,7 +107,6 @@ const emptyForm = {
   inHostel: false,
   hobby: '', // anyone, all optional
   ambition: '',
-  suggestions: '',
   mobile: '',
   mobileShared: false,
   sameAddress: true, // lives at the household's address
@@ -151,7 +150,6 @@ function formFromMember(member) {
     inHostel: Boolean(member.InHostel),
     hobby: member.Hobby || '',
     ambition: member.Ambition || '',
-    suggestions: member.Suggestions || '',
     mobile: member.Mobile || '',
     mobileShared: Boolean(member.MobileShared),
     sameAddress: member.SameAddress !== false,
@@ -171,7 +169,7 @@ const ADDRESS_PARTS = ['house', 'street', 'area', 'landmark', 'city', 'state', '
 function stepOf(key) {
   if (key === 'memberCount' || key === 'businessType' || key === 'rationCard' || key.startsWith('address-') || key.startsWith('own-')) return 2;
   if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome'].includes(key)) return 3;
-  if (['mobile', 'email', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent'].includes(key)) return 4;
+  if (['mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent'].includes(key)) return 4;
   return 1;
 }
 
@@ -181,6 +179,8 @@ function surnameSuggestion(list) {
   const words = (head?.Name || '').trim().split(/\s+/).filter(Boolean);
   return words.length > 1 ? { from: words[0], surname: words[words.length - 1] } : null;
 }
+
+const firstNameOf = (name) => String(name || '').trim().split(/\s+/)[0] || 'them';
 
 // Keep only the boxes this form has, so a kept form can never add anything else
 const known = (saved, shape) => Object.fromEntries(Object.entries(saved || {}).filter(([key]) => key in shape));
@@ -325,6 +325,25 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
   const age = isRealDate(formData.dob) ? ageFrom(formData.dob) : null;
   const tooYoung = age !== null && age < 3;
   const noJobAsked = age !== null && age < 14;
+  // The age shown under the date of birth: "14 years", "1 year", or "8 months" for a baby; none for a date in the future
+  const shownAge = age === null ? '' : age >= 1 ? `${age} ${age === 1 ? 'year' : 'years'}` : ageLabel(formData.dob) || '';
+  // Someone under 18 can copy the medical insurance of a family member who has one (owner, 6 Dec 2026)
+  const sharedPolicies = age !== null && age < 18
+    ? family.filter((m) => m.MedInsurance && m.MedInsuranceType && m.MedInsuranceDetails).slice(0, 3)
+    : [];
+  const samePolicyAs = (p) => {
+    setFormData((prev) => ({
+      ...prev,
+      medInsurance: true,
+      medInsuranceType: p.MedInsuranceType,
+      medInsuranceDetails: p.MedInsuranceDetails,
+      medInsuranceAmount: p.MedInsuranceAmount ? String(p.MedInsuranceAmount) : '',
+    }));
+    setErrors((prev) => ({ ...prev, medInsurance: undefined, medInsuranceType: undefined, medInsuranceDetails: undefined }));
+    touched.current = true; // a button is not typing, but it is a change worth keeping
+  };
+  // Life insurance is asked only from 18 (owner, 6 Dec 2026)
+  const asksLifeInsurance = age !== null && age >= 18;
   const isStudent = !tooYoung && formData.studying === true;
   // A gentle check, never a block: the Aadhaar name usually has the first name or the surname in it
   const aadhaarWords = formData.aadhaarName.toLowerCase();
@@ -411,7 +430,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
   const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarName', 'dob', 'bloodGroup',
     'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map((n) => `address-${n}`), ...ADDRESS_PARTS.map((n) => `own-${n}`),
     'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome',
-    'mobile', 'email', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent'];
+    'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent'];
   const firstProblem = (found, onlyStep = null) => problemFields.find((k) => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
   // Next: check this step only, so a mistake shows up where it was made
   const goNext = () => {
@@ -464,6 +483,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
     }
     if (isStudent && !formData.schoolCollege.trim()) found.schoolCollege = 'Please enter the school or college.';
     if (isStudent && isCollegeLevel(formData.educationLevel) && !formData.education.trim()) found.education = 'Please enter the course name.';
+    if (formData.medInsurance === null) found.medInsurance = 'Please choose Yes or No.';
     if (formData.medInsurance && !formData.medInsuranceType) found.medInsuranceType = 'Please choose the type of insurance.';
     if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
     if (needsMobile && !formData.email.trim()) found.email = 'Please enter an email address. Family members can share one.';
@@ -538,7 +558,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         annualIncome: earns ? formData.annualIncome : '',
         maritalStatus: needsMobile ? formData.maritalStatus : '',
         email: needsMobile ? formData.email.trim() : '',
-        medInsurance: formData.medInsurance,
+        medInsurance: formData.medInsurance === true,
         medInsuranceType: formData.medInsurance ? formData.medInsuranceType : '',
         medInsuranceDetails: formData.medInsurance ? formData.medInsuranceDetails : '',
         medInsuranceAmount: formData.medInsurance ? formData.medInsuranceAmount : '',
@@ -548,11 +568,10 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         lastResultPct: isStudent && !isPreSchool(formData.educationLevel) ? formData.lastResultPct : '',
         inHostel: isStudent && asksHostel(formData.educationLevel) && formData.inHostel,
         lifeStatus: isStudent ? 'Studying' : '', // "Status" is no longer asked (owner, 6 Dec 2026); a student is Studying
-        lifeInsuranceAmount: tooYoung ? '' : formData.lifeInsuranceAmount,
+        lifeInsuranceAmount: asksLifeInsurance ? formData.lifeInsuranceAmount : '',
         resultStatus: isStudent && !isPreSchool(formData.educationLevel) ? formData.resultStatus : '',
         hobby: tooYoung ? '' : formData.hobby,
         ambition: tooYoung ? '' : formData.ambition,
-        suggestions: tooYoung ? '' : formData.suggestions,
         guardianConsent: needsConsent ? guardianConsent : undefined,
         mobile: needsMobile ? formData.mobile : '',
         mobileShared: needsMobile && formData.mobileShared,
@@ -758,9 +777,15 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
               id="dob"
               label="Date of birth"
               error={errors.dob}
-              hint={ageFrom(formData.dob) !== null ? `Age: ${ageFrom(formData.dob)} years.` : 'The oldest adult is shown as the family head.'}
+              hint={shownAge ? undefined : 'The oldest adult is shown as the family head.'}
             >
-              <DateInput id="dob" value={formData.dob} onChange={(v) => setField('dob', v)} error={errors.dob} describedBy={errors.dob ? 'dob-error' : undefined} />
+              <DateInput id="dob" value={formData.dob} onChange={(v) => setField('dob', v)} error={errors.dob} describedBy={errors.dob ? 'dob-error' : shownAge ? 'dob-age' : undefined} />
+              {/* The age, as soon as a whole, real date is chosen: in months for a baby */}
+              {shownAge && !errors.dob && (
+                <p id="dob-age" aria-live="polite" className="mt-2 text-sm text-slate-300">
+                  Age: <span className="font-medium text-white">{shownAge}</span>
+                </p>
+              )}
             </Field>
 
             <Field id="bloodGroup" label="Blood group" optional error={errors.bloodGroup}>
@@ -1078,14 +1103,26 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
                 </SelectBox>
               </Field>
             )}
-            {!tooYoung && (
+            {asksLifeInsurance && (
               <Field id="lifeInsuranceAmount" label="Life insurance amount" optional hint="Enter 0 if there is none.">
-                <MoneyInput id="lifeInsuranceAmount" value={formData.lifeInsuranceAmount} onChange={(v) => setField('lifeInsuranceAmount', v)} />
+                <MoneyInput id="lifeInsuranceAmount" placeholder="" value={formData.lifeInsuranceAmount} onChange={(v) => setField('lifeInsuranceAmount', v)} />
               </Field>
             )}
             <div>
               <span id="medInsurance-label" className={labelCls}>Has medical insurance</span>
-              <YesNo name="medInsurance" labelledBy="medInsurance-label" value={formData.medInsurance} onChange={(v) => setField('medInsurance', v)} />
+              <YesNo id="medInsurance" name="medInsurance" labelledBy="medInsurance-label" describedBy={errors.medInsurance ? 'medInsurance-error' : undefined} value={formData.medInsurance} onChange={(v) => setField('medInsurance', v)} />
+              {errors.medInsurance && <p id="medInsurance-error" role="alert" className="mt-1.5 text-sm text-danger-400">{errors.medInsurance}</p>}
+              {/* A child is often on a parent's policy: one tap copies it, and it can still be changed */}
+              {sharedPolicies.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-slate-400">Or:</span>
+                  {sharedPolicies.map((p) => (
+                    <Button key={p.FamilyMemberID} size="sm" variant="secondary" onClick={() => samePolicyAs(p)}>
+                      Same policy as {firstNameOf(p.Name)}
+                    </Button>
+                  ))}
+                </div>
+              )}
             </div>
             {formData.medInsurance && (
               <Field id="medInsuranceType" label="Type of insurance" error={errors.medInsuranceType}>
@@ -1157,9 +1194,6 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
               </Field>
               <Field id="ambition" label="What do they want to become?" optional>
                 <input id="ambition" type="text" name="ambition" maxLength={200} value={formData.ambition} onChange={handleChange} className={fieldCls} />
-              </Field>
-              <Field id="suggestions" label="Suggestions for Bharapar" optional wide>
-                <textarea id="suggestions" name="suggestions" rows={3} maxLength={500} value={formData.suggestions} onChange={handleChange} className={`${fieldCls} !h-auto py-2`} />
               </Field>
             </FormSection>
           )}

@@ -195,13 +195,12 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
         ]}
       />
 
-      {(member.Hobby || member.Ambition || member.Suggestions) && (
+      {(member.Hobby || member.Ambition) && (
         <Details
           title="Interests"
           rows={[
             ['Hobby or interest', member.Hobby],
             ['Wants to become', member.Ambition],
-            ['Suggestions for Bharapar', member.Suggestions],
           ]}
         />
       )}
