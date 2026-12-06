@@ -73,7 +73,7 @@ export function DateInput({ id, value, onChange, error, describedBy, compact = f
 }
 
 // A Yes / No answer as two buttons. The answer is always a real choice (false means No).
-export function YesNo({ name, value, onChange, labelledBy }) {
+export function YesNo({ id, name, value, onChange, labelledBy, describedBy }) {
   return (
     <div role="radiogroup" aria-labelledby={labelledBy} className="grid grid-cols-2 h-11 p-1 rounded-lg bg-slate-950 border border-slate-800 sm:w-48">
       {[['Yes', true], ['No', false]].map(([label, answer]) => (
@@ -83,7 +83,7 @@ export function YesNo({ name, value, onChange, labelledBy }) {
             value === answer ? 'bg-slate-900 text-white font-medium shadow-card' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <input type="radio" name={name} checked={value === answer} onChange={() => onChange(answer)} className="sr-only" />
+          <input id={answer && id ? id : undefined} type="radio" name={name} checked={value === answer} onChange={() => onChange(answer)} aria-describedby={describedBy} className="sr-only" />
           {label}
         </label>
       ))}

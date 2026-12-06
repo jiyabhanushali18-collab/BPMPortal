@@ -55,6 +55,22 @@ export async function fetchMemberProfile(familyMemberId) {
   return apiRequest(`/api/family/member/${familyMemberId}`);
 }
 
+// The half-filled form, kept on the server so it follows the family to another phone (personId 0 = someone new)
+export async function fetchMemberDrafts() {
+  const data = await apiRequest('/api/family/member-drafts');
+  return data.success ? data.drafts || [] : [];
+}
+export async function fetchMemberDraft(personId) {
+  const data = await apiRequest(`/api/family/member-draft/${personId}`);
+  return data.success ? data.draft || null : null;
+}
+export async function saveMemberDraft(personId, draft) {
+  return apiRequest(`/api/family/member-draft/${personId}`, { method: 'PUT', body: JSON.stringify({ data: draft }) });
+}
+export async function deleteMemberDraft(personId) {
+  return apiRequest(`/api/family/member-draft/${personId}`, { method: 'DELETE' });
+}
+
 export async function addFamilyMember(memberData) {
   const data = await apiRequest('/api/family/add', {
     method: 'POST',

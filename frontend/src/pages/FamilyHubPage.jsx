@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
+import { fetchFamilyMembers, fetchMemberDrafts, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
@@ -305,6 +305,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
   const { user } = useAuth();
   const [members, setMembers] = useState([]);
   const [changes, setChanges] = useState([]);
+  const [drafts, setDrafts] = useState([]); // half-filled member forms kept for the family
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
@@ -326,6 +327,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
     try {
       setMembers(await fetchFamilyMembers(familyId));
       fetchHouseholdChanges().then(setChanges).catch(() => setChanges([]));
+      fetchMemberDrafts().then(setDrafts).catch(() => setDrafts([])); // only a reminder, so a failure is quietly ignored
     } catch (err) {
       setError(err.message || 'We could not load your family.');
     } finally {
@@ -386,7 +388,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
 
   // Where the family stands, in one line under the title
   const standing = {
-    Accepted: { Icon: ShieldCheck, tone: 'text-success-300', text: <>Verified{decider && <> by <button type="button" onClick={openDecider} className={linkCls}>{decider.Name}</button></>}{registration?.decidedAt && <> on {formatDate(registration.decidedAt)}</>}</> },
+    Accepted: { Icon: ShieldCheck, tone: 'text-success-300', text: <>Verified{decider && <> by <button type="button" onClick={openDecider} className={linkCls}>{decider.Name}</button></>}{registration?.decidedAt && <> on {formatDate(registration.decidedAt)}</>}{registration?.joinedAt && <> · Joined {formatDate(registration.joinedAt)}</>}</> },
     Pending: { Icon: Clock, tone: 'text-brand-300', text: 'Sent to the Mandal, waiting to be checked' },
     'Not accepted': { Icon: AlertTriangle, tone: 'text-warning-300', text: 'Sent back by the Mandal, please fix and send again' },
     None: { Icon: Clock, tone: 'text-slate-300', text: 'Not registered yet' },
@@ -406,7 +408,9 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
   return (
     <div className="w-full animate-fade-in">
       <PageHeader
-        context={familyId && <>Family ID <span className="font-mono text-slate-400">{familyId}</span></>}
+        context={familyId && (registration?.familyRef
+          ? <>Family reference <span className="font-mono text-slate-400">{registration.familyRef}</span></>
+          : <>Family ID <span className="font-mono text-slate-400">{familyId}</span></>)}
         title="Family Hub"
         meta={familyId && !isLoading && standing && (
           <span className="flex flex-wrap items-center gap-x-1.5">
@@ -441,6 +445,19 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
             onConfirmed={(res) => { setMessage(res.message || 'Thank you. Your family’s details are confirmed.'); onRegistrationChange?.(); }}
           />
         )}
+
+        {/* A form that was started and not finished (kept automatically as it is typed) */}
+        {familyId && !isLoading && drafts.map((d) => {
+          const person = d.PersonID ? members.find((m) => m.FamilyMemberID === d.PersonID) : null;
+          if (d.PersonID && !person) return null;
+          const who = person ? person.Name : d.Name || 'a new family member';
+          return (
+            <Alert key={d.PersonID} type="info" title="You have a half-filled form">
+              We kept what you typed for {who}{d.UpdatedAt ? ` on ${formatDate(d.UpdatedAt)}` : ''}.{' '}
+              <button type="button" onClick={() => onOpenMemberForm?.(person)} className="font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">Carry on</button>
+            </Alert>
+          );
+        })}
 
         {!familyId ? (
           <Alert type="warning">

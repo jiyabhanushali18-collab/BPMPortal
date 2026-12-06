@@ -8,6 +8,12 @@ const CounterSchema = new mongoose.Schema({
 });
 const Counter = mongoose.model('Counter', CounterSchema);
 
+// One counter for each surname in a family reference; the first number given is 1 (see familyRef.js)
+const RefCounter = mongoose.model('RefCounter', new mongoose.Schema({
+  _id: { type: String, required: true },
+  seq: { type: Number, default: 0 },
+}));
+
 async function getNextSequence(name) {
   const ret = await Counter.findByIdAndUpdate(
     name,
@@ -66,6 +72,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   FamilyMemberID: { type: Number, unique: true },
   FamilyID: { type: String, required: true, index: true },
   Name: { type: String, required: true, trim: true },
+  AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
   Relation: { type: String, required: true },
   DOB: { type: String, default: '' },
   Gender: { type: String, default: 'Male' },
@@ -89,7 +96,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   AnnualIncome: { type: Number, default: 0 },
   // A student only, all optional (spec §4.2)
   Board: { type: String, default: '' },
-  CurrentClass: { type: String, default: '' },
+  CurrentClass: { type: String, default: '' }, // older records only; it is now part of EducationLevel and is cleared when saved
   Stream: { type: String, default: '' },
   LastResultPct: { type: Number, default: null },
   InHostel: { type: Boolean, default: false },
@@ -101,7 +108,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   // Anyone, all optional
   Hobby: { type: String, default: '' },
   Ambition: { type: String, default: '' },
-  Suggestions: { type: String, default: '' },
+  Suggestions: { type: String, default: '' }, // older records only; no longer asked, cleared when saved
   // Asked for everyone 18 and over; children use the household's number (spec §4.2)
   Mobile: { type: String, default: '', trim: true },
   MobileShared: { type: Boolean, default: false }, // the number is another family member's
@@ -286,6 +293,9 @@ const AuditLogSchema = new mongoose.Schema({
 // Only a Verifier decides (see routes/officer.js).
 const HouseholdSchema = new mongoose.Schema({
   FamilyID: { type: String, required: true, unique: true },
+  // Like BPM-NANDA-0001, given once when the family is accepted and never changed (see familyRef.js)
+  FamilyRef: { type: String, unique: true, sparse: true },
+  JoinedAt: { type: Date }, // the day the Mandal accepted the family; saved with the reference
   RegisteredAt: { type: Date, default: Date.now },
   RegisteredBy: { type: Number }, // MemberID of the person who ticked "everyone is listed"
   RegisteredByName: { type: String, default: '' },
@@ -336,6 +346,19 @@ const ApplicationDraftSchema = new mongoose.Schema({
 const DRAFT_KEEP_DAYS = 183;
 ApplicationDraftSchema.index({ UpdatedAt: 1 }, { expireAfterSeconds: DRAFT_KEEP_DAYS * 24 * 60 * 60 });
 
+// ── The half-filled "add family member" form, kept so nobody loses what they typed (like ApplicationDraft) ──
+// One for each person being added (PersonID 0) or edited (their FamilyMemberID) in a household. Never holds the parent's consent tick.
+const MemberDraftSchema = new mongoose.Schema({
+  FamilyID: { type: String, required: true },
+  PersonID: { type: Number, default: 0 },
+  Data: { type: mongoose.Schema.Types.Mixed, default: {} }, // { form, address, family, own, where }, each a flat list of plain values
+  SavedBy: { type: Number },
+  SavedByName: { type: String, default: '' },
+  UpdatedAt: { type: Date, default: Date.now },
+}, { minimize: false });
+MemberDraftSchema.index({ FamilyID: 1, PersonID: 1 }, { unique: true });
+MemberDraftSchema.index({ UpdatedAt: 1 }, { expireAfterSeconds: DRAFT_KEEP_DAYS * 24 * 60 * 60 }); // same 6 months as the apply form
+
 // ── Notice: an update for the person who sent an application, shown in the portal (spec R29, R44, §12.1) ──
 // It says what happened and to which application, never the amount, the income or the reason: those stay on the
 // application's page. Email can be added later from the same notices.
@@ -374,6 +397,7 @@ const StaffNote = mongoose.model('StaffNote', StaffNoteSchema);
 const NoteRead = mongoose.model('NoteRead', NoteReadSchema);
 const TeamMessage = mongoose.model('TeamMessage', TeamMessageSchema);
 const ApplicationDraft = mongoose.model('ApplicationDraft', ApplicationDraftSchema);
+const MemberDraft = mongoose.model('MemberDraft', MemberDraftSchema);
 const Notice = mongoose.model('Notice', NoticeSchema);
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
@@ -381,6 +405,8 @@ const NOTICE_VERSION = '2026-11-23';
 
 module.exports = {
   NOTICE_VERSION,
+  RefCounter,
+  MemberDraft,
   ApplicationDraft,
   Notice,
   TeamMessage,

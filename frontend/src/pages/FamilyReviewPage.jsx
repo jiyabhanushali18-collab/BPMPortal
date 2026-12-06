@@ -78,15 +78,16 @@ function Person({ p }) {
   const adult = isAdultPerson(p.DOB, p.Relation);
   const groups = [
     ['Personal', [
+      ['Name as on Aadhaar', p.AadhaarName],
       ['Date of birth', p.DOB && formatDate(p.DOB)],
       ['Marital status', p.MaritalStatus],
       ['Blood group', p.BloodGroup],
     ]],
     ['Studies', [
-      ['Education', p.EducationLevel],
+      ['Current level of education', p.EducationLevel],
+      ['Faculty / field of study', p.Stream],
       ['Studying', [p.Education || p.CurrentClass, p.SchoolCollege].filter(Boolean).join(', ')],
       ['Board', p.Board],
-      ['Stream', p.Stream],
       ['Result', p.LastResultPct !== null && p.LastResultPct !== undefined && p.LastResultPct !== '' ? `${p.LastResultPct}%` : p.ResultStatus],
       ['Lives in a hostel', p.InHostel && 'Yes'],
     ]],
@@ -108,7 +109,6 @@ function Person({ p }) {
     ['About them', [
       ['Hobby', p.Hobby],
       ['Ambition', p.Ambition],
-      ['Suggestion for the Mandal', p.Suggestions],
       ['Parent’s consent', p.GuardianConsent && `${p.GuardianConsent.ByName || 'Given'}${p.GuardianConsent.At ? `, ${formatDate(p.GuardianConsent.At)}` : ''}`],
     ]],
   ].filter(([, items]) => items.some(([, v]) => v !== '' && v !== null && v !== undefined && v !== false));
@@ -227,8 +227,9 @@ export function FamilyReviewPage() {
         title={`${name}’s family`}
         meta={
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-mono text-xs text-slate-300">{family.FamilyID}</span>
+            <span className="font-mono text-xs text-slate-300">{family.FamilyRef || family.FamilyID}</span>
             <Status value={family.Status} />
+            {family.JoinedAt && <span>Joined {formatDate(family.JoinedAt)}</span>}
             <span>Sent {formatDate(family.RegisteredAt)}{pending && `, waiting ${family.WaitingDays === 0 ? 'since today' : `${family.WaitingDays} ${family.WaitingDays === 1 ? 'day' : 'days'}`}`}</span>
           </span>
         }

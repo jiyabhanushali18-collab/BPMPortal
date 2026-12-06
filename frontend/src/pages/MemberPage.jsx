@@ -158,6 +158,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
       <Details
         title="Personal details"
         rows={[
+          ['Name as on Aadhaar', member.AadhaarName],
           ['Date of birth', member.DOB ? `${formatDate(member.DOB)}${age ? ` (${age})` : ''}` : ''],
           ['Gender', member.Gender],
           ...(isAdultPerson(member.DOB, member.Relation) ? [['Mobile', member.Mobile ? `${member.Mobile}${member.MobileShared ? ' (another family member’s number)' : ''}` : '']] : []),
@@ -180,14 +181,13 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
       <Details
         title="Education and work"
         rows={[
-          ['Highest education level', member.EducationLevel],
+          ['Current level of education', member.EducationLevel],
+          ['Faculty / field of study', member.Stream],
           ['Occupation', member.Occupation],
           ...(isStudentMember(member) ? [
             ['School or college', member.SchoolCollege],
-            ['Studying now', member.Education],
+            ['Course', member.Education],
             ['Education board', member.Board],
-            ['Current class or year', member.CurrentClass],
-            ['Stream', member.Stream],
             ['Last result', [member.ResultStatus, member.LastResultPct !== null && member.LastResultPct !== undefined && `${member.LastResultPct}%`].filter(Boolean).join(', ')],
             ['Stays in a hostel', yesNo(member.InHostel)],
           ] : []),
@@ -195,13 +195,12 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
         ]}
       />
 
-      {(member.Hobby || member.Ambition || member.Suggestions) && (
+      {(member.Hobby || member.Ambition) && (
         <Details
           title="Interests"
           rows={[
             ['Hobby or interest', member.Hobby],
             ['Wants to become', member.Ambition],
-            ['Suggestions for Bharapar', member.Suggestions],
           ]}
         />
       )}

@@ -4,6 +4,14 @@ import { OCCUPATIONS } from './education';
 
 // Children need not have a date of birth recorded; adults do (the oldest adult is the family head)
 export const CHILD_RELATIONS = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
+// The gender a relation already says (Son is Male, Mother is Female); null when it says nothing (Self, Spouse, Cousin, Guardian...)
+export function genderForRelation(relation) {
+  const r = String(relation || '').toLowerCase();
+  if (/^(son|father|brother|half-brother|grandfather|grandson|uncle|nephew)(?![a-z])/.test(r)) return 'Male';
+  if (/^(daughter|mother|sister|half-sister|grandmother|granddaughter|aunt|niece)(?![a-z])/.test(r)) return 'Female';
+  return null;
+}
+
 export const isChildRelation = (relation) => CHILD_RELATIONS.includes(relation);
 
 // Whether a mobile number is asked for: 18 or over by date of birth; with no date of birth, by relation (as on the server)
@@ -86,9 +94,8 @@ export function sortMembers(members) {
 // What is missing that matters, in plain words. Used to nudge the family, never to block them.
 export function missingDetails(member) {
   const missing = [];
-  const adult = !isChildRelation(member.Relation) && !(getAge(member.DOB) !== null && getAge(member.DOB) < 18);
-  if (!member.DOB && adult) missing.push('date of birth');
-  if (!member.EducationLevel) missing.push('highest education level');
+  if (!member.DOB) missing.push('date of birth'); // required for everyone
+  if (!member.EducationLevel) missing.push('current level of education');
   if (!member.Occupation || !OCCUPATIONS.includes(member.Occupation)) missing.push('occupation');
   if (isAdultPerson(member.DOB, member.Relation) && !member.Mobile) missing.push('mobile number');
   if (isStudentMember(member) && !member.SchoolCollege) missing.push('school or college');

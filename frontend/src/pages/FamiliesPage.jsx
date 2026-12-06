@@ -178,7 +178,7 @@ export function FamiliesPage() {
                       </button>
                     </h3>
                     <p className="flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
-                      <span className="font-mono">{f.FamilyID}</span>
+                      <span className="font-mono">{f.FamilyRef || f.FamilyID}</span>
                       {f.Concerns > 0 && (
                         <span className="inline-flex items-center gap-1 text-warning-300">
                           <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />

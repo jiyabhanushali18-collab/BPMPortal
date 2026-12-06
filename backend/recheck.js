@@ -23,6 +23,7 @@ const addressText = (a) => (a ? PARTS.map((k) => String(a[k] || '').trim()).filt
 // What the Verifier checked about one person, as plain words for each part
 const PERSON_FIELDS = [
   ['Name', 'Name', (m) => m.Name || ''],
+  ['AadhaarName', 'Name as on Aadhaar', (m) => m.AadhaarName || ''],
   ['Relation', 'Relation', (m) => m.Relation || ''],
   ['DOB', 'Date of birth', (m) => dateText(m.DOB)],
   ['Gender', 'Gender', (m) => m.Gender || ''],

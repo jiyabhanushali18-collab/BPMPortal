@@ -3,7 +3,7 @@
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
 const router  = express.Router();
-const { AuditLog, Notice, FamilyMember, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
+const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
@@ -28,9 +28,9 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // What can be chosen. Keep the relations in step with the list in the Add member form.
 const RELATIONS = [
   'Self', 'Spouse (Husband / Wife)', 'Son', 'Daughter', 'Father', 'Mother', 'Brother', 'Sister',
-  'Half-brother', 'Half-sister', 'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter',
+  'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter',
   'Son-in-law', 'Daughter-in-law', 'Father-in-law', 'Mother-in-law', 'Brother-in-law', 'Sister-in-law',
-  'Uncle', 'Aunt', 'Nephew', 'Niece', 'Cousin', 'Guardian', 'Other Dependent',
+  'Uncle', 'Aunt', 'Nephew', 'Niece', 'Cousin', 'Guardian',
   // the rest of the original form's list
   'Grandfather (father\'s side)', 'Grandmother (father\'s side)', 'Grandfather (mother\'s side)', 'Grandmother (mother\'s side)',
   'Uncle (Kaka)', 'Aunt (Kaki)', 'Uncle (Mama)', 'Aunt (Mami)', 'Uncle (Fua)', 'Aunt (Foi)', 'Ward', 'Other',
@@ -38,18 +38,6 @@ const RELATIONS = [
 // Brought back from the original form (spec §4.2). Keep these in step with frontend/src/utils/education.js.
 const MARITAL_STATUSES = ['Unmarried', 'Married', 'Divorced', 'Widowed'];
 const INSURANCE_TYPES = ['Ayushman Bharat (government)', 'Other government scheme', 'Private policy'];
-const CLASSES = [
-  ...Array.from({ length: 12 }, (_, i) => `Std ${i + 1}`),
-  'First year', 'Second year', 'Third year', 'Fourth year', 'Fifth year', 'PG first year', 'PG second year',
-];
-const STREAMS = [
-  'Science (PCM: Physics, Chemistry, Maths)', 'Science (PCB: Physics, Chemistry, Biology)', 'Science (PCMB: all four)',
-  'Engineering (B.Tech, B.E.)', 'Medical (MBBS, BDS, Nursing)', 'Pharmacy (B.Pharm, D.Pharm)', 'Computer science or IT (BCA)',
-  'Architecture (B.Arch)', 'Commerce (Std 11 to 12, B.Com)', 'Business administration (BBA)', 'CA (Chartered accountancy)',
-  'Finance, banking or insurance', 'Arts (Std 11 to 12, BA)', 'Law (LLB)', 'Education (B.Ed, D.Ed)', 'Social work (MSW)',
-  'Journalism or mass communication', 'Fine arts, design or fashion', 'MBA or PGDM', 'MBA Finance', 'MBA HR', 'MBA Marketing',
-  'Diploma, ITI or polytechnic', 'Vocational or skill course', 'M.Sc. or M.Tech.', 'M.Com.', 'M.A.', 'PhD or doctorate', 'Other',
-];
 const LIFE_STATUSES = ['Dependent', 'Earning', 'Studying', 'Retired'];
 const RESULT_STATUSES = ['Result known', 'Result awaited', 'First year, no earlier result'];
 const RATION_CARDS = ['Yellow (APL)', 'White', 'Green (BPL)', 'Blue (AAY)', 'Pink', 'Orange (PHH)'];
@@ -61,7 +49,39 @@ const STATES = ['Gujarat', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Rajasthan'
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GENDERS = ['Male', 'Female', 'Other'];
 // Keep these lists in step with frontend/src/utils/education.js (spec section 4.2)
-const EDUCATION_LEVELS = ['No schooling', 'Std 1 to 4', 'Std 5 to 7', 'Std 8', 'Std 9 to 10', 'Std 11 to 12', 'Diploma or ITI', 'Graduation', 'Post-graduation', 'Professional degree', 'Doctorate'];
+const nth = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+const years = (name, count) => Array.from({ length: count }, (_, i) => `${name} - ${nth(i + 1)} year`);
+// The level someone is at now (or the last one they studied), from school to a doctorate
+const EDUCATION_LEVELS = [
+  'No schooling', 'Playgroup or Nursery', 'Junior KG', 'Senior KG', ...Array.from({ length: 12 }, (_, i) => `${nth(i + 1)} Std`),
+  ...years('Diploma or ITI', 3), ...years('Graduation', 5), 'Masters - 1st year', 'Masters - 2nd year', 'Professional degree', 'Doctorate',
+];
+const FACULTIES = ['Science', 'Commerce', 'Arts', 'Engineering', 'Medical', 'Law', 'Management', 'Computer science or IT', 'Pharmacy', 'Education', 'Others'];
+// Faculty or field of study is asked from the 11th Std upwards
+const asksFaculty = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('11th Std');
+// From a diploma upwards a student also gives the course name (a school student's class is the level itself)
+// The youngest age at which each level is possible (PROPOSED; keep in step with frontend/src/utils/education.js)
+function minAgeFor(level) {
+  const pre = { 'Playgroup or Nursery': 2, 'Junior KG': 3, 'Senior KG': 4 }[level];
+  if (pre) return pre;
+  const std = /^(\d{1,2})(?:st|nd|rd|th) Std$/.exec(level || '');
+  if (std) return +std[1] + 4;
+  const year = /^(Diploma or ITI|Graduation|Masters) - (\d)(?:st|nd|rd|th) year$/.exec(level || '');
+  if (year) return { 'Diploma or ITI': 13, Graduation: 16, Masters: 19 }[year[1]] + +year[2];
+  return { 'Professional degree': 18, Doctorate: 21 }[level] || 0;
+}
+const MIN_RETIRED_AGE = 35; // PROPOSED
+const asksHostel = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('7th Std');
+// Whole years on today's date, or null without a date of birth
+function ageOn(dob, today = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob || '');
+  if (!m) return null;
+  let age = today.getFullYear() - +m[1];
+  if (today.getMonth() + 1 < +m[2] || (today.getMonth() + 1 === +m[2] && today.getDate() < +m[3])) age -= 1;
+  return age;
+}
+const isPreSchool = (level) => ['Playgroup or Nursery', 'Junior KG', 'Senior KG'].includes(level); // no results yet
+const isCollegeLevel = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('Diploma or ITI - 1st year');
 // Everyone who may have an income is asked for it; only a student, a homemaker and someone not working are not
 const EARNERS = OCCUPATIONS.filter((o) => !['Student', 'Homemaker', 'Not working'].includes(o));
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
@@ -71,27 +91,37 @@ const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Ap
 const MOBILE = /^[6-9]\d{9}$/;
 const PINCODE = /^\d{6}$/;
 
+// Letters, with a single space, hyphen or apostrophe between them ("Ravi-Kumar", "D'Souza"); never numbers or dots
+const ONLY_LETTERS = /^[A-Za-z]+(?:[ '-][A-Za-z]+)*$/;
+// Phones type curly apostrophes; they are kept as a plain one
+const plainName = (v) => v.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ');
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isSelf = (relation) => /^self/i.test(relation || '');
 
 // Check what was sent and tidy it up. `currentRelation` lets an older saved relation stay as it is when someone is edited.
 function cleanDetails(body, currentRelation = null) {
-  const name = text(body.name, 100);
+  const name = plainName(text(body.name, 100));
   if (!name) return { error: 'Please enter a name.' };
+  // Letters only, with a space, hyphen or apostrophe between them (owner, 6 Dec 2026)
+  if (!ONLY_LETTERS.test(name)) return { error: 'A name can have only letters, with a space, hyphen or apostrophe between them.' };
+  const aadhaarName = plainName(text(body.aadhaarName, 100));
+  if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
 
   const relation = typeof body.relation === 'string' ? body.relation : '';
   if (!RELATIONS.includes(relation) && relation !== currentRelation) {
     return { error: 'Please choose a relation from the list.' };
   }
 
-  const gender = body.gender || 'Male';
+  const gender = typeof body.gender === 'string' ? body.gender : ''; // never assumed
   if (!GENDERS.includes(gender)) return { error: 'Please choose Male, Female or Other.' };
 
   const bloodGroup = body.bloodGroup || '';
   if (bloodGroup && !BLOOD_GROUPS.includes(bloodGroup)) return { error: 'Please choose a blood group from the list.' };
 
+  // Required for everyone (owner, 6 Dec 2026)
+  if (!body.dob) return { error: 'Please enter the date of birth.' };
   let dob = '';
-  if (body.dob) {
+  {
     const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(body.dob));
     const date = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : null;
     if (!date || Number.isNaN(date.getTime()) || date.getUTCFullYear() < 1900) return { error: 'Please enter a valid date of birth.' };
@@ -100,17 +130,27 @@ function cleanDetails(body, currentRelation = null) {
   }
 
   const educationLevel = typeof body.educationLevel === 'string' ? body.educationLevel : '';
-  if (!EDUCATION_LEVELS.includes(educationLevel)) return { error: 'Please choose the highest education level.' };
+  if (!EDUCATION_LEVELS.includes(educationLevel)) return { error: 'Please choose the current level of education.' };
+  // Optional. "Others" needs the name typed in; that name is what is kept.
+  let faculty = '';
+  if (asksFaculty(educationLevel) && body.stream) {
+    if (!FACULTIES.includes(body.stream)) return { error: 'Please choose the faculty or field of study from the list.' };
+    faculty = body.stream === 'Others' ? text(body.streamOther, 80) : body.stream;
+    if (!faculty) return { error: 'Please type the faculty or field of study.' };
+  }
 
   const occupation = typeof body.occupation === 'string' ? body.occupation : '';
   if (!OCCUPATIONS.includes(occupation)) return { error: 'Please choose an occupation from the list.' };
+  const age = ageOn(dob);
+  if (age !== null && age < minAgeFor(educationLevel)) return { error: `${educationLevel} is not possible at ${age}. Please check the level or the date of birth.` };
+  if (age !== null && occupation === 'Retired' && age < MIN_RETIRED_AGE) return { error: `Retired is not possible at ${age}. Please check the occupation or the date of birth.` };
 
-  // Only a student has a school or college and something they are studying now
+  // Only a student has a school or college; from a diploma up, also the course name
   const isStudent = occupation === 'Student';
   const schoolCollege = isStudent ? text(body.schoolCollege, 150) : '';
-  const studyingNow = isStudent ? text(body.education, 100) : '';
+  const studyingNow = isStudent && isCollegeLevel(educationLevel) ? text(body.education, 100) : '';
   if (isStudent && !schoolCollege) return { error: 'Please enter the school or college.' };
-  if (isStudent && !studyingNow) return { error: 'Please enter what they are studying now, for example Class 11 Science.' };
+  if (isStudent && isCollegeLevel(educationLevel) && !studyingNow) return { error: 'Please enter the course name, for example B.Com or ITI Electrician.' };
 
   // Only someone who earns has a yearly income; it is 0 for everyone else
   let income = 0;
@@ -147,8 +187,9 @@ function cleanDetails(body, currentRelation = null) {
   // From the original form, all optional: status and life insurance. The Aadhaar number is never asked here (owner, 22 Nov 2026).
   const lifeStatus = typeof body.lifeStatus === 'string' ? body.lifeStatus : '';
   if (lifeStatus && !LIFE_STATUSES.includes(lifeStatus)) return { error: 'Please choose the status from the list.' };
+  // Asked only from 18 (owner, 6 Dec 2026)
   let lifeInsuranceAmount = 0;
-  if (body.lifeInsuranceAmount !== '' && body.lifeInsuranceAmount !== undefined && body.lifeInsuranceAmount !== null) {
+  if (ageOn(dob) >= 18 && body.lifeInsuranceAmount !== '' && body.lifeInsuranceAmount !== undefined && body.lifeInsuranceAmount !== null) {
     lifeInsuranceAmount = Number(body.lifeInsuranceAmount);
     if (!Number.isFinite(lifeInsuranceAmount) || lifeInsuranceAmount < 0 || lifeInsuranceAmount > 1e10) return { error: 'Please enter the life insurance amount in rupees, or 0.' };
   }
@@ -156,12 +197,12 @@ function cleanDetails(body, currentRelation = null) {
   // A student only, all optional
   const pick = (value, list) => (isStudent && typeof value === 'string' && list.includes(value) ? value : '');
   if (isStudent) {
-    for (const [value, list, what] of [[body.board, BOARDS, 'board'], [body.currentClass, CLASSES, 'class or year'], [body.stream, STREAMS, 'stream'], [body.resultStatus, RESULT_STATUSES, 'result status']]) {
+    for (const [value, list, what] of [[body.board, BOARDS, 'board'], [body.resultStatus, RESULT_STATUSES, 'result status']]) {
       if (value && !list.includes(value)) return { error: `Please choose the ${what} from the list.` };
     }
   }
   let lastResultPct = null;
-  if (isStudent && body.lastResultPct !== '' && body.lastResultPct !== undefined && body.lastResultPct !== null) {
+  if (isStudent && !isPreSchool(educationLevel) && body.lastResultPct !== '' && body.lastResultPct !== undefined && body.lastResultPct !== null) {
     lastResultPct = Number(body.lastResultPct);
     if (!Number.isFinite(lastResultPct) || lastResultPct < 0 || lastResultPct > 100) return { error: 'Please enter the last result as a number from 0 to 100.' };
   }
@@ -169,6 +210,7 @@ function cleanDetails(body, currentRelation = null) {
   return {
     value: {
       Name: name,
+      AadhaarName: aadhaarName,
       Relation: relation,
       DOB: dob,
       Gender: gender,
@@ -185,17 +227,17 @@ function cleanDetails(body, currentRelation = null) {
       MedInsuranceAmount: medInsuranceAmount,
       Occupation: occupation,
       AnnualIncome: income,
-      Board: pick(body.board, BOARDS),
-      CurrentClass: pick(body.currentClass, CLASSES),
-      Stream: pick(body.stream, STREAMS),
+      Board: isPreSchool(educationLevel) ? '' : pick(body.board, BOARDS),
+      CurrentClass: '', // now part of the level of education
+      Stream: faculty,
       LastResultPct: lastResultPct,
-      InHostel: isStudent && body.inHostel === true,
-      ResultStatus: pick(body.resultStatus, RESULT_STATUSES),
+      InHostel: isStudent && asksHostel(educationLevel) && body.inHostel === true,
+      ResultStatus: isPreSchool(educationLevel) ? '' : pick(body.resultStatus, RESULT_STATUSES),
       LifeStatus: lifeStatus,
       LifeInsuranceAmount: lifeInsuranceAmount,
       Hobby: text(body.hobby, 200),
       Ambition: text(body.ambition, 200),
-      Suggestions: text(body.suggestions, 500),
+      Suggestions: '', // no longer asked (owner, 6 Dec 2026); an earlier answer is cleared when the person is saved
     },
   };
 }
@@ -272,6 +314,8 @@ router.get('/registration/status', async (req, res) => {
       success: true,
       status: household && household.Status !== 'Draft' ? household.Status : 'None',
       reason: household && household.Status === 'Not accepted' ? household.Reason : '',
+      familyRef: household?.FamilyRef || '', // given when the family is accepted
+      joinedAt: household?.JoinedAt || null,
       // Who decided, and when, once it has been decided
       decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,
       decidedAt: household && ['Accepted', 'Not accepted'].includes(household.Status) ? household.DecidedAt || null : null,
@@ -506,9 +550,9 @@ router.post('/register', async (req, res) => {
     if (!addressComplete(addressOf(existing))) {
       return res.status(400).json({ success: false, message: 'Please add your home address first.' });
     }
-    const incomplete = people.filter((m) => !EDUCATION_LEVELS.includes(m.EducationLevel) || !OCCUPATIONS.includes(m.Occupation));
+    const incomplete = people.filter((m) => !m.DOB || !EDUCATION_LEVELS.includes(m.EducationLevel) || !OCCUPATIONS.includes(m.Occupation));
     if (incomplete.length > 0) {
-      return res.status(400).json({ success: false, message: `Please add the education level and occupation for ${incomplete.map((m) => m.Name).join(', ')}.` });
+      return res.status(400).json({ success: false, message: `Please add the date of birth, education level and occupation for ${incomplete.map((m) => m.Name).join(', ')}.` });
     }
     const noPhone = people.filter((m) => isAdult(m.DOB, m.Relation) && !m.Mobile);
     if (noPhone.length > 0) {
@@ -567,7 +611,7 @@ router.get('/my-data', async (req, res) => {
   try {
     const familyId = req.user.familyId;
     const { forFamily } = require('./applications');
-    const [household, people, accounts, apps, docs, payments, requests, draft, notices] = await Promise.all([
+    const [household, people, accounts, apps, docs, payments, requests, draft, memberDrafts, notices] = await Promise.all([
       Household.findOne({ FamilyID: familyId }),
       FamilyMember.find({ FamilyID: familyId }).sort({ FamilyMemberID: 1 }),
       Member.find({ FamilyID: familyId }),
@@ -576,6 +620,7 @@ router.get('/my-data', async (req, res) => {
       Payment.find({ FamilyID: familyId }).sort({ PaidOn: 1 }),
       PrivacyRequest.find({ FamilyID: familyId }).sort({ RequestID: 1 }),
       ApplicationDraft.findOne({ FamilyID: familyId }),
+      MemberDraft.find({ FamilyID: familyId }),
       Notice.find({ FamilyID: familyId }).sort({ At: 1 }),
     ]);
     const plain = (d) => { const { _id, __v, ...rest } = typeof d.toObject === 'function' ? d.toObject() : d; return rest; };
@@ -588,7 +633,7 @@ router.get('/my-data', async (req, res) => {
         privacyContact: await getSetting(PRIVACY_CONTACT, null),
         signInAccounts: accounts.map((m) => ({ Name: m.Name, Email: m.Email, CreatedAt: m.CreatedAt })),
         family: household ? {
-          Status: household.Status, Reason: household.Reason, RegisteredAt: household.RegisteredAt,
+          FamilyRef: household.FamilyRef || '', JoinedAt: household.JoinedAt || null, Status: household.Status, Reason: household.Reason, RegisteredAt: household.RegisteredAt,
           Address: household.Address, BusinessType: household.BusinessType, BusinessAddress: household.BusinessAddress,
           RationCard: household.RationCard, MemberCount: household.MemberCount, DecidedByName: household.DecidedByName, DecidedAt: household.DecidedAt,
           Consent: household.Consent || null,
@@ -607,6 +652,7 @@ router.get('/my-data', async (req, res) => {
         // Only the family's own notices: those for staff about this family stay in the office
         notices: notices.filter((n) => accounts.some((m) => m.MemberID === n.MemberID))
           .map((n) => ({ MemberID: n.MemberID, AppUID: n.AppUID, Kind: n.Kind, Detail: n.Detail || '', At: n.At, ReadAt: n.ReadAt })),
+        unsentFamilyMembers: memberDrafts.map((d) => ({ PersonID: d.PersonID, Data: d.Data, SavedByName: d.SavedByName, UpdatedAt: d.UpdatedAt })),
         unsentApplication: draft ? { Step: draft.Step, Answers: draft.Answers, SavedByName: draft.SavedByName, UpdatedAt: draft.UpdatedAt } : null,
       },
     });
@@ -660,6 +706,81 @@ router.post('/requests', async (req, res) => {
     });
     await notifyStaff(['Admin'], { familyId: req.user.familyId, kind: 'new request', detail: kind });
     res.json({ success: true, request: requestForFamily(request), message: 'Your request was sent to the office.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── The half-filled "add family member" form (spec §4.2). Only the signed-in person's own household reads or changes it. ──
+const DRAFT_GROUPS = ['form', 'address', 'family', 'own', 'where']; // 'where' is the step the person had reached
+const DRAFT_KEYS = 60;
+const DRAFT_TEXT = 4000;
+const NEVER_KEPT = ['guardianConsent']; // consent must be given each time, never restored
+// Only five flat lists of short names and plain values are kept, so nothing odd reaches the database. The form checks it all when it is saved.
+function cleanMemberDraft(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const clean = {};
+  for (const [group, values] of Object.entries(data)) {
+    if (!DRAFT_GROUPS.includes(group) || !values || typeof values !== 'object' || Array.isArray(values)) return null;
+    const entries = Object.entries(values).filter(([key]) => !NEVER_KEPT.includes(key));
+    if (entries.length > DRAFT_KEYS) return null;
+    clean[group] = {};
+    for (const [key, value] of entries) {
+      if (!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(key)) return null;
+      const plain = value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+        || (typeof value === 'string' && value.length <= DRAFT_TEXT);
+      if (!plain) return null;
+      clean[group][key] = value;
+    }
+  }
+  return clean;
+}
+// Once the person is saved (or sent to the office), what was half-filled is no longer needed
+const dropDraft = (familyId, personId) => MemberDraft.deleteOne({ FamilyID: familyId, PersonID: personId }).catch(() => {});
+const personIdOf = (req) => (/^\d{1,9}$/.test(req.params.personId) ? Number(req.params.personId) : null);
+
+// What is half-filled, for the reminder on the Family Hub: who it is for and when, never the details
+router.get('/member-drafts', async (req, res) => {
+  try {
+    const drafts = await MemberDraft.find({ FamilyID: req.user.familyId });
+    res.json({
+      success: true,
+      drafts: drafts.map((d) => ({ PersonID: d.PersonID, Name: String(d.Data?.form?.firstName || '').slice(0, 60), UpdatedAt: d.UpdatedAt })),
+    });
+  } catch(e) { serverError(res, e); }
+});
+
+router.get('/member-draft/:personId', async (req, res) => {
+  try {
+    const personId = personIdOf(req);
+    if (personId === null) return res.status(400).json({ success: false, message: 'Invalid request' });
+    const d = await MemberDraft.findOne({ FamilyID: req.user.familyId, PersonID: personId });
+    res.json({ success: true, draft: d ? { Data: d.Data || {}, SavedByName: d.SavedByName, UpdatedAt: d.UpdatedAt } : null });
+  } catch(e) { serverError(res, e); }
+});
+
+router.put('/member-draft/:personId', async (req, res) => {
+  try {
+    const personId = personIdOf(req);
+    const data = cleanMemberDraft(req.body?.data);
+    if (personId === null || !data) return res.status(400).json({ success: false, message: 'We could not save what you typed.' });
+    // Someone already in the family, and only from this household
+    if (personId > 0 && !(await FamilyMember.findOne({ FamilyMemberID: personId, FamilyID: req.user.familyId }))) {
+      return res.status(404).json({ success: false, message: 'Member not found' });
+    }
+    await MemberDraft.updateOne(
+      { FamilyID: req.user.familyId, PersonID: personId },
+      { $set: { Data: data, SavedBy: req.user.memberID, SavedByName: req.user.name, UpdatedAt: new Date() } },
+      { upsert: true }
+    );
+    res.json({ success: true });
+  } catch(e) { serverError(res, e); }
+});
+
+router.delete('/member-draft/:personId', async (req, res) => {
+  try {
+    const personId = personIdOf(req);
+    if (personId === null) return res.status(400).json({ success: false, message: 'Invalid request' });
+    await MemberDraft.deleteOne({ FamilyID: req.user.familyId, PersonID: personId });
+    res.json({ success: true });
   } catch(e) { serverError(res, e); }
 });
 
@@ -731,6 +852,7 @@ router.post('/add', async (req, res) => {
         Changes: [{ What: 'Added to the family', Old: '', New: R.summary(details) }],
       });
       if (sent.error) return res.status(409).json({ success: false, message: sent.error });
+      await dropDraft(familyId, 0);
       return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
     }
 
@@ -741,6 +863,7 @@ router.post('/add', async (req, res) => {
       ...details,
     });
     await recordChange(req, 'family member added', newMember.Name);
+    await dropDraft(familyId, 0);
     res.json({ success: true, member: newMember, message: 'Family member added successfully' });
   } catch(e) { serverError(res, e); }
 });
@@ -785,6 +908,7 @@ router.put('/:id', async (req, res) => {
       if (changes.length > 0) {
         const sent = await R.propose(req, household, { Kind: 'edit', PersonID: id, Person: existing.Name, Set: details, Changes: changes });
         if (sent.error) return res.status(409).json({ success: false, message: sent.error });
+        await dropDraft(familyId, id);
         return res.json({ success: true, pending: true, member: existing, message: R.SENT_MESSAGE });
       }
       if (R.waitingFor(household, id)) {
@@ -798,6 +922,7 @@ router.put('/:id', async (req, res) => {
     );
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
     await recordChange(req, 'family member edited', member.Name);
+    await dropDraft(familyId, id);
 
     res.json({ success: true, member, message: 'Family member updated' });
   } catch(e) { serverError(res, e); }
