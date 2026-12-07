@@ -102,6 +102,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   OccupationOther: { type: String, default: '' }, // typed in when the occupation is "Other"
   // Adults only: their own answer, Yes (true) or No (false); null when not asked. Checked by the Verifier (spec R15).
   BpmMember: { type: Boolean, default: null },
+  BpmLifetimeMember: { type: Boolean, default: null }, // adults only: BPM Lifetime membership, their own answer; null when not asked
   BhanuLifeMember: { type: Boolean, default: null }, // older records only: no longer asked (owner, 7 Dec 2026), cleared when saved
   BpmDepartment: { type: String, default: '' }, // only when BpmMember is Yes; never a role or permission
   // Only when BpmMember is Yes: on the committee? (null when not asked), and if so the position and term (committee.js)
