@@ -2,7 +2,9 @@ const express = require('express');
 const router  = express.Router();
 const jwt     = require('jsonwebtoken');
 const { OAuth2Client } = require('google-auth-library');
-const { Member, getNextSequence } = require('../models');
+const { Member, FamilyMember, AuditLog, getNextSequence } = require('../models');
+const { isAdult } = require('../people');
+const { notifyFamily } = require('../notices');
 const { verifyToken } = require('../middleware/auth');
 const { serverError } = require('../serverError');
 
@@ -34,6 +36,8 @@ function userPayload(member, avatar = '') {
     BPMDept: member.BPMDept,
     BPMPosition: member.BPMPosition,
     Avatar: member.Avatar || avatar,
+    JoinedByEmailAt: member.JoinedByEmailAt || null, // joined a family that had added them (spec §4.1)
+    InManyFamilies: Boolean(member.InManyFamilies),
     IsDemo: Boolean(member.IsDemo)
   };
 }
@@ -83,8 +87,15 @@ router.post('/google', async (req, res) => {
       if (changed) await member.save();
     } else {
       const memberID = await getNextSequence('memberId');
-      const familyId = 'FAM-' + Math.random().toString(36).substring(2, 10).toUpperCase();
+      // A family may already have added this person with this email (spec §4.1, owner 7 Dec 2026). Only adults not yet
+      // linked to an account count; found in exactly one family, the new account joins it, with no confirmation.
+      const listed = (await FamilyMember.find({ Email: email, AccountID: null }))
+        .filter((p) => p.Email === email && !p.AccountID && isAdult(p.DOB, p.Relation));
+      const families = [...new Set(listed.map((p) => p.FamilyID))];
+      const joins = families.length === 1;
+      const familyId = joins ? families[0] : 'FAM-' + Math.random().toString(36).substring(2, 10).toUpperCase();
 
+      if (joins) await notifyFamily(familyId, 'family member joined', name); // everyone already signed in to that family
       member = await Member.create({
         MemberID: memberID,
         Name: name,
@@ -93,8 +104,15 @@ router.post('/google', async (req, res) => {
         Avatar: avatar,
         FamilyID: familyId,
         Role: 'Member',
-        PreferredLanguage: 'en'
+        PreferredLanguage: 'en',
+        JoinedByEmailAt: joins ? new Date() : null,
+        InManyFamilies: families.length > 1,
       });
+      if (joins) {
+        // Linked to that person only when exactly one has this email; a person already linked is never taken over
+        if (listed.length === 1) await FamilyMember.updateOne({ FamilyMemberID: listed[0].FamilyMemberID, AccountID: null }, { $set: { AccountID: memberID } });
+        await AuditLog.create({ ByMemberID: memberID, ByName: name, FamilyID: familyId, Action: 'joined the family', Target: listed.length === 1 ? listed[0].Name : name });
+      }
     }
 
     // The role always comes from the database; it is never worked out from profile fields.

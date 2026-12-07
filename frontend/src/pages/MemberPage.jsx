@@ -9,11 +9,13 @@ import { Spinner } from '../components/common/Spinner';
 import { fetchMemberProfile, fetchFamilyMembers, deleteFamilyMember } from '../services/familyService';
 import { statusVariant, statusLabel, formatAmount, formatDate, amountOf } from '../utils/applications';
 import { isEarner } from '../utils/education';
-import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson } from '../utils/family';
+import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson, occupationText } from '../utils/family';
 import { addressLine } from '../utils/address';
 import { Pencil, Trash2 } from 'lucide-react';
 
 const yesNo = (v) => (v ? 'Yes' : 'No');
+// A Yes or No question that may not have been answered yet (shown as empty then)
+const answerText = (v) => (v === true ? 'Yes' : v === false ? 'No' : '');
 
 // Asks before removing. Focus starts on Cancel, so an accidental Enter does not remove anyone, and Escape closes it.
 function ConfirmRemove({ name, busy, error, onCancel, onConfirm }) {
@@ -167,6 +169,10 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
           ...(member.HasTempAddress && member.TempAddress ? [['Temporary address', addressLine(member.TempAddress)]] : []),
           ['Blood group', member.BloodGroup],
           ...(isAdultPerson(member.DOB, member.Relation) ? [['Marital status', member.MaritalStatus || (member.IsMarried ? 'Married' : '')]] : []),
+          ...(isAdultPerson(member.DOB, member.Relation) ? [
+            ['Bharapar Pragati Mandal member', member.BpmMember === true && member.BpmDepartment ? `Yes, ${member.BpmDepartment}` : answerText(member.BpmMember)],
+            ...(member.BpmMember === true ? [['Committee position', member.BpmCommittee === true ? [member.BpmPosition, member.BpmTerm && member.BpmTerm.replace('-', ' to ')].filter(Boolean).join(', ') : answerText(member.BpmCommittee)]] : []),
+          ] : []),
           ['Status', member.LifeStatus],
           ['Medical insurance', member.MedInsurance
             ? ['Yes', member.MedInsuranceType, member.MedInsuranceDetails, member.MedInsuranceAmount > 0 && `covers ${formatAmount(member.MedInsuranceAmount)}`].filter(Boolean).join(', ')
@@ -183,7 +189,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
         rows={[
           ['Current level of education', member.EducationLevel],
           ['Faculty / field of study', member.Stream],
-          ['Occupation', member.Occupation],
+          ['Occupation', occupationText(member)],
           ...(isStudentMember(member) ? [
             ['School or college', member.SchoolCollege],
             ['Course', member.Education],

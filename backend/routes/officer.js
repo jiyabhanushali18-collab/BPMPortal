@@ -4,6 +4,10 @@
 const express = require('express');
 const router  = express.Router();
 const { assignReference } = require('../familyRef');
+const { lastChecked } = require('../detailsCheck');
+const { limitOf, overLimit: postsOverLimit } = require('../committee');
+// Everyone who says they hold a committee post, to find posts claimed by too many people
+const committeeOverLimit = async () => postsOverLimit((await FamilyMember.find({ BpmCommittee: true })).filter((p) => p.BpmCommittee === true));
 const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
@@ -147,8 +151,13 @@ async function numbersElsewhere(familyId, people) {
 }
 
 // The things worth checking twice, in plain words
-function concernsOf(h, people, elsewhere) {
+// `over` is the committee posts claimed by more people than they allow, across every family (committee.js)
+function concernsOf(h, people, elsewhere, over = {}) {
   const found = [];
+  for (const p of people) {
+    const n = over[`${p.BpmPosition}|${p.BpmTerm}`];
+    if (p.BpmCommittee === true && n) found.push(`${n} people say they are ${p.BpmPosition} for ${p.BpmTerm}, but the limit is ${limitOf(p.BpmPosition)}. Please check ${p.Name}'s position`);
+  }
   if (!addressComplete(h.Address)) found.push('The home address is incomplete');
   if (h.MemberCount > 0 && h.MemberCount !== people.length) {
     found.push(`The family said ${h.MemberCount} ${h.MemberCount === 1 ? 'person lives' : 'people live'} in the home, but listed ${people.length}`);
@@ -185,10 +194,11 @@ router.get('/families', async (req, res) => {
     const shown = list.slice((page - 1) * limit, page * limit);
     const ids = shown.map((h) => h.FamilyID);
     const [people, apps] = await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Application.find({ FamilyID: { $in: ids } })]);
+    const over = shown.some((h) => h.Status === 'Pending') ? await committeeOverLimit() : {};
     const families = [];
     for (const h of shown) {
       const theirs = people.filter((p) => p.FamilyID === h.FamilyID);
-      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, await numbersElsewhere(h.FamilyID, theirs)) : [];
+      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, await numbersElsewhere(h.FamilyID, theirs), over) : [];
       families.push({
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
@@ -217,19 +227,20 @@ router.get('/families/:familyId', async (req, res) => {
       success: true,
       canDecide: req.user.role === 'Verifier' && h.Status === 'Pending',
       family: {
-        FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', JoinedAt: h.JoinedAt || null, Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
+        FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', JoinedAt: h.JoinedAt || null, LastConfirmedAt: lastChecked(h), Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
         Address: addressParts(h.Address), AddressComplete: addressComplete(h.Address), BusinessType: h.BusinessType || '', BusinessAddress: h.BusinessAddress || '',
         RationCard: h.RationCard || '', MemberCount: h.MemberCount || 0,
         Consent: h.Consent ? { ByName: h.Consent.ByName || '', At: h.Consent.At || null, Version: h.Consent.Version || '' } : null,
       },
-      concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere) : [],
+      concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere, await committeeOverLimit()) : [],
       people: people.map((p) => ({
         FamilyMemberID: p.FamilyMemberID, Name: p.Name, AadhaarName: p.AadhaarName || '', Relation: p.Relation, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
         Mobile: p.Mobile || '', MobileShared: Boolean(p.MobileShared), MobileInOtherHousehold: Boolean(p.Mobile && elsewhere.has(p.Mobile)), Email: p.Email || '',
         EducationLevel: p.EducationLevel || '', Education: p.Education || '', SchoolCollege: p.SchoolCollege || '', CurrentClass: p.CurrentClass || '',
         Board: p.Board || '', Stream: p.Stream || '', ResultStatus: p.ResultStatus || '', LastResultPct: p.LastResultPct ?? null, InHostel: Boolean(p.InHostel),
-        Occupation: p.Occupation || '', AnnualIncome: p.AnnualIncome || 0, LifeStatus: p.LifeStatus || '',
+        Occupation: p.Occupation || '', OccupationOther: p.OccupationOther || '',
+        BpmMember: p.BpmMember ?? null, BpmDepartment: p.BpmDepartment || '', BpmCommittee: p.BpmCommittee ?? null, BpmPosition: p.BpmPosition || '', BpmTerm: p.BpmTerm || '', AnnualIncome: p.AnnualIncome || 0, LifeStatus: p.LifeStatus || '',
         BloodGroup: p.BloodGroup || '', MedInsurance: Boolean(p.MedInsurance), MedInsuranceType: p.MedInsuranceType || '', MedInsuranceDetails: p.MedInsuranceDetails || '',
         MedInsuranceAmount: p.MedInsuranceAmount || 0, LifeInsuranceAmount: p.LifeInsuranceAmount || 0,
         Hobby: p.Hobby || '', Ambition: p.Ambition || '',

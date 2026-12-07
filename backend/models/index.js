@@ -34,6 +34,10 @@ const MemberSchema = new mongoose.Schema({
   PasswordHash: { type: String, default: '' },
   // Family members are 'Member'. Staff roles are given only by an Administrator.
   Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'] },
+  // Set when the first sign-in joined a family that had recorded this email (spec §4.1), for the "Not your family?" link
+  JoinedByEmailAt: { type: Date, default: null },
+  // Set when the email was found in more than one family, so the office has to link them
+  InManyFamilies: { type: Boolean, default: false },
   FamilyID: { type: String, required: true },
   Gender: { type: String, default: '' },
   Occupation: { type: String, default: '' },
@@ -71,6 +75,8 @@ function AddressShape() {
 const FamilyMemberSchema = new mongoose.Schema({
   FamilyMemberID: { type: Number, unique: true },
   FamilyID: { type: String, required: true, index: true },
+  // The sign-in account that is this person, once they sign in themselves (spec §4.1); null until then
+  AccountID: { type: Number, default: null, index: true },
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
   Relation: { type: String, required: true },
@@ -93,6 +99,15 @@ const FamilyMemberSchema = new mongoose.Schema({
   MedInsuranceDetails: { type: String, default: '' },
   MedInsuranceAmount: { type: Number, default: 0 }, // amount covered, optional
   Occupation: { type: String, default: '' },
+  OccupationOther: { type: String, default: '' }, // typed in when the occupation is "Other"
+  // Adults only: their own answer, Yes (true) or No (false); null when not asked. Checked by the Verifier (spec R15).
+  BpmMember: { type: Boolean, default: null },
+  BhanuLifeMember: { type: Boolean, default: null }, // older records only: no longer asked (owner, 7 Dec 2026), cleared when saved
+  BpmDepartment: { type: String, default: '' }, // only when BpmMember is Yes; never a role or permission
+  // Only when BpmMember is Yes: on the committee? (null when not asked), and if so the position and term (committee.js)
+  BpmCommittee: { type: Boolean, default: null },
+  BpmPosition: { type: String, default: '' },
+  BpmTerm: { type: String, default: '' },
   AnnualIncome: { type: Number, default: 0 },
   // A student only, all optional (spec §4.2)
   Board: { type: String, default: '' },
@@ -376,7 +391,9 @@ const NoticeSchema = new mongoose.Schema({
     enum: ['returned', 'approved', 'not approved', 'paid', 'family accepted', 'family not accepted', 'request answered',
       'new application', 'sent in again', 'new family', 'new request',
       // an accepted family changed something the Verifier checked, and the Verifier's answer (spec R73)
-      'family changed', 'changes accepted', 'changes sent back'],
+      'family changed', 'changes accepted', 'changes sent back',
+      // someone the family had added signed in themselves and joined it (spec §4.1)
+      'family member joined'],
   },
   Detail: { type: String, default: '' }, // for a data request, its kind (correction, erasure, complaint)
   At: { type: Date, default: Date.now },
@@ -401,7 +418,7 @@ const MemberDraft = mongoose.model('MemberDraft', MemberDraftSchema);
 const Notice = mongoose.model('Notice', NoticeSchema);
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
-const NOTICE_VERSION = '2026-11-23';
+const NOTICE_VERSION = '2026-12-07';
 
 module.exports = {
   NOTICE_VERSION,

@@ -4,6 +4,7 @@ const express = require('express');
 const router  = express.Router();
 const { Member, Notice, Application, ApplicationDraft, MemberDraft, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog, Payment } = require('../models');
 const storage = require('../storage');
+const { COMMITTEE_TERM_START, TERM_START_DEFAULT, termsFrom } = require('../committee');
 const { getSetting, setSetting, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
 const { FREE } = require('../holds');
 const { KINDS, currentAcademicYear } = require('../budget');
@@ -112,6 +113,8 @@ const currentSettings = async () => ({
   holdMax: await getSetting(HOLD_MAX, HOLD_DEFAULTS[HOLD_MAX]),
   privacyContact: await getSetting(PRIVACY_CONTACT, null),
   documentRoles: await getSetting(DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT),
+  committeeTermStart: await getSetting(COMMITTEE_TERM_START, TERM_START_DEFAULT),
+  committeeTerms: termsFrom(Number(await getSetting(COMMITTEE_TERM_START, TERM_START_DEFAULT))),
 });
 
 router.get('/settings', async (req, res) => {
@@ -195,6 +198,15 @@ router.put('/settings', async (req, res) => {
         return res.status(400).json({ success: false, message: 'Please choose staff roles from the list.' });
       }
       changes.push([DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT.filter((r) => roles.includes(r)), DOCUMENT_ROLES_DEFAULT]);
+    }
+    // The year the current 3-year committee term started (owner, 7 Dec 2026)
+    if ('committeeTermStart' in req.body) {
+      const value = Number(req.body.committeeTermStart);
+      const thisYear = new Date().getFullYear();
+      if (!Number.isInteger(value) || value < 2000 || value > thisYear + 1) {
+        return res.status(400).json({ success: false, message: `Please enter the year the term started, from 2000 to ${thisYear + 1}.` });
+      }
+      changes.push([COMMITTEE_TERM_START, value, TERM_START_DEFAULT]);
     }
     for (const [key, value, fallback] of changes) {
       const before = await getSetting(key, fallback);
@@ -648,7 +660,7 @@ router.get('/users/:id', async (req, res) => {
       } : { FamilyID: m.FamilyID, Status: 'none' },
       people: sorted(people, 'FamilyMemberID').map((x) => ({
         FamilyMemberID: x.FamilyMemberID, Name: x.Name, Relation: x.Relation, Age: ageFrom(x.DOB), Gender: x.Gender || '',
-        Occupation: x.Occupation || '', Studying: x.Occupation === 'Student' ? [x.Education || x.CurrentClass, x.SchoolCollege].filter(Boolean).join(', ') : '',
+        Occupation: x.Occupation === 'Other' && x.OccupationOther ? x.OccupationOther : x.Occupation || '', Studying: x.Occupation === 'Student' ? [x.Education || x.CurrentClass, x.SchoolCollege].filter(Boolean).join(', ') : '',
       })),
       applications: sorted(apps, 'AppID', -1).map((a) => ({
         AppID: a.AppID, AppUID: a.AppUID, ApplicantName: a.ApplicantName, Category: a.Category, AcademicYear: a.AcademicYear,

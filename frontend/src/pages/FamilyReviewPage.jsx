@@ -12,7 +12,7 @@ import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
-import { ageLabel, isAdultPerson } from '../utils/family';
+import { ageLabel, isAdultPerson, occupationText } from '../utils/family';
 import { addressLine } from '../utils/address';
 import { formatAmount, formatDate, statusLabel } from '../utils/applications';
 import { fieldCls, labelCls } from '../utils/formFields';
@@ -34,6 +34,7 @@ const HISTORY_WORDS = {
   'family accepted': 'Accepted the family',
   'family sent back': 'Sent the family back',
   'family opened': 'Opened this family',
+  'joined the family': 'Signed in and joined the family',
 };
 // 9876543210 → 98765 43210, the way people read a number out on the phone
 const spaced = (n) => (/^\d{10}$/.test(n || '') ? `${n.slice(0, 5)} ${n.slice(5)}` : n);
@@ -81,6 +82,9 @@ function Person({ p }) {
       ['Name as on Aadhaar', p.AadhaarName],
       ['Date of birth', p.DOB && formatDate(p.DOB)],
       ['Marital status', p.MaritalStatus],
+      // The person's own answers, for the Verifier to check (spec R15)
+      ['Bharapar Pragati Mandal member', p.BpmMember === true ? (p.BpmDepartment ? `Yes, ${p.BpmDepartment}` : 'Yes') : p.BpmMember === false ? 'No' : ''],
+      ['Committee position', p.BpmMember !== true ? '' : p.BpmCommittee === true ? [p.BpmPosition, p.BpmTerm && p.BpmTerm.replace('-', ' to ')].filter(Boolean).join(', ') : p.BpmCommittee === false ? 'No' : ''],
       ['Blood group', p.BloodGroup],
     ]],
     ['Studies', [
@@ -92,7 +96,7 @@ function Person({ p }) {
       ['Lives in a hostel', p.InHostel && 'Yes'],
     ]],
     ['Work and money', [
-      ['Occupation', p.Occupation],
+      ['Occupation', occupationText(p)],
       ['Income a year', p.AnnualIncome > 0 && money(p.AnnualIncome)],
       ['Status', p.LifeStatus],
       ['Life insurance', p.LifeInsuranceAmount > 0 && money(p.LifeInsuranceAmount)],
@@ -230,6 +234,7 @@ export function FamilyReviewPage() {
             <span className="font-mono text-xs text-slate-300">{family.FamilyRef || family.FamilyID}</span>
             <Status value={family.Status} />
             {family.JoinedAt && <span>Joined {formatDate(family.JoinedAt)}</span>}
+            {family.LastConfirmedAt && <span>Last confirmed {formatDate(family.LastConfirmedAt)}</span>}
             <span>Sent {formatDate(family.RegisteredAt)}{pending && `, waiting ${family.WaitingDays === 0 ? 'since today' : `${family.WaitingDays} ${family.WaitingDays === 1 ? 'day' : 'days'}`}`}</span>
           </span>
         }

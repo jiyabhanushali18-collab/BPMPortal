@@ -33,6 +33,7 @@ function describe(n) {
     case 'new family': return { text: 'A new family is waiting to be accepted.', to: '/families' };
     case 'changes accepted': return { text: 'The office accepted your family’s changes. They are now in your details.', to: '/family' };
     case 'changes sent back': return { text: 'The office did not accept your family’s changes. Open the Family Hub to see why.', to: '/family' };
+    case 'family member joined': return { text: `${n.Detail || 'Someone you added'} signed in and joined your family.`, to: '/family' };
     case 'family changed': return { text: 'A family changed details you checked. Please look at the change.', to: '/families?status=changes' };
     case 'new request': return { text: `A family asked ${REQUEST_WORDS[n.Detail] || 'something about its data'}.`, to: '/admin/requests' };
     default: return { text: n.AppUID ? `${which} has an update.` : 'There is an update.', to: n.AppID ? applicationPath(n.AppID) : '/' };

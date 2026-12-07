@@ -7,7 +7,7 @@ import { fetchApplications } from '../services/applicationService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
 import { fieldCls, labelCls } from '../utils/formFields';
-import { isStudentMember, getFamilyHead, sortMembers, missingDetails, ageLabel, getInitials, isSelfRelation } from '../utils/family';
+import { isStudentMember, getFamilyHead, sortMembers, missingDetails, ageLabel, getInitials, isSelfRelation, occupationText } from '../utils/family';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
@@ -24,6 +24,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 // Anyone in the family can change it, so everyone can see who did what, and when. Folded away until opened.
 function changePhrase(c) {
   return {
+    'joined the family': 'signed in and joined the family',
     'family member added': `added ${c.Person}`,
     'family member edited': `changed ${c.Person}’s details`,
     'family member removed': `removed ${c.Person}`,
@@ -77,14 +78,17 @@ function MemberCountCheck({ said, listed, onAdd, onChangeNumber }) {
 }
 
 // One person as one row. The whole row opens the person; everything else is on their own page.
-function PersonRow({ member, isHead, onOpen }) {
+function PersonRow({ member, isHead, onOpen, me }) {
   const student = isStudentMember(member);
-  const you = isSelfRelation(member.Relation);
-  const relation = you ? 'You' : (member.Relation || '').replace(/\s*\(.*\)$/, '');
+  // "You": the person linked to this account, or (for the one who registered the family) the person marked Self.
+  // Someone who joined by email sees the person marked Self as the one who registered the family (spec §4.1).
+  const self = isSelfRelation(member.Relation);
+  const you = member.AccountID ? member.AccountID === me?.MemberID : self && !me?.JoinedByEmailAt;
+  const relation = you ? 'You' : self ? 'Registered the family' : (member.Relation || '').replace(/\s*\(.*\)$/, '');
   const tags = [isHead && 'Family head', student && 'Student'].filter(Boolean);
   const detail = student
     ? [member.SchoolCollege, member.Education && `studying ${member.Education}`].filter(Boolean).join(', ')
-    : [member.Occupation, member.EducationLevel && `education: ${member.EducationLevel}`].filter(Boolean).join(', ');
+    : [occupationText(member), member.EducationLevel && `education: ${member.EducationLevel}`].filter(Boolean).join(', ');
   const missing = missingDetails(member);
 
   return (
@@ -306,6 +310,17 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
   const [members, setMembers] = useState([]);
   const [changes, setChanges] = useState([]);
   const [drafts, setDrafts] = useState([]); // half-filled member forms kept for the family
+  const [wrongFamilySent, setWrongFamilySent] = useState(false);
+  // Tells the office, as a data request, that this account joined the wrong family
+  const reportWrongFamily = async () => {
+    try {
+      await sendPrivacyRequest({ kind: 'complaint', text: 'I joined this family when I signed in because my email was listed in it, but it is not my family. Please move me.' });
+      setWrongFamilySent(true);
+      setMessage('Thank you. We told the Mandal office, and they will contact you.');
+    } catch (err) {
+      setError(err.message || 'We could not send this. Please try again.');
+    }
+  };
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
@@ -409,7 +424,11 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
     <div className="w-full animate-fade-in">
       <PageHeader
         context={familyId && (registration?.familyRef
-          ? <>Family reference <span className="font-mono text-slate-400">{registration.familyRef}</span></>
+          ? <>
+            Family reference <span className="font-mono text-slate-400">{registration.familyRef}</span>
+            {/* The year sits beside the reference, never inside it: the reference people quote stays the same */}
+            {registration.detailsCheck?.lastCheckedAt && <> · Details confirmed for {new Date(registration.detailsCheck.lastCheckedAt).getFullYear()}</>}
+          </>
           : <>Family ID <span className="font-mono text-slate-400">{familyId}</span></>)}
         title="Family Hub"
         meta={familyId && !isLoading && standing && (
@@ -444,6 +463,20 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
             lastCheckedAt={registration.detailsCheck.lastCheckedAt}
             onConfirmed={(res) => { setMessage(res.message || 'Thank you. Your family’s details are confirmed.'); onRegistrationChange?.(); }}
           />
+        )}
+
+        {/* Joined this family by the email it recorded (spec §4.1): for the first 7 days, a way to say it is not theirs */}
+        {familyId && !isLoading && user?.JoinedByEmailAt && !wrongFamilySent && Date.now() - new Date(user.JoinedByEmailAt).getTime() < 7 * 86400000 && (
+          <Alert type="info" title="You joined this family">
+            Someone in this family had added you with your email, so you joined it when you signed in.{' '}
+            <button type="button" onClick={reportWrongFamily} className="font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">Not your family? Tell the office</button>
+          </Alert>
+        )}
+        {/* Listed in more than one family: the office puts them in the right one */}
+        {familyId && !isLoading && user?.InManyFamilies && members.length === 0 && (
+          <Alert type="warning" title="Please contact the Mandal office">
+            Your email is listed in more than one family, so we did not add you to one. The office will add you to the right family.
+          </Alert>
         )}
 
         {/* A form that was started and not finished (kept automatically as it is typed) */}
@@ -512,7 +545,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
               ) : (
                 <ul className="rounded-xl glass-panel overflow-hidden divide-y divide-slate-800" aria-label="Family members">
                   {ordered.map((m) => (
-                    <PersonRow key={m.FamilyMemberID || m._id} member={m} isHead={head?.FamilyMemberID === m.FamilyMemberID} onOpen={(person) => onOpenPerson?.(person)} />
+                    <PersonRow key={m.FamilyMemberID || m._id} member={m} me={user} isHead={head?.FamilyMemberID === m.FamilyMemberID} onOpen={(person) => onOpenPerson?.(person)} />
                   ))}
                 </ul>
               )}

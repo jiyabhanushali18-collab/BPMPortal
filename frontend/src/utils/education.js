@@ -84,4 +84,8 @@ export const BUSINESS_TYPES = [
   'Retail shop or kirana', 'Wholesale trading', 'IT or software services', 'Doctor', 'Chartered accountant or finance', 'Farming',
   'Hotel, restaurant or catering', 'Government service', 'Private job', 'Self-employed', 'Retired or pensioner', 'Homemaker', 'Student', 'Other',
 ];
+// Bharapar Pragati Mandal's departments, from the original portal (spec §4.2). Keep in step with backend/routes/family.js.
+export const BPM_DEPARTMENTS = ['Accounts', 'Agricultural Development', 'Collections', 'Documentation', 'Education', 'Governance', 'Kutch Work / Development', 'Medical', 'Technology', 'Festival / Sports / Events'];
+// The community name is not a family surname (as in the original form)
+export const NOT_A_SURNAME = /\b(bhanushali|bhanusali|bhansali)\b/i;
 export const STATES = ['Gujarat', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Rajasthan', 'Madhya Pradesh', 'Delhi', 'Goa', 'Other'];
