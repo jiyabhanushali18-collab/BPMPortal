@@ -34,6 +34,7 @@ const HISTORY_WORDS = {
   'family accepted': 'Accepted the family',
   'family sent back': 'Sent the family back',
   'family opened': 'Opened this family',
+  'joined the family': 'Signed in and joined the family',
 };
 // 9876543210 → 98765 43210, the way people read a number out on the phone
 const spaced = (n) => (/^\d{10}$/.test(n || '') ? `${n.slice(0, 5)} ${n.slice(5)}` : n);

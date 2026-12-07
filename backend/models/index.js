@@ -34,6 +34,10 @@ const MemberSchema = new mongoose.Schema({
   PasswordHash: { type: String, default: '' },
   // Family members are 'Member'. Staff roles are given only by an Administrator.
   Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'] },
+  // Set when the first sign-in joined a family that had recorded this email (spec §4.1), for the "Not your family?" link
+  JoinedByEmailAt: { type: Date, default: null },
+  // Set when the email was found in more than one family, so the office has to link them
+  InManyFamilies: { type: Boolean, default: false },
   FamilyID: { type: String, required: true },
   Gender: { type: String, default: '' },
   Occupation: { type: String, default: '' },
@@ -71,6 +75,8 @@ function AddressShape() {
 const FamilyMemberSchema = new mongoose.Schema({
   FamilyMemberID: { type: Number, unique: true },
   FamilyID: { type: String, required: true, index: true },
+  // The sign-in account that is this person, once they sign in themselves (spec §4.1); null until then
+  AccountID: { type: Number, default: null, index: true },
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
   Relation: { type: String, required: true },
@@ -385,7 +391,9 @@ const NoticeSchema = new mongoose.Schema({
     enum: ['returned', 'approved', 'not approved', 'paid', 'family accepted', 'family not accepted', 'request answered',
       'new application', 'sent in again', 'new family', 'new request',
       // an accepted family changed something the Verifier checked, and the Verifier's answer (spec R73)
-      'family changed', 'changes accepted', 'changes sent back'],
+      'family changed', 'changes accepted', 'changes sent back',
+      // someone the family had added signed in themselves and joined it (spec §4.1)
+      'family member joined'],
   },
   Detail: { type: String, default: '' }, // for a data request, its kind (correction, erasure, complaint)
   At: { type: Date, default: Date.now },

@@ -114,6 +114,8 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   if (NOT_A_SURNAME.test(name)) return { error: 'Please use the family surname (for example Mange or Mav), not Bhanushali.' };
   const aadhaarName = plainName(text(body.aadhaarName, 100));
   if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
+  // First, middle and last name, all needed (owner, 7 Dec 2026)
+  if (aadhaarName && aadhaarName.split(' ').length < 3) return { error: 'Please give the first, middle and last name as on the Aadhaar card.' };
 
   const relation = typeof body.relation === 'string' ? body.relation : '';
   if (!RELATIONS.includes(relation) && relation !== currentRelation) {
@@ -300,10 +302,20 @@ async function guardianConsentFor(body, details, familyId, user, existing = null
   return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION } } };
 }
 
-const sameName = (familyId, name) => ({
-  FamilyID: familyId,
-  Name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' },
-});
+// Someone already in this family, or already in another family (spec §4.1, owner 7 Dec 2026). A person is in one family.
+// Another family is never named, so nothing about it is shown.
+async function duplicateOf(familyId, details, selfId = null) {
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const firstOf = (n) => String(n || '').trim().split(/\s+/)[0].toLowerCase();
+  const ours = (await FamilyMember.find({ FamilyID: familyId })).filter((m) => m.FamilyID === familyId && m.FamilyMemberID !== selfId);
+  const here = ours.find((m) => same(m.Name, details.Name) || (details.DOB && m.DOB === details.DOB && firstOf(m.Name) === firstOf(details.Name)));
+  if (here) return `${here.Name} is already in your family. Open their profile to change their details.`;
+  if (details.DOB) {
+    const elsewhere = (await FamilyMember.find({ DOB: details.DOB })).some((m) => m.FamilyID !== familyId && m.DOB === details.DOB && same(m.Name, details.Name));
+    if (elsewhere) return 'This person is already registered in another family. Please contact the Mandal office.';
+  }
+  return null;
+}
 
 // Why this person cannot be removed right now, or null if they can
 async function removalBlock(member, familyId) {
@@ -497,7 +509,7 @@ router.get('/address', async (req, res) => {
 // ── Recent changes (spec R16, §13.3) ───────────────────────────
 // Anyone in the household can change it, so each change is written to the activity log with the family's ID: who did
 // what to whom, and when. Never the old or new values, so the log holds as little personal data as possible.
-const HOUSEHOLD_ACTIONS = ['family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
+const HOUSEHOLD_ACTIONS = ['joined the family', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
 const recordChange = (req, action, person = '') =>
   AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person });
 
@@ -874,9 +886,8 @@ router.post('/add', async (req, res) => {
     if (consent.error) return res.status(400).json({ success: false, message: consent.error });
     Object.assign(details, consent.value);
 
-    if (await FamilyMember.findOne(sameName(familyId, details.Name))) {
-      return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
-    }
+    const duplicate = await duplicateOf(familyId, details);
+    if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
     if (isSelf(details.Relation) && await FamilyMember.findOne({ FamilyID: familyId, Relation: /^self/i })) {
       return res.status(400).json({ success: false, message: 'Someone in this family is already marked as Self.' });
     }
@@ -930,9 +941,8 @@ router.put('/:id', async (req, res) => {
     if (consent.error) return res.status(400).json({ success: false, message: consent.error });
     Object.assign(details, consent.value);
 
-    if (await FamilyMember.findOne({ ...sameName(familyId, details.Name), FamilyMemberID: { $ne: id } })) {
-      return res.status(400).json({ success: false, message: 'Family member with this name already exists in family' });
-    }
+    const duplicate = await duplicateOf(familyId, details, id);
+    if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
     if (isSelf(details.Relation) && !isSelf(existing.Relation)
         && await FamilyMember.findOne({ FamilyID: familyId, Relation: /^self/i, FamilyMemberID: { $ne: id } })) {
       return res.status(400).json({ success: false, message: 'Someone in this family is already marked as Self.' });

@@ -24,6 +24,8 @@
 - **Students only:** `SchoolCollege`, `Education` (studying now), and optional `Board`, `ResultStatus`, `LastResultPct` (empty stays empty), `InHostel`.
 - **Adults only (18+):** `BpmDepartment` (from the Mandal's departments, only when `BpmMember` is Yes), `BpmCommittee` (holds a committee position: Yes, No, or `null` when not asked) with `BpmPosition` and `BpmTerm` ("2025-2028" or "Earlier") when Yes; positions, limits and terms are in `backend/committee.js`, and the current term's start year is the `committeeTermStart` setting, and `BpmMember`, `true` (Yes), `false` (No) or `null` (not asked): the person's own answer, checked by the Verifier. `BhanuLifeMember` is no longer asked and is cleared when saved.
 - **Earners only:** `AnnualIncome`.
+- **Linked account:** `AccountID`, the sign-in account (`Member.MemberID`) that is this person, set when they first sign in with the email the family recorded (spec §4.1); `null` until then. A person is in one family only.
+- **On the account (`Member`):** `JoinedByEmailAt` (joined a family that had added them) and `InManyFamilies` (their email was in more than one family, so the office links them).
 - **When the occupation is Other:** `OccupationOther`, what was typed (required then; empty otherwise).
 - **Children under 18 only:** `GuardianConsent` (`ByMemberID`, `ByName`, `At`, `Version`): who agreed, as parent or guardian, and when (spec P21). Set once, never changed.
 - **Addresses:** `SameAddress`, or their own `Address`; an optional `TempAddress` (`HasTempAddress`). Every address has house, street, area, landmark, city, state and PIN code.

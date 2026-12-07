@@ -79,7 +79,10 @@ const emptyForm = {
   middleName: '',
   lastName: '',
   surnamePick: '', // one of the surnames, or 'Other' to type it in
-  aadhaarName: '', // the name as printed on the Aadhaar card
+  // The name as printed on the Aadhaar card, in three parts like the name above (saved together as one name)
+  aadhaarFirst: '',
+  aadhaarMiddle: '', // required, like the name above (owner, 7 Dec 2026)
+  aadhaarLast: '',
   relation: 'Son',
   dob: '',
   gender: '', // chosen by the person (or set by a relation like Son); never assumed
@@ -126,7 +129,7 @@ function formFromMember(member) {
     middleName: parts.slice(1, -1).join(' '),
     lastName: parts.length > 1 ? parts[parts.length - 1] : '',
     surnamePick: parts.length > 1 ? (SURNAMES.includes(parts[parts.length - 1]) ? parts[parts.length - 1] : 'Other') : '',
-    aadhaarName: member.AadhaarName || '',
+    ...aadhaarParts(member.AadhaarName),
     relation: member.Relation || 'Son',
     dob: (member.DOB || '').slice(0, 10),
     gender: member.Gender || '',
@@ -193,6 +196,16 @@ function surnameSuggestion(list) {
 }
 
 const firstNameOf = (name) => String(name || '').trim().split(/\s+/)[0] || 'them';
+
+// A saved Aadhaar name, split into the three boxes: the first word, the last word, and anything between
+function aadhaarParts(saved) {
+  const words = String(saved || '').trim().split(/\s+/).filter(Boolean);
+  return {
+    aadhaarFirst: words[0] || '',
+    aadhaarMiddle: words.length > 2 ? words.slice(1, -1).join(' ') : '',
+    aadhaarLast: words.length > 1 ? words[words.length - 1] : '',
+  };
+}
 
 // Keep only the boxes this form has, so a kept form can never add anything else
 const known = (saved, shape) => Object.fromEntries(Object.entries(saved || {}).filter(([key]) => key in shape));
@@ -366,12 +379,19 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
   const asksLifeInsurance = age !== null && age >= 18;
   const isStudent = !tooYoung && formData.studying === true;
   // A gentle check, never a block: the Aadhaar name usually has the first name or the surname in it
-  const aadhaarWords = formData.aadhaarName.toLowerCase();
+  const aadhaarFull = [formData.aadhaarFirst, formData.aadhaarMiddle, formData.aadhaarLast].map((p) => p.trim()).filter(Boolean).join(' ');
+  const aadhaarWords = aadhaarFull.toLowerCase();
   const firstTyped = formData.firstName.trim();
   const surnameTyped = formData.lastName.trim();
   const aadhaarHint = aadhaarWords.trim() && firstTyped && !aadhaarWords.includes(firstTyped.toLowerCase()) && !(surnameTyped && aadhaarWords.includes(surnameTyped.toLowerCase()))
     ? `This does not include ${firstTyped}${surnameTyped ? ` or ${surnameTyped}` : ''}. Please check it is exactly as on the card.`
-    : 'Type it exactly as printed on the card. We never ask for the Aadhaar number.';
+    : 'Exactly as printed on the card. We never ask for the Aadhaar number.';
+  // One tap copies the name above, for the many people whose card shows the same name
+  const copyNameToAadhaar = () => {
+    setFormData((prev) => ({ ...prev, aadhaarFirst: prev.firstName.trim(), aadhaarMiddle: prev.middleName.trim(), aadhaarLast: tidySurname(prev.lastName) }));
+    setErrors((prev) => ({ ...prev, aadhaarFirst: undefined, aadhaarMiddle: undefined, aadhaarLast: undefined }));
+    touched.current = true;
+  };
   const asksJob = !tooYoung && formData.studying === false && !noJobAsked;
   const earns = asksJob && isEarner(formData.occupation);
   const setStudying = (yes) => {
@@ -447,7 +467,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
   const stepTitles = ['About them', showAddress ? 'Your family and home' : 'Where they live', 'Studies and work', 'Contact and extras'];
   // Moving between steps also counts once something was kept, so the step is kept too
   const goTo = (n) => { if (applied.current) touched.current = true; setStep(n); window.scrollTo({ top: 0 }); };
-  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarName', 'dob', 'bloodGroup',
+  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'dob', 'bloodGroup',
     'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map((n) => `address-${n}`), ...ADDRESS_PARTS.map((n) => `own-${n}`),
     'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome',
     'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
@@ -475,8 +495,15 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
     else if (/\s/.test(firstWord)) found.firstName = 'Please enter the first name only. Put the father’s name in Middle name and the family name in Surname.';
     else if (NOT_A_SURNAME.test(firstWord)) found.firstName = 'Please enter the first name, not Bhanushali.';
     else if (surnameWords.includes(firstWord.toLowerCase())) found.firstName = 'This is a surname. Please enter the first name only, and choose the surname below.';
-    if (!formData.aadhaarName.trim()) found.aadhaarName = 'Please enter the name exactly as it is on the Aadhaar card.';
-    else if (!ONLY_LETTERS.test(formData.aadhaarName.trim().replace(/\s+/g, ' '))) found.aadhaarName = 'Please use letters only, as on the card. A hyphen or apostrophe must be between letters.';
+    // Name as on Aadhaar: first, middle and last name, all needed (owner, 7 Dec 2026)
+    const lettersOnly = 'Please use letters only, as on the card. A hyphen or apostrophe must be between letters.';
+    const tidy = (v) => v.trim().replace(/\s+/g, ' ');
+    if (!tidy(formData.aadhaarFirst)) found.aadhaarFirst = 'Please enter the first name as on the Aadhaar card.';
+    else if (!ONLY_LETTERS.test(tidy(formData.aadhaarFirst))) found.aadhaarFirst = lettersOnly;
+    if (!tidy(formData.aadhaarMiddle)) found.aadhaarMiddle = 'Please enter the middle name as on the Aadhaar card.';
+    else if (!ONLY_LETTERS.test(tidy(formData.aadhaarMiddle))) found.aadhaarMiddle = lettersOnly;
+    if (!tidy(formData.aadhaarLast)) found.aadhaarLast = 'Please enter the last name as on the Aadhaar card.';
+    else if (!ONLY_LETTERS.test(tidy(formData.aadhaarLast))) found.aadhaarLast = lettersOnly;
     if (!formData.middleName.trim()) found.middleName = 'Please enter the middle name.';
     else if (!ONLY_LETTERS.test(formData.middleName.trim().replace(/\s+/g, ' '))) found.middleName = 'Please use letters only. A hyphen or apostrophe must be between letters.';
     else if (NOT_A_SURNAME.test(formData.middleName)) found.middleName = 'Please enter the middle name, not Bhanushali.';
@@ -576,7 +603,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         changeSet,
         familyId,
         name: fullName,
-        aadhaarName: formData.aadhaarName.trim().replace(/\s+/g, ' '),
+        aadhaarName: aadhaarFull.replace(/\s+/g, ' '), // the three parts, saved as one name
         relation: formData.relation,
         dob: formData.dob,
         gender: formData.gender,
@@ -623,6 +650,14 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         setError(res?.message || `Failed to ${isEdit ? 'save' : 'add'} family member.`);
       }
     } catch (err) {
+      // The server names the box when the person is already in this family or another one (spec §4.1)
+      if (err.data?.field) {
+        const field = err.data.field;
+        setErrors((prev) => ({ ...prev, [field]: err.message }));
+        setStep(stepOf(field));
+        setTimeout(() => document.getElementById(field)?.focus(), 0);
+        return;
+      }
       setError(err.message || 'Something went wrong. Please try again.');
     } finally {
       setIsLoading(false);
@@ -792,22 +827,64 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
               )}
             </div>
 
-            <Field id="aadhaarName" label="Name as on Aadhaar card" error={errors.aadhaarName} hint={aadhaarHint} wide>
-              <input
-                id="aadhaarName"
-                type="text"
-                name="aadhaarName"
-                required
-                aria-required="true"
-                aria-invalid={Boolean(errors.aadhaarName)}
-                aria-describedby={errors.aadhaarName ? 'aadhaarName-error' : undefined}
-                autoComplete="off"
-                maxLength={100}
-                value={formData.aadhaarName}
-                onChange={handleNameChange}
-                className={`${fieldCls}${errors.aadhaarName ? errorCls : ''}`}
-              />
-            </Field>
+            {/* Name as on Aadhaar card: three boxes like the name above, saved together as one name */}
+            <fieldset className="sm:col-span-2" aria-labelledby="aadhaar-title">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-2">
+                <span id="aadhaar-title" className="text-sm font-medium text-slate-200">Name as on Aadhaar card</span>
+                <Button size="sm" variant="secondary" onClick={copyNameToAadhaar} disabled={!formData.firstName.trim()}>Same as the name above</Button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-5">
+                <Field id="aadhaarFirst" label="First name" error={errors.aadhaarFirst}>
+                  <input
+                    id="aadhaarFirst"
+                    type="text"
+                    name="aadhaarFirst"
+                    required
+                    aria-required="true"
+                    aria-invalid={Boolean(errors.aadhaarFirst)}
+                    aria-describedby={errors.aadhaarFirst ? 'aadhaarFirst-error' : 'aadhaar-hint'}
+                    autoComplete="off"
+                    maxLength={60}
+                    value={formData.aadhaarFirst}
+                    onChange={handleNameChange}
+                    className={`${fieldCls}${errors.aadhaarFirst ? errorCls : ''}`}
+                  />
+                </Field>
+                <Field id="aadhaarMiddle" label="Middle name" error={errors.aadhaarMiddle}>
+                  <input
+                    id="aadhaarMiddle"
+                    type="text"
+                    name="aadhaarMiddle"
+                    required
+                    aria-required="true"
+                    aria-invalid={Boolean(errors.aadhaarMiddle)}
+                    aria-describedby={errors.aadhaarMiddle ? 'aadhaarMiddle-error' : 'aadhaar-hint'}
+                    autoComplete="off"
+                    maxLength={60}
+                    value={formData.aadhaarMiddle}
+                    onChange={handleNameChange}
+                    className={`${fieldCls}${errors.aadhaarMiddle ? errorCls : ''}`}
+                  />
+                </Field>
+                <Field id="aadhaarLast" label="Last name" error={errors.aadhaarLast}>
+                  <input
+                    id="aadhaarLast"
+                    type="text"
+                    name="aadhaarLast"
+                    required
+                    aria-required="true"
+                    aria-invalid={Boolean(errors.aadhaarLast)}
+                    aria-describedby={errors.aadhaarLast ? 'aadhaarLast-error' : 'aadhaar-hint'}
+                    autoComplete="off"
+                    maxLength={60}
+                    value={formData.aadhaarLast}
+                    onChange={handleNameChange}
+                    className={`${fieldCls}${errors.aadhaarLast ? errorCls : ''}`}
+                  />
+                </Field>
+              </div>
+              <p id="aadhaar-hint" className="mt-1.5 text-xs text-slate-400">{aadhaarHint}</p>
+            </fieldset>
 
             <Field
               id="dob"
