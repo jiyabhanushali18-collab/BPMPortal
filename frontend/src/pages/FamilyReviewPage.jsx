@@ -84,6 +84,7 @@ function Person({ p }) {
       ['Marital status', p.MaritalStatus],
       // The person's own answers, for the Verifier to check (spec R15)
       ['Bharapar Pragati Mandal member', p.BpmMember === true ? (p.BpmDepartment ? `Yes, ${p.BpmDepartment}` : 'Yes') : p.BpmMember === false ? 'No' : ''],
+      ['BPM Lifetime member', p.BpmLifetimeMember === true ? 'Yes' : p.BpmLifetimeMember === false ? 'No' : ''],
       ['Committee position', p.BpmMember !== true ? '' : p.BpmCommittee === true ? [p.BpmPosition, p.BpmTerm && p.BpmTerm.replace('-', ' to ')].filter(Boolean).join(', ') : p.BpmCommittee === false ? 'No' : ''],
       ['Blood group', p.BloodGroup],
     ]],

@@ -115,6 +115,7 @@ const emptyForm = {
   mobileShared: false,
   sameAddress: true, // lives at the household's address
   bpmMember: null, // adults: member of Bharapar Pragati Mandal? Yes or No, never assumed
+  bpmLifetimeMember: null, // adults: BPM Lifetime member? Yes or No, never assumed
   bpmDepartment: '', // asked when they are a Bharapar Pragati Mandal member
   bpmCommittee: null, // a member: do they hold a position on the committee? Yes or No, never assumed
   bpmPosition: '', // on the committee: which position
@@ -164,6 +165,7 @@ function formFromMember(member) {
     mobileShared: Boolean(member.MobileShared),
     sameAddress: member.SameAddress !== false,
     bpmMember: typeof member.BpmMember === 'boolean' ? member.BpmMember : null,
+    bpmLifetimeMember: typeof member.BpmLifetimeMember === 'boolean' ? member.BpmLifetimeMember : null,
     bpmDepartment: BPM_DEPARTMENTS.includes(member.BpmDepartment) ? member.BpmDepartment : '',
     bpmCommittee: typeof member.BpmCommittee === 'boolean' ? member.BpmCommittee : null,
     bpmPosition: member.BpmPosition || '',
@@ -178,13 +180,13 @@ const ONLY_LETTERS = /^[A-Za-z]+(?:[ '-][A-Za-z]+)*$/;
 // one between letters at a time, never at the start
 const cleanName = (value) => value.replace(/[\u2018\u2019]/g, "'").replace(/[^A-Za-z '-]/g, '').replace(/([ '-])[ '-]+/g, '$1').replace(/^[ '-]+/, '');
 const LAST_STEP = 4;
-const STEPS = ['About', 'Home', 'Studies', 'Contact'];
+const STEPS = ['About', 'Home', 'Studies', 'Extras'];
 const ADDRESS_PARTS = ['house', 'street', 'area', 'landmark', 'city', 'state', 'pincode'];
 // Which step a box is on
 function stepOf(key) {
   if (key === 'memberCount' || key === 'businessType' || key === 'rationCard' || key.startsWith('address-') || key.startsWith('own-')) return 2;
   if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome'].includes(key)) return 3;
-  if (['mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'].includes(key)) return 4;
+  if (['medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'].includes(key)) return 4;
   return 1;
 }
 
@@ -464,13 +466,13 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
 
   // Every box belongs to one of the four steps
   const stepCls = (n) => (step === n ? 'flex flex-col gap-6' : 'hidden');
-  const stepTitles = ['About them', showAddress ? 'Your family and home' : 'Where they live', 'Studies and work', 'Contact and extras'];
+  const stepTitles = ['About them', showAddress ? 'Your family and home' : 'Where they live', 'Studies and work', 'Other details'];
   // Moving between steps also counts once something was kept, so the step is kept too
   const goTo = (n) => { if (applied.current) touched.current = true; setStep(n); window.scrollTo({ top: 0 }); };
   const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'dob', 'bloodGroup',
     'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map((n) => `address-${n}`), ...ADDRESS_PARTS.map((n) => `own-${n}`),
     'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome',
-    'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
+    'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
   const firstProblem = (found, onlyStep = null) => problemFields.find((k) => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
   // Next: check this step only, so a mistake shows up where it was made
   const goNext = () => {
@@ -536,6 +538,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
     if (isStudent && isCollegeLevel(formData.educationLevel) && !formData.education.trim()) found.education = 'Please enter the course name.';
     if (formData.medInsurance === null) found.medInsurance = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmMember === null) found.bpmMember = 'Please choose Yes or No.';
+    if (needsMobile && formData.bpmLifetimeMember === null) found.bpmLifetimeMember = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmMember === true && !formData.bpmDepartment) found.bpmDepartment = 'Please choose the department.';
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === null) found.bpmCommittee = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === true && !formData.bpmPosition) found.bpmPosition = 'Please choose the position.';
@@ -634,6 +637,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         mobile: needsMobile ? formData.mobile : '',
         mobileShared: needsMobile && formData.mobileShared,
         bpmMember: needsMobile ? formData.bpmMember : null,
+        bpmLifetimeMember: needsMobile ? formData.bpmLifetimeMember : null,
         bpmDepartment: needsMobile && formData.bpmMember === true ? formData.bpmDepartment : '',
         bpmCommittee: needsMobile && formData.bpmMember === true ? formData.bpmCommittee : null,
         bpmPosition: needsMobile && formData.bpmMember === true && formData.bpmCommittee === true ? formData.bpmPosition : '',
@@ -909,6 +913,81 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
             </Field>
           </FormSection>
 
+          {needsMobile && (
+            <FormSection title="Contact">
+            {needsMobile && (
+              <div className="sm:col-span-2">
+                <label htmlFor="mobile" className={labelCls}>Mobile number</label>
+                {formData.mobileShared ? (
+                  <SelectBox
+                    id="mobile"
+                    name="mobile"
+                    aria-invalid={Boolean(errors.mobile)}
+                    value={formData.mobile}
+                    onChange={handleChange}
+                    className={`${fieldCls}${errors.mobile ? errorCls : ''}`}
+                  >
+                    <option value="">Choose a number from your family</option>
+                    {familyNumbers.map((m) => <option key={m.Mobile} value={m.Mobile}>{m.Name}, {m.Mobile}</option>)}
+                  </SelectBox>
+                ) : (
+                  <div className="relative sm:max-w-xs">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">+91</span>
+                    <input
+                      id="mobile"
+                      type="tel"
+                      name="mobile"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      maxLength={10}
+                      required
+                      aria-required="true"
+                      aria-invalid={Boolean(errors.mobile)}
+                      aria-describedby={errors.mobile ? 'mobile-error' : undefined}
+                      value={formData.mobile}
+                      onChange={(e) => setField('mobile', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      className={`${fieldCls} pl-11 tabular-nums${errors.mobile ? errorCls : ''}`}
+                    />
+                  </div>
+                )}
+                {errors.mobile && <p id="mobile-error" role="alert" className="mt-1.5 text-sm text-danger-400">{errors.mobile}</p>}
+                {familyNumbers.length > 0 && (
+                  <label className="mt-2 flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={formData.mobileShared}
+                      onChange={(e) => { setFormData((prev) => ({ ...prev, mobileShared: e.target.checked, mobile: '' })); setErrors((prev) => ({ ...prev, mobile: undefined })); }}
+                      className="w-4 h-4 rounded accent-brand-600 cursor-pointer"
+                    />
+                    This person has no phone. Use another family member’s number.
+                  </label>
+                )}
+              </div>
+            )}
+
+            {needsMobile && (
+              <Field id="email" label="Email address" error={errors.email} hint="Family members can share one email address.">
+                <input
+                  id="email"
+                  type="email"
+                  name="email"
+                  required
+                  aria-required="true"
+                  inputMode="email"
+                  autoComplete="email"
+                  maxLength={120}
+                  aria-invalid={Boolean(errors.email)}
+                  aria-describedby={errors.email ? 'email-error' : undefined}
+                  value={formData.email}
+                  onChange={handleChange}
+                  className={`${fieldCls}${errors.email ? errorCls : ''}`}
+                />
+              </Field>
+            )}
+
+            </FormSection>
+          )}
+
         </div>
 
         <div className={stepCls(2)}>
@@ -1156,81 +1235,6 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         </div>
 
         <div className={stepCls(4)}>
-          {needsMobile && (
-            <FormSection title="Contact">
-            {needsMobile && (
-              <div className="sm:col-span-2">
-                <label htmlFor="mobile" className={labelCls}>Mobile number</label>
-                {formData.mobileShared ? (
-                  <SelectBox
-                    id="mobile"
-                    name="mobile"
-                    aria-invalid={Boolean(errors.mobile)}
-                    value={formData.mobile}
-                    onChange={handleChange}
-                    className={`${fieldCls}${errors.mobile ? errorCls : ''}`}
-                  >
-                    <option value="">Choose a number from your family</option>
-                    {familyNumbers.map((m) => <option key={m.Mobile} value={m.Mobile}>{m.Name}, {m.Mobile}</option>)}
-                  </SelectBox>
-                ) : (
-                  <div className="relative sm:max-w-xs">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">+91</span>
-                    <input
-                      id="mobile"
-                      type="tel"
-                      name="mobile"
-                      inputMode="numeric"
-                      autoComplete="tel-national"
-                      maxLength={10}
-                      required
-                      aria-required="true"
-                      aria-invalid={Boolean(errors.mobile)}
-                      aria-describedby={errors.mobile ? 'mobile-error' : undefined}
-                      value={formData.mobile}
-                      onChange={(e) => setField('mobile', e.target.value.replace(/\D/g, '').slice(0, 10))}
-                      className={`${fieldCls} pl-11 tabular-nums${errors.mobile ? errorCls : ''}`}
-                    />
-                  </div>
-                )}
-                {errors.mobile && <p id="mobile-error" role="alert" className="mt-1.5 text-sm text-danger-400">{errors.mobile}</p>}
-                {familyNumbers.length > 0 && (
-                  <label className="mt-2 flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={formData.mobileShared}
-                      onChange={(e) => { setFormData((prev) => ({ ...prev, mobileShared: e.target.checked, mobile: '' })); setErrors((prev) => ({ ...prev, mobile: undefined })); }}
-                      className="w-4 h-4 rounded accent-brand-600 cursor-pointer"
-                    />
-                    This person has no phone. Use another family member’s number.
-                  </label>
-                )}
-              </div>
-            )}
-
-            {needsMobile && (
-              <Field id="email" label="Email address" error={errors.email} hint="Family members can share one email address.">
-                <input
-                  id="email"
-                  type="email"
-                  name="email"
-                  required
-                  aria-required="true"
-                  inputMode="email"
-                  autoComplete="email"
-                  maxLength={120}
-                  aria-invalid={Boolean(errors.email)}
-                  aria-describedby={errors.email ? 'email-error' : undefined}
-                  value={formData.email}
-                  onChange={handleChange}
-                  className={`${fieldCls}${errors.email ? errorCls : ''}`}
-                />
-              </Field>
-            )}
-
-            </FormSection>
-          )}
-
           <FormSection title="Other details">
             {needsMobile && (
               <Field id="maritalStatus" label="Marital status">
@@ -1339,6 +1343,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
             <FormSection title="Membership" description="Your own answer. The office checks it.">
               {[
                 ['bpmMember', `Is ${formData.firstName.trim() || 'this person'} a member of Bharapar Pragati Mandal?`],
+                ['bpmLifetimeMember', `Does ${formData.firstName.trim() || 'this person'} have a BPM Lifetime membership?`],
               ].map(([key, question]) => (
                 <div key={key} className="sm:col-span-2">
                   <span id={`${key}-label`} className={labelCls}>{question}</span>
