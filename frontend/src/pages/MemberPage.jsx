@@ -171,6 +171,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
           ...(isAdultPerson(member.DOB, member.Relation) ? [['Marital status', member.MaritalStatus || (member.IsMarried ? 'Married' : '')]] : []),
           ...(isAdultPerson(member.DOB, member.Relation) ? [
             ['Bharapar Pragati Mandal member', member.BpmMember === true && member.BpmDepartment ? `Yes, ${member.BpmDepartment}` : answerText(member.BpmMember)],
+            ['BPM Lifetime member', answerText(member.BpmLifetimeMember)],
             ...(member.BpmMember === true ? [['Committee position', member.BpmCommittee === true ? [member.BpmPosition, member.BpmTerm && member.BpmTerm.replace('-', ' to ')].filter(Boolean).join(', ') : answerText(member.BpmCommittee)]] : []),
           ] : []),
           ['Status', member.LifeStatus],

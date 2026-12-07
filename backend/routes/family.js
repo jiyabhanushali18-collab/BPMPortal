@@ -188,6 +188,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   // Adults only: membership of Bharapar Pragati Mandal, their own answer (owner, 6 Dec 2026). Yes or No; the Verifier checks it.
   const bpmMember = adult ? body.bpmMember : null;
   if (adult && typeof bpmMember !== 'boolean') return { error: 'Please answer Yes or No to the membership question.' };
+  const bpmLifetimeMember = adult && typeof body.bpmLifetimeMember === 'boolean' ? body.bpmLifetimeMember : null; // their own Yes or No; the office checks it
   const bpmDepartment = bpmMember === true && typeof body.bpmDepartment === 'string' ? body.bpmDepartment : '';
   if (bpmMember === true && !BPM_DEPARTMENTS.includes(bpmDepartment)) return { error: 'Please choose the Bharapar Pragati Mandal department.' };
   // A member says whether they hold a committee position; if so, which one and for which term (owner, 7 Dec 2026)
@@ -253,6 +254,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
       Occupation: occupation,
       OccupationOther: occupationOther,
       BpmMember: bpmMember,
+      BpmLifetimeMember: bpmLifetimeMember,
       BhanuLifeMember: null, // Bhanu Samaj is no longer asked (owner, 7 Dec 2026); an earlier answer is cleared
       BpmDepartment: bpmDepartment,
       BpmCommittee: bpmCommittee,
