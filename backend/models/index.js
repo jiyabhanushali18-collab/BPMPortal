@@ -79,12 +79,16 @@ const FamilyMemberSchema = new mongoose.Schema({
   AccountID: { type: Number, default: null, index: true },
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
+  // The three name boxes as typed, so a two-word middle name or surname comes back as it was typed. `Name` and
+  // `AadhaarName` are these joined. Older records have none; the form splits their name instead.
+  NameParts: { First: { type: String, default: '' }, Middle: { type: String, default: '' }, Last: { type: String, default: '' } },
+  AadhaarParts: { First: { type: String, default: '' }, Middle: { type: String, default: '' }, Last: { type: String, default: '' } },
   Relation: { type: String, required: true },
   // Whom the relation is to (spec §4.2): null = the person marked Self; otherwise the FamilyMemberID of the family member
   // who added them with their own account ("Son of Suraj"). Set from the sign-in when they are added, never changed.
   RelationTo: { type: Number, default: null },
   DOB: { type: String, default: '' },
-  Gender: { type: String, default: 'Male' },
+  Gender: { type: String, default: '' }, // always chosen on the form; never assumed
   BloodGroup: { type: String, default: '' },
   // Highest education level, from a fixed list (see routes/family.js). `Education` is what a student is studying now.
   EducationLevel: { type: String, default: '' },
@@ -406,6 +410,9 @@ const NoticeSchema = new mongoose.Schema({
 
 const Member = mongoose.model('Member', MemberSchema);
 const Household = mongoose.model('Household', HouseholdSchema);
+// Only one person in a family is Self, and every person's UID is different, checked by the database itself too
+FamilyMemberSchema.index({ FamilyID: 1 }, { unique: true, partialFilterExpression: { Relation: 'Self' }, name: 'one_self_per_family' });
+FamilyMemberSchema.index({ UID: 1 }, { unique: true, partialFilterExpression: { UID: { $gt: '' } }, name: 'unique_uid' });
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const Payment = mongoose.model('Payment', PaymentSchema);
@@ -422,7 +429,7 @@ const MemberDraft = mongoose.model('MemberDraft', MemberDraftSchema);
 const Notice = mongoose.model('Notice', NoticeSchema);
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
-const NOTICE_VERSION = '2026-12-07';
+const NOTICE_VERSION = '2026-12-08';
 
 module.exports = {
   NOTICE_VERSION,

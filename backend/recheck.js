@@ -107,7 +107,7 @@ async function applyProposal(household, removalBlock) {
     } else if (item.Kind === 'add') {
       await FamilyMember.create({
         FamilyMemberID: await getNextSequence('familyMemberId'), FamilyID: familyId,
-        UID: 'UID-' + crypto.randomBytes(3).toString('hex').toUpperCase(), ...item.Set,
+        UID: 'UID-' + crypto.randomBytes(4).toString('hex').toUpperCase(), ...item.Set,
       });
       done.push(['family member added', item.Set.Name || item.Person]);
     } else if (item.Kind === 'remove') {

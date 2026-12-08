@@ -2,6 +2,7 @@
 // A signed-in user can only see and change their own household (req.user.familyId).
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
+const crypto = require('crypto');
 const router  = express.Router();
 const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
@@ -104,15 +105,32 @@ const plainName = (v) => v.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ');
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isSelf = (relation) => /^self/i.test(relation || '');
 
+// The three name boxes, tidied; null when none was sent
+const NO_PARTS = { First: '', Middle: '', Last: '' };
+function partsOf(first, middle, last) {
+  const part = (v) => plainName(text(v, 60));
+  const parts = { First: part(first), Middle: part(middle), Last: part(last) };
+  return parts.First || parts.Middle || parts.Last ? parts : null;
+}
+const joinParts = (p) => [p.First, p.Middle, p.Last].filter(Boolean).join(' ').slice(0, 100);
+// Two saves at once can both pass the checks above; the database refuses the second Self, and this says why
+const SELF_TAKEN = 'Someone in this family is already marked as Self.';
+const isDuplicate = (e) => e && e.code === 11000;
+const duplicateMessage = (e) => (e.keyPattern && e.keyPattern.FamilyID ? SELF_TAKEN : 'Something went wrong. Please try again.');
+
 // Check what was sent and tidy it up. `currentRelation` lets an older saved relation stay as it is when someone is edited.
 // `terms` is the committee terms that may be chosen now (committee.js)
 function cleanDetails(body, currentRelation = null, terms = []) {
-  const name = plainName(text(body.name, 100));
-  if (!name) return { error: 'Please enter a name.' };
+  // The form sends the three name boxes; they are kept as typed and joined into the name. Without them, `name` is used.
+  const nameParts = partsOf(body.firstName, body.middleName, body.lastName);
+  const name = nameParts ? joinParts(nameParts) : plainName(text(body.name, 100));
+  if (!name || (nameParts && !nameParts.First)) return { error: 'Please enter a name.' };
   // Letters only, with a space, hyphen or apostrophe between them (owner, 6 Dec 2026)
   if (!ONLY_LETTERS.test(name)) return { error: 'A name can have only letters, with a space, hyphen or apostrophe between them.' };
   if (NOT_A_SURNAME.test(name)) return { error: 'Please use the family surname (for example Mange or Mav), not Bhanushali.' };
-  const aadhaarName = plainName(text(body.aadhaarName, 100));
+  const aadhaarParts = partsOf(body.aadhaarFirst, body.aadhaarMiddle, body.aadhaarLast);
+  if (aadhaarParts && !(aadhaarParts.First && aadhaarParts.Middle && aadhaarParts.Last)) return { error: 'Please give the first, middle and last name as on the Aadhaar card.' };
+  const aadhaarName = aadhaarParts ? joinParts(aadhaarParts) : plainName(text(body.aadhaarName, 100));
   if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
   // First, middle and last name, all needed (owner, 7 Dec 2026)
   if (aadhaarName && aadhaarName.split(' ').length < 3) return { error: 'Please give the first, middle and last name as on the Aadhaar card.' };
@@ -188,7 +206,9 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   // Adults only: membership of Bharapar Pragati Mandal, their own answer (owner, 6 Dec 2026). Yes or No; the Verifier checks it.
   const bpmMember = adult ? body.bpmMember : null;
   if (adult && typeof bpmMember !== 'boolean') return { error: 'Please answer Yes or No to the membership question.' };
-  const bpmLifetimeMember = adult && typeof body.bpmLifetimeMember === 'boolean' ? body.bpmLifetimeMember : null; // their own Yes or No; the office checks it
+  // Adults only: BPM Lifetime membership, their own Yes or No (owner, 7 Dec 2026); the office checks it
+  const bpmLifetimeMember = adult ? body.bpmLifetimeMember : null;
+  if (adult && typeof bpmLifetimeMember !== 'boolean') return { error: 'Please answer Yes or No to the BPM Lifetime membership question.' };
   const bpmDepartment = bpmMember === true && typeof body.bpmDepartment === 'string' ? body.bpmDepartment : '';
   if (bpmMember === true && !BPM_DEPARTMENTS.includes(bpmDepartment)) return { error: 'Please choose the Bharapar Pragati Mandal department.' };
   // A member says whether they hold a committee position; if so, which one and for which term (owner, 7 Dec 2026)
@@ -237,6 +257,9 @@ function cleanDetails(body, currentRelation = null, terms = []) {
     value: {
       Name: name,
       AadhaarName: aadhaarName,
+      // Without the boxes (an older form), the parts are cleared so they never disagree with the name
+      NameParts: nameParts || NO_PARTS,
+      AadhaarParts: aadhaarParts || NO_PARTS,
       Relation: relation,
       DOB: dob,
       Gender: gender,
@@ -911,7 +934,7 @@ router.post('/add', async (req, res) => {
     const duplicate = await duplicateOf(familyId, details);
     if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
     if (isSelf(details.Relation) && await FamilyMember.findOne({ FamilyID: familyId, Relation: /^self/i })) {
-      return res.status(400).json({ success: false, message: 'Someone in this family is already marked as Self.' });
+      return res.status(400).json({ success: false, message: SELF_TAKEN });
     }
 
     // Someone new in an accepted family is added only once a Verifier accepts them (spec R73)
@@ -929,13 +952,16 @@ router.post('/add', async (req, res) => {
     const newMember = await FamilyMember.create({
       FamilyMemberID: await getNextSequence('familyMemberId'),
       FamilyID: familyId,
-      UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
+      UID: 'UID-' + crypto.randomBytes(4).toString('hex').toUpperCase(),
       ...details,
     });
     await recordChange(req, 'family member added', newMember.Name);
     await dropDraft(familyId, 0);
     res.json({ success: true, member: newMember, message: 'Family member added successfully' });
-  } catch(e) { serverError(res, e); }
+  } catch(e) {
+    if (isDuplicate(e)) return res.status(400).json({ success: false, message: duplicateMessage(e) });
+    serverError(res, e);
+  }
 });
 
 router.put('/:id', async (req, res) => {
@@ -968,7 +994,7 @@ router.put('/:id', async (req, res) => {
     if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
     if (isSelf(details.Relation) && !isSelf(existing.Relation)
         && await FamilyMember.findOne({ FamilyID: familyId, Relation: /^self/i, FamilyMemberID: { $ne: id } })) {
-      return res.status(400).json({ success: false, message: 'Someone in this family is already marked as Self.' });
+      return res.status(400).json({ success: false, message: SELF_TAKEN });
     }
 
     // In an accepted family, an edit to a checked detail is held, whole, until a Verifier accepts it (spec R73)
@@ -995,7 +1021,10 @@ router.put('/:id', async (req, res) => {
     await dropDraft(familyId, id);
 
     res.json({ success: true, member, message: 'Family member updated' });
-  } catch(e) { serverError(res, e); }
+  } catch(e) {
+    if (isDuplicate(e)) return res.status(400).json({ success: false, message: duplicateMessage(e) });
+    serverError(res, e);
+  }
 });
 
 router.delete('/:id', async (req, res) => {

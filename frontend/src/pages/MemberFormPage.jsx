@@ -122,15 +122,23 @@ const emptyForm = {
   bpmTerm: '', // on the committee: which 3-year term
 };
 
-// Fill the form from a saved member (the saved name is one string)
-function formFromMember(member) {
+// The name boxes for a saved name: as they were typed, or for an older record (one string) split by words
+function nameBoxes(member) {
+  const kept = member.NameParts;
+  if (kept?.First) return { first: kept.First, middle: kept.Middle || '', last: kept.Last || '' };
   const parts = (member.Name || '').trim().split(/\s+/).filter(Boolean);
+  return { first: parts[0] || '', middle: parts.slice(1, -1).join(' '), last: parts.length > 1 ? parts[parts.length - 1] : '' };
+}
+
+// Fill the form from a saved member
+function formFromMember(member) {
+  const name = nameBoxes(member);
   return {
-    firstName: parts[0] || '',
-    middleName: parts.slice(1, -1).join(' '),
-    lastName: parts.length > 1 ? parts[parts.length - 1] : '',
-    surnamePick: parts.length > 1 ? (SURNAMES.includes(parts[parts.length - 1]) ? parts[parts.length - 1] : 'Other') : '',
-    ...aadhaarParts(member.AadhaarName),
+    firstName: name.first,
+    middleName: name.middle,
+    lastName: name.last,
+    surnamePick: name.last ? (SURNAMES.includes(name.last) ? name.last : 'Other') : '',
+    ...aadhaarParts(member.AadhaarName, member.AadhaarParts),
     relation: member.Relation || 'Son',
     dob: (member.DOB || '').slice(0, 10),
     gender: member.Gender || '',
@@ -199,8 +207,9 @@ function surnameSuggestion(list) {
 
 const firstNameOf = (name) => String(name || '').trim().split(/\s+/)[0] || 'them';
 
-// A saved Aadhaar name, split into the three boxes: the first word, the last word, and anything between
-function aadhaarParts(saved) {
+// A saved Aadhaar name in its three boxes: as typed, or for an older record the first word, the last word, and anything between
+function aadhaarParts(saved, kept) {
+  if (kept?.First) return { aadhaarFirst: kept.First, aadhaarMiddle: kept.Middle || '', aadhaarLast: kept.Last || '' };
   const words = String(saved || '').trim().split(/\s+/).filter(Boolean);
   return {
     aadhaarFirst: words[0] || '',
@@ -618,8 +627,13 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
       const payload = {
         changeSet,
         familyId,
-        name: fullName,
-        aadhaarName: aadhaarFull.replace(/\s+/g, ' '), // the three parts, saved as one name
+        // Each box is kept as typed, so a two-word surname reopens in the surname box
+        firstName: formData.firstName.trim(),
+        middleName: formData.middleName.trim().replace(/\s+/g, ' '),
+        lastName: surname,
+        aadhaarFirst: formData.aadhaarFirst.trim().replace(/\s+/g, ' '),
+        aadhaarMiddle: formData.aadhaarMiddle.trim().replace(/\s+/g, ' '),
+        aadhaarLast: formData.aadhaarLast.trim().replace(/\s+/g, ' '),
         relation: formData.relation,
         dob: formData.dob,
         gender: formData.gender,
