@@ -7,7 +7,7 @@ import { fetchApplications } from '../services/applicationService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
 import { fieldCls, labelCls } from '../utils/formFields';
-import { isStudentMember, getFamilyHead, sortMembers, missingDetails, ageLabel, getInitials, isSelfRelation, occupationText } from '../utils/family';
+import { isStudentMember, getFamilyHead, sortMembers, missingDetails, ageLabel, getInitials, isSelfRelation, occupationText, relationOf } from '../utils/family';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
@@ -78,13 +78,13 @@ function MemberCountCheck({ said, listed, onAdd, onChangeNumber }) {
 }
 
 // One person as one row. The whole row opens the person; everything else is on their own page.
-function PersonRow({ member, isHead, onOpen, me }) {
+function PersonRow({ member, people, isHead, onOpen, me }) {
   const student = isStudentMember(member);
   // "You": the person linked to this account, or (for the one who registered the family) the person marked Self.
   // Someone who joined by email sees the person marked Self as the one who registered the family (spec §4.1).
   const self = isSelfRelation(member.Relation);
   const you = member.AccountID ? member.AccountID === me?.MemberID : self && !me?.JoinedByEmailAt;
-  const relation = you ? 'You' : self ? 'Registered the family' : (member.Relation || '').replace(/\s*\(.*\)$/, '');
+  const relation = you ? 'You' : self ? 'Registered the family' : relationOf(member, people, { short: true, me });
   const tags = [isHead && 'Family head', student && 'Student'].filter(Boolean);
   const detail = student
     ? [member.SchoolCollege, member.Education && `studying ${member.Education}`].filter(Boolean).join(', ')
@@ -545,7 +545,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
               ) : (
                 <ul className="rounded-xl glass-panel overflow-hidden divide-y divide-slate-800" aria-label="Family members">
                   {ordered.map((m) => (
-                    <PersonRow key={m.FamilyMemberID || m._id} member={m} me={user} isHead={head?.FamilyMemberID === m.FamilyMemberID} onOpen={(person) => onOpenPerson?.(person)} />
+                    <PersonRow key={m.FamilyMemberID || m._id} member={m} people={ordered} me={user} isHead={head?.FamilyMemberID === m.FamilyMemberID} onOpen={(person) => onOpenPerson?.(person)} />
                   ))}
                 </ul>
               )}

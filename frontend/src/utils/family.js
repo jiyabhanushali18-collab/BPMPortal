@@ -80,8 +80,42 @@ const relationRank = (relation) => {
 
 export const isSelfRelation = (relation) => /^self/i.test(relation || '');
 
-// You first, then the family in the usual order; oldest first within each group, and people with no date of birth last
+// The person in the family who is the signed-in account: the one linked to it, or, for the account that registered the
+// family, the person marked Self. Null for an account that joined by a shared email and is linked to nobody (spec §4.1).
+export function myRecord(members, me) {
+  const linked = members.find((m) => m.AccountID && m.AccountID === me?.MemberID);
+  if (linked) return linked;
+  return me && !me.JoinedByEmailAt ? members.find((m) => isSelfRelation(m.Relation)) || null : null;
+}
+
+const firstNameOf = (name) => String(name || '').trim().split(/\s+/)[0] || '';
+
+// A relation in words (spec §4.2). `short` drops the bracket ("Spouse (Husband / Wife)").
+// For staff (no `me`): related to the person marked Self reads as it always has ("Son"); anyone else "Son of Suraj".
+// For the family (`me` = the signed-in account): related to you reads "Son"; related to anyone else names them,
+// so Suraj sees Ramesh's son as "Son of Ramesh" and his own as "Son".
+export function relationOf(member, people = [], { short = false, me = null } = {}) {
+  const relation = short ? (member?.Relation || '').replace(/\s*\(.*\)$/, '') : member?.Relation || '';
+  const to = member?.RelationTo ? people.find((p) => p.FamilyMemberID === member.RelationTo) || null : null;
+  if (!me) return to ? `${relation} of ${firstNameOf(to.Name)}` : relation;
+  const whom = to || people.find((p) => isSelfRelation(p.Relation)) || null;
+  const mine = myRecord(people, me);
+  if (!whom || isSelfRelation(member?.Relation) || whom.FamilyMemberID === mine?.FamilyMemberID) return relation;
+  return `${relation} of ${firstNameOf(whom.Name)}`;
+}
+
+// You first, then the family in the usual order; oldest first within each group, and people with no date of birth last.
+// Someone related to another member ("Son of Suraj") comes straight after that member.
 export function sortMembers(members) {
+  const sorted = sortByRelation(members);
+  const isThere = (id) => sorted.some((m) => m.FamilyMemberID === id);
+  const top = sorted.filter((m) => !m.RelationTo || !isThere(m.RelationTo));
+  const ordered = [];
+  const place = (m) => { ordered.push(m); sorted.filter((r) => r.RelationTo === m.FamilyMemberID).forEach(place); };
+  top.forEach(place);
+  return ordered;
+}
+function sortByRelation(members) {
   return [...members].sort((a, b) => {
     const byRelation = relationRank(a.Relation) - relationRank(b.Relation);
     if (byRelation !== 0) return byRelation;

@@ -80,6 +80,9 @@ const FamilyMemberSchema = new mongoose.Schema({
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
   Relation: { type: String, required: true },
+  // Whom the relation is to (spec §4.2): null = the person marked Self; otherwise the FamilyMemberID of the family member
+  // who added them with their own account ("Son of Suraj"). Set from the sign-in when they are added, never changed.
+  RelationTo: { type: Number, default: null },
   DOB: { type: String, default: '' },
   Gender: { type: String, default: 'Male' },
   BloodGroup: { type: String, default: '' },

@@ -6,7 +6,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../common/Button';
 import { confirmFamilyDetails } from '../../services/familyService';
-import { isStudentMember, sortMembers, isSelfRelation, occupationText } from '../../utils/family';
+import { isStudentMember, sortMembers, occupationText, relationOf, myRecord } from '../../utils/family';
+import { useAuth } from '../../hooks/useAuth';
 import { formatAmount, formatDate } from '../../utils/applications';
 import { TAB_PATHS } from '../../utils/routes';
 import { Check, ClipboardCheck } from 'lucide-react';
@@ -24,6 +25,8 @@ function personLine(m) {
 
 // `members`: show each person (the Apply form). Without them, the people listed on the page are meant (the Family Hub).
 export function DetailsCheck({ members, lastCheckedAt, onConfirmed }) {
+  const { user } = useAuth();
+  const mine = members ? myRecord(members, user) : null; // shown as "You"
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -57,7 +60,7 @@ export function DetailsCheck({ members, lastCheckedAt, onConfirmed }) {
             <li key={m.FamilyMemberID} className="px-3 sm:px-4 py-2.5">
               <p className="text-sm font-medium text-white">
                 {m.Name}
-                <span className="font-normal text-slate-400"> · {isSelfRelation(m.Relation) ? 'You' : (m.Relation || '').replace(/\s*\(.*\)$/, '')}</span>
+                <span className="font-normal text-slate-400"> · {m === mine ? 'You' : relationOf(m, members, { short: true, me: user })}</span>
               </p>
               <p className="text-sm text-slate-300">{personLine(m)}</p>
             </li>

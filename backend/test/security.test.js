@@ -1651,6 +1651,50 @@ test('a family has only one person marked Self', async () => {
   assert.match(change.json.message, /already marked as Self/);
 });
 
+test('a new person is related to whoever adds them, from the sign-in only, and that never changes on an edit', async () => {
+  registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
+  familyStore.push({ FamilyMemberID: 12, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01' });
+  // Arun (account 7) signs in with his own account and is linked to his own person in the family
+  familyStore.push({ FamilyMemberID: 14, FamilyID: 'FAM-A', Name: 'Arun A', Relation: 'Brother', DOB: '1984-01-01', AccountID: 7 });
+  // whatever the browser says it is to is ignored
+  assert.equal((await addMember(7, { name: 'Neel A', relation: 'Son', RelationTo: 10, relationTo: 10 })).status, 200);
+  const neel = familyStore.find((m) => m.Name === 'Neel A');
+  assert.equal(neel.RelationTo, 14); // "Son of Arun"
+  // the account that registered the family is linked to nobody, so its people are related to Self, as before
+  assert.equal((await addMember(1, { name: 'Diya A', relation: 'Daughter', RelationTo: 14 })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Diya A').RelationTo, null);
+  // an edit keeps whom the relation is to, whoever makes it and whatever is sent
+  const edit = await call('PUT', `/api/family/${neel.FamilyMemberID}`, { headers: asUser(1), body: { ...BASICS, name: 'Neel A', relation: 'Son', dob: neel.DOB, RelationTo: null, relationTo: 12 } });
+  assert.equal(edit.status, 200);
+  assert.equal(neel.RelationTo, 14);
+  // another family cannot add a person related to someone in this one
+  assert.equal((await addMember(2, { name: 'Kiran B', relation: 'Son', relationTo: 14, RelationTo: 14 })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Kiran B').RelationTo, null);
+});
+
+test("in a verified family, the office reads whose relation a new person is", async () => {
+  familyStore.push({ FamilyMemberID: 14, FamilyID: 'FAM-A', Name: 'Arun A', Relation: 'Brother', DOB: '1984-01-01', AccountID: 7 });
+  const r = await addMember(7, { name: 'Neel A', relation: 'Son', changeSet: 'set-neel' });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.pending, true); // waits for a Verifier (spec R73)
+  const item = households['FAM-A'].Proposal.Items[0];
+  assert.equal(item.Set.RelationTo, 14);
+  assert.match(item.Changes[0].New, /^Son of Arun A, born /);
+});
+
+test('someone other people are related to cannot be removed while those people are in the family', async () => {
+  registering();
+  familyStore.push({ FamilyMemberID: 14, FamilyID: 'FAM-A', Name: 'Arun A', Relation: 'Brother', DOB: '1984-01-01', AccountID: 7 });
+  familyStore.push({ FamilyMemberID: 15, FamilyID: 'FAM-A', Name: 'Neel A', Relation: 'Son', DOB: '2016-01-01', RelationTo: 14 });
+  const blocked = await call('DELETE', '/api/family/14', { headers: asUser(1) });
+  assert.equal(blocked.status, 409);
+  assert.match(blocked.json.message, /Neel A is recorded as related to them/);
+  assert.ok(familyStore.some((m) => m.FamilyMemberID === 14));
+  // once Neel is removed, Arun can be
+  assert.equal((await call('DELETE', '/api/family/15', { headers: asUser(1) })).status, 200);
+  assert.equal((await call('DELETE', '/api/family/14', { headers: asUser(1) })).status, 200);
+});
+
 test('an older saved relation can stay when a person is edited, but cannot be chosen for someone else', async () => {
   familyStore.push({ FamilyMemberID: 13, FamilyID: 'FAM-A', Name: 'Old Record', Relation: 'Wife' });
   const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, dob: '1990-01-01', gender: 'Male', educationLevel: '11th Std', occupation: 'Homemaker', name: 'Old Record', relation: 'Wife', mobile: '9876543211', email: 'family@example.com' } });

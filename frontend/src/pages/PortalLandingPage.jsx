@@ -8,7 +8,7 @@ import { fetchApplications } from '../services/applicationService';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
-import { getInitials, sortMembers, isStudentMember } from '../utils/family';
+import { getInitials, sortMembers, isStudentMember, relationOf } from '../utils/family';
 import { ApplicationProgress } from '../components/applications/ApplicationProgress';
 import { normalizeStatus, statusVariant, statusLabel, amountOf } from '../utils/applications';
 import { useReviewSummary } from '../hooks/useReviewSummary';
@@ -216,7 +216,7 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-slate-100">{m.Name}</span>
-                        <span className="block truncate text-xs text-slate-500">{m.Relation}{isStudentMember(m) ? ' · Student' : ''}</span>
+                        <span className="block truncate text-xs text-slate-500">{relationOf(m, people, { me: user })}{isStudentMember(m) ? ' · Student' : ''}</span>
                       </span>
                       <ChevronRight className="w-4 h-4 text-slate-600 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     </button>

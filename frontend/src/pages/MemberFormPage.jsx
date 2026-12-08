@@ -8,7 +8,7 @@ import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddressAn
 import { getStoredToken } from '../utils/storage';
 import { AddressFields } from '../components/family/AddressFields';
 import { EMPTY_ADDRESS, addressComplete, addressProblems, addressFromSaved, addressLine } from '../utils/address';
-import { isAdultPerson, getFamilyHead, genderForRelation, ageLabel } from '../utils/family';
+import { isAdultPerson, getFamilyHead, genderForRelation, ageLabel, isSelfRelation, myRecord } from '../utils/family';
 import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
@@ -226,7 +226,7 @@ function Field({ id, label, optional, hint, error, wide, children }) {
   );
 }
 
-export function MemberFormPage({ familyId, member = null, accepted = false, onCancel, onSaved }) {
+export function MemberFormPage({ familyId, me = null, member = null, accepted = false, onCancel, onSaved }) {
   const isEdit = Boolean(member);
   const [formData, setFormData] = useState(() => (member ? formFromMember(member) : emptyForm));
   const [isLoading, setIsLoading] = useState(false);
@@ -444,7 +444,20 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
 
   // Date of birth can be left blank for children; adults need it (the oldest adult is the family head)
   // Keep an older saved relation selectable even if it's no longer in the list
-  const available = selfTaken ? RELATIONS.filter((r) => r !== 'Self') : RELATIONS;
+  // "Relation to you" (spec §4.2): a new person is related to whoever adds them; the server records it from the sign-in.
+  // Someone already saved keeps whom their relation is to: the person marked Self, or the member who added them.
+  const everyone = member ? [...family, member] : family;
+  const mine = myRecord(everyone, me);
+  const selfPerson = everyone.find((m) => isSelfRelation(m.Relation)) || null;
+  const relationTo = member
+    ? (member.RelationTo ? everyone.find((m) => m.FamilyMemberID === member.RelationTo) || null : selfPerson)
+    : (mine && !isSelfRelation(mine.Relation) ? mine : selfPerson);
+  const relationLabel = isEdit && isSelfRelation(member.Relation) && member.FamilyMemberID !== mine?.FamilyMemberID
+    ? 'Relation'
+    : !relationTo || relationTo.FamilyMemberID === mine?.FamilyMemberID ? 'Relation to you' : `Relation to ${firstNameOf(relationTo.Name)}`;
+  // Self is the person who registered the family: only offered while nobody is, and never for someone related to another member
+  const notSelf = selfTaken || Boolean(relationTo && !isSelfRelation(relationTo.Relation));
+  const available = notSelf ? RELATIONS.filter((r) => r !== 'Self') : RELATIONS;
   const relationOptions = available.includes(formData.relation) ? available : [formData.relation, ...available];
 
   const handleChange = (e) => {
@@ -723,7 +736,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
 
         <div className={stepCls(1)}>
           <FormSection title="Basic details">
-            <Field id="relation" label="Relation to you">
+            <Field id="relation" label={relationLabel}>
               <SelectBox
                 id="relation"
                 name="relation"

@@ -12,7 +12,7 @@ import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
-import { ageLabel, isAdultPerson, occupationText } from '../utils/family';
+import { ageLabel, isAdultPerson, occupationText, relationOf } from '../utils/family';
 import { addressLine } from '../utils/address';
 import { formatAmount, formatDate, statusLabel } from '../utils/applications';
 import { fieldCls, labelCls } from '../utils/formFields';
@@ -74,7 +74,7 @@ function Card({ id, title, aside, children }) {
 }
 
 // One person in full: who, then a short heading per kind of detail
-function Person({ p }) {
+function Person({ p, people }) {
   const age = ageLabel(p.DOB);
   const adult = isAdultPerson(p.DOB, p.Relation);
   const groups = [
@@ -123,7 +123,7 @@ function Person({ p }) {
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-white">{p.Name}</h3>
-          <p className="text-xs text-slate-400">{[p.Relation, age || 'age not given', p.Gender].filter(Boolean).join(' · ')}</p>
+          <p className="text-xs text-slate-400">{[relationOf(p, people), age || 'age not given', p.Gender].filter(Boolean).join(' · ')}</p>
           {p.MobileInOtherHousehold && (
             <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Number also used by another family</p>
           )}
@@ -269,7 +269,7 @@ export function FamilyReviewPage() {
             >
               {people.length === 0
                 ? <p className="px-5 sm:px-6 pb-5 text-sm text-slate-400">Nobody is listed yet.</p>
-                : <ul className="border-t border-slate-800 divide-y divide-slate-800">{people.map((p) => <Person key={p.FamilyMemberID} p={p} />)}</ul>}
+                : <ul className="border-t border-slate-800 divide-y divide-slate-800">{people.map((p) => <Person key={p.FamilyMemberID} p={p} people={people} />)}</ul>}
             </Card>
 
             <Card id="household-title" title="Household">
@@ -388,7 +388,7 @@ export function FamilyReviewPage() {
                   {toCall.map((p) => (
                     <li key={p.FamilyMemberID}>
                       <a href={`tel:+91${p.Mobile}`} className="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 -mx-2 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
-                        <span className="min-w-0 truncate text-sm text-slate-200">{p.Name} <span className="text-slate-500">· {p.Relation}</span></span>
+                        <span className="min-w-0 truncate text-sm text-slate-200">{p.Name} <span className="text-slate-500">· {relationOf(p, people)}</span></span>
                         <span className="inline-flex items-center gap-1.5 text-sm text-slate-100 tabular-nums whitespace-nowrap"><Phone className="w-3.5 h-3.5 text-brand-400" strokeWidth={1.75} aria-hidden="true" />{spaced(p.Mobile)}</span>
                       </a>
                     </li>

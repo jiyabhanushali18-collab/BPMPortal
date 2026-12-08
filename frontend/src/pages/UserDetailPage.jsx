@@ -12,6 +12,7 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { PersonDetail } from './AdminPage';
 import { formatAmount, formatDate, statusLabel, WORKFLOW_STEPS } from '../utils/applications';
+import { relationOf } from '../utils/family';
 import { ROLE_LABELS } from '../utils/roles';
 import { reviewPath } from '../utils/routes';
 
@@ -178,7 +179,7 @@ export function UserDetailPage() {
               rows={people}
               columns={[
                 { key: 'name', label: 'Name', nowrap: true, cell: (p) => p.Name },
-                { key: 'relation', label: 'Relation', cell: (p) => p.Relation },
+                { key: 'relation', label: 'Relation', cell: (p) => relationOf(p, people) },
                 { key: 'age', label: 'Age', right: true, cell: (p) => (p.Age === null ? '—' : p.Age) },
                 { key: 'work', label: 'Occupation', cell: (p) => p.Occupation || '—' },
                 { key: 'study', label: 'Studying', cell: (p) => p.Studying || '—' },

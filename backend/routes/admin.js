@@ -659,7 +659,7 @@ router.get('/users/:id', async (req, res) => {
         DecidedByName: household.DecidedByName || '', DecidedAt: household.DecidedAt || null,
       } : { FamilyID: m.FamilyID, Status: 'none' },
       people: sorted(people, 'FamilyMemberID').map((x) => ({
-        FamilyMemberID: x.FamilyMemberID, Name: x.Name, Relation: x.Relation, Age: ageFrom(x.DOB), Gender: x.Gender || '',
+        FamilyMemberID: x.FamilyMemberID, Name: x.Name, Relation: x.Relation, RelationTo: x.RelationTo ?? null, Age: ageFrom(x.DOB), Gender: x.Gender || '',
         Occupation: x.Occupation === 'Other' && x.OccupationOther ? x.OccupationOther : x.Occupation || '', Studying: x.Occupation === 'Student' ? [x.Education || x.CurrentClass, x.SchoolCollege].filter(Boolean).join(', ') : '',
       })),
       applications: sorted(apps, 'AppID', -1).map((a) => ({

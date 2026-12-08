@@ -325,13 +325,32 @@ async function removalBlock(member, familyId) {
   if (open.length > 0) {
     return `${member.Name} has an application in progress, so cannot be removed until it is finished.`;
   }
-  if (isSelf(member.Relation)) {
-    const others = await FamilyMember.find({ FamilyID: familyId });
-    if (others.some((m) => m.FamilyMemberID !== member.FamilyMemberID)) {
-      return 'The person who registered the family cannot be removed while others are still in it, because the other relations are recorded from them.';
-    }
+  const others = (await FamilyMember.find({ FamilyID: familyId })).filter((m) => m.FamilyID === familyId && m.FamilyMemberID !== member.FamilyMemberID);
+  if (isSelf(member.Relation) && others.length > 0) {
+    return 'The person who registered the family cannot be removed while others are still in it, because the other relations are recorded from them.';
+  }
+  // The people this person added are recorded as related to them, for example "Son of Suraj" (spec §4.2)
+  const related = others.filter((m) => m.RelationTo === member.FamilyMemberID);
+  if (related.length > 0) {
+    return `${member.Name} cannot be removed while ${related.map((m) => m.Name).join(', ')} ${related.length === 1 ? 'is' : 'are'} recorded as related to them. Please remove ${related.length === 1 ? 'that person' : 'those people'} first.`;
   }
   return null;
+}
+
+// What the Verifier reads about someone new: "Son of Suraj, born …" when they are related to another member
+async function addedSummary(details, familyId) {
+  const text = R.summary(details);
+  if (!details.RelationTo) return text;
+  const to = (await FamilyMember.find({ FamilyID: familyId })).find((m) => m.FamilyID === familyId && m.FamilyMemberID === details.RelationTo);
+  return to ? text.replace(details.Relation, `${details.Relation} of ${to.Name}`) : text;
+}
+
+// Whom a new person's relation is to (spec §4.2): the family member linked to the signed-in account, unless that is
+// the person marked Self or there is none; then Self (null). From the sign-in only, never from the browser.
+async function relationToFor(req, details) {
+  if (isSelf(details.Relation)) return null;
+  const mine = (await FamilyMember.find({ FamilyID: req.user.familyId })).find((m) => m.FamilyID === req.user.familyId && m.AccountID === req.user.memberID);
+  return mine && !isSelf(mine.Relation) ? mine.FamilyMemberID : null;
 }
 
 const ROLE_TITLE = { Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
@@ -875,6 +894,7 @@ router.post('/add', async (req, res) => {
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
     const familyId = req.user.familyId;
+    details.RelationTo = await relationToFor(req, details); // "Relation to you": the person adding them
     const phone = await mobileFor(req.body, details, familyId);
     if (phone.error) return res.status(400).json({ success: false, message: phone.error });
     Object.assign(details, phone.value);
@@ -899,7 +919,7 @@ router.post('/add', async (req, res) => {
     if (R.isAccepted(household)) {
       const sent = await R.propose(req, household, {
         Kind: 'add', PersonID: null, Person: details.Name, Set: details,
-        Changes: [{ What: 'Added to the family', Old: '', New: R.summary(details) }],
+        Changes: [{ What: 'Added to the family', Old: '', New: await addedSummary(details, familyId) }],
       });
       if (sent.error) return res.status(409).json({ success: false, message: sent.error });
       await dropDraft(familyId, 0);
@@ -930,6 +950,7 @@ router.put('/:id', async (req, res) => {
     const cleaned = cleanDetails(req.body, existing.Relation, (await currentTerms()).concat(existing.BpmTerm || [])); // a saved older term can stay
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
+    if (isSelf(details.Relation)) details.RelationTo = null; // whom it is to never changes on an edit, except to Self
     const phone = await mobileFor(req.body, details, familyId, id);
     if (phone.error) return res.status(400).json({ success: false, message: phone.error });
     Object.assign(details, phone.value);
