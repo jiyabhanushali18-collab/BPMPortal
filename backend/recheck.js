@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const { Household, FamilyMember, getNextSequence } = require('./models');
 const { notifyStaff } = require('./notices');
+const signins = require('./signins');
 
 const dateText = (d) => {
   if (!d) return '';
@@ -102,7 +103,11 @@ async function applyProposal(household, removalBlock) {
   const done = [];
   for (const item of household.Proposal.Items) {
     if (item.Kind === 'edit') {
+      const before = await FamilyMember.findOne({ FamilyMemberID: item.PersonID, FamilyID: familyId });
+      const leaving = before && before.AccountID && item.Set.AccountID === null ? { AccountID: before.AccountID, FamilyID: familyId } : null;
       await FamilyMember.findOneAndUpdate({ FamilyMemberID: item.PersonID, FamilyID: familyId }, { $set: item.Set }, { new: true });
+      // Another member changed the email of a person who signs in: that sign-in leaves the family (spec §4.1)
+      if (leaving) await signins.releaseSignIn(leaving);
       done.push(['family member edited', item.Set.Name || item.Person]);
     } else if (item.Kind === 'add') {
       await FamilyMember.create({
@@ -111,7 +116,9 @@ async function applyProposal(household, removalBlock) {
       });
       done.push(['family member added', item.Set.Name || item.Person]);
     } else if (item.Kind === 'remove') {
+      const person = await FamilyMember.findOne({ FamilyMemberID: item.PersonID, FamilyID: familyId });
       await FamilyMember.deleteOne({ FamilyMemberID: item.PersonID, FamilyID: familyId });
+      await signins.leaveWithPerson(person); // their sign-in leaves with them (spec §4.1)
       done.push(['family member removed', item.Person]);
     } else if (item.Kind === 'home') {
       await Household.updateOne({ FamilyID: familyId }, { $set: item.Set });

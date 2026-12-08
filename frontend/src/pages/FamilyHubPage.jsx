@@ -17,6 +17,7 @@ import { Link } from 'react-router-dom';
 import { TAB_PATHS } from '../utils/routes';
 import { DetailsCheck } from '../components/family/DetailsCheck';
 import { ChangesWaiting } from '../components/family/ChangesWaiting';
+import { JoinFamily } from '../components/family/JoinFamily';
 import { NOTICE_PATH } from './PrivacyNoticePage';
 import { PageHeader } from '../components/layout/PageHeader';
 
@@ -310,17 +311,6 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
   const [members, setMembers] = useState([]);
   const [changes, setChanges] = useState([]);
   const [drafts, setDrafts] = useState([]); // half-filled member forms kept for the family
-  const [wrongFamilySent, setWrongFamilySent] = useState(false);
-  // Tells the office, as a data request, that this account joined the wrong family
-  const reportWrongFamily = async () => {
-    try {
-      await sendPrivacyRequest({ kind: 'complaint', text: 'I joined this family when I signed in because my email was listed in it, but it is not my family. Please move me.' });
-      setWrongFamilySent(true);
-      setMessage('Thank you. We told the Mandal office, and they will contact you.');
-    } catch (err) {
-      setError(err.message || 'We could not send this. Please try again.');
-    }
-  };
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
@@ -465,18 +455,9 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
           />
         )}
 
-        {/* Joined this family by the email it recorded (spec §4.1): for the first 7 days, a way to say it is not theirs */}
-        {familyId && !isLoading && user?.JoinedByEmailAt && !wrongFamilySent && Date.now() - new Date(user.JoinedByEmailAt).getTime() < 7 * 86400000 && (
-          <Alert type="info" title="You joined this family">
-            Someone in this family had added you with your email, so you joined it when you signed in.{' '}
-            <button type="button" onClick={reportWrongFamily} className="font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">Not your family? Tell the office</button>
-          </Alert>
-        )}
-        {/* Listed in more than one family: the office puts them in the right one */}
-        {familyId && !isLoading && user?.InManyFamilies && members.length === 0 && (
-          <Alert type="warning" title="Please contact the Mandal office">
-            Your email is listed in more than one family, so we did not add you to one. The office will add you to the right family.
-          </Alert>
+        {/* A family that added this person: they join it with their own mobile number (spec §4.1) */}
+        {familyId && !isLoading && members.length === 0 && (
+          <JoinFamily key={familyId} onJoined={() => { setMessage('You have joined your family.'); onRegistrationChange?.(); }} />
         )}
 
         {/* A form that was started and not finished (kept automatically as it is typed) */}

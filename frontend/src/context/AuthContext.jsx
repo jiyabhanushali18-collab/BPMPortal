@@ -197,8 +197,16 @@ export function AuthProvider({ children }) {
     };
   }, [isAuthenticated]);
 
+  // The account as the server has it now, after something there changed it (joining a family, spec §4.1)
+  const refreshUser = useCallback(async () => {
+    const fresh = await fetchCurrentUser();
+    if (fresh) setUser(fresh);
+    return fresh;
+  }, []);
+
   const value = {
     user,
+    refreshUser,
     token,
     isAuthenticated,
     signedOutNotice,

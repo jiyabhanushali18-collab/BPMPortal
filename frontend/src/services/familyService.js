@@ -111,6 +111,17 @@ export async function fetchPrivacyRequests() {
   return { requests: data.requests || [], privacyContact: data.privacyContact || null };
 }
 
+// Whether a family has added this account's email (spec §4.1): 'join', 'office' or 'none'
+export async function fetchJoinOffer() {
+  const data = await apiRequest('/api/family/join');
+  return data.offer || 'none';
+}
+
+// Join that family with this person's own mobile number, as the family entered it
+export async function joinFamily(mobile) {
+  return apiRequest('/api/family/join', { method: 'POST', body: JSON.stringify({ mobile }) });
+}
+
 export async function sendPrivacyRequest(body) {
   return apiRequest('/api/family/requests', { method: 'POST', body: JSON.stringify(body) });
 }

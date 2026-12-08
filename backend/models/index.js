@@ -34,10 +34,9 @@ const MemberSchema = new mongoose.Schema({
   PasswordHash: { type: String, default: '' },
   // Family members are 'Member'. Staff roles are given only by an Administrator.
   Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'] },
-  // Set when the first sign-in joined a family that had recorded this email (spec §4.1), for the "Not your family?" link
+  // When this account joined a family that had added it, by its email and own mobile number (spec §4.1)
   JoinedByEmailAt: { type: Date, default: null },
-  // Set when the email was found in more than one family, so the office has to link them
-  InManyFamilies: { type: Boolean, default: false },
+  InManyFamilies: { type: Boolean, default: false }, // no longer set (joining by email alone was withdrawn, 8 Dec 2026)
   FamilyID: { type: String, required: true },
   Gender: { type: String, default: '' },
   Occupation: { type: String, default: '' },
@@ -77,6 +76,8 @@ const FamilyMemberSchema = new mongoose.Schema({
   FamilyID: { type: String, required: true, index: true },
   // The sign-in account that is this person, once they sign in themselves (spec §4.1); null until then
   AccountID: { type: Number, default: null, index: true },
+  // Wrong mobile numbers given when joining as this person, by account ({ "9001": 2 }); cleared when the family saves it
+  JoinTries: { type: Map, of: Number, default: undefined },
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
   // The three name boxes as typed, so a two-word middle name or surname comes back as it was typed. `Name` and
@@ -413,6 +414,8 @@ const Household = mongoose.model('Household', HouseholdSchema);
 // Only one person in a family is Self, and every person's UID is different, checked by the database itself too
 FamilyMemberSchema.index({ FamilyID: 1 }, { unique: true, partialFilterExpression: { Relation: 'Self' }, name: 'one_self_per_family' });
 FamilyMemberSchema.index({ UID: 1 }, { unique: true, partialFilterExpression: { UID: { $gt: '' } }, name: 'unique_uid' });
+// An adult's own mobile number belongs to one family only (spec §4.1); the same number again in that family is shared
+FamilyMemberSchema.index({ Mobile: 1 }, { unique: true, partialFilterExpression: { MobileShared: false, Mobile: { $gt: '' } }, name: 'one_family_per_number' });
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const Payment = mongoose.model('Payment', PaymentSchema);
@@ -428,11 +431,22 @@ const ApplicationDraft = mongoose.model('ApplicationDraft', ApplicationDraftSche
 const MemberDraft = mongoose.model('MemberDraft', MemberDraftSchema);
 const Notice = mongoose.model('Notice', NoticeSchema);
 
+// A mobile number refused because another family has it (spec §4.1): shown to the Verifier on this family, limited to
+// 5 a day by account and by family, and deleted once the family is accepted (or erased)
+const NumberRefusal = mongoose.model('NumberRefusal', new mongoose.Schema({
+  FamilyID: { type: String, required: true, index: true },
+  ByMemberID: { type: Number, required: true, index: true },
+  Name: { type: String, default: '' }, // the person it was typed for
+  Mobile: { type: String, required: true },
+  At: { type: Date, default: Date.now },
+}));
+
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
 const NOTICE_VERSION = '2026-12-08';
 
 module.exports = {
   NOTICE_VERSION,
+  NumberRefusal,
   RefCounter,
   MemberDraft,
   ApplicationDraft,

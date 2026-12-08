@@ -4,7 +4,8 @@
 const express = require('express');
 const crypto = require('crypto');
 const router  = express.Router();
-const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
+const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, NumberRefusal, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
+const signins = require('../signins');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
@@ -116,7 +117,9 @@ const joinParts = (p) => [p.First, p.Middle, p.Last].filter(Boolean).join(' ').s
 // Two saves at once can both pass the checks above; the database refuses the second Self, and this says why
 const SELF_TAKEN = 'Someone in this family is already marked as Self.';
 const isDuplicate = (e) => e && e.code === 11000;
-const duplicateMessage = (e) => (e.keyPattern && e.keyPattern.FamilyID ? SELF_TAKEN : 'Something went wrong. Please try again.');
+const NUMBER_TAKEN = 'This number is already registered in another family. Please check the number. If this person lives with you, only one of you should register your home. Talk to them, or call the Mandal office.';
+const duplicateMessage = (e) => (e.keyPattern && e.keyPattern.FamilyID ? SELF_TAKEN
+  : e.keyPattern && e.keyPattern.Mobile ? NUMBER_TAKEN : 'Something went wrong. Please try again.');
 
 // Check what was sent and tidy it up. `currentRelation` lets an older saved relation stay as it is when someone is edited.
 // `terms` is the committee terms that may be chosen now (committee.js)
@@ -299,10 +302,17 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   };
 }
 
-// Mobile number rules (spec §4.2). Children are not asked. An adult gives their own 10-digit number, or
-// says they use another family member's, which must be a number already in the household.
-async function mobileFor(body, details, familyId, selfId = null) {
+// Mobile number rules (spec §4.1, §4.2). Children are not asked. An adult gives their own 10-digit number, or
+// says they use another family member's, which must be a number already in the household. An own number belongs to
+// one family only: another family's number is refused (without saying whose), the refusal is kept for the Verifier,
+// and after MAX_REFUSALS in a day by the account or in the family no new number is looked up. The same number as
+// someone else's in this family is their phone, kept as shared.
+const MAX_REFUSALS = 5;
+const TOO_MANY_REFUSALS = 'Several numbers typed today are already registered in other families. Please check with your family, or call the Mandal office. You can try again tomorrow.';
+async function mobileFor(req, details, familyId, existing = null) {
+  const body = req.body;
   if (!isAdult(details.DOB, details.Relation)) return { value: { Mobile: '', MobileShared: false } };
+  const selfId = existing ? existing.FamilyMemberID : null;
   const mobile = typeof body.mobile === 'string' ? body.mobile.replace(/\s+/g, '') : '';
   if (!MOBILE.test(mobile)) return { error: 'Please enter a 10-digit mobile number.' };
   if (body.mobileShared === true) {
@@ -312,6 +322,20 @@ async function mobileFor(body, details, familyId, selfId = null) {
     }
     return { value: { Mobile: mobile, MobileShared: true } };
   }
+  if (existing && existing.Mobile === mobile) return { value: { Mobile: mobile, MobileShared: Boolean(existing.MobileShared) } };
+
+  const since = new Date();
+  since.setHours(0, 0, 0, 0);
+  const mine = (r) => r.FamilyID === familyId || r.ByMemberID === req.user.memberID;
+  const refused = (await NumberRefusal.find({ $or: [{ FamilyID: familyId }, { ByMemberID: req.user.memberID }], At: { $gte: since } }))
+    .filter((r) => mine(r) && new Date(r.At) >= since);
+  if (refused.length >= MAX_REFUSALS) return { error: TOO_MANY_REFUSALS, field: 'mobile' };
+  const holders = (await FamilyMember.find({ Mobile: { $in: [mobile] } })).filter((m) => m.Mobile === mobile && m.FamilyMemberID !== selfId);
+  if (holders.some((m) => m.FamilyID !== familyId)) {
+    await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, Name: details.Name, Mobile: mobile, At: new Date() });
+    return { error: NUMBER_TAKEN, field: 'mobile' };
+  }
+  if (holders.some((m) => m.FamilyID === familyId && !m.MobileShared)) return { value: { Mobile: mobile, MobileShared: true } };
   return { value: { Mobile: mobile, MobileShared: false } };
 }
 
@@ -796,6 +820,26 @@ router.post('/requests', async (req, res) => {
 });
 
 // The committee positions and terms the member form offers (the term list follows the Administrator's setting)
+// ── Joining the family that added you (spec §4.1) ─────────────
+// Whether a family has added this account's email: 'join' (asks for the mobile number), 'office' (in more than one
+// family) or 'none'. Nothing about that family is told until the number matches.
+router.get('/join', async (req, res) => {
+  try {
+    const offer = await signins.joinOffer(req.user.memberID);
+    res.json({ success: true, offer: offer.kind });
+  } catch(e) { serverError(res, e); }
+});
+
+// Join with the person's own mobile number, as the family entered it; 3 wrong numbers lock this account out of that
+// person until the family saves them again
+router.post('/join', async (req, res) => {
+  try {
+    const result = await signins.join(req.user.memberID, typeof req.body.mobile === 'string' ? req.body.mobile.slice(0, 20) : '');
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: 'You have joined your family.' });
+  } catch(e) { serverError(res, e); }
+});
+
 router.get('/committee', async (req, res) => {
   try {
     res.json({ success: true, positions: POSITIONS.map((p) => ({ name: p.name, label: p.label || p.name, limit: p.limit })), terms: await currentTerms() });
@@ -918,8 +962,8 @@ router.post('/add', async (req, res) => {
     const details = cleaned.value;
     const familyId = req.user.familyId;
     details.RelationTo = await relationToFor(req, details); // "Relation to you": the person adding them
-    const phone = await mobileFor(req.body, details, familyId);
-    if (phone.error) return res.status(400).json({ success: false, message: phone.error });
+    const phone = await mobileFor(req, details, familyId);
+    if (phone.error) return res.status(400).json({ success: false, field: phone.field, message: phone.error });
     Object.assign(details, phone.value);
     const where = addressChoice(req.body, details);
     if (where.error) return res.status(400).json({ success: false, message: where.error });
@@ -949,6 +993,10 @@ router.post('/add', async (req, res) => {
       return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
     }
 
+    // The person who adds themselves as Self is that person (spec §4.1), unless their account is already someone
+    if (isSelf(details.Relation) && !(await FamilyMember.find({ AccountID: req.user.memberID })).some((m) => m.AccountID === req.user.memberID)) {
+      details.AccountID = req.user.memberID;
+    }
     const newMember = await FamilyMember.create({
       FamilyMemberID: await getNextSequence('familyMemberId'),
       FamilyID: familyId,
@@ -977,8 +1025,8 @@ router.put('/:id', async (req, res) => {
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
     if (isSelf(details.Relation)) details.RelationTo = null; // whom it is to never changes on an edit, except to Self
-    const phone = await mobileFor(req.body, details, familyId, id);
-    if (phone.error) return res.status(400).json({ success: false, message: phone.error });
+    const phone = await mobileFor(req, details, familyId, existing);
+    if (phone.error) return res.status(400).json({ success: false, field: phone.field, message: phone.error });
     Object.assign(details, phone.value);
     const where = addressChoice(req.body, details);
     if (where.error) return res.status(400).json({ success: false, message: where.error });
@@ -989,6 +1037,12 @@ router.put('/:id', async (req, res) => {
     const consent = await guardianConsentFor(req.body, details, familyId, req.user, existing);
     if (consent.error) return res.status(400).json({ success: false, message: consent.error });
     Object.assign(details, consent.value);
+    // The family saving this person lets anyone locked out of joining as them try again (spec §4.1). Someone else
+    // changing the email of a person who signs in takes that sign-in out of the family; a person's own change does not.
+    details.JoinTries = {};
+    const releasing = Boolean(existing.AccountID) && existing.AccountID !== req.user.memberID && details.Email !== (existing.Email || '');
+    const leaving = releasing ? { AccountID: existing.AccountID, FamilyID: familyId } : null; // read before the save
+    if (releasing) details.AccountID = null;
 
     const duplicate = await duplicateOf(familyId, details, id);
     if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
@@ -1017,6 +1071,7 @@ router.put('/:id', async (req, res) => {
       { new: true }
     );
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
+    if (leaving) await signins.releaseSignIn(leaving);
     await recordChange(req, 'family member edited', member.Name);
     await dropDraft(familyId, id);
 
@@ -1052,6 +1107,7 @@ router.delete('/:id', async (req, res) => {
     }
     const result = await FamilyMember.deleteOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!result.deletedCount) return res.status(404).json({ success: false, message: 'Member not found' });
+    await signins.leaveWithPerson(member);
     await recordChange(req, 'family member removed', member.Name);
     res.json({ success: true, message: 'Member deleted' });
   } catch(e) { serverError(res, e); }

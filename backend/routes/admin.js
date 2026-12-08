@@ -2,7 +2,7 @@
 // Staff roles can be given only here, and every change is written to the audit log.
 const express = require('express');
 const router  = express.Router();
-const { Member, Notice, Application, ApplicationDraft, MemberDraft, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog, Payment } = require('../models');
+const { Member, Notice, Application, ApplicationDraft, MemberDraft, ApplicationDocument, FamilyMember, Household, NumberRefusal, WorkflowStep, StaffNote, PrivacyRequest, AuditLog, Payment } = require('../models');
 const storage = require('../storage');
 const { COMMITTEE_TERM_START, TERM_START_DEFAULT, termsFrom } = require('../committee');
 const { getSetting, setSetting, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
@@ -341,6 +341,7 @@ async function eraseFamily(familyId) {
   await ApplicationDraft.deleteOne({ FamilyID: familyId });
   await MemberDraft.deleteMany({ FamilyID: familyId });
   await Notice.deleteMany({ FamilyID: familyId });
+  await NumberRefusal.deleteMany({ FamilyID: familyId });
   await FamilyMember.deleteMany({ FamilyID: familyId });
   await Household.deleteOne({ FamilyID: familyId });
   await Member.deleteMany({ FamilyID: familyId }); // their sign-ins stop working, since the account is gone
