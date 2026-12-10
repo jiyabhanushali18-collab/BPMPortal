@@ -107,6 +107,7 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 ### 2.3 How roles are granted [PROPOSED]
 - Everyone starts as a family member.
 - **Only an Administrator can grant or remove a staff role.** Roles can never be self-declared, and they cannot be derived from fields a user can edit themselves.
+- **Nobody gets a staff role until a Verifier has accepted their family** [owner, 10 Dec 2026]. Taking a role away is always allowed. Because a Verifier never decides their own family, the very first Administrator and Verifier are set up from the server (`scripts/make-admin.js`); their families are then accepted by another Verifier.
 - Every role change is recorded (who, when, old role, new role).
 
 > Current code has only three roles (`Member`, `Approver`, `Admin`), and it derives them from editable profile fields. That must be replaced. See §17.
@@ -864,6 +865,7 @@ These block any use with real families' data:
 - Owner decided: every email entered must be verified with a one-time code sent by email and typed in by the family; a family cannot be sent to the office before that. Joining needs a verified email and one tap, "Join my family"; the typed-number check is withdrawn (§4.1).
 - Fixes: only a person signed in with an email can change it; Self is linked to the account only when the emails match (§4.1).
 - Gmail addresses with or without dots (or a "+" part) count as the same email (§4.1).
+- Owner decided: nobody gets a staff role until a Verifier has accepted their family; the first Administrator and Verifier are set up from the server (§2.3).
 - Fix: the person marked Self cannot be changed to another relation once anyone else's relation is recorded from them (§4.2).
 - Owner decided: verifying a person's email closes, without asking, a family they started themselves that was never sent to the office and has no applications (§4.1).
 

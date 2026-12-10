@@ -53,6 +53,14 @@ router.put('/members/:id/role', async (req, res) => {
     }
     const member = await Member.findOne({ MemberID: memberId });
     if (!member) return res.status(404).json({ success: false, message: 'Person not found' });
+    // Nobody gets a staff role until a Verifier has accepted their family (owner, 10 Dec 2026). Taking a role away is
+    // always allowed. The very first staff are set up from the server (scripts/make-admin.js), never here.
+    if (role !== 'Member') {
+      const household = await Household.findOne({ FamilyID: member.FamilyID });
+      if (!household || household.Status !== 'Accepted') {
+        return res.status(400).json({ success: false, message: `${member.Name}’s family has not been accepted by a Verifier yet. A staff role can be given only once their family is accepted.` });
+      }
+    }
 
     const before = member.Role;
     member.Role = role;

@@ -1439,6 +1439,26 @@ test('an Administrator gives a role, it is recorded, and nobody changes their ow
   assert.equal((await call('PUT', '/api/admin/members/999/role', { headers: asUser(6), body: { role: 'Member' } })).status, 404);
 });
 
+test('nobody gets a staff role until a Verifier has accepted their family; taking a role away is always allowed', async () => {
+  const bharat = MEMBERS.find((m) => m.MemberID === 2);
+  try {
+    for (const status of [undefined, 'Draft', 'Pending', 'Not accepted']) {
+      if (status) households['FAM-B'] = { FamilyID: 'FAM-B', Status: status }; else delete households['FAM-B'];
+      for (const role of ['Verifier', 'Committee', 'Trustee', 'Admin']) {
+        const r = await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role } });
+        assert.equal(r.status, 400, `${role} with a family that is ${status || 'not registered'}`);
+        assert.match(r.json.message, /family has not been accepted by a Verifier yet/);
+      }
+    }
+    assert.equal(bharat.Role, 'Member');
+    households['FAM-B'] = { FamilyID: 'FAM-B', Status: 'Accepted' };
+    assert.equal((await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role: 'Committee' } })).status, 200);
+    // Taken away again even after the family is no longer accepted
+    households['FAM-B'].Status = 'Not accepted';
+    assert.equal((await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role: 'Member' } })).status, 200);
+  } finally { bharat.Role = 'Member'; }
+});
+
 test('the approval limit is set by an Administrator and checked', async () => {
   assert.equal((await call('GET', '/api/admin/settings', { headers: asUser(6) })).json.settings.approvalThreshold, null);
   const set = await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { approvalThreshold: 50000 } });
@@ -3329,6 +3349,7 @@ test('the family never sees which staff member holds its application', async () 
 
 test("when someone's role changes, what they held goes back to the shared list", async () => {
   const vera = MEMBERS[2];
+  households['FAM-S'] = { FamilyID: 'FAM-S', Status: 'Accepted' }; // a staff role needs an accepted family
   try {
     assert.equal((await call('PUT', '/api/admin/members/3/role', { headers: asUser(6), body: { role: 'Committee' } })).status, 200);
     assert.equal(appById(5).HeldBy, null);
