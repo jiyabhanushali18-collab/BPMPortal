@@ -8,6 +8,7 @@ import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddressAn
 import { getStoredToken } from '../utils/storage';
 import { AddressFields } from '../components/family/AddressFields';
 import { EMPTY_ADDRESS, addressComplete, addressProblems, addressFromSaved, addressLine } from '../utils/address';
+import { VerifyFirst } from '../components/family/EmailChecks';
 import { isAdultPerson, getFamilyHead, genderForRelation, ageLabel, isSelfRelation, myRecord } from '../utils/family';
 import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
@@ -242,6 +243,10 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
   const [formData, setFormData] = useState(() => (member ? formFromMember(member) : emptyForm));
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
+  // This person started a family of their own: their email is verified first, then they are saved (spec §4.1)
+  const [verifyFirst, setVerifyFirst] = useState(null);
+  const [resave, setResave] = useState(false);
+  const formRef = useRef(null);
   const [errors, setErrors] = useState({}); // a message under the box that needs fixing
   // Only one person in a family is "Self", so once someone else is, it is not offered again
   const [selfTaken, setSelfTaken] = useState(false);
@@ -591,6 +596,14 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
     return found;
   };
 
+  // Once their email is verified, save them again from the last step
+  useEffect(() => {
+    if (!resave) return;
+    if (step !== LAST_STEP) { setStep(LAST_STEP); return; }
+    setResave(false);
+    formRef.current?.requestSubmit();
+  }, [resave, step]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
@@ -683,6 +696,7 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
         setError(res?.message || `Failed to ${isEdit ? 'save' : 'add'} family member.`);
       }
     } catch (err) {
+      if (err.data?.code === 'VERIFY_EMAIL_FIRST') setVerifyFirst(err.data.email || null);
       // The server names the box when the person is already in this family or another one (spec §4.1)
       if (err.data?.field) {
         const field = err.data.field;
@@ -698,7 +712,7 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
   };
 
   return (
-    <form onSubmit={handleSubmit} onChange={() => { touched.current = true; }} noValidate>
+    <form ref={formRef} onSubmit={handleSubmit} onChange={() => { touched.current = true; }} noValidate>
       <FormPage
         backLabel="Back to Family Hub"
         onBack={onCancel}
@@ -1016,6 +1030,12 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
                   className={`${fieldCls}${errors.email ? errorCls : ''}${emailLocked ? ' cursor-not-allowed' : ''}`}
                 />
               </Field>
+            )}
+            {needsMobile && verifyFirst && formData.email.trim().toLowerCase() === verifyFirst && (
+              <VerifyFirst
+                email={verifyFirst}
+                onVerified={() => { setVerifyFirst(null); setErrors((prev) => ({ ...prev, email: undefined })); setResave(true); }}
+              />
             )}
 
             </FormSection>

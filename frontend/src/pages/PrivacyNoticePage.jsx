@@ -109,6 +109,7 @@ export function PrivacyNoticePage() {
           <List items={[
             'We keep your family’s details while your family is registered on the portal.',
             'You can ask us to delete them at any time (see “Your rights” below).',
+            'If you give your email code to a family member who is adding you, a family you started yourself on the portal and never sent to the Mandal is deleted.',
             'Records of money the trust has paid out are kept as part of the trust’s accounts, which tax and trust law require.',
             'The record of who opened what is kept for at least one year.',
             'An application you started but did not send is deleted 6 months after it was last changed.',

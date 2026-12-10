@@ -144,6 +144,9 @@ A sign-in sees a family only when the family has **verified that person's email 
   - If the email is verified in more than one family, nothing is offered: "Please contact the Mandal office."
   - With nothing to join, an empty family shows: "If your family has already added you, ask them to put ravi@gmail.com on your details and verify it."
   - Mobile numbers are not checked by WhatsApp for now (owner, 10 Dec 2026).
+- **A family the person started themselves** (owner, 10 Dec 2026): when another family verifies their email, a family their own sign-in started (they are its Self) is **closed at once, without asking**, if it was never sent to the office (or came back not accepted) and nobody in it has an application. Everyone in it, its address and half-filled forms are deleted; anyone else signed in to it is left with an empty family; the activity log keeps one line with no names. Every code email warns: "Giving it lets them add you to their family, and closes any family you started yourself on Bharapar SETU that was not sent to the Mandal."
+  - When adding someone clashes with another family (the same number, or the same name and date of birth), the family is asked to verify their email first, in the **same words for every clash**, so nothing about the other family shows before the email's owner gives the code: "This person may already be registered on the portal. Verify their email to add them. If they started a family of their own that was not sent to the Mandal, it will be closed." The code box is under the email. Each clash counts towards the limit of 5 a day.
+  - Once verified: if it was a family they started that may be closed, it is closed and the person is saved, already verified. Otherwise (sent to the office, an application, or someone else's family) nothing is closed and the usual "already registered in another family" stands; the office handles it.
 - **Getting in again:** whatever went wrong (a wrong email, removed by mistake, a person who moved), the family fixes the entry and verifies the email, and the person joins. The office is needed only when nobody in the family can sign in.
 - **Leaving:** when a person linked to an account is removed (in an accepted family, when the Verifier accepts the removal), the account leaves the family at once: it gets a new, empty family and can no longer see the old one.
 - **A signed-in person's email:** only that person can change the email of someone linked to a sign-in, so nobody else can take their place. If they have lost that account, the Mandal office helps.
@@ -859,6 +862,7 @@ These block any use with real families' data:
 - Owner decided: no WhatsApp check of mobile numbers for now (§4.1).
 - Owner decided: every email entered must be verified with a one-time code sent by email and typed in by the family; a family cannot be sent to the office before that. Joining needs a verified email and one tap, "Join my family"; the typed-number check is withdrawn (§4.1).
 - Fixes: only a person signed in with an email can change it; Self is linked to the account only when the emails match (§4.1).
+- Owner decided: verifying a person's email closes, without asking, a family they started themselves that was never sent to the office and has no applications (§4.1).
 
 **2026-12-08:**
 - Owner decided: joining a family needs the Google email and the person's own mobile number to match the family's entry; 3 wrong numbers lock that account out of the entry until the family saves it again. Joining by email alone is withdrawn (§4.1, A3, R19).

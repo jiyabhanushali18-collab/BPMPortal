@@ -310,6 +310,14 @@ function cleanDetails(body, currentRelation = null, terms = []) {
 // someone else's in this family is their phone, kept as shared.
 const MAX_REFUSALS = 5;
 const TOO_MANY_REFUSALS = 'Several numbers typed today are already registered in other families. Please check with your family, or call the Mandal office. You can try again tomorrow.';
+// Numbers refused today, by this account or in this family
+async function refusalsToday(req, familyId) {
+  const since = new Date();
+  since.setHours(0, 0, 0, 0);
+  const mine = (r) => r.FamilyID === familyId || r.ByMemberID === req.user.memberID;
+  return (await NumberRefusal.find({ $or: [{ FamilyID: familyId }, { ByMemberID: req.user.memberID }], At: { $gte: since } }))
+    .filter((r) => mine(r) && new Date(r.At) >= since).length;
+}
 async function mobileFor(req, details, familyId, existing = null) {
   const body = req.body;
   if (!isAdult(details.DOB, details.Relation)) return { value: { Mobile: '', MobileShared: false } };
@@ -325,12 +333,7 @@ async function mobileFor(req, details, familyId, existing = null) {
   }
   if (existing && existing.Mobile === mobile) return { value: { Mobile: mobile, MobileShared: Boolean(existing.MobileShared) } };
 
-  const since = new Date();
-  since.setHours(0, 0, 0, 0);
-  const mine = (r) => r.FamilyID === familyId || r.ByMemberID === req.user.memberID;
-  const refused = (await NumberRefusal.find({ $or: [{ FamilyID: familyId }, { ByMemberID: req.user.memberID }], At: { $gte: since } }))
-    .filter((r) => mine(r) && new Date(r.At) >= since);
-  if (refused.length >= MAX_REFUSALS) return { error: TOO_MANY_REFUSALS, field: 'mobile' };
+  if ((await refusalsToday(req, familyId)) >= MAX_REFUSALS) return { error: TOO_MANY_REFUSALS, field: 'mobile' };
   const holders = (await FamilyMember.find({ Mobile: { $in: [mobile] } })).filter((m) => m.Mobile === mobile && m.FamilyMemberID !== selfId);
   if (holders.some((m) => m.FamilyID !== familyId)) {
     await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, Name: details.Name, Mobile: mobile, At: new Date() });
@@ -350,6 +353,18 @@ async function guardianConsentFor(body, details, familyId, user, existing = null
   if (existing?.GuardianConsent?.At) return { value: {} }; // already given; it stays as it was
   if (body.guardianConsent !== true) return { error: 'Please confirm that you are this child\u2019s parent or guardian.' };
   return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION } } };
+}
+
+// Whether another family already has this person: the same number, or the same name and date of birth (the checks
+// below would refuse them)
+const VERIFY_FIRST = 'This person may already be registered on the portal. Verify their email to add them. If they started a family of their own that was not sent to the Mandal, it will be closed.';
+async function clashElsewhere(familyId, details, body) {
+  const mobile = typeof body.mobile === 'string' ? body.mobile.replace(/\s+/g, '') : '';
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  if (mobile && body.mobileShared !== true) {
+    if ((await FamilyMember.find({ Mobile: { $in: [mobile] } })).some((m) => m.Mobile === mobile && m.FamilyID !== familyId)) return true;
+  }
+  return (await FamilyMember.find({ DOB: details.DOB })).some((m) => m.FamilyID !== familyId && m.DOB === details.DOB && same(m.Name, details.Name));
 }
 
 // Someone already in this family, or already in another family (spec §4.1, owner 7 Dec 2026). A person is in one family.
@@ -578,7 +593,7 @@ router.get('/address', async (req, res) => {
 // ── Recent changes (spec R16, §13.3) ───────────────────────────
 // Anyone in the household can change it, so each change is written to the activity log with the family's ID: who did
 // what to whom, and when. Never the old or new values, so the log holds as little personal data as possible.
-const HOUSEHOLD_ACTIONS = ['joined the family', 'email verified', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
+const HOUSEHOLD_ACTIONS = ['joined the family', 'email verified', 'family closed', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
 const recordChange = (req, action, person = '') =>
   AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person });
 
@@ -848,6 +863,23 @@ router.post('/join', async (req, res) => {
 // ── Verifying an email with a one-time code (spec §4.1) ────────
 // Only for a person in the caller's own family; the email comes from that person's entry, never from the browser
 const personParam = (req) => (/^\d{1,9}$/.test(req.params.id) ? Number(req.params.id) : null);
+// An email for someone not saved yet, when the person started a family of their own (VERIFY_EMAIL_FIRST above)
+router.post('/email-code/new/send', async (req, res) => {
+  try {
+    const result = await emailcodes.sendCodeToEmail(req, req.body.email);
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: result.message });
+  } catch(e) { serverError(res, e); }
+});
+
+router.post('/email-code/new/verify', async (req, res) => {
+  try {
+    const result = await emailcodes.verifyCodeForEmail(req, req.body.email, typeof req.body.code === 'string' ? req.body.code.slice(0, 20) : '');
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: result.message });
+  } catch(e) { serverError(res, e); }
+});
+
 router.post('/email-code/:id/send', async (req, res) => {
   try {
     const id = personParam(req);
@@ -990,6 +1022,16 @@ router.post('/add', async (req, res) => {
     const details = cleaned.value;
     const familyId = req.user.familyId;
     details.RelationTo = await relationToFor(req, details); // "Relation to you": the person adding them
+    // Someone already in another family (their number, or the same name and date of birth): the family verifies their
+    // email first. If they started that family themselves and it was never sent, verifying closes it (owner, 10 Dec
+    // 2026). The same words for every clash, so nothing about the other family shows before the email's owner gives
+    // the code; each clash counts towards the daily limit, so nobody can keep testing emails.
+    if (details.Email && await clashElsewhere(familyId, details, req.body)
+        && !(await emailcodes.verificationFor(req, details.Email, familyId)).EmailVerifiedAt) {
+      if ((await refusalsToday(req, familyId)) >= MAX_REFUSALS) return res.status(400).json({ success: false, field: 'mobile', message: TOO_MANY_REFUSALS });
+      await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, Name: details.Name, Mobile: String(req.body.mobile || '').replace(/\s+/g, '').slice(0, 10), At: new Date() });
+      return res.status(409).json({ success: false, code: 'VERIFY_EMAIL_FIRST', field: 'email', email: details.Email, message: VERIFY_FIRST });
+    }
     const phone = await mobileFor(req, details, familyId);
     if (phone.error) return res.status(400).json({ success: false, field: phone.field, message: phone.error });
     Object.assign(details, phone.value);

@@ -27,7 +27,8 @@ import { PageHeader } from '../components/layout/PageHeader';
 function changePhrase(c) {
   return {
     'joined the family': 'signed in and joined the family',
-    'email verified': `verified ${c.Person}’s email`,
+    'email verified': c.Person ? `verified ${c.Person}’s email` : 'verified an email',
+    'family closed': 'closed this family, as one of its people joined another family',
     'family member added': `added ${c.Person}`,
     'family member edited': `changed ${c.Person}’s details`,
     'family member removed': `removed ${c.Person}`,

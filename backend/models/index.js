@@ -445,6 +445,10 @@ const EmailCode = mongoose.model('EmailCode', new mongoose.Schema({
   SentToday: { type: Number, default: 0 }, // codes sent to this email since `Day` began
   Day: { type: String, default: '' }, // the day those were counted, as YYYY-MM-DD in India
   DeleteAt: { type: Date, default: null, index: { expires: 0 } },
+  // Verified before the person was saved (their own family had to be closed first): counts for a day
+  VerifiedAt: { type: Date, default: null },
+  VerifiedBy: { type: Number, default: null },
+  VerifiedByName: { type: String, default: '' },
 }).index({ FamilyID: 1, Email: 1 }, { unique: true }));
 
 // A mobile number refused because another family has it (spec §4.1): shown to the Verifier on this family, limited to

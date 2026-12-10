@@ -5,7 +5,7 @@
 // at sign-in, kept on the account.
 
 const crypto = require('crypto');
-const { Member, FamilyMember, Household, MemberDraft, ApplicationDraft, AuditLog } = require('./models');
+const { Member, FamilyMember, Household, MemberDraft, ApplicationDraft, Application, NumberRefusal, EmailCode, AuditLog } = require('./models');
 const { isAdult } = require('./people');
 const { notifyFamily } = require('./notices');
 
@@ -79,4 +79,37 @@ async function leaveWithPerson(person) {
   if ((await FamilyMember.find({ FamilyID: person.FamilyID })).some((p) => p.FamilyID === person.FamilyID)) await releaseSignIn(person);
 }
 
-module.exports = { newFamilyId, joinOffer, join, releaseSignIn, leaveWithPerson };
+// The family the owner of this email started themselves, if it may be closed when another family verifies their email
+// (owner, 10 Dec 2026): their own sign-in is the one marked Self there, it was never sent to the office (or came back
+// not accepted), and nobody in it has an application. Otherwise null: the office handles it.
+const isSelfRelation = (relation) => /^self/i.test(relation || '');
+async function closableFamilyOf(email, exceptFamilyId) {
+  if (!email) return null;
+  const account = (await Member.find({ Email: email })).find((m) => m.Email === email);
+  if (!account || !account.FamilyID || account.FamilyID === exceptFamilyId) return null;
+  const familyId = account.FamilyID;
+  const people = (await FamilyMember.find({ FamilyID: familyId })).filter((p) => p.FamilyID === familyId);
+  if (!people.some((p) => isSelfRelation(p.Relation) && p.AccountID === account.MemberID)) return null;
+  const household = await Household.findOne({ FamilyID: familyId });
+  if (household && ['Pending', 'Accepted'].includes(household.Status)) return null;
+  if ((await Application.find({ FamilyID: familyId })).some((a) => a.FamilyID === familyId)) return null;
+  return { familyId, account, people };
+}
+
+// Close that family: everyone in it, its address and half-filled forms are deleted; nobody is asked. Anyone else signed
+// in to it is left with an empty family. One line in the activity log, with no personal details.
+async function closeFamily(closable, req) {
+  const { familyId } = closable;
+  await FamilyMember.deleteMany({ FamilyID: familyId });
+  await Household.deleteOne({ FamilyID: familyId, Status: { $nin: ['Pending', 'Accepted'] } });
+  await MemberDraft.deleteMany({ FamilyID: familyId });
+  await ApplicationDraft.deleteOne({ FamilyID: familyId });
+  await NumberRefusal.deleteMany({ FamilyID: familyId });
+  await EmailCode.deleteMany({ FamilyID: familyId });
+  await AuditLog.create({
+    ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: familyId, Action: 'family closed', Target: '',
+    Detail: { reason: 'their email was verified in another family', people: closable.people.length },
+  });
+}
+
+module.exports = { newFamilyId, joinOffer, join, releaseSignIn, leaveWithPerson, closableFamilyOf, closeFamily };

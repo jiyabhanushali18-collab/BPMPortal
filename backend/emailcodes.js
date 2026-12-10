@@ -7,14 +7,19 @@
 const crypto = require('crypto');
 const { EmailCode, FamilyMember, Member, AuditLog } = require('./models');
 const mailer = require('./mailer');
+const signins = require('./signins');
 
 const CODE_MINUTES = 10;
 const MAX_TRIES = 5;
 const WAIT_SECONDS = 60;
 const MAX_PER_EMAIL_DAY = 5;
 const MAX_PER_FAMILY_DAY = 20;
+// Said in every code email: giving the code is agreeing to join, and closes a family they started (owner, 10 Dec 2026)
+const WARNING = 'Giving it lets them add you to their family, and closes any family you started yourself on Bharapar SETU that was not sent to the Mandal.';
 
 const NOT_VERIFIED = { EmailVerifiedAt: null, EmailVerifiedBy: null, EmailVerifiedByName: '' };
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const KEEP_VERIFIED_HOURS = 24; // an email verified before its person is saved counts for a day
 // The day in India (where the families are), so daily limits start at midnight there
 const indiaDay = (at) => new Date(at.getTime() + 330 * 60000).toISOString().slice(0, 10);
 const scramble = (familyId, email, code) =>
@@ -35,6 +40,11 @@ async function verificationFor(req, email, familyId, existing = null) {
   const same = (await FamilyMember.find({ FamilyID: familyId, Email: email }))
     .find((p) => p.FamilyID === familyId && p.Email === email && p.EmailVerifiedAt);
   if (same) return { EmailVerifiedAt: same.EmailVerifiedAt, EmailVerifiedBy: same.EmailVerifiedBy ?? null, EmailVerifiedByName: same.EmailVerifiedByName || '' };
+  // Verified before the person was saved (their own family had to be closed first)
+  const early = await EmailCode.findOne({ FamilyID: familyId, Email: email });
+  if (early && early.VerifiedAt && Date.now() - new Date(early.VerifiedAt) < KEEP_VERIFIED_HOURS * 3600000) {
+    return { EmailVerifiedAt: early.VerifiedAt, EmailVerifiedBy: early.VerifiedBy ?? null, EmailVerifiedByName: early.VerifiedByName || '' };
+  }
   return { ...NOT_VERIFIED };
 }
 
@@ -50,7 +60,17 @@ async function personFor(req, personId) {
 async function sendCode(req, personId) {
   const found = await personFor(req, personId);
   if (found.error) return found;
-  const { FamilyID: familyId, Email: email } = found.person;
+  return sendTo(found.person.FamilyID, found.person.Email);
+}
+
+// An email for someone not saved yet: when they started a family of their own, it is verified first (spec §4.1)
+async function sendCodeToEmail(req, typed) {
+  const email = String(typed || '').trim().toLowerCase().slice(0, 120);
+  if (!EMAIL.test(email)) return { status: 400, error: 'Please enter a correct email address.' };
+  return sendTo(req.user.familyId, email);
+}
+
+async function sendTo(familyId, email) {
   const now = new Date();
   const day = indiaDay(now);
   const waiting = await EmailCode.findOne({ FamilyID: familyId, Email: email });
@@ -80,9 +100,9 @@ async function sendCode(req, personId) {
     await mailer.sendMail({
       to: email,
       subject: 'Your Bharapar SETU code',
-      text: `Your Bharapar SETU code is ${code}.\n\nGive it only to the family member who is adding you on Bharapar SETU. Giving it lets them add you to their family. It works for ${CODE_MINUTES} minutes.\n\nIf you do not know why you got this, ignore this email.`,
+      text: `Your Bharapar SETU code is ${code}.\n\nGive it only to the family member who is adding you on Bharapar SETU. ${WARNING} It works for ${CODE_MINUTES} minutes.\n\nIf you do not know why you got this, ignore this email.`,
       html: `<p>Your Bharapar SETU code is <strong style="font-size:20px;letter-spacing:2px">${code}</strong>.</p>`
-        + '<p>Give it only to the family member who is adding you on Bharapar SETU. Giving it lets them add you to their family. '
+        + `<p>Give it only to the family member who is adding you on Bharapar SETU. ${WARNING} `
         + `It works for ${CODE_MINUTES} minutes.</p><p>If you do not know why you got this, ignore this email.</p>`,
     });
   } catch (e) {
@@ -97,7 +117,41 @@ async function verifyCode(req, personId, typed) {
   const found = await personFor(req, personId);
   if (found.error) return found;
   const person = found.person;
-  const { FamilyID: familyId, Email: email } = person;
+  const checked = await checkCode(req, person.FamilyID, person.Email, typed);
+  if (checked.error) return checked;
+  const at = new Date();
+  await FamilyMember.updateMany(
+    { FamilyID: person.FamilyID, Email: person.Email },
+    { $set: { EmailVerifiedAt: at, EmailVerifiedBy: req.user.memberID, EmailVerifiedByName: req.user.name } }
+  );
+  await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: person.FamilyID, Action: 'email verified', Target: person.Name });
+  await closeTheirOwnFamily(req, person.Email);
+  return { message: 'The email is verified.' };
+}
+
+// The code for an email whose person is not saved yet: kept as verified for a day, so saving them finds it
+async function verifyCodeForEmail(req, typedEmail, typed) {
+  const email = String(typedEmail || '').trim().toLowerCase().slice(0, 120);
+  if (!EMAIL.test(email)) return { status: 400, error: 'Please enter a correct email address.' };
+  const checked = await checkCode(req, req.user.familyId, email, typed);
+  if (checked.error) return checked;
+  await EmailCode.updateOne(
+    { FamilyID: req.user.familyId, Email: email },
+    { $set: { VerifiedAt: new Date(), VerifiedBy: req.user.memberID, VerifiedByName: req.user.name } }
+  );
+  await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: 'email verified', Target: '' });
+  await closeTheirOwnFamily(req, email);
+  return { message: 'The email is verified. You can save them now.' };
+}
+
+// The owner of the email gave the code, so a family they started themselves (not sent to the office, no applications)
+// is closed at once, without asking (owner, 10 Dec 2026)
+async function closeTheirOwnFamily(req, email) {
+  const closable = await signins.closableFamilyOf(email, req.user.familyId);
+  if (closable) await signins.closeFamily(closable, req);
+}
+
+async function checkCode(req, familyId, email, typed) {
   const code = String(typed || '').replace(/\D/g, '');
   if (!/^\d{6}$/.test(code)) return { status: 400, error: 'Please enter the 6-digit code.' };
   const waiting = await EmailCode.findOne({ FamilyID: familyId, Email: email });
@@ -115,15 +169,8 @@ async function verifyCode(req, personId, typed) {
     if (left <= 0) return { status: 429, error: 'Too many wrong codes. Please send a new one.' };
     return { status: 400, error: `That code is not right. Please check it. ${left} ${left === 1 ? 'try' : 'tries'} left.` };
   }
-
   await EmailCode.updateOne({ FamilyID: familyId, Email: email }, { $set: { CodeHash: '', ExpiresAt: null } });
-  const at = new Date();
-  await FamilyMember.updateMany(
-    { FamilyID: familyId, Email: email },
-    { $set: { EmailVerifiedAt: at, EmailVerifiedBy: req.user.memberID, EmailVerifiedByName: req.user.name } }
-  );
-  await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: familyId, Action: 'email verified', Target: person.Name });
-  return { message: 'The email is verified.' };
+  return { ok: true };
 }
 
-module.exports = { NOT_VERIFIED, verificationFor, sendCode, verifyCode };
+module.exports = { NOT_VERIFIED, verificationFor, sendCode, verifyCode, sendCodeToEmail, verifyCodeForEmail };

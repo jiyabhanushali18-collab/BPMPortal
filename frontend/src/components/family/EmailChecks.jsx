@@ -4,22 +4,21 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '../common/Button';
-import { sendEmailCode, verifyEmailCode } from '../../services/familyService';
+import { sendEmailCode, verifyEmailCode, sendCodeToEmail, verifyCodeForEmail } from '../../services/familyService';
 import { fieldCls, errorCls, labelCls } from '../../utils/formFields';
 import { MailCheck } from 'lucide-react';
 
 const WAIT_SECONDS = 60;
 
-function OneEmail({ email, people, onVerified }) {
+// Send a code and type it in. `send` and `verify` call the server; `boxId` names the code box.
+function CodeBox({ boxId, send: sendNow, verify: verifyNow, onVerified, startLabel = 'Send code' }) {
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
   const [wait, setWait] = useState(0);
-  const id = people[0].FamilyMemberID;
-  const names = people.map((p) => p.Name).join(', ');
-  const box = `code-${id}`;
+  const box = boxId;
 
   useEffect(() => {
     if (wait <= 0) return undefined;
@@ -31,7 +30,7 @@ function OneEmail({ email, people, onVerified }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await sendEmailCode(id);
+      const res = await sendNow();
       setSent(true);
       setNote(res.message || 'We sent a code.');
       setWait(WAIT_SECONDS);
@@ -44,7 +43,7 @@ function OneEmail({ email, people, onVerified }) {
   };
 
   const verify = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     if (!/^\d{6}$/.test(code.replace(/\s+/g, ''))) {
       setError('Please enter the 6-digit code.');
       return;
@@ -52,8 +51,8 @@ function OneEmail({ email, people, onVerified }) {
     setBusy(true);
     setError(null);
     try {
-      await verifyEmailCode(id, code.replace(/\s+/g, ''));
-      onVerified?.(names);
+      await verifyNow(code.replace(/\s+/g, ''));
+      onVerified?.();
     } catch (err) {
       setError(err.message || 'We could not check the code. Please try again.');
       setBusy(false);
@@ -61,15 +60,11 @@ function OneEmail({ email, people, onVerified }) {
   };
 
   return (
-    <li className="px-3 sm:px-4 py-3 flex flex-col gap-2">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-slate-100">{names}</p>
-        <p className="text-sm text-slate-400 break-all">{email} · Not verified yet</p>
-      </div>
+    <div className="flex flex-col gap-2">
       {!sent ? (
-        <div><Button size="sm" variant="secondary" onClick={send} isLoading={busy}>Send code</Button></div>
+        <div><Button size="sm" variant="secondary" onClick={send} isLoading={busy}>{startLabel}</Button></div>
       ) : (
-        <form onSubmit={verify} noValidate className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2">
           {note && <p className="text-sm text-slate-300">{note}</p>}
           <div className="flex flex-col sm:flex-row sm:items-end gap-2">
             <div className="sm:w-44">
@@ -82,20 +77,45 @@ function OneEmail({ email, people, onVerified }) {
                 maxLength={7}
                 value={code}
                 onChange={(e) => { setCode(e.target.value.replace(/[^\d ]/g, '')); setError(null); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') verify(e); }}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? `${box}-error` : undefined}
                 className={`${fieldCls}${error ? errorCls : ''} tabular-nums tracking-widest`}
               />
             </div>
-            <Button type="submit" variant="primary" isLoading={busy}>Verify</Button>
+            <Button type="button" variant="primary" onClick={verify} isLoading={busy}>Verify</Button>
             <Button type="button" variant="ghost" onClick={send} disabled={busy || wait > 0}>
               {wait > 0 ? `Send again in ${wait}s` : 'Send again'}
             </Button>
           </div>
-        </form>
+        </div>
       )}
       {error && <p id={`${box}-error`} role="alert" className="text-sm text-danger-400">{error}</p>}
+    </div>
+  );
+}
+
+function OneEmail({ email, people, onVerified }) {
+  const id = people[0].FamilyMemberID;
+  const names = people.map((p) => p.Name).join(', ');
+  return (
+    <li className="px-3 sm:px-4 py-3 flex flex-col gap-2">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-slate-100">{names}</p>
+        <p className="text-sm text-slate-400 break-words">{email} · Not verified yet</p>
+      </div>
+      <CodeBox boxId={`code-${id}`} send={() => sendEmailCode(id)} verify={(code) => verifyEmailCode(id, code)} onVerified={() => onVerified?.(names)} />
     </li>
+  );
+}
+
+// On the member form, for someone who started a family of their own: verify their email before they are saved
+export function VerifyFirst({ email, onVerified }) {
+  return (
+    <div className="rounded-lg border border-slate-700 p-3 flex flex-col gap-2">
+      <p className="text-sm text-slate-300">We will email a 6-digit code to <span className="font-medium text-slate-100 break-words">{email}</span>. Ask them to read it to you.</p>
+      <CodeBox boxId="code-new" send={() => sendCodeToEmail(email)} verify={(code) => verifyCodeForEmail(email, code)} onVerified={onVerified} />
+    </div>
   );
 }
 
