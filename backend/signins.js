@@ -6,7 +6,7 @@
 
 const crypto = require('crypto');
 const { Member, FamilyMember, Household, MemberDraft, ApplicationDraft, Application, NumberRefusal, EmailCode, AuditLog } = require('./models');
-const { isAdult } = require('./people');
+const { isAdult, emailKey, keyOf } = require('./people');
 const { notifyFamily } = require('./notices');
 
 const OFFICE = 'Your email is verified in more than one family. Please contact the Mandal office.';
@@ -18,12 +18,12 @@ const newFamilyId = () => 'FAM-' + crypto.randomBytes(5).toString('hex').toUpper
 // `byName` is the family member who verified it, shown as "Suraj Mange has added you"; nothing else about the family.
 async function joinOffer(accountId) {
   const account = await Member.findOne({ MemberID: accountId });
-  const email = account && account.Email;
-  if (!email) return { kind: 'none' };
+  const key = keyOf(account);
+  if (!key) return { kind: 'none' };
   if ((await FamilyMember.find({ AccountID: accountId })).some((p) => p.AccountID === accountId)) return { kind: 'none' };
   if ((await FamilyMember.find({ FamilyID: account.FamilyID })).some((p) => p.FamilyID === account.FamilyID)) return { kind: 'none' };
-  const listed = (await FamilyMember.find({ Email: email, AccountID: null }))
-    .filter((p) => p.Email === email && !p.AccountID && p.EmailVerifiedAt && p.FamilyID !== account.FamilyID && isAdult(p.DOB, p.Relation));
+  const listed = (await FamilyMember.find({ EmailKey: key, AccountID: null }))
+    .filter((p) => keyOf(p) === key && !p.AccountID && p.EmailVerifiedAt && p.FamilyID !== account.FamilyID && isAdult(p.DOB, p.Relation));
   const families = [...new Set(listed.map((p) => p.FamilyID))];
   if (families.length === 0) return { kind: 'none' };
   if (families.length > 1) return { kind: 'office' };
@@ -85,7 +85,8 @@ async function leaveWithPerson(person) {
 const isSelfRelation = (relation) => /^self/i.test(relation || '');
 async function closableFamilyOf(email, exceptFamilyId) {
   if (!email) return null;
-  const account = (await Member.find({ Email: email })).find((m) => m.Email === email);
+  const key = emailKey(email);
+  const account = (await Member.find({ EmailKey: key })).find((m) => keyOf(m) === key);
   if (!account || !account.FamilyID || account.FamilyID === exceptFamilyId) return null;
   const familyId = account.FamilyID;
   const people = (await FamilyMember.find({ FamilyID: familyId })).filter((p) => p.FamilyID === familyId);

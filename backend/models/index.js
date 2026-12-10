@@ -28,6 +28,7 @@ const MemberSchema = new mongoose.Schema({
   MemberID: { type: Number, unique: true },
   Name: { type: String, required: true, trim: true },
   Email: { type: String, default: '', trim: true, lowercase: true, index: true },
+  EmailKey: { type: String, default: '', index: true }, // the mailbox, however typed (people.js emailKey)
   GoogleId: { type: String, default: '', index: true },
   Avatar: { type: String, default: '' },
   Mobile: { type: String, default: undefined, trim: true, sparse: true, unique: true },
@@ -100,6 +101,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   IsMarried: { type: Boolean, default: false }, // kept in step with MaritalStatus for older screens
   MaritalStatus: { type: String, default: '' }, // adults only: Unmarried, Married, Divorced or Widowed
   Email: { type: String, default: '', trim: true, lowercase: true }, // adults only, optional
+  EmailKey: { type: String, default: '', index: true }, // the mailbox, however typed (people.js emailKey)
   LifeStatus: { type: String, default: '' }, // Dependent, Earning, Studying or Retired
   LifeInsuranceAmount: { type: Number, default: 0 },
   ResultStatus: { type: String, default: '' }, // a student: result known, awaited, or first year
@@ -437,7 +439,7 @@ const Notice = mongoose.model('Notice', NoticeSchema);
 // form is kept; it is deleted once used, and the whole record a day after the last code was sent.
 const EmailCode = mongoose.model('EmailCode', new mongoose.Schema({
   FamilyID: { type: String, required: true, index: true },
-  Email: { type: String, required: true },
+  Email: { type: String, required: true }, // the mailbox (people.js emailKey), not the email as typed
   CodeHash: { type: String, default: '' },
   ExpiresAt: { type: Date, default: null },
   Tries: { type: Number, default: 0 },

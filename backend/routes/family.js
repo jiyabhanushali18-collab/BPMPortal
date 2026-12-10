@@ -8,7 +8,7 @@ const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDra
 const signins = require('../signins');
 const emailcodes = require('../emailcodes');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
-const { isAdult } = require('../people');
+const { isAdult, emailKey, keyOf } = require('../people');
 const { serverError } = require('../serverError');
 const { notifyStaff } = require('../notices');
 const { isCheckDue, lastChecked } = require('../detailsCheck');
@@ -274,6 +274,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
       MaritalStatus: maritalStatus,
       IsMarried: maritalStatus === 'Married',
       Email: email,
+      EmailKey: emailKey(email),
       MedInsurance: medInsurance,
       MedInsuranceType: medInsuranceType,
       MedInsuranceDetails: medInsuranceDetails,
@@ -1069,7 +1070,7 @@ router.post('/add', async (req, res) => {
     if (isSelf(details.Relation) && details.Email && details.EmailVerifiedBy === req.user.memberID
         && !(await FamilyMember.find({ AccountID: req.user.memberID })).some((m) => m.AccountID === req.user.memberID)) {
       const account = await Member.findOne({ MemberID: req.user.memberID });
-      if (account && account.Email === details.Email) details.AccountID = req.user.memberID;
+      if (account && keyOf(account) === emailKey(details.Email)) details.AccountID = req.user.memberID;
     }
     const newMember = await FamilyMember.create({
       FamilyMemberID: await getNextSequence('familyMemberId'),
@@ -1113,7 +1114,7 @@ router.put('/:id', async (req, res) => {
     Object.assign(details, consent.value);
     // Only the person themselves changes the email of someone who signs in with it, so nobody else can take their
     // place (spec §4.1). A changed email waits for a code again.
-    if (existing.AccountID && existing.AccountID !== req.user.memberID && details.Email !== (existing.Email || '')) {
+    if (existing.AccountID && existing.AccountID !== req.user.memberID && emailKey(details.Email) !== keyOf(existing)) {
       const first = String(existing.Name || '').split(' ')[0];
       return res.status(400).json({ success: false, field: 'email', message: `Only ${first} can change this email, because ${first} signs in with it. If ${first} has lost that account, please call the Mandal office.` });
     }

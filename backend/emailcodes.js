@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { EmailCode, FamilyMember, Member, AuditLog } = require('./models');
 const mailer = require('./mailer');
 const signins = require('./signins');
+const { emailKey, keyOf } = require('./people');
 
 const CODE_MINUTES = 10;
 const MAX_TRIES = 5;
@@ -30,18 +31,19 @@ const scramble = (familyId, email, code) =>
 // someone else in this family stays verified. Anything else waits for a code.
 async function verificationFor(req, email, familyId, existing = null) {
   if (!email) return { ...NOT_VERIFIED };
-  if (existing && existing.Email === email) {
+  const key = emailKey(email);
+  if (existing && keyOf(existing) === key) {
     return { EmailVerifiedAt: existing.EmailVerifiedAt || null, EmailVerifiedBy: existing.EmailVerifiedBy ?? null, EmailVerifiedByName: existing.EmailVerifiedByName || '' };
   }
   const account = await Member.findOne({ MemberID: req.user.memberID });
-  if (account && account.Email && account.Email === email) {
+  if (account && keyOf(account) === key) {
     return { EmailVerifiedAt: new Date(), EmailVerifiedBy: req.user.memberID, EmailVerifiedByName: req.user.name };
   }
-  const same = (await FamilyMember.find({ FamilyID: familyId, Email: email }))
-    .find((p) => p.FamilyID === familyId && p.Email === email && p.EmailVerifiedAt);
+  const same = (await FamilyMember.find({ FamilyID: familyId, EmailKey: key }))
+    .find((p) => p.FamilyID === familyId && keyOf(p) === key && p.EmailVerifiedAt);
   if (same) return { EmailVerifiedAt: same.EmailVerifiedAt, EmailVerifiedBy: same.EmailVerifiedBy ?? null, EmailVerifiedByName: same.EmailVerifiedByName || '' };
   // Verified before the person was saved (their own family had to be closed first)
-  const early = await EmailCode.findOne({ FamilyID: familyId, Email: email });
+  const early = await EmailCode.findOne({ FamilyID: familyId, Email: key });
   if (early && early.VerifiedAt && Date.now() - new Date(early.VerifiedAt) < KEEP_VERIFIED_HOURS * 3600000) {
     return { EmailVerifiedAt: early.VerifiedAt, EmailVerifiedBy: early.VerifiedBy ?? null, EmailVerifiedByName: early.VerifiedByName || '' };
   }
@@ -60,20 +62,21 @@ async function personFor(req, personId) {
 async function sendCode(req, personId) {
   const found = await personFor(req, personId);
   if (found.error) return found;
-  return sendTo(found.person.FamilyID, found.person.Email);
+  return sendTo(found.person.FamilyID, keyOf(found.person), found.person.Email);
 }
 
 // An email for someone not saved yet: when they started a family of their own, it is verified first (spec §4.1)
 async function sendCodeToEmail(req, typed) {
   const email = String(typed || '').trim().toLowerCase().slice(0, 120);
   if (!EMAIL.test(email)) return { status: 400, error: 'Please enter a correct email address.' };
-  return sendTo(req.user.familyId, email);
+  return sendTo(req.user.familyId, emailKey(email), email);
 }
 
-async function sendTo(familyId, email) {
+// `key` is the mailbox the code is kept under; `email` is where it is sent, as typed
+async function sendTo(familyId, key, email) {
   const now = new Date();
   const day = indiaDay(now);
-  const waiting = await EmailCode.findOne({ FamilyID: familyId, Email: email });
+  const waiting = await EmailCode.findOne({ FamilyID: familyId, Email: key });
   if (waiting && waiting.SentAt && now - new Date(waiting.SentAt) < WAIT_SECONDS * 1000) {
     return { status: 429, error: 'A code was sent just now. Please wait a minute before sending another.' };
   }
@@ -89,9 +92,9 @@ async function sendTo(familyId, email) {
 
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   await EmailCode.updateOne(
-    { FamilyID: familyId, Email: email },
+    { FamilyID: familyId, Email: key },
     { $set: {
-      CodeHash: scramble(familyId, email, code).toString('hex'), ExpiresAt: new Date(now.getTime() + CODE_MINUTES * 60000),
+      CodeHash: scramble(familyId, key, code).toString('hex'), ExpiresAt: new Date(now.getTime() + CODE_MINUTES * 60000),
       Tries: 0, SentAt: now, SentToday: sentToday + 1, Day: day, DeleteAt: new Date(now.getTime() + 24 * 3600000),
     } },
     { upsert: true }
@@ -106,7 +109,7 @@ async function sendTo(familyId, email) {
         + `It works for ${CODE_MINUTES} minutes.</p><p>If you do not know why you got this, ignore this email.</p>`,
     });
   } catch (e) {
-    await EmailCode.updateOne({ FamilyID: familyId, Email: email }, { $set: { CodeHash: '', ExpiresAt: null, SentAt: null } });
+    await EmailCode.updateOne({ FamilyID: familyId, Email: key }, { $set: { CodeHash: '', ExpiresAt: null, SentAt: null } });
     return { status: 502, error: 'We could not send the email just now. Please try again in a few minutes.' };
   }
   return { message: `We sent a code to ${email}. Ask them for it and type it here.` };
@@ -117,11 +120,11 @@ async function verifyCode(req, personId, typed) {
   const found = await personFor(req, personId);
   if (found.error) return found;
   const person = found.person;
-  const checked = await checkCode(req, person.FamilyID, person.Email, typed);
+  const checked = await checkCode(req, person.FamilyID, keyOf(person), typed);
   if (checked.error) return checked;
   const at = new Date();
   await FamilyMember.updateMany(
-    { FamilyID: person.FamilyID, Email: person.Email },
+    { FamilyID: person.FamilyID, EmailKey: keyOf(person) },
     { $set: { EmailVerifiedAt: at, EmailVerifiedBy: req.user.memberID, EmailVerifiedByName: req.user.name } }
   );
   await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: person.FamilyID, Action: 'email verified', Target: person.Name });
@@ -133,10 +136,10 @@ async function verifyCode(req, personId, typed) {
 async function verifyCodeForEmail(req, typedEmail, typed) {
   const email = String(typedEmail || '').trim().toLowerCase().slice(0, 120);
   if (!EMAIL.test(email)) return { status: 400, error: 'Please enter a correct email address.' };
-  const checked = await checkCode(req, req.user.familyId, email, typed);
+  const checked = await checkCode(req, req.user.familyId, emailKey(email), typed);
   if (checked.error) return checked;
   await EmailCode.updateOne(
-    { FamilyID: req.user.familyId, Email: email },
+    { FamilyID: req.user.familyId, Email: emailKey(email) },
     { $set: { VerifiedAt: new Date(), VerifiedBy: req.user.memberID, VerifiedByName: req.user.name } }
   );
   await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: 'email verified', Target: '' });
@@ -151,7 +154,8 @@ async function closeTheirOwnFamily(req, email) {
   if (closable) await signins.closeFamily(closable, req);
 }
 
-async function checkCode(req, familyId, email, typed) {
+async function checkCode(req, familyId, key, typed) {
+  const email = key; // codes are kept under the mailbox
   const code = String(typed || '').replace(/\D/g, '');
   if (!/^\d{6}$/.test(code)) return { status: 400, error: 'Please enter the 6-digit code.' };
   const waiting = await EmailCode.findOne({ FamilyID: familyId, Email: email });

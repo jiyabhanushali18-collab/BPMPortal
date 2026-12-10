@@ -136,6 +136,7 @@ A sign-in sees a family only when the family has **verified that person's email 
   - One code verifies that email for everyone in the family who uses it. An email the family member saving it signs in with themselves is verified at once (Google has proven it is theirs), and so is one already verified for someone else in the family.
   - A code works for **10 minutes** and **5 tries**; a new one can be sent after **1 minute**, at most **5** a day to one email and **20** a day in one family. Codes are kept only scrambled, never written to logs, and deleted once used or expired.
   - A changed email is not verified until it is verified again.
+  - **The same mailbox, however typed:** a Gmail address with or without dots, capitals or a "+" part (and googlemail.com) counts as the same email everywhere: joining, verifying, Self and who may change it. It is still shown as typed. Other providers are compared without capitals only, as a dot there can be another person.
   - The family cannot be sent to the office until every email in it is verified: "Please verify the email for Ravi before sending."
 - **Starting a family:** signing in for the first time gives a new, empty family. The person who adds themselves as Self is linked to that entry, if that entry's email is the email they signed in with.
 - **Joining:** someone whose own family is still empty, and whose Google email is verified on an adult entry not linked to anyone, in exactly one other family, sees **"Suraj Mange has added you to their family"** (the family member who verified the email) and taps **Join my family**. Nothing moves until they tap it.
@@ -862,6 +863,7 @@ These block any use with real families' data:
 - Owner decided: no WhatsApp check of mobile numbers for now (§4.1).
 - Owner decided: every email entered must be verified with a one-time code sent by email and typed in by the family; a family cannot be sent to the office before that. Joining needs a verified email and one tap, "Join my family"; the typed-number check is withdrawn (§4.1).
 - Fixes: only a person signed in with an email can change it; Self is linked to the account only when the emails match (§4.1).
+- Gmail addresses with or without dots (or a "+" part) count as the same email (§4.1).
 - Owner decided: verifying a person's email closes, without asking, a family they started themselves that was never sent to the office and has no applications (§4.1).
 
 **2026-12-08:**

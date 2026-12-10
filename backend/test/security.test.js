@@ -18,6 +18,7 @@ const { Member, FamilyMember, Household, NumberRefusal, EmailCode, Payment, Staf
 const mailer = require('../mailer');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
+const { emailKey, keyOf } = require('../people');
 
 const MEMBERS = [
   { MemberID: 1, Name: 'Asha A', FamilyID: 'FAM-A', Role: 'Member' },
@@ -81,7 +82,7 @@ beforeEach(() => {
   mock.method(FamilyMember, 'deleteMany', async (q) => { familyStore = familyStore.filter((m) => m.FamilyID !== q.FamilyID); return {}; });
   mock.method(EmailCode, 'deleteMany', async (q) => { codeStore = codeStore.filter((c) => c.FamilyID !== q.FamilyID); return {}; });
   mock.method(FamilyMember, 'updateMany', async (q, update) => {
-    familyStore.filter((m) => m.FamilyID === q.FamilyID && m.Email === q.Email).forEach((m) => Object.assign(m, update.$set));
+    familyStore.filter((m) => m.FamilyID === q.FamilyID && keyOf(m) === q.EmailKey).forEach((m) => Object.assign(m, update.$set));
     return {};
   });
   familyStore = [
@@ -4532,6 +4533,42 @@ test('a family is never closed once sent to the office, with an application, or 
     assert.equal(r.status, 400);
     assert.match(r.json.message, /already registered in another family/);
   }
+});
+
+test('a Gmail address is the same mailbox with or without dots, capitals or a "+" part; other providers are compared as typed', () => {
+  assert.equal(emailKey('Ravi.Mange@gmail.com'), 'ravimange@gmail.com');
+  assert.equal(emailKey('ravimange+bpm@googlemail.com'), 'ravimange@gmail.com');
+  assert.equal(emailKey(' r.a.v.i.mange@GMAIL.com '), 'ravimange@gmail.com');
+  assert.equal(emailKey('ravi.kumar@yahoo.com'), 'ravi.kumar@yahoo.com'); // a dot can be another person elsewhere
+  assert.notEqual(emailKey('ravi.kumar@yahoo.com'), emailKey('ravikumar@yahoo.com'));
+});
+
+test('joining, verifying and Self work whichever way a Gmail address was typed, and it is shown as typed', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  // Hetal signs in as hetal.mange@gmail.com; Asha typed it without the dot
+  const account = hetalAccount({ Email: 'hetal.mange@gmail.com' });
+  assert.equal((await addMember(1, { name: 'Hetal Bharat Mange', relation: 'Sister', mobile: '9876500077', email: 'HetalMange@gmail.com' })).status, 200);
+  const entry = familyStore.find((m) => m.Name === 'Hetal Bharat Mange');
+  assert.equal(entry.Email, 'hetalmange@gmail.com'); // kept as typed (without capitals)
+  await sendCode(1, entry.FamilyMemberID);
+  assert.equal(sentMail[0].to, 'hetalmange@gmail.com'); // Gmail delivers it to the same mailbox
+  assert.equal((await typeCode(1, entry.FamilyMemberID, codeIn(sentMail[0]))).status, 200);
+  assert.equal((await joinOffer(8)).json.offer, 'join');
+  assert.equal((await joinNow(8)).status, 200);
+  assert.equal(account.FamilyID, 'FAM-A');
+  // Another member typing the dotted version for Hetal is no change, so it is not refused; a different mailbox is
+  const body = { ...BASICS, name: 'Hetal Bharat Mange', relation: 'Sister', dob: entry.DOB, mobile: '9876500077' };
+  assert.equal((await call('PUT', `/api/family/${entry.FamilyMemberID}`, { headers: asUser(1), body: { ...body, email: 'hetal.mange@gmail.com' } })).status, 200);
+  assert.equal((await call('PUT', `/api/family/${entry.FamilyMemberID}`, { headers: asUser(1), body: { ...body, email: 'hetal.other@gmail.com' } })).status, 400);
+  // The saver's own Gmail, typed with dots, counts as verified at once, and links Self
+  assert.equal((await addMember(2, { name: 'Bharat B Mav', relation: 'Self', mobile: '9876500066', email: 'b.h.a.r.a.t@gmail.com' })).status, 200);
+  MEMBERS.find((m) => m.MemberID === 2).Email = 'bharat@gmail.com';
+  familyStore = familyStore.filter((m) => m.Name !== 'Bharat B Mav');
+  assert.equal((await addMember(2, { name: 'Bharat B Mav', relation: 'Self', mobile: '9876500066', email: 'b.h.a.r.a.t@gmail.com' })).status, 200);
+  const bharat = familyStore.find((m) => m.Name === 'Bharat B Mav');
+  assert.ok(bharat.EmailVerifiedAt);
+  assert.equal(bharat.AccountID, 2);
+  MEMBERS.find((m) => m.MemberID === 2).Email = 'bharat@example.com';
 });
 
 test('in an accepted family, the removed person leaves when the Verifier accepts the removal', async () => {

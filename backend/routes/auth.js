@@ -4,6 +4,7 @@ const jwt     = require('jsonwebtoken');
 const { OAuth2Client } = require('google-auth-library');
 const { Member, getNextSequence } = require('../models');
 const { newFamilyId } = require('../signins');
+const { emailKey } = require('../people');
 const { verifyToken } = require('../middleware/auth');
 const { serverError } = require('../serverError');
 
@@ -83,6 +84,7 @@ router.post('/google', async (req, res) => {
       if (!member.GoogleId) { member.GoogleId = googleId; changed = true; }
       if (!member.Email) { member.Email = email; changed = true; }
       if (!member.Avatar && avatar) { member.Avatar = avatar; changed = true; }
+      if (member.EmailKey !== emailKey(member.Email)) { member.EmailKey = emailKey(member.Email); changed = true; }
       if (changed) await member.save();
     } else {
       // A new account starts with an empty family of its own. One that a family has added joins that family by giving
@@ -92,6 +94,7 @@ router.post('/google', async (req, res) => {
         MemberID: memberID,
         Name: name,
         Email: email,
+        EmailKey: emailKey(email),
         GoogleId: googleId,
         Avatar: avatar,
         FamilyID: newFamilyId(),
