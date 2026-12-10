@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, MapPin, Phone, XCircle } from 'lucide-react';
-import { fetchFamily, fetchFamilies, decideHousehold } from '../services/staffService';
+import { fetchFamily, fetchFamilies, decideHousehold, markNotSame } from '../services/staffService';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
@@ -153,6 +153,53 @@ function Person({ p, people }) {
   );
 }
 
+// People who may be the same person as someone in another family (spec R17). The family is never told; the Verifier
+// checks on the call or with the documents. Until cleared, nothing for that person is approved or paid.
+function SameElsewhere({ items, canClear, onCleared }) {
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  if (items.length === 0) return null;
+  const clear = async (x) => {
+    setBusy(`${x.PersonID}-${x.OtherID}`);
+    setError(null);
+    try {
+      await markNotSame(x.PersonID, x.OtherID);
+      onCleared?.(`Marked: ${x.Person} is not the same person as ${x.OtherName}.`);
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="rounded-xl border border-warning-800/60 bg-warning-950/30 px-5 py-4 flex flex-col gap-3" aria-labelledby="same-title">
+      <h2 id="same-title" className="flex items-center gap-2 text-sm font-semibold text-warning-200">
+        <AlertTriangle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+        Possibly the same person in another family
+      </h2>
+      <p className="text-sm text-warning-300">
+        The family was not told. Check on the call, or with the Aadhaar card when they apply. Until you mark it, nothing for this person can be approved or paid.
+      </p>
+      <ul className="flex flex-col divide-y divide-warning-800/40">
+        {items.map((x) => (
+          <li key={`${x.PersonID}-${x.OtherID}`} className="py-2 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between">
+            <span className="text-sm text-slate-100">
+              {x.Person} and {x.OtherName}, both born {formatDate(x.DOB)},{' '}
+              in family <Link to={`/families/${encodeURIComponent(x.OtherFamilyID)}`} className="font-mono text-brand-400 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{x.OtherFamilyID}</Link>
+            </span>
+            {canClear && (
+              <Button size="sm" variant="secondary" onClick={() => clear(x)} isLoading={busy === `${x.PersonID}-${x.OtherID}`}>
+                Not the same person
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert" className="text-sm text-danger-400">{error}</p>}
+    </section>
+  );
+}
+
 export function FamilyReviewPage() {
   const { familyId } = useParams();
   const navigate = useNavigate();
@@ -165,6 +212,8 @@ export function FamilyReviewPage() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
+  const [cleared, setCleared] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const reasonRef = useRef(null);
 
   useEffect(() => {
@@ -177,7 +226,7 @@ export function FamilyReviewPage() {
       .then((res) => { if (!ignore) { setData(res); setError(null); } })
       .catch((err) => { if (!ignore) setError(err.message || 'We could not load this family.'); });
     return () => { ignore = true; };
-  }, [familyId]);
+  }, [familyId, reloadKey]);
   useEffect(() => { if (mode) reasonRef.current?.focus(); }, [mode]);
 
   // After a decision, the next family waiting opens straight away; with none left, back to the list
@@ -243,6 +292,8 @@ export function FamilyReviewPage() {
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
         {location.state?.notice && <Alert type="success">{location.state.notice}</Alert>}
+        {cleared && <Alert type="success" onDismiss={() => setCleared(null)}>{cleared}</Alert>}
+        <SameElsewhere items={data.sameElsewhere || []} canClear={data.canClearSame} onCleared={(msg) => { setCleared(msg); setReloadKey((k) => k + 1); }} />
 
         {concerns.length > 0 && (
           <section className="rounded-xl border border-warning-800/60 bg-warning-950/30 px-5 py-4" aria-labelledby="concerns-title">

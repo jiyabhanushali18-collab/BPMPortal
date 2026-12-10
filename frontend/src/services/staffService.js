@@ -18,6 +18,11 @@ export async function fetchFamily(familyId) {
   return apiRequest(`/api/officer/families/${encodeURIComponent(familyId)}`);
 }
 
+// The Verifier checked that a person here and one in another family are not the same person (spec R17)
+export async function markNotSame(personId, otherId) {
+  return apiRequest(`/api/officer/people/${personId}/not-same`, { method: 'POST', body: JSON.stringify({ otherId }) });
+}
+
 export async function decideHousehold(familyId, decision, reason = '') {
   return apiRequest(`/api/officer/households/${encodeURIComponent(familyId)}/decision`, {
     method: 'POST',

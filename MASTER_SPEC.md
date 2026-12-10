@@ -155,7 +155,8 @@ A sign-in sees a family only when the family has **verified that person's email 
 - **One family per number:** an adult's own mobile number can belong to only one family. Typing a number that is another family's own number is refused: "This number is already registered in another family. Please check the number. If this person lives with you, only one of you should register your home. Talk to them, or call the Mandal office." It never says which family. A number shared inside one family (an adult with no phone of their own) is still allowed: the same number typed again in that family is saved as that person's shared phone.
   - Each refusal is kept for the Verifier, who sees it on that family ("Tried to add Ravi (98765 43212), who is already in another family") and asks about it on the call. It is deleted once the family is accepted.
   - After **5** refusals in a day, by the same account or in the same family, no more numbers can be tried that day, so nobody can test numbers to find who is registered.
-- **One family per person:** adding someone already in the family (same full name, or the same first name and date of birth) is refused with "… is already in your family"; adding someone already in another family (same full name and date of birth) is refused with "This person is already registered in another family. Please contact the Mandal office." It never says which family.
+- **One family per person:** adding someone already in the family (same full name, or the same first name and date of birth) is refused with "… is already in your family"; an adult already in another family (same full name and date of birth) goes through "verify their email first" above, then "This person is already registered in another family. Please contact the Mandal office." It never says which family.
+- **The same person in two families** (owner, 10 Dec 2026; R17): a **child** who may already be in another family is **saved as usual, and the family is told nothing**, so nobody can guess at which children are registered. A person may be the same as someone in another family when the date of birth is the same and the full name, the name as on Aadhaar, or the first name and surname are the same. The Verifier sees a note on both families ("Possibly the same person in another family", with the other family's ID), checks on the call or with the Aadhaar card, and marks **Not the same person**, recorded in the activity log without names. Until then, **nothing for that person can be approved or paid** at any stage; the family may still send an application, which waits.
 
 Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), which let a mistyped email pull a stranger in; and the invite-by-email, family-code and ask-to-join options, which were too hard for families who are not comfortable with technology.
 
@@ -268,7 +269,7 @@ Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), whic
 | Someone joining | The family adds them and verifies their email | Before they join | One-time code to their email, typed in by the family (R19) |
 | Mandal membership and since when | Verifier | First application, then each year | Against the Mandal's register or certificate (R15) |
 | The student really belongs to the household | Verifier | Document check | Student's or parents' Aadhaar and school records show matching names |
-| The same student claimed twice | System flags, Verifier decides | At submission | Same name and date of birth found in another household or application (R17) |
+| The same student claimed twice | System flags, Verifier decides | When added, and on every approval and payment | The same date of birth with the same full name, Aadhaar name, or first name and surname in another household (§4.1), or another application (R17); held until the Verifier clears it |
 
 Once a household is verified, it stays verified, and **its verified details stay in use**. A later change to what the Verifier checked is not applied until a Verifier accepts it (**R73**).
 
@@ -283,7 +284,7 @@ Once a household is verified, it stays verified, and **its verified details stay
 - **R2 [RETIRED]** Application window. Replaced by R18.
 - **R3 [CONFIRMED]** **Any member of the household can create and submit an application.** Being the family head is not required.
 - **R4 [RETIRED]** One active application per student per category per year. Replaced by R18 and R17.
-- **R17 [PROPOSED]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission. *(Built 23 Nov 2026: "still going" means submitted, in review, returned for corrections, or approved and not yet paid. The family sees the warning when applying; the Verifier sees the other application numbers on the review page.)*
+- **R17 [PROPOSED; the household part CONFIRMED by the owner, 10 Dec 2026]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission. A student who may be the same person as someone in another household is held: no approval or payment until the Verifier marks them not the same person (§4.1). *(Built 23 Nov 2026: "still going" means submitted, in review, returned for corrections, or approved and not yet paid. The family sees the warning when applying; the Verifier sees the other application numbers on the review page.)*
 - **R18 [CONFIRMED]** **Applications can be submitted at any time of year, with no limit on how many.**
 
 ### 5.2 Categories
@@ -865,6 +866,7 @@ These block any use with real families' data:
 - Owner decided: every email entered must be verified with a one-time code sent by email and typed in by the family; a family cannot be sent to the office before that. Joining needs a verified email and one tap, "Join my family"; the typed-number check is withdrawn (§4.1).
 - Fixes: only a person signed in with an email can change it; Self is linked to the account only when the emails match (§4.1).
 - Gmail addresses with or without dots (or a "+" part) count as the same email (§4.1).
+- Owner decided: a child who may be in another family is saved without telling the family; the Verifier sees a note on both families and clears it; nothing for that person is approved or paid until then, and the family may still apply (§4.1, R17).
 - Owner decided: nobody gets a staff role until a Verifier has accepted their family; the first Administrator and Verifier are set up from the server (§2.3).
 - Fix: the person marked Self cannot be changed to another relation once anyone else's relation is recorded from them (§4.2).
 - Owner decided: verifying a person's email closes, without asking, a family they started themselves that was never sent to the office and has no applications (§4.1).

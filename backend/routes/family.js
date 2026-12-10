@@ -376,7 +376,9 @@ async function duplicateOf(familyId, details, selfId = null) {
   const ours = (await FamilyMember.find({ FamilyID: familyId })).filter((m) => m.FamilyID === familyId && m.FamilyMemberID !== selfId);
   const here = ours.find((m) => same(m.Name, details.Name) || (details.DOB && m.DOB === details.DOB && firstOf(m.Name) === firstOf(details.Name)));
   if (here) return `${here.Name} is already in your family. Open their profile to change their details.`;
-  if (details.DOB) {
+  // A child is never refused for being in another family: the family is told nothing, and the Verifier sees a note
+  // instead (duplicates.js), so nobody can guess at which children are registered (owner, 10 Dec 2026)
+  if (details.DOB && isAdult(details.DOB, details.Relation)) {
     const elsewhere = (await FamilyMember.find({ DOB: details.DOB })).some((m) => m.FamilyID !== familyId && m.DOB === details.DOB && same(m.Name, details.Name));
     if (elsewhere) return 'This person is already registered in another family. Please contact the Mandal office.';
   }

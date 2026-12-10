@@ -81,6 +81,8 @@ const FamilyMemberSchema = new mongoose.Schema({
   EmailVerifiedAt: { type: Date, default: null },
   EmailVerifiedBy: { type: Number, default: null },
   EmailVerifiedByName: { type: String, default: '' },
+  // People in other families a Verifier checked and found not to be this person (duplicates.js, spec R17)
+  NotSameAs: { type: [Number], default: [] },
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
   // The three name boxes as typed, so a two-word middle name or surname comes back as it was typed. `Name` and

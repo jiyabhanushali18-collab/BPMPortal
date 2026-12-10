@@ -217,6 +217,7 @@ beforeEach(() => {
     const m = familyStore.find((x) => x.FamilyMemberID === q.FamilyMemberID && x.FamilyID === q.FamilyID && (q.AccountID !== null || !x.AccountID));
     if (!m) return null;
     Object.assign(m, update.$set || {});
+    for (const [key, value] of Object.entries(update.$addToSet || {})) m[key] = [...new Set([...(m[key] || []), value])];
     for (const [key, by] of Object.entries(update.$inc || {})) {
       const [outer, inner] = key.split('.');
       m[outer] = { ...(m[outer] || {}), [inner]: ((m[outer] || {})[inner] || 0) + by };
@@ -4609,6 +4610,56 @@ test('Self cannot be changed to another relation once anyone else is recorded fr
   assert.equal(familyStore.find((m) => m.FamilyMemberID === 701).Relation, 'Self');
   // His other details still save
   assert.equal((await call('PUT', '/api/family/701', { headers: asUser(2), body: { ...body, relation: 'Self', occupation: 'Business', annualIncome: 100000 } })).status, 200);
+});
+
+test('a child already in another family is saved without telling the family; the Verifier sees a note on both families', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  familyStore.push({ FamilyMemberID: 801, FamilyID: 'FAM-B', Name: 'Rohan Suraj Mange', AadhaarName: 'Rohan Suraj Mange', Relation: 'Son', DOB: '2012-06-30' });
+  const kid = { relation: 'Son', dob: '2012-06-30', educationLevel: '5th Std', occupation: 'Not working', guardianConsent: true };
+  // The same child, typed a little differently (Asha), and exactly the same (Carl's family): saved, and nothing said
+  // about another family
+  for (const [user, name] of [[1, 'Rohan S Mange'], [4, 'Rohan Suraj Mange']]) {
+    const r = await addMember(user, { ...kid, name });
+    assert.equal(r.status, 200, name);
+    assert.equal(/another family|FAM-B|registered/.test(JSON.stringify(r.json)), false);
+  }
+  // Another child with a different name but the same Aadhaar name and birthday is caught too; a different child is not
+  await addMember(1, { ...kid, name: 'Ronak Kumar Mav', aadhaarName: 'Rohan Suraj Mange' });
+  await addMember(1, { ...kid, name: 'Meet Hiren Mav' });
+  households['FAM-A'] = { ...households['FAM-A'], Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Asha A' };
+  const view = (await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) })).json;
+  // Rohan matches Bharat's family's Rohan and Carl's family's; Ronak matches by his Aadhaar name
+  assert.deepEqual(view.sameElsewhere.map((x) => `${x.Person} / ${x.OtherFamilyID}`).sort(), ['Rohan S Mange / FAM-B', 'Rohan S Mange / FAM-C', 'Ronak Kumar Mav / FAM-B']);
+  // The families list counts it among the things to check
+  const listed = (await call('GET', '/api/officer/families', { headers: asUser(3) })).json.families.find((f) => f.FamilyID === 'FAM-A');
+  assert.ok(listed.Concerns >= 2);
+  assert.equal(view.canClearSame, true);
+  // The other family shows it too
+  households['FAM-B'] = { ...households['FAM-B'], Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Bharat B' };
+  assert.equal((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json.sameElsewhere.length, 3);
+});
+
+test('nothing for a possible duplicate is approved or paid until a Verifier marks them not the same person', async () => {
+  // Child B (FAM-B) has applications; someone in FAM-A has the same name and birthday
+  familyStore.push({ FamilyMemberID: 802, FamilyID: 'FAM-A', Name: 'Child B', Relation: 'Nephew', DOB: '2015-01-01' });
+  let r = await call('POST', '/api/officer/applications/12/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 40000 } });
+  assert.equal(r.status, 409);
+  assert.match(r.json.message, /may be the same person as someone in another family/);
+  assert.equal(appById(12).CurrentStep, 2);
+  r = await call('POST', '/api/officer/applications/14/payments', { headers: asUser(5), body: goodPayment });
+  assert.equal(r.status, 409);
+  assert.match(r.json.message, /may be the same person/);
+  assert.equal((await call('GET', '/api/officer/applications/12', { headers: asUser(4) })).json.application.SameElsewhere, true);
+  // Only a Verifier clears it, and only for two people shown as possibly the same
+  assert.equal((await call('POST', '/api/officer/people/20/not-same', { headers: asUser(4), body: { otherId: 802 } })).status, 403);
+  assert.equal((await call('POST', '/api/officer/people/20/not-same', { headers: asUser(3), body: { otherId: 10 } })).status, 400);
+  assert.equal((await call('POST', '/api/officer/people/20/not-same', { headers: asUser(3), body: { otherId: 802 } })).status, 200);
+  const logged = auditStore.find((e) => e.Action === 'checked: not the same person');
+  assert.ok(logged);
+  assert.equal(/Child/.test(JSON.stringify(logged)), false); // no names in the log
+  // Now it goes on, and the note is gone
+  assert.equal((await call('POST', '/api/officer/applications/12/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 40000 } })).status, 200);
+  assert.equal((await call('GET', '/api/officer/applications/14', { headers: asUser(5) })).json.application.SameElsewhere, false);
 });
 
 test('in an accepted family, the removed person leaves when the Verifier accepts the removal', async () => {
