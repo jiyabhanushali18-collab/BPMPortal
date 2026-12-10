@@ -136,7 +136,7 @@ A sign-in sees a family only when the email Google has proven **and** the person
   - If two adults in that family have the same email and the same number, the account joins the family without being linked to either (the portal does not guess).
   - After **3** wrong numbers, that Google account cannot try that entry again until the family saves the entry again (for example after checking the number). The lock is on the account that guessed, so a stranger cannot lock out the real person.
   - If the email is on entries in more than one family, nothing is offered: "Please contact the Mandal office."
-  - The number is asked once, when joining, not at every sign-in. When WhatsApp codes are live (R44), joining sends a code to the entry's number instead of asking for it; the rest stays the same.
+  - The number is asked once, when joining, not at every sign-in. Checking numbers by WhatsApp is not planned for now (owner, 10 Dec 2026): the typed number is the check.
 - **Getting in again:** whatever went wrong (a wrong email or number, a lock, removed by mistake, a person who moved), the family fixes or saves the entry and the person tries again. The office is needed only when nobody in the family can sign in.
 - **Leaving:** when a person linked to an account is removed (in an accepted family, when the Verifier accepts the removal), or another member changes the email on that entry, the account leaves the family at once: it gets a new, empty family and can no longer see the old one. A person changing their own email stays.
 - **One family per number:** an adult's own mobile number can belong to only one family. Typing a number that is another family's own number is refused: "This number is already registered in another family. Please check the number. If this person lives with you, only one of you should register your home. Talk to them, or call the Mandal office." It never says which family. A number shared inside one family (an adult with no phone of their own) is still allowed: the same number typed again in that family is saved as that person's shared phone.
@@ -846,6 +846,9 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-12-10:**
+- Owner decided: no WhatsApp check of mobile numbers for now; joining keeps the typed-number check (§4.1).
 
 **2026-12-08:**
 - Owner decided: joining a family needs the Google email and the person's own mobile number to match the family's entry; 3 wrong numbers lock that account out of the entry until the family saves it again. Joining by email alone is withdrawn (§4.1, A3, R19).
