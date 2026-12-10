@@ -1122,6 +1122,13 @@ router.put('/:id', async (req, res) => {
 
     const duplicate = await duplicateOf(familyId, details, id);
     if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
+    // Self stays Self once anyone else's relation is recorded from them, or every relation would point at nobody
+    // (spec §4.2). Who becomes Self when the head dies or moves out is for the office (open decision).
+    if (isSelf(existing.Relation) && !isSelf(details.Relation)
+        && (await FamilyMember.find({ FamilyID: familyId })).some((m) => m.FamilyID === familyId && m.FamilyMemberID !== id && m.RelationTo == null)) {
+      const first = String(existing.Name || '').split(' ')[0];
+      return res.status(400).json({ success: false, field: 'relation', message: `${first} is marked Self, and everyone else’s relation is recorded from them, so this cannot be changed.` });
+    }
     if (isSelf(details.Relation) && !isSelf(existing.Relation)
         && await FamilyMember.findOne({ FamilyID: familyId, Relation: /^self/i, FamilyMemberID: { $ne: id } })) {
       return res.status(400).json({ success: false, message: SELF_TAKEN });

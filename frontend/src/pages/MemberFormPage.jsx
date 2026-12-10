@@ -473,7 +473,10 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
     : !relationTo || relationTo.FamilyMemberID === mine?.FamilyMemberID ? 'Relation to you' : `Relation to ${firstNameOf(relationTo.Name)}`;
   // Self is the person who registered the family: only offered while nobody is, and never for someone related to another member
   const notSelf = selfTaken || Boolean(relationTo && !isSelfRelation(relationTo.Relation));
-  const available = notSelf ? RELATIONS.filter((r) => r !== 'Self') : RELATIONS;
+  // Self stays Self once anyone else's relation is recorded from them (spec §4.2)
+  const selfFixed = Boolean(isEdit && isSelfRelation(member.Relation)
+    && family.some((m) => m.FamilyMemberID !== member.FamilyMemberID && m.RelationTo == null));
+  const available = selfFixed ? ['Self'] : notSelf ? RELATIONS.filter((r) => r !== 'Self') : RELATIONS;
   const relationOptions = available.includes(formData.relation) ? available : [formData.relation, ...available];
 
   const handleChange = (e) => {
@@ -766,7 +769,8 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
 
         <div className={stepCls(1)}>
           <FormSection title="Basic details">
-            <Field id="relation" label={relationLabel}>
+            <Field id="relation" label={relationLabel}
+              hint={selfFixed ? `${firstNameOf(member.Name)} is marked Self, and everyone else’s relation is recorded from them, so this cannot be changed.` : undefined}>
               <SelectBox
                 id="relation"
                 name="relation"

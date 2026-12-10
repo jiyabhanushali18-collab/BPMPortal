@@ -4571,6 +4571,25 @@ test('joining, verifying and Self work whichever way a Gmail address was typed, 
   MEMBERS.find((m) => m.MemberID === 2).Email = 'bharat@example.com';
 });
 
+test('Self cannot be changed to another relation once anyone else is recorded from them; alone, it can', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  familyStore = familyStore.filter((m) => m.FamilyID !== 'FAM-B');
+  familyStore.push({ FamilyMemberID: 701, FamilyID: 'FAM-B', Name: 'Suraj K Mange', Relation: 'Self', DOB: '1984-01-15', Mobile: '9876500004', Email: 'bharat@example.com', AccountID: 2 });
+  const body = { ...BASICS, name: 'Suraj K Mange', dob: '1984-01-15', mobile: '9876500004', email: 'bharat@example.com' };
+  // Alone in the family: fine
+  assert.equal((await call('PUT', '/api/family/701', { headers: asUser(2), body: { ...body, relation: 'Brother' } })).status, 200);
+  familyStore.find((m) => m.FamilyMemberID === 701).Relation = 'Self';
+  // Once Meena is recorded from him, his relation stays Self, whoever asks
+  familyStore.push({ FamilyMemberID: 702, FamilyID: 'FAM-B', Name: 'Meena S Mange', Relation: 'Spouse (Husband / Wife)', RelationTo: null, DOB: '1987-05-09' });
+  const r = await call('PUT', '/api/family/701', { headers: asUser(2), body: { ...body, relation: 'Brother' } });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.field, 'relation');
+  assert.match(r.json.message, /Suraj is marked Self/);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 701).Relation, 'Self');
+  // His other details still save
+  assert.equal((await call('PUT', '/api/family/701', { headers: asUser(2), body: { ...body, relation: 'Self', occupation: 'Business', annualIncome: 100000 } })).status, 200);
+});
+
 test('in an accepted family, the removed person leaves when the Verifier accepts the removal', async () => {
   const account = hetalAccount({ FamilyID: 'FAM-A' });
   familyStore.push(hetal('FAM-A', { Mobile: '9876500077', AccountID: 8 }));
