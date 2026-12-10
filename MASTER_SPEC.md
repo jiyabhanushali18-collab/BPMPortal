@@ -117,7 +117,7 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 
 - **A1 [CONFIRMED]** Sign-in is with a Google account.
 - **A2 [CONFIRMED by the owner, 22 Nov 2026]** There is no "Remember me". Everyone is signed out after 30 minutes without use (A4), on every device.
-- **A3 [CONFIRMED by the owner, 8 Dec 2026]** On first sign-in, a new user has an empty household of their own; one that a family has added joins it with their own mobile number (§4.1).
+- **A3 [CONFIRMED by the owner, 10 Dec 2026]** On first sign-in, a new user has an empty household of their own; one whose email a family has verified joins it with one tap (§4.1).
 - **A4 [CONFIRMED]** A user who has not used the portal for 30 minutes is signed out. Coming back to an old tab after that also asks them to sign in again, with a short note saying why. The server enforces it too [CONFIRMED by the owner, 22 Nov 2026]: a sign-in pass lasts 32 minutes and is renewed only while the person is using the portal, so a copied or forgotten pass stops working about 30 minutes after the last use.
 - **A5 [PROPOSED]** Account recovery is handled by Google. The portal stores no passwords.
 - **A6 [CONFIRMED]** Sign-in by mobile number with OTP is a **next-phase** feature. Not built now.
@@ -127,18 +127,26 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 
 ## 4. Family registry
 
-### 4.1 How a person gets into a household [DECIDED by the owner, 8 Dec 2026: email and own mobile number]
-A sign-in sees a family only when the email Google has proven **and** the person's own mobile number both match an entry the family made. The family adds the person as usual, with their email and mobile number (both required for adults, §4.2).
+### 4.1 How a person gets into a household [DECIDED by the owner, 10 Dec 2026: email verified by a one-time code]
+A sign-in sees a family only when the family has **verified that person's email with a one-time code (OTP)** and the person signs in with that email and chooses to join. The family adds the person as usual, with their email and mobile number (both required for adults, §4.2).
 
-- **Starting a family:** signing in for the first time gives a new, empty family. The person who adds themselves as Self is linked to that entry (their account and their person are the same).
-- **Joining:** someone whose own family is still empty and whose Google email is on exactly one adult entry, in one other family, not yet linked to an account, sees **"Your family has added you. Enter your mobile number to join."** Nothing about that family is shown before the number matches: no name, no surname, no count.
-  - The number must be that entry's own number. Then the account moves to that family and is linked to that entry. The family gets a notice that they joined, and it is in the activity log (R16).
-  - If two adults in that family have the same email and the same number, the account joins the family without being linked to either (the portal does not guess).
-  - After **3** wrong numbers, that Google account cannot try that entry again until the family saves the entry again (for example after checking the number). The lock is on the account that guessed, so a stranger cannot lock out the real person.
-  - If the email is on entries in more than one family, nothing is offered: "Please contact the Mandal office."
-  - The number is asked once, when joining, not at every sign-in. Checking numbers by WhatsApp is not planned for now (owner, 10 Dec 2026): the typed number is the check.
-- **Getting in again:** whatever went wrong (a wrong email or number, a lock, removed by mistake, a person who moved), the family fixes or saves the entry and the person tries again. The office is needed only when nobody in the family can sign in.
-- **Leaving:** when a person linked to an account is removed (in an accepted family, when the Verifier accepts the removal), or another member changes the email on that entry, the account leaves the family at once: it gets a new, empty family and can no longer see the old one. A person changing their own email stays.
+- **Verifying an email:** every email entered in the family must be verified (owner, 10 Dec 2026).
+  - A family member taps **Send code**. The portal emails a 6-digit one-time code to that email. The email shows no names: "Your Bharapar SETU code is 482913. Give it only to the family member who is adding you. It works for 10 minutes."
+  - The owner of the email reads the code to the family member (usually on a phone call), who types it in. The email then shows **"Email verified"**. Because the family types the code, a mistyped email can never be verified: its owner does not know the family.
+  - One code verifies that email for everyone in the family who uses it. An email the family member saving it signs in with themselves is verified at once (Google has proven it is theirs), and so is one already verified for someone else in the family.
+  - A code works for **10 minutes** and **5 tries**; a new one can be sent after **1 minute**, at most **5** a day to one email and **20** a day in one family. Codes are kept only scrambled, never written to logs, and deleted once used or expired.
+  - A changed email is not verified until it is verified again.
+  - The family cannot be sent to the office until every email in it is verified: "Please verify the email for Ravi before sending."
+- **Starting a family:** signing in for the first time gives a new, empty family. The person who adds themselves as Self is linked to that entry, if that entry's email is the email they signed in with.
+- **Joining:** someone whose own family is still empty, and whose Google email is verified on an adult entry not linked to anyone, in exactly one other family, sees **"Suraj Mange has added you to their family"** (the family member who verified the email) and taps **Join my family**. Nothing moves until they tap it.
+  - The account then moves to that family and is linked to that entry. The family gets a notice that they joined, and it is in the activity log (R16).
+  - If two adults in that family share that verified email, the account joins the family without being linked to either (the portal does not guess).
+  - If the email is verified in more than one family, nothing is offered: "Please contact the Mandal office."
+  - With nothing to join, an empty family shows: "If your family has already added you, ask them to put ravi@gmail.com on your details and verify it."
+  - Mobile numbers are not checked by WhatsApp for now (owner, 10 Dec 2026).
+- **Getting in again:** whatever went wrong (a wrong email, removed by mistake, a person who moved), the family fixes the entry and verifies the email, and the person joins. The office is needed only when nobody in the family can sign in.
+- **Leaving:** when a person linked to an account is removed (in an accepted family, when the Verifier accepts the removal), the account leaves the family at once: it gets a new, empty family and can no longer see the old one.
+- **A signed-in person's email:** only that person can change the email of someone linked to a sign-in, so nobody else can take their place. If they have lost that account, the Mandal office helps.
 - **One family per number:** an adult's own mobile number can belong to only one family. Typing a number that is another family's own number is refused: "This number is already registered in another family. Please check the number. If this person lives with you, only one of you should register your home. Talk to them, or call the Mandal office." It never says which family. A number shared inside one family (an adult with no phone of their own) is still allowed: the same number typed again in that family is saved as that person's shared phone.
   - Each refusal is kept for the Verifier, who sees it on that family ("Tried to add Ravi (98765 43212), who is already in another family") and asks about it on the call. It is deleted once the family is accepted.
   - After **5** refusals in a day, by the same account or in the same family, no more numbers can be tried that day, so nobody can test numbers to find who is registered.
@@ -227,7 +235,7 @@ Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), whic
   - *The Verifier:* sees each change, now and wanted, under **Families, Changes**, with the numbers to call, and **accepts** it (it is applied, and shows under "Recent changes" as made by the person who sent it) or **sends it back** with a reason (nothing is applied; the family sees the reason). Only a Verifier decides, never for their own household; an Administrator can look. Verifiers are told by the bell; the family is told of the decision.
   - *Kept:* the values only while the set waits. After a decision only who decided, when and how many changes are kept, in the activity log.
   - *Not covered:* a family still registering or waiting to be accepted; the Verifier checks the whole household then.
-- **R19 [CONFIRMED by the owner, 8 Dec 2026]** A person joins a household only when the family has added them and their Google email and own mobile number match that entry (§4.1).
+- **R19 [CONFIRMED by the owner, 10 Dec 2026]** A person joins a household only when the family has added them and verified their email with a one-time code, and they sign in with that email (§4.1).
 
 ### 4.6 Family reference [CONFIRMED by the owner, 6 Dec 2026]
 - A family gets a reference like **BPM-NANDA-0001**, given **once, when a Verifier accepts the family**, and **never changed**.
@@ -252,14 +260,14 @@ Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), whic
 | What is checked | By whom | When | How |
 |---|---|---|---|
 | Who is in the household | The family (self-declared) | Registration | Entered by members |
-| Someone joining | The family adds them; they prove it is them | When they join | Google email and own mobile number match the entry (R19) |
+| Someone joining | The family adds them and verifies their email | Before they join | One-time code to their email, typed in by the family (R19) |
 | Mandal membership and since when | Verifier | First application, then each year | Against the Mandal's register or certificate (R15) |
 | The student really belongs to the household | Verifier | Document check | Student's or parents' Aadhaar and school records show matching names |
 | The same student claimed twice | System flags, Verifier decides | At submission | Same name and date of birth found in another household or application (R17) |
 
 Once a household is verified, it stays verified, and **its verified details stay in use**. A later change to what the Verifier checked is not applied until a Verifier accepts it (**R73**).
 
-**Why this is enough:** the risk of "anyone can edit" is someone adding a stranger as a "son" to claim money. The safeguards are joining only by a matching email and mobile number, the change record (R16), verification at document check, and the lock on removing people with open applications (R12).
+**Why this is enough:** the risk of "anyone can edit" is someone adding a stranger as a "son" to claim money. The safeguards are joining only with an email the family has verified, the change record (R16), verification at document check, and the lock on removing people with open applications (R12).
 
 ---
 
@@ -793,7 +801,7 @@ These block any use with real families' data:
 | # | Question | Section | Status |
 |---|---|---|---|
 | Q1 | Who has the final say on amounts (Option A / B / C), and what is the limit? | §8 | Open, to discuss later |
-| Q2 | How do people get access to a household? | §4.1 | **Resolved** (8 Dec 2026): the family adds them; they join when their Google email and own mobile number match |
+| Q2 | How do people get access to a household? | §4.1 | **Resolved** (10 Dec 2026): the family adds them and verifies their email with a one-time code; they sign in with it and join |
 | Q3 | Can an adult member apply for themselves, or only the family head? | R3 | **Resolved**: anyone |
 | Q4 | Who will hold each staff role? | §2 | Open |
 | Q5 | What deadline should each stage have? | R30 | Open |
@@ -848,7 +856,9 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-10:**
-- Owner decided: no WhatsApp check of mobile numbers for now; joining keeps the typed-number check (§4.1).
+- Owner decided: no WhatsApp check of mobile numbers for now (§4.1).
+- Owner decided: every email entered must be verified with a one-time code sent by email and typed in by the family; a family cannot be sent to the office before that. Joining needs a verified email and one tap, "Join my family"; the typed-number check is withdrawn (§4.1).
+- Fixes: only a person signed in with an email can change it; Self is linked to the account only when the emails match (§4.1).
 
 **2026-12-08:**
 - Owner decided: joining a family needs the Google email and the person's own mobile number to match the family's entry; 3 wrong numbers lock that account out of the entry until the family saves it again. Joining by email alone is withdrawn (§4.1, A3, R19).

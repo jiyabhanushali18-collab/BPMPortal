@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const router  = express.Router();
 const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, NumberRefusal, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const signins = require('../signins');
+const emailcodes = require('../emailcodes');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
@@ -577,7 +578,7 @@ router.get('/address', async (req, res) => {
 // ── Recent changes (spec R16, §13.3) ───────────────────────────
 // Anyone in the household can change it, so each change is written to the activity log with the family's ID: who did
 // what to whom, and when. Never the old or new values, so the log holds as little personal data as possible.
-const HOUSEHOLD_ACTIONS = ['joined the family', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
+const HOUSEHOLD_ACTIONS = ['joined the family', 'email verified', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
 const recordChange = (req, action, person = '') =>
   AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person });
 
@@ -671,6 +672,11 @@ router.post('/register', async (req, res) => {
     const noEmail = people.filter((m) => isAdult(m.DOB, m.Relation) && !m.Email);
     if (noEmail.length > 0) {
       return res.status(400).json({ success: false, message: `Please add an email address for ${noEmail.map((m) => m.Name).join(', ')}.` });
+    }
+    // Every email given must be verified with a one-time code first (spec §4.1)
+    const unverified = people.filter((m) => m.Email && !m.EmailVerifiedAt);
+    if (unverified.length > 0) {
+      return res.status(400).json({ success: false, message: `Please verify the email for ${unverified.map((m) => m.Name).join(', ')} before sending.` });
     }
     const self = people.find((m) => isSelf(m.Relation));
     if (!isAdult(self.DOB, self.Relation)) {
@@ -821,22 +827,44 @@ router.post('/requests', async (req, res) => {
 
 // The committee positions and terms the member form offers (the term list follows the Administrator's setting)
 // ── Joining the family that added you (spec §4.1) ─────────────
-// Whether a family has added this account's email: 'join' (asks for the mobile number), 'office' (in more than one
-// family) or 'none'. Nothing about that family is told until the number matches.
+// Whether a family has verified this account's email: 'join' (with who verified it, "Suraj Mange has added you"),
+// 'office' (verified in more than one family) or 'none'
 router.get('/join', async (req, res) => {
   try {
     const offer = await signins.joinOffer(req.user.memberID);
-    res.json({ success: true, offer: offer.kind });
+    res.json({ success: true, offer: offer.kind, byName: offer.kind === 'join' ? offer.byName : '' });
   } catch(e) { serverError(res, e); }
 });
 
-// Join with the person's own mobile number, as the family entered it; 3 wrong numbers lock this account out of that
-// person until the family saves them again
+// The person taps "Join my family"; nothing moves until they do
 router.post('/join', async (req, res) => {
   try {
-    const result = await signins.join(req.user.memberID, typeof req.body.mobile === 'string' ? req.body.mobile.slice(0, 20) : '');
+    const result = await signins.join(req.user.memberID);
     if (result.error) return res.status(result.status).json({ success: false, message: result.error });
     res.json({ success: true, message: 'You have joined your family.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Verifying an email with a one-time code (spec §4.1) ────────
+// Only for a person in the caller's own family; the email comes from that person's entry, never from the browser
+const personParam = (req) => (/^\d{1,9}$/.test(req.params.id) ? Number(req.params.id) : null);
+router.post('/email-code/:id/send', async (req, res) => {
+  try {
+    const id = personParam(req);
+    if (id === null) return res.status(400).json({ success: false, message: 'Invalid member' });
+    const result = await emailcodes.sendCode(req, id);
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: result.message });
+  } catch(e) { serverError(res, e); }
+});
+
+router.post('/email-code/:id/verify', async (req, res) => {
+  try {
+    const id = personParam(req);
+    if (id === null) return res.status(400).json({ success: false, message: 'Invalid member' });
+    const result = await emailcodes.verifyCode(req, id, typeof req.body.code === 'string' ? req.body.code.slice(0, 20) : '');
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: result.message });
   } catch(e) { serverError(res, e); }
 });
 
@@ -993,9 +1021,13 @@ router.post('/add', async (req, res) => {
       return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
     }
 
-    // The person who adds themselves as Self is that person (spec §4.1), unless their account is already someone
-    if (isSelf(details.Relation) && !(await FamilyMember.find({ AccountID: req.user.memberID })).some((m) => m.AccountID === req.user.memberID)) {
-      details.AccountID = req.user.memberID;
+    Object.assign(details, await emailcodes.verificationFor(req, details.Email, familyId));
+    // The person who adds themselves as Self is that person (spec §4.1): only when it is the email they sign in with,
+    // and their account is nobody yet. Someone recording another person as Self is never linked to them.
+    if (isSelf(details.Relation) && details.Email && details.EmailVerifiedBy === req.user.memberID
+        && !(await FamilyMember.find({ AccountID: req.user.memberID })).some((m) => m.AccountID === req.user.memberID)) {
+      const account = await Member.findOne({ MemberID: req.user.memberID });
+      if (account && account.Email === details.Email) details.AccountID = req.user.memberID;
     }
     const newMember = await FamilyMember.create({
       FamilyMemberID: await getNextSequence('familyMemberId'),
@@ -1037,12 +1069,13 @@ router.put('/:id', async (req, res) => {
     const consent = await guardianConsentFor(req.body, details, familyId, req.user, existing);
     if (consent.error) return res.status(400).json({ success: false, message: consent.error });
     Object.assign(details, consent.value);
-    // The family saving this person lets anyone locked out of joining as them try again (spec §4.1). Someone else
-    // changing the email of a person who signs in takes that sign-in out of the family; a person's own change does not.
-    details.JoinTries = {};
-    const releasing = Boolean(existing.AccountID) && existing.AccountID !== req.user.memberID && details.Email !== (existing.Email || '');
-    const leaving = releasing ? { AccountID: existing.AccountID, FamilyID: familyId } : null; // read before the save
-    if (releasing) details.AccountID = null;
+    // Only the person themselves changes the email of someone who signs in with it, so nobody else can take their
+    // place (spec §4.1). A changed email waits for a code again.
+    if (existing.AccountID && existing.AccountID !== req.user.memberID && details.Email !== (existing.Email || '')) {
+      const first = String(existing.Name || '').split(' ')[0];
+      return res.status(400).json({ success: false, field: 'email', message: `Only ${first} can change this email, because ${first} signs in with it. If ${first} has lost that account, please call the Mandal office.` });
+    }
+    Object.assign(details, await emailcodes.verificationFor(req, details.Email, familyId, existing));
 
     const duplicate = await duplicateOf(familyId, details, id);
     if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
@@ -1071,7 +1104,6 @@ router.put('/:id', async (req, res) => {
       { new: true }
     );
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
-    if (leaving) await signins.releaseSignIn(leaving);
     await recordChange(req, 'family member edited', member.Name);
     await dropDraft(familyId, id);
 

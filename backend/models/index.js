@@ -76,8 +76,10 @@ const FamilyMemberSchema = new mongoose.Schema({
   FamilyID: { type: String, required: true, index: true },
   // The sign-in account that is this person, once they sign in themselves (spec §4.1); null until then
   AccountID: { type: Number, default: null, index: true },
-  // Wrong mobile numbers given when joining as this person, by account ({ "9001": 2 }); cleared when the family saves it
-  JoinTries: { type: Map, of: Number, default: undefined },
+  // When this person's email was verified with a one-time code (spec §4.1), and by whom in the family; null until then
+  EmailVerifiedAt: { type: Date, default: null },
+  EmailVerifiedBy: { type: Number, default: null },
+  EmailVerifiedByName: { type: String, default: '' },
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
   // The three name boxes as typed, so a two-word middle name or surname comes back as it was typed. `Name` and
@@ -431,6 +433,20 @@ const ApplicationDraft = mongoose.model('ApplicationDraft', ApplicationDraftSche
 const MemberDraft = mongoose.model('MemberDraft', MemberDraftSchema);
 const Notice = mongoose.model('Notice', NoticeSchema);
 
+// A one-time code sent to an email in a family (spec §4.1): one waiting code per family and email. Only its scrambled
+// form is kept; it is deleted once used, and the whole record a day after the last code was sent.
+const EmailCode = mongoose.model('EmailCode', new mongoose.Schema({
+  FamilyID: { type: String, required: true, index: true },
+  Email: { type: String, required: true },
+  CodeHash: { type: String, default: '' },
+  ExpiresAt: { type: Date, default: null },
+  Tries: { type: Number, default: 0 },
+  SentAt: { type: Date, default: null },
+  SentToday: { type: Number, default: 0 }, // codes sent to this email since `Day` began
+  Day: { type: String, default: '' }, // the day those were counted, as YYYY-MM-DD in India
+  DeleteAt: { type: Date, default: null, index: { expires: 0 } },
+}).index({ FamilyID: 1, Email: 1 }, { unique: true }));
+
 // A mobile number refused because another family has it (spec §4.1): shown to the Verifier on this family, limited to
 // 5 a day by account and by family, and deleted once the family is accepted (or erased)
 const NumberRefusal = mongoose.model('NumberRefusal', new mongoose.Schema({
@@ -447,6 +463,7 @@ const NOTICE_VERSION = '2026-12-08';
 module.exports = {
   NOTICE_VERSION,
   NumberRefusal,
+  EmailCode,
   RefCounter,
   MemberDraft,
   ApplicationDraft,

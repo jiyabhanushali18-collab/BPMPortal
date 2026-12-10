@@ -78,7 +78,7 @@ export function PrivacyNoticePage() {
         <Part title="Why we use it">
           <List items={[
             'To register your family, and check that everyone in it is listed.',
-            'To let someone your family added join it: they sign in with the email your family entered and type their own mobile number, which must match.',
+            'To check each adult’s email: we email it a one-time code, which the person reads to the family member adding them. Then they can sign in with that email and join the family.',
             'To decide your scholarship and loan applications.',
             'To pay the amounts that are approved.',
             'To contact you about your family or an application.',

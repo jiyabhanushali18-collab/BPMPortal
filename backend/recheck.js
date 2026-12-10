@@ -103,11 +103,7 @@ async function applyProposal(household, removalBlock) {
   const done = [];
   for (const item of household.Proposal.Items) {
     if (item.Kind === 'edit') {
-      const before = await FamilyMember.findOne({ FamilyMemberID: item.PersonID, FamilyID: familyId });
-      const leaving = before && before.AccountID && item.Set.AccountID === null ? { AccountID: before.AccountID, FamilyID: familyId } : null;
       await FamilyMember.findOneAndUpdate({ FamilyMemberID: item.PersonID, FamilyID: familyId }, { $set: item.Set }, { new: true });
-      // Another member changed the email of a person who signs in: that sign-in leaves the family (spec §4.1)
-      if (leaving) await signins.releaseSignIn(leaving);
       done.push(['family member edited', item.Set.Name || item.Person]);
     } else if (item.Kind === 'add') {
       await FamilyMember.create({

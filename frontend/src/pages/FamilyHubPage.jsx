@@ -18,6 +18,7 @@ import { TAB_PATHS } from '../utils/routes';
 import { DetailsCheck } from '../components/family/DetailsCheck';
 import { ChangesWaiting } from '../components/family/ChangesWaiting';
 import { JoinFamily } from '../components/family/JoinFamily';
+import { EmailChecks } from '../components/family/EmailChecks';
 import { NOTICE_PATH } from './PrivacyNoticePage';
 import { PageHeader } from '../components/layout/PageHeader';
 
@@ -26,6 +27,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 function changePhrase(c) {
   return {
     'joined the family': 'signed in and joined the family',
+    'email verified': `verified ${c.Person}’s email`,
     'family member added': `added ${c.Person}`,
     'family member edited': `changed ${c.Person}’s details`,
     'family member removed': `removed ${c.Person}`,
@@ -458,6 +460,10 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
         {/* A family that added this person: they join it with their own mobile number (spec §4.1) */}
         {familyId && !isLoading && members.length === 0 && (
           <JoinFamily key={familyId} onJoined={() => { setMessage('You have joined your family.'); onRegistrationChange?.(); }} />
+        )}
+        {/* Every email entered is verified with a one-time code before the family is sent to the office (spec §4.1) */}
+        {familyId && !isLoading && members.length > 0 && (
+          <EmailChecks members={members} onVerified={(names) => { setMessage(`Email verified for ${names}.`); loadMembers(); }} />
         )}
 
         {/* A form that was started and not finished (kept automatically as it is typed) */}

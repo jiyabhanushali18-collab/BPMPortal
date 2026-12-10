@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, NumberRefusal, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
+const { Member, FamilyMember, Household, NumberRefusal, EmailCode, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
@@ -30,7 +30,7 @@ const MEMBERS = [
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 // Each test starts with the accounts in their own families (joining and leaving move them)
 const HOME_FAMILY = Object.fromEntries(MEMBERS.map((m) => [m.MemberID, m.FamilyID]));
-let refusalStore;
+let refusalStore, codeStore;
 
 let noticeStore, draftStore, memberDraftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
@@ -61,6 +61,27 @@ beforeEach(() => {
   mock.method(NumberRefusal, 'create', async (doc) => { refusalStore.push(doc); return doc; });
   mock.method(NumberRefusal, 'find', async () => refusalStore); // the code filters what it asked for
   mock.method(NumberRefusal, 'deleteMany', async (q) => { refusalStore = refusalStore.filter((r) => r.FamilyID !== q.FamilyID); return {}; });
+  // One-time codes for emails, one waiting code per family and email, like the database
+  codeStore = [];
+  const codeOf = (q) => codeStore.find((c) => c.FamilyID === q.FamilyID && c.Email === q.Email) || null;
+  mock.method(EmailCode, 'findOne', async (q) => codeOf(q));
+  mock.method(EmailCode, 'find', async (q) => codeStore.filter((c) => c.FamilyID === q.FamilyID));
+  mock.method(EmailCode, 'updateOne', async (q, update) => {
+    let row = codeOf(q);
+    if (!row) { row = { FamilyID: q.FamilyID, Email: q.Email }; codeStore.push(row); }
+    Object.assign(row, update.$set);
+    return {};
+  });
+  mock.method(EmailCode, 'findOneAndUpdate', async (q, update) => {
+    const row = codeOf(q);
+    if (!row || !(row.Tries < q.Tries.$lt)) return null;
+    row.Tries += update.$inc.Tries;
+    return { ...row };
+  });
+  mock.method(FamilyMember, 'updateMany', async (q, update) => {
+    familyStore.filter((m) => m.FamilyID === q.FamilyID && m.Email === q.Email).forEach((m) => Object.assign(m, update.$set));
+    return {};
+  });
   familyStore = [
     { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son', DOB: '2015-01-01', EducationLevel: '5th Std', Occupation: 'Student', GuardianConsent: { ByMemberID: 1, ByName: 'Asha A', At: new Date('2026-10-01'), Version: '2026-11-22' } },
     { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Child B', Relation: 'Son', DOB: '2015-01-01', GuardianConsent: { ByMemberID: 2, ByName: 'Bharat B', At: new Date('2026-10-01'), Version: '2026-11-22' } },
@@ -1896,7 +1917,9 @@ test('only an Administrator can set a designation, and only for people who have 
 
 // ── Registering the household, and being accepted ───────────────
 
-const register = (user, body = { allListed: true, agreeNotice: true }) => call('POST', '/api/family/register', { headers: asUser(user), body });
+// Sending the family to the office, with every email already verified (verifying is tested on its own, spec §4.1)
+const verifyEveryEmail = () => familyStore.filter((m) => m.Email && !m.EmailVerifiedAt).forEach((m) => { m.EmailVerifiedAt = new Date(); m.EmailVerifiedByName = 'Asha A'; });
+const register = (user, body = { allListed: true, agreeNotice: true }) => { verifyEveryEmail(); return call('POST', '/api/family/register', { headers: asUser(user), body }); };
 const standing = (user) => call('GET', '/api/family/registration/status', { headers: asUser(user) });
 
 test('the household status is only ever for the signed-in family', async () => {
@@ -4264,22 +4287,105 @@ const hetalAccount = (extra = {}) => {
   return row;
 };
 const joinOffer = (user) => call('GET', '/api/family/join', { headers: asUser(user) });
-const joinWith = (user, mobile) => call('POST', '/api/family/join', { headers: asUser(user), body: { mobile } });
+const joinNow = (user) => call('POST', '/api/family/join', { headers: asUser(user), body: {} });
+const sendCode = (user, id) => call('POST', `/api/family/email-code/${id}/send`, { headers: asUser(user), body: {} });
+const typeCode = (user, id, code) => call('POST', `/api/family/email-code/${id}/verify`, { headers: asUser(user), body: { code } });
+const codeIn = (mail) => /\b(\d{6})\b/.exec(mail.text)[1];
+const verified = (extra = {}) => ({ EmailVerifiedAt: new Date('2026-12-10'), EmailVerifiedBy: 1, EmailVerifiedByName: 'Asha A', ...extra });
 
-test('someone the family added joins with their own mobile number, seeing nothing of the family before, and the family is told', async () => {
+test('an email is verified with a one-time code the family types in: sent only to the email on the entry, naming nobody, kept only scrambled', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }));
+  assert.equal((await sendCode(2, 501)).status, 404); // another family's person
+  assert.equal((await sendCode(1, 501)).status, 200);
+  assert.equal(sentMail.length, 1);
+  assert.equal(sentMail[0].to, 'hetal@example.com'); // the email on the entry, never one the browser sends
+  const code = codeIn(sentMail[0]);
+  assert.equal(/Hetal|Mange|Asha|FAM-A|Bharat/.test(sentMail[0].text + sentMail[0].html + sentMail[0].subject), false); // names nobody
+  assert.equal(JSON.stringify(codeStore).includes(code), false); // only its scrambled form is kept
+  assert.equal((await sendCode(1, 501)).status, 429); // a new one only after a minute
+  const wrong = code === '000000' ? '111111' : '000000';
+  let r = await typeCode(1, 501, wrong);
+  assert.equal(r.status, 400);
+  assert.match(r.json.message, /4 tries left/);
+  assert.equal((await typeCode(2, 501, code)).status, 404); // another family cannot use it
+  r = await typeCode(1, 501, code);
+  assert.equal(r.status, 200);
+  const hetalNow = familyStore.find((m) => m.FamilyMemberID === 501);
+  assert.ok(hetalNow.EmailVerifiedAt);
+  assert.equal(hetalNow.EmailVerifiedByName, 'Asha A'); // from the sign-in
+  assert.ok(auditStore.some((e) => e.Action === 'email verified' && e.FamilyID === 'FAM-A' && e.Target === 'Hetal Bharat Mange'));
+  assert.equal((await typeCode(1, 501, code)).status, 409); // already verified; the code is used up
+  assert.equal(codeStore[0].CodeHash, '');
+  assert.equal((await call('POST', '/api/family/email-code/501/send', { body: {} })).status, 401);
+});
+
+test('a code lasts 10 minutes and 5 tries, at most 5 a day to one email; one code covers a shared email; the saver\'s own email needs none', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }), hetal('FAM-A', { FamilyMemberID: 502, Name: 'Kamla Bharat Mange', Relation: 'Mother', DOB: '1960-01-01' }));
+  await sendCode(1, 501);
+  const code = codeIn(sentMail[0]);
+  codeStore[0].ExpiresAt = new Date(Date.now() - 1000);
+  assert.equal((await typeCode(1, 501, code)).status, 410); // expired
+  codeStore[0].SentAt = new Date(Date.now() - 120000);
+  await sendCode(1, 501);
+  const fresh = codeIn(sentMail[1]);
+  const wrong = fresh === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i += 1) await typeCode(1, 501, wrong);
+  assert.equal((await typeCode(1, 501, fresh)).status, 429); // too many wrong codes: even the right one needs a new code
+  // At most 5 codes a day to one email
+  for (let i = 0; i < 3; i += 1) { codeStore[0].SentAt = new Date(Date.now() - 120000); assert.equal((await sendCode(1, 501)).status, 200); }
+  codeStore[0].SentAt = new Date(Date.now() - 120000);
+  assert.match((await sendCode(1, 501)).json.message, /5 codes to this email today/);
+  // One code verifies a shared email for everyone in the family who uses it
+  codeStore[0].SentToday = 0;
+  codeStore[0].SentAt = new Date(Date.now() - 120000);
+  await sendCode(1, 502);
+  assert.equal((await typeCode(1, 502, codeIn(sentMail.at(-1)))).status, 200);
+  assert.ok(familyStore.find((m) => m.FamilyMemberID === 501).EmailVerifiedAt);
+  // The email the saver signs in with is verified at once, and so is one already verified in the family
+  assert.equal((await addMember(1, { name: 'Self Asha Mange', relation: 'Spouse (Husband / Wife)', mobile: '9876500071', email: 'asha@example.com' })).status, 200);
+  assert.ok(familyStore.find((m) => m.Name === 'Self Asha Mange').EmailVerifiedAt);
+  assert.equal((await addMember(1, { name: 'Nita Bharat Mange', relation: 'Sister', mobile: '9876500072', email: 'hetal@example.com' })).status, 200);
+  assert.ok(familyStore.find((m) => m.Name === 'Nita Bharat Mange').EmailVerifiedAt);
+  // A new email waits for a code; a changed email waits again
+  assert.equal((await addMember(1, { name: 'Ravi Bharat Mange', relation: 'Brother', mobile: '9876500073', email: 'ravi@example.com' })).status, 200);
+  const ravi = familyStore.find((m) => m.Name === 'Ravi Bharat Mange');
+  assert.equal(ravi.EmailVerifiedAt, null);
+  const body = { ...BASICS, name: 'Nita Bharat Mange', relation: 'Sister', dob: familyStore.find((m) => m.Name === 'Nita Bharat Mange').DOB, mobile: '9876500072' };
+  const nitaId = familyStore.find((m) => m.Name === 'Nita Bharat Mange').FamilyMemberID;
+  assert.equal((await call('PUT', `/api/family/${nitaId}`, { headers: asUser(1), body: { ...body, email: 'nita@example.com' } })).status, 200);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === nitaId).EmailVerifiedAt, null);
+});
+
+test('a family is sent to the office only when every email in it is verified', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  households['FAM-A'] = { ...households['FAM-A'], MemberCount: 2, Address: { House: '1', Street: 'Main Road', Area: 'Bharapar', Landmark: 'Temple', City: 'Bhuj', State: 'Gujarat', Pincode: '370001' } };
+  familyStore.push({ FamilyMemberID: 40, FamilyID: 'FAM-A', Name: 'Asha A Mange', Relation: 'Self', DOB: '1980-01-01', EducationLevel: '12th Std', Occupation: 'Homemaker', Mobile: '9876500001', Email: 'family@example.com' });
+  const send = () => call('POST', '/api/family/register', { headers: asUser(1), body: { allListed: true, agreeNotice: true } });
+  const r = await send();
+  assert.equal(r.status, 400);
+  assert.match(r.json.message, /verify the email for Asha A Mange/);
+  familyStore.find((m) => m.FamilyMemberID === 40).EmailVerifiedAt = new Date();
+  assert.equal((await send()).status, 200);
+});
+
+test('someone whose email the family verified joins with one tap, and sees nothing of the family before', async () => {
   familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }));
   const account = hetalAccount();
+  // Added, but the email is not verified yet: nothing is offered
+  assert.equal((await joinOffer(8)).json.offer, 'none');
+  assert.equal((await joinNow(8)).status, 404);
+  assert.equal(account.FamilyID, 'FAM-H');
+  // Verified by the family: offered, with only the name of who verified it, and nothing moves until they tap Join
+  Object.assign(familyStore.find((m) => m.FamilyMemberID === 501), verified());
   const offer = await joinOffer(8);
   assert.equal(offer.json.offer, 'join');
-  assert.equal(/FAM-A|Asha|Mange|Hetal|9876500077/.test(JSON.stringify(offer.json)), false); // nothing about the family
-  let r = await joinWith(8, '9876500000');
-  assert.equal(r.status, 400);
-  assert.match(r.json.message, /does not match/);
-  assert.match(r.json.message, /2 tries left/);
+  assert.equal(offer.json.byName, 'Asha A');
+  assert.equal(/FAM-A|Mange|Hetal|9876500077/.test(JSON.stringify(offer.json)), false);
   assert.equal(account.FamilyID, 'FAM-H');
   assert.equal((await call('GET', '/api/family/FAM-A', { headers: asUser(8) })).status, 403);
-  r = await joinWith(8, '+91 98765 00077'); // spaces and +91 are fine
-  assert.equal(r.status, 200);
+  assert.equal((await joinNow(8)).status, 200);
   assert.equal(account.FamilyID, 'FAM-A');
   assert.ok(account.JoinedByEmailAt);
   assert.equal(familyStore.find((m) => m.FamilyMemberID === 501).AccountID, 8); // "This is you"
@@ -4288,81 +4394,64 @@ test('someone the family added joins with their own mobile number, seeing nothin
   assert.ok(noticeStore.some((n) => n.Kind === 'family member joined' && n.FamilyID === 'FAM-A'));
   // Once in, nothing more is offered, and the browser cannot say which family to join
   assert.equal((await joinOffer(8)).json.offer, 'none');
-  assert.equal((await joinWith(8, '9876500077')).status, 404);
-  assert.equal((await call('POST', '/api/family/join', { body: { mobile: '9876500077' } })).status, 401);
+  assert.equal((await call('POST', '/api/family/join', { headers: asUser(8), body: { familyId: 'FAM-B' } })).status, 404);
+  assert.equal((await call('POST', '/api/family/join', { body: {} })).status, 401);
 });
 
-test('three wrong numbers lock that sign-in out of the person until the family saves them again', async () => {
-  registering(); // these save at once; an accepted family's changes wait for a Verifier
-  familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }));
-  const account = hetalAccount();
-  for (const left of ['2 tries', '1 try']) assert.match((await joinWith(8, '9876500000')).json.message, new RegExp(left));
-  let r = await joinWith(8, '9876500000');
-  assert.equal(r.status, 423);
-  r = await joinWith(8, '9876500077'); // even the right number, once locked
-  assert.equal(r.status, 423);
-  assert.match(r.json.message, /ask your family/);
-  assert.equal(account.FamilyID, 'FAM-H');
-  assert.deepEqual(Object.keys(familyStore.find((m) => m.FamilyMemberID === 501).JoinTries), ['8']); // only this sign-in is locked
-  // The family checks the number and saves Hetal again: she can try again
-  const body = { ...BASICS, name: 'Hetal Bharat Mange', relation: 'Sister', dob: '1995-04-04', mobile: '9876500077', email: 'hetal@example.com' };
-  assert.equal((await call('PUT', '/api/family/501', { headers: asUser(1), body })).status, 200);
-  assert.equal((await joinWith(8, '9876500077')).status, 200);
-  assert.equal(account.FamilyID, 'FAM-A');
-});
-
-test('nothing is offered when the email is in two families, on a child, on someone already linked, or to an account that started its own family', async () => {
+test('nothing is offered when the email is verified in two families, on a child, on someone already linked, or to an account that started its own family', async () => {
   hetalAccount();
-  familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }), hetal('FAM-B', { FamilyMemberID: 502, Mobile: '9876500078' }));
+  familyStore.push(hetal('FAM-A', verified()), hetal('FAM-B', verified({ FamilyMemberID: 502 })));
   assert.equal((await joinOffer(8)).json.offer, 'office');
-  assert.equal((await joinWith(8, '9876500077')).status, 409);
+  assert.equal((await joinNow(8)).status, 409);
   // A child is never matched
   familyStore = familyStore.filter((m) => m.FamilyMemberID < 500);
-  familyStore.push(hetal('FAM-A', { Relation: 'Daughter', DOB: '2015-01-01' }));
+  familyStore.push(hetal('FAM-A', verified({ Relation: 'Daughter', DOB: '2015-01-01' })));
   assert.equal((await joinOffer(8)).json.offer, 'none');
   // A person already linked to an account is never taken over
   familyStore = familyStore.filter((m) => m.FamilyMemberID < 500);
-  familyStore.push(hetal('FAM-A', { Mobile: '9876500077', AccountID: 77 }));
+  familyStore.push(hetal('FAM-A', verified({ AccountID: 77 })));
   assert.equal((await joinOffer(8)).json.offer, 'none');
-  assert.equal((await joinWith(8, '9876500077')).status, 404);
+  assert.equal((await joinNow(8)).status, 404);
   assert.equal(familyStore.find((m) => m.FamilyMemberID === 501).AccountID, 77);
-  // An account whose own family has people in it stays where it is (Asha, whose email another family recorded)
+  // An account whose own family has people in it stays where it is (Asha, whose email another family verified)
   familyStore = familyStore.filter((m) => m.FamilyMemberID < 500);
-  familyStore.push(hetal('FAM-B', { Mobile: '9876500077', Email: 'asha@example.com' }));
+  familyStore.push(hetal('FAM-B', verified({ Email: 'asha@example.com' })));
   assert.equal((await joinOffer(1)).json.offer, 'none');
-  assert.equal((await joinWith(1, '9876500077')).status, 404);
+  assert.equal((await joinNow(1)).status, 404);
   assert.equal(MEMBERS.find((m) => m.MemberID === 1).FamilyID, 'FAM-A');
 });
 
-test('the person who adds themselves as Self is linked to that entry', async () => {
+test('Self is linked to the account only when it is the email they sign in with', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
-  assert.equal((await addMember(2, { name: 'Bharat B Mav', relation: 'Self', mobile: '9876500066' })).status, 200);
+  // A son recording his father as Self is never linked to him
+  assert.equal((await addMember(2, { name: 'Devji K Mav', relation: 'Self', mobile: '9876500065', email: 'devji@example.com' })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Devji K Mav').AccountID, undefined);
+  // Bharat adding himself as Self, with the email he signs in with, is linked
+  familyStore = familyStore.filter((m) => m.Name !== 'Devji K Mav');
+  assert.equal((await addMember(2, { name: 'Bharat B Mav', relation: 'Self', mobile: '9876500066', email: 'bharat@example.com' })).status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Bharat B Mav').AccountID, 2);
-  // An account that is already someone is not linked a second time
-  familyStore = familyStore.filter((m) => m.Name !== 'Bharat B Mav');
-  familyStore.push({ FamilyMemberID: 503, FamilyID: 'FAM-B', Name: 'Bharat Brother', Relation: 'Brother', DOB: '1980-01-01', AccountID: 2 });
-  assert.equal((await addMember(2, { name: 'Bhavna B Mav', relation: 'Self', mobile: '9876500067' })).status, 200);
-  assert.equal(familyStore.find((m) => m.Name === 'Bhavna B Mav').AccountID, undefined);
 });
 
-test('a removed person leaves the family at once, and so does someone whose email another member changes; their own change does not', async () => {
+test('only the person themselves changes the email of someone who signs in; a removed person leaves the family at once', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const account = hetalAccount({ FamilyID: 'FAM-A' });
   const body = { ...BASICS, name: 'Hetal Bharat Mange', relation: 'Sister', dob: '1995-04-04', mobile: '9876500077', email: 'hetal@example.com' };
-  familyStore.push(hetal('FAM-A', { Mobile: '9876500077', AccountID: 8 }));
-  assert.equal((await call('GET', '/api/family/FAM-A', { headers: asUser(8) })).status, 200);
-  // Her own email change: she stays
+  familyStore.push(hetal('FAM-A', { Mobile: '9876500077', AccountID: 8, ...verified() }));
+  // Asha cannot change it, so nobody else can take Hetal's place
+  const r = await call('PUT', '/api/family/501', { headers: asUser(1), body: { ...body, email: 'someone.else@example.com' } });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.field, 'email');
+  assert.match(r.json.message, /Only Hetal can change this email/);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 501).Email, 'hetal@example.com');
+  // Asha can still save Hetal's other details
+  assert.equal((await call('PUT', '/api/family/501', { headers: asUser(1), body })).status, 200);
+  assert.ok(familyStore.find((m) => m.FamilyMemberID === 501).EmailVerifiedAt); // unchanged email stays verified
+  // Hetal changes her own: she stays, and the new email waits for a code
   assert.equal((await call('PUT', '/api/family/501', { headers: asUser(8), body: { ...body, email: 'hetal.new@example.com' } })).status, 200);
   assert.equal(account.FamilyID, 'FAM-A');
   assert.equal(familyStore.find((m) => m.FamilyMemberID === 501).AccountID, 8);
-  // Asha changes it: Hetal's sign-in leaves, and the entry is free to be joined again with the new email
-  assert.equal((await call('PUT', '/api/family/501', { headers: asUser(1), body: { ...body, email: 'hetal.other@example.com' } })).status, 200);
-  assert.notEqual(account.FamilyID, 'FAM-A');
-  assert.equal(familyStore.find((m) => m.FamilyMemberID === 501).AccountID, null);
-  assert.equal((await call('GET', '/api/family/FAM-A', { headers: asUser(8) })).status, 403);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 501).EmailVerifiedAt, null);
   // Removed: her sign-in leaves at once
-  account.FamilyID = 'FAM-A';
-  familyStore.find((m) => m.FamilyMemberID === 501).AccountID = 8;
   assert.equal((await call('DELETE', '/api/family/501', { headers: asUser(1) })).status, 200);
   assert.notEqual(account.FamilyID, 'FAM-A');
   assert.equal((await call('GET', '/api/family/FAM-A', { headers: asUser(8) })).status, 403);

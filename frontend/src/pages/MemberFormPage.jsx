@@ -237,6 +237,8 @@ function Field({ id, label, optional, hint, error, wide, children }) {
 
 export function MemberFormPage({ familyId, me = null, member = null, accepted = false, onCancel, onSaved }) {
   const isEdit = Boolean(member);
+  // Someone who signs in with their own account: only they change their email (spec §4.1)
+  const emailLocked = Boolean(isEdit && member?.AccountID && member.AccountID !== me?.MemberID);
   const [formData, setFormData] = useState(() => (member ? formFromMember(member) : emptyForm));
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -993,13 +995,17 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
             )}
 
             {needsMobile && (
-              <Field id="email" label="Email address" error={errors.email} hint="Family members can share one email address.">
+              <Field id="email" label="Email address" error={errors.email}
+                hint={emailLocked
+                  ? `Only ${firstNameOf(member.Name)} can change this email, because they sign in with it.`
+                  : 'Family members can share one email address. A new email is verified with a code we send to it.'}>
                 <input
                   id="email"
                   type="email"
                   name="email"
                   required
                   aria-required="true"
+                  readOnly={emailLocked}
                   inputMode="email"
                   autoComplete="email"
                   maxLength={120}
@@ -1007,7 +1013,7 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
                   aria-describedby={errors.email ? 'email-error' : undefined}
                   value={formData.email}
                   onChange={handleChange}
-                  className={`${fieldCls}${errors.email ? errorCls : ''}`}
+                  className={`${fieldCls}${errors.email ? errorCls : ''}${emailLocked ? ' cursor-not-allowed' : ''}`}
                 />
               </Field>
             )}

@@ -111,15 +111,23 @@ export async function fetchPrivacyRequests() {
   return { requests: data.requests || [], privacyContact: data.privacyContact || null };
 }
 
-// Whether a family has added this account's email (spec §4.1): 'join', 'office' or 'none'
+// Whether a family has verified this account's email (spec §4.1): { offer: 'join' | 'office' | 'none', byName }
 export async function fetchJoinOffer() {
   const data = await apiRequest('/api/family/join');
-  return data.offer || 'none';
+  return { offer: data.offer || 'none', byName: data.byName || '' };
 }
 
-// Join that family with this person's own mobile number, as the family entered it
-export async function joinFamily(mobile) {
-  return apiRequest('/api/family/join', { method: 'POST', body: JSON.stringify({ mobile }) });
+// "Join my family": the server finds the family from the verified email, never from the browser
+export async function joinFamily() {
+  return apiRequest('/api/family/join', { method: 'POST', body: JSON.stringify({}) });
+}
+
+// A one-time code to the email on this person's entry, and checking the code the family types in (spec §4.1)
+export async function sendEmailCode(personId) {
+  return apiRequest(`/api/family/email-code/${personId}/send`, { method: 'POST', body: JSON.stringify({}) });
+}
+export async function verifyEmailCode(personId, code) {
+  return apiRequest(`/api/family/email-code/${personId}/verify`, { method: 'POST', body: JSON.stringify({ code }) });
 }
 
 export async function sendPrivacyRequest(body) {
