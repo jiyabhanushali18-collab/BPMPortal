@@ -2,10 +2,13 @@
 // A signed-in user can only see and change their own household (req.user.familyId).
 // Anyone in the household can add, edit and remove its members, within the rules below.
 const express = require('express');
+const crypto = require('crypto');
 const router  = express.Router();
-const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
+const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, NumberRefusal, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
+const signins = require('../signins');
+const emailcodes = require('../emailcodes');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
-const { isAdult } = require('../people');
+const { isAdult, emailKey, keyOf } = require('../people');
 const { serverError } = require('../serverError');
 const { notifyStaff } = require('../notices');
 const { isCheckDue, lastChecked } = require('../detailsCheck');
@@ -104,15 +107,34 @@ const plainName = (v) => v.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ');
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isSelf = (relation) => /^self/i.test(relation || '');
 
+// The three name boxes, tidied; null when none was sent
+const NO_PARTS = { First: '', Middle: '', Last: '' };
+function partsOf(first, middle, last) {
+  const part = (v) => plainName(text(v, 60));
+  const parts = { First: part(first), Middle: part(middle), Last: part(last) };
+  return parts.First || parts.Middle || parts.Last ? parts : null;
+}
+const joinParts = (p) => [p.First, p.Middle, p.Last].filter(Boolean).join(' ').slice(0, 100);
+// Two saves at once can both pass the checks above; the database refuses the second Self, and this says why
+const SELF_TAKEN = 'Someone in this family is already marked as Self.';
+const isDuplicate = (e) => e && e.code === 11000;
+const NUMBER_TAKEN = 'This number is already registered in another family. Please check the number. If this person lives with you, only one of you should register your home. Talk to them, or call the Mandal office.';
+const duplicateMessage = (e) => (e.keyPattern && e.keyPattern.FamilyID ? SELF_TAKEN
+  : e.keyPattern && e.keyPattern.Mobile ? NUMBER_TAKEN : 'Something went wrong. Please try again.');
+
 // Check what was sent and tidy it up. `currentRelation` lets an older saved relation stay as it is when someone is edited.
 // `terms` is the committee terms that may be chosen now (committee.js)
 function cleanDetails(body, currentRelation = null, terms = []) {
-  const name = plainName(text(body.name, 100));
-  if (!name) return { error: 'Please enter a name.' };
+  // The form sends the three name boxes; they are kept as typed and joined into the name. Without them, `name` is used.
+  const nameParts = partsOf(body.firstName, body.middleName, body.lastName);
+  const name = nameParts ? joinParts(nameParts) : plainName(text(body.name, 100));
+  if (!name || (nameParts && !nameParts.First)) return { error: 'Please enter a name.' };
   // Letters only, with a space, hyphen or apostrophe between them (owner, 6 Dec 2026)
   if (!ONLY_LETTERS.test(name)) return { error: 'A name can have only letters, with a space, hyphen or apostrophe between them.' };
   if (NOT_A_SURNAME.test(name)) return { error: 'Please use the family surname (for example Mange or Mav), not Bhanushali.' };
-  const aadhaarName = plainName(text(body.aadhaarName, 100));
+  const aadhaarParts = partsOf(body.aadhaarFirst, body.aadhaarMiddle, body.aadhaarLast);
+  if (aadhaarParts && !(aadhaarParts.First && aadhaarParts.Middle && aadhaarParts.Last)) return { error: 'Please give the first, middle and last name as on the Aadhaar card.' };
+  const aadhaarName = aadhaarParts ? joinParts(aadhaarParts) : plainName(text(body.aadhaarName, 100));
   if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
   // First, middle and last name, all needed (owner, 7 Dec 2026)
   if (aadhaarName && aadhaarName.split(' ').length < 3) return { error: 'Please give the first, middle and last name as on the Aadhaar card.' };
@@ -188,7 +210,9 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   // Adults only: membership of Bharapar Pragati Mandal, their own answer (owner, 6 Dec 2026). Yes or No; the Verifier checks it.
   const bpmMember = adult ? body.bpmMember : null;
   if (adult && typeof bpmMember !== 'boolean') return { error: 'Please answer Yes or No to the membership question.' };
-  const bpmLifetimeMember = adult && typeof body.bpmLifetimeMember === 'boolean' ? body.bpmLifetimeMember : null; // their own Yes or No; the office checks it
+  // Adults only: BPM Lifetime membership, their own Yes or No (owner, 7 Dec 2026); the office checks it
+  const bpmLifetimeMember = adult ? body.bpmLifetimeMember : null;
+  if (adult && typeof bpmLifetimeMember !== 'boolean') return { error: 'Please answer Yes or No to the BPM Lifetime membership question.' };
   const bpmDepartment = bpmMember === true && typeof body.bpmDepartment === 'string' ? body.bpmDepartment : '';
   if (bpmMember === true && !BPM_DEPARTMENTS.includes(bpmDepartment)) return { error: 'Please choose the Bharapar Pragati Mandal department.' };
   // A member says whether they hold a committee position; if so, which one and for which term (owner, 7 Dec 2026)
@@ -237,6 +261,9 @@ function cleanDetails(body, currentRelation = null, terms = []) {
     value: {
       Name: name,
       AadhaarName: aadhaarName,
+      // Without the boxes (an older form), the parts are cleared so they never disagree with the name
+      NameParts: nameParts || NO_PARTS,
+      AadhaarParts: aadhaarParts || NO_PARTS,
       Relation: relation,
       DOB: dob,
       Gender: gender,
@@ -247,6 +274,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
       MaritalStatus: maritalStatus,
       IsMarried: maritalStatus === 'Married',
       Email: email,
+      EmailKey: emailKey(email),
       MedInsurance: medInsurance,
       MedInsuranceType: medInsuranceType,
       MedInsuranceDetails: medInsuranceDetails,
@@ -276,10 +304,25 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   };
 }
 
-// Mobile number rules (spec §4.2). Children are not asked. An adult gives their own 10-digit number, or
-// says they use another family member's, which must be a number already in the household.
-async function mobileFor(body, details, familyId, selfId = null) {
+// Mobile number rules (spec §4.1, §4.2). Children are not asked. An adult gives their own 10-digit number, or
+// says they use another family member's, which must be a number already in the household. An own number belongs to
+// one family only: another family's number is refused (without saying whose), the refusal is kept for the Verifier,
+// and after MAX_REFUSALS in a day by the account or in the family no new number is looked up. The same number as
+// someone else's in this family is their phone, kept as shared.
+const MAX_REFUSALS = 5;
+const TOO_MANY_REFUSALS = 'Several numbers typed today are already registered in other families. Please check with your family, or call the Mandal office. You can try again tomorrow.';
+// Numbers refused today, by this account or in this family
+async function refusalsToday(req, familyId) {
+  const since = new Date();
+  since.setHours(0, 0, 0, 0);
+  const mine = (r) => r.FamilyID === familyId || r.ByMemberID === req.user.memberID;
+  return (await NumberRefusal.find({ $or: [{ FamilyID: familyId }, { ByMemberID: req.user.memberID }], At: { $gte: since } }))
+    .filter((r) => mine(r) && new Date(r.At) >= since).length;
+}
+async function mobileFor(req, details, familyId, existing = null) {
+  const body = req.body;
   if (!isAdult(details.DOB, details.Relation)) return { value: { Mobile: '', MobileShared: false } };
+  const selfId = existing ? existing.FamilyMemberID : null;
   const mobile = typeof body.mobile === 'string' ? body.mobile.replace(/\s+/g, '') : '';
   if (!MOBILE.test(mobile)) return { error: 'Please enter a 10-digit mobile number.' };
   if (body.mobileShared === true) {
@@ -289,6 +332,15 @@ async function mobileFor(body, details, familyId, selfId = null) {
     }
     return { value: { Mobile: mobile, MobileShared: true } };
   }
+  if (existing && existing.Mobile === mobile) return { value: { Mobile: mobile, MobileShared: Boolean(existing.MobileShared) } };
+
+  if ((await refusalsToday(req, familyId)) >= MAX_REFUSALS) return { error: TOO_MANY_REFUSALS, field: 'mobile' };
+  const holders = (await FamilyMember.find({ Mobile: { $in: [mobile] } })).filter((m) => m.Mobile === mobile && m.FamilyMemberID !== selfId);
+  if (holders.some((m) => m.FamilyID !== familyId)) {
+    await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, Name: details.Name, Mobile: mobile, At: new Date() });
+    return { error: NUMBER_TAKEN, field: 'mobile' };
+  }
+  if (holders.some((m) => m.FamilyID === familyId && !m.MobileShared)) return { value: { Mobile: mobile, MobileShared: true } };
   return { value: { Mobile: mobile, MobileShared: false } };
 }
 
@@ -304,6 +356,18 @@ async function guardianConsentFor(body, details, familyId, user, existing = null
   return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION } } };
 }
 
+// Whether another family already has this person: the same number, or the same name and date of birth (the checks
+// below would refuse them)
+const VERIFY_FIRST = 'This person may already be registered on the portal. Verify their email to add them. If they started a family of their own that was not sent to the Mandal, it will be closed.';
+async function clashElsewhere(familyId, details, body) {
+  const mobile = typeof body.mobile === 'string' ? body.mobile.replace(/\s+/g, '') : '';
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  if (mobile && body.mobileShared !== true) {
+    if ((await FamilyMember.find({ Mobile: { $in: [mobile] } })).some((m) => m.Mobile === mobile && m.FamilyID !== familyId)) return true;
+  }
+  return (await FamilyMember.find({ DOB: details.DOB })).some((m) => m.FamilyID !== familyId && m.DOB === details.DOB && same(m.Name, details.Name));
+}
+
 // Someone already in this family, or already in another family (spec §4.1, owner 7 Dec 2026). A person is in one family.
 // Another family is never named, so nothing about it is shown.
 async function duplicateOf(familyId, details, selfId = null) {
@@ -312,7 +376,9 @@ async function duplicateOf(familyId, details, selfId = null) {
   const ours = (await FamilyMember.find({ FamilyID: familyId })).filter((m) => m.FamilyID === familyId && m.FamilyMemberID !== selfId);
   const here = ours.find((m) => same(m.Name, details.Name) || (details.DOB && m.DOB === details.DOB && firstOf(m.Name) === firstOf(details.Name)));
   if (here) return `${here.Name} is already in your family. Open their profile to change their details.`;
-  if (details.DOB) {
+  // A child is never refused for being in another family: the family is told nothing, and the Verifier sees a note
+  // instead (duplicates.js), so nobody can guess at which children are registered (owner, 10 Dec 2026)
+  if (details.DOB && isAdult(details.DOB, details.Relation)) {
     const elsewhere = (await FamilyMember.find({ DOB: details.DOB })).some((m) => m.FamilyID !== familyId && m.DOB === details.DOB && same(m.Name, details.Name));
     if (elsewhere) return 'This person is already registered in another family. Please contact the Mandal office.';
   }
@@ -325,13 +391,32 @@ async function removalBlock(member, familyId) {
   if (open.length > 0) {
     return `${member.Name} has an application in progress, so cannot be removed until it is finished.`;
   }
-  if (isSelf(member.Relation)) {
-    const others = await FamilyMember.find({ FamilyID: familyId });
-    if (others.some((m) => m.FamilyMemberID !== member.FamilyMemberID)) {
-      return 'The person who registered the family cannot be removed while others are still in it, because the other relations are recorded from them.';
-    }
+  const others = (await FamilyMember.find({ FamilyID: familyId })).filter((m) => m.FamilyID === familyId && m.FamilyMemberID !== member.FamilyMemberID);
+  if (isSelf(member.Relation) && others.length > 0) {
+    return 'The person who registered the family cannot be removed while others are still in it, because the other relations are recorded from them.';
+  }
+  // The people this person added are recorded as related to them, for example "Son of Suraj" (spec §4.2)
+  const related = others.filter((m) => m.RelationTo === member.FamilyMemberID);
+  if (related.length > 0) {
+    return `${member.Name} cannot be removed while ${related.map((m) => m.Name).join(', ')} ${related.length === 1 ? 'is' : 'are'} recorded as related to them. Please remove ${related.length === 1 ? 'that person' : 'those people'} first.`;
   }
   return null;
+}
+
+// What the Verifier reads about someone new: "Son of Suraj, born …" when they are related to another member
+async function addedSummary(details, familyId) {
+  const text = R.summary(details);
+  if (!details.RelationTo) return text;
+  const to = (await FamilyMember.find({ FamilyID: familyId })).find((m) => m.FamilyID === familyId && m.FamilyMemberID === details.RelationTo);
+  return to ? text.replace(details.Relation, `${details.Relation} of ${to.Name}`) : text;
+}
+
+// Whom a new person's relation is to (spec §4.2): the family member linked to the signed-in account, unless that is
+// the person marked Self or there is none; then Self (null). From the sign-in only, never from the browser.
+async function relationToFor(req, details) {
+  if (isSelf(details.Relation)) return null;
+  const mine = (await FamilyMember.find({ FamilyID: req.user.familyId })).find((m) => m.FamilyID === req.user.familyId && m.AccountID === req.user.memberID);
+  return mine && !isSelf(mine.Relation) ? mine.FamilyMemberID : null;
 }
 
 const ROLE_TITLE = { Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
@@ -511,7 +596,7 @@ router.get('/address', async (req, res) => {
 // ── Recent changes (spec R16, §13.3) ───────────────────────────
 // Anyone in the household can change it, so each change is written to the activity log with the family's ID: who did
 // what to whom, and when. Never the old or new values, so the log holds as little personal data as possible.
-const HOUSEHOLD_ACTIONS = ['joined the family', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
+const HOUSEHOLD_ACTIONS = ['joined the family', 'email verified', 'family closed', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
 const recordChange = (req, action, person = '') =>
   AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person });
 
@@ -605,6 +690,11 @@ router.post('/register', async (req, res) => {
     const noEmail = people.filter((m) => isAdult(m.DOB, m.Relation) && !m.Email);
     if (noEmail.length > 0) {
       return res.status(400).json({ success: false, message: `Please add an email address for ${noEmail.map((m) => m.Name).join(', ')}.` });
+    }
+    // Every email given must be verified with a one-time code first (spec §4.1)
+    const unverified = people.filter((m) => m.Email && !m.EmailVerifiedAt);
+    if (unverified.length > 0) {
+      return res.status(400).json({ success: false, message: `Please verify the email for ${unverified.map((m) => m.Name).join(', ')} before sending.` });
     }
     const self = people.find((m) => isSelf(m.Relation));
     if (!isAdult(self.DOB, self.Relation)) {
@@ -754,6 +844,65 @@ router.post('/requests', async (req, res) => {
 });
 
 // The committee positions and terms the member form offers (the term list follows the Administrator's setting)
+// ── Joining the family that added you (spec §4.1) ─────────────
+// Whether a family has verified this account's email: 'join' (with who verified it, "Suraj Mange has added you"),
+// 'office' (verified in more than one family) or 'none'
+router.get('/join', async (req, res) => {
+  try {
+    const offer = await signins.joinOffer(req.user.memberID);
+    res.json({ success: true, offer: offer.kind, byName: offer.kind === 'join' ? offer.byName : '' });
+  } catch(e) { serverError(res, e); }
+});
+
+// The person taps "Join my family"; nothing moves until they do
+router.post('/join', async (req, res) => {
+  try {
+    const result = await signins.join(req.user.memberID);
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: 'You have joined your family.' });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Verifying an email with a one-time code (spec §4.1) ────────
+// Only for a person in the caller's own family; the email comes from that person's entry, never from the browser
+const personParam = (req) => (/^\d{1,9}$/.test(req.params.id) ? Number(req.params.id) : null);
+// An email for someone not saved yet, when the person started a family of their own (VERIFY_EMAIL_FIRST above)
+router.post('/email-code/new/send', async (req, res) => {
+  try {
+    const result = await emailcodes.sendCodeToEmail(req, req.body.email);
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: result.message });
+  } catch(e) { serverError(res, e); }
+});
+
+router.post('/email-code/new/verify', async (req, res) => {
+  try {
+    const result = await emailcodes.verifyCodeForEmail(req, req.body.email, typeof req.body.code === 'string' ? req.body.code.slice(0, 20) : '');
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: result.message });
+  } catch(e) { serverError(res, e); }
+});
+
+router.post('/email-code/:id/send', async (req, res) => {
+  try {
+    const id = personParam(req);
+    if (id === null) return res.status(400).json({ success: false, message: 'Invalid member' });
+    const result = await emailcodes.sendCode(req, id);
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: result.message });
+  } catch(e) { serverError(res, e); }
+});
+
+router.post('/email-code/:id/verify', async (req, res) => {
+  try {
+    const id = personParam(req);
+    if (id === null) return res.status(400).json({ success: false, message: 'Invalid member' });
+    const result = await emailcodes.verifyCode(req, id, typeof req.body.code === 'string' ? req.body.code.slice(0, 20) : '');
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: result.message });
+  } catch(e) { serverError(res, e); }
+});
+
 router.get('/committee', async (req, res) => {
   try {
     res.json({ success: true, positions: POSITIONS.map((p) => ({ name: p.name, label: p.label || p.name, limit: p.limit })), terms: await currentTerms() });
@@ -875,8 +1024,19 @@ router.post('/add', async (req, res) => {
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
     const familyId = req.user.familyId;
-    const phone = await mobileFor(req.body, details, familyId);
-    if (phone.error) return res.status(400).json({ success: false, message: phone.error });
+    details.RelationTo = await relationToFor(req, details); // "Relation to you": the person adding them
+    // Someone already in another family (their number, or the same name and date of birth): the family verifies their
+    // email first. If they started that family themselves and it was never sent, verifying closes it (owner, 10 Dec
+    // 2026). The same words for every clash, so nothing about the other family shows before the email's owner gives
+    // the code; each clash counts towards the daily limit, so nobody can keep testing emails.
+    if (details.Email && await clashElsewhere(familyId, details, req.body)
+        && !(await emailcodes.verificationFor(req, details.Email, familyId)).EmailVerifiedAt) {
+      if ((await refusalsToday(req, familyId)) >= MAX_REFUSALS) return res.status(400).json({ success: false, field: 'mobile', message: TOO_MANY_REFUSALS });
+      await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, Name: details.Name, Mobile: String(req.body.mobile || '').replace(/\s+/g, '').slice(0, 10), At: new Date() });
+      return res.status(409).json({ success: false, code: 'VERIFY_EMAIL_FIRST', field: 'email', email: details.Email, message: VERIFY_FIRST });
+    }
+    const phone = await mobileFor(req, details, familyId);
+    if (phone.error) return res.status(400).json({ success: false, field: phone.field, message: phone.error });
     Object.assign(details, phone.value);
     const where = addressChoice(req.body, details);
     if (where.error) return res.status(400).json({ success: false, message: where.error });
@@ -891,7 +1051,7 @@ router.post('/add', async (req, res) => {
     const duplicate = await duplicateOf(familyId, details);
     if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
     if (isSelf(details.Relation) && await FamilyMember.findOne({ FamilyID: familyId, Relation: /^self/i })) {
-      return res.status(400).json({ success: false, message: 'Someone in this family is already marked as Self.' });
+      return res.status(400).json({ success: false, message: SELF_TAKEN });
     }
 
     // Someone new in an accepted family is added only once a Verifier accepts them (spec R73)
@@ -899,23 +1059,34 @@ router.post('/add', async (req, res) => {
     if (R.isAccepted(household)) {
       const sent = await R.propose(req, household, {
         Kind: 'add', PersonID: null, Person: details.Name, Set: details,
-        Changes: [{ What: 'Added to the family', Old: '', New: R.summary(details) }],
+        Changes: [{ What: 'Added to the family', Old: '', New: await addedSummary(details, familyId) }],
       });
       if (sent.error) return res.status(409).json({ success: false, message: sent.error });
       await dropDraft(familyId, 0);
       return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
     }
 
+    Object.assign(details, await emailcodes.verificationFor(req, details.Email, familyId));
+    // The person who adds themselves as Self is that person (spec §4.1): only when it is the email they sign in with,
+    // and their account is nobody yet. Someone recording another person as Self is never linked to them.
+    if (isSelf(details.Relation) && details.Email && details.EmailVerifiedBy === req.user.memberID
+        && !(await FamilyMember.find({ AccountID: req.user.memberID })).some((m) => m.AccountID === req.user.memberID)) {
+      const account = await Member.findOne({ MemberID: req.user.memberID });
+      if (account && keyOf(account) === emailKey(details.Email)) details.AccountID = req.user.memberID;
+    }
     const newMember = await FamilyMember.create({
       FamilyMemberID: await getNextSequence('familyMemberId'),
       FamilyID: familyId,
-      UID: 'UID-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
+      UID: 'UID-' + crypto.randomBytes(4).toString('hex').toUpperCase(),
       ...details,
     });
     await recordChange(req, 'family member added', newMember.Name);
     await dropDraft(familyId, 0);
     res.json({ success: true, member: newMember, message: 'Family member added successfully' });
-  } catch(e) { serverError(res, e); }
+  } catch(e) {
+    if (isDuplicate(e)) return res.status(400).json({ success: false, message: duplicateMessage(e) });
+    serverError(res, e);
+  }
 });
 
 router.put('/:id', async (req, res) => {
@@ -930,8 +1101,9 @@ router.put('/:id', async (req, res) => {
     const cleaned = cleanDetails(req.body, existing.Relation, (await currentTerms()).concat(existing.BpmTerm || [])); // a saved older term can stay
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
-    const phone = await mobileFor(req.body, details, familyId, id);
-    if (phone.error) return res.status(400).json({ success: false, message: phone.error });
+    if (isSelf(details.Relation)) details.RelationTo = null; // whom it is to never changes on an edit, except to Self
+    const phone = await mobileFor(req, details, familyId, existing);
+    if (phone.error) return res.status(400).json({ success: false, field: phone.field, message: phone.error });
     Object.assign(details, phone.value);
     const where = addressChoice(req.body, details);
     if (where.error) return res.status(400).json({ success: false, message: where.error });
@@ -942,12 +1114,26 @@ router.put('/:id', async (req, res) => {
     const consent = await guardianConsentFor(req.body, details, familyId, req.user, existing);
     if (consent.error) return res.status(400).json({ success: false, message: consent.error });
     Object.assign(details, consent.value);
+    // Only the person themselves changes the email of someone who signs in with it, so nobody else can take their
+    // place (spec §4.1). A changed email waits for a code again.
+    if (existing.AccountID && existing.AccountID !== req.user.memberID && emailKey(details.Email) !== keyOf(existing)) {
+      const first = String(existing.Name || '').split(' ')[0];
+      return res.status(400).json({ success: false, field: 'email', message: `Only ${first} can change this email, because ${first} signs in with it. If ${first} has lost that account, please call the Mandal office.` });
+    }
+    Object.assign(details, await emailcodes.verificationFor(req, details.Email, familyId, existing));
 
     const duplicate = await duplicateOf(familyId, details, id);
     if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
+    // Self stays Self once anyone else's relation is recorded from them, or every relation would point at nobody
+    // (spec §4.2). Who becomes Self when the head dies or moves out is for the office (open decision).
+    if (isSelf(existing.Relation) && !isSelf(details.Relation)
+        && (await FamilyMember.find({ FamilyID: familyId })).some((m) => m.FamilyID === familyId && m.FamilyMemberID !== id && m.RelationTo == null)) {
+      const first = String(existing.Name || '').split(' ')[0];
+      return res.status(400).json({ success: false, field: 'relation', message: `${first} is marked Self, and everyone else’s relation is recorded from them, so this cannot be changed.` });
+    }
     if (isSelf(details.Relation) && !isSelf(existing.Relation)
         && await FamilyMember.findOne({ FamilyID: familyId, Relation: /^self/i, FamilyMemberID: { $ne: id } })) {
-      return res.status(400).json({ success: false, message: 'Someone in this family is already marked as Self.' });
+      return res.status(400).json({ success: false, message: SELF_TAKEN });
     }
 
     // In an accepted family, an edit to a checked detail is held, whole, until a Verifier accepts it (spec R73)
@@ -974,7 +1160,10 @@ router.put('/:id', async (req, res) => {
     await dropDraft(familyId, id);
 
     res.json({ success: true, member, message: 'Family member updated' });
-  } catch(e) { serverError(res, e); }
+  } catch(e) {
+    if (isDuplicate(e)) return res.status(400).json({ success: false, message: duplicateMessage(e) });
+    serverError(res, e);
+  }
 });
 
 router.delete('/:id', async (req, res) => {
@@ -1002,6 +1191,7 @@ router.delete('/:id', async (req, res) => {
     }
     const result = await FamilyMember.deleteOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!result.deletedCount) return res.status(404).json({ success: false, message: 'Member not found' });
+    await signins.leaveWithPerson(member);
     await recordChange(req, 'family member removed', member.Name);
     res.json({ success: true, message: 'Member deleted' });
   } catch(e) { serverError(res, e); }

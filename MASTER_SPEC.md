@@ -107,6 +107,7 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 ### 2.3 How roles are granted [PROPOSED]
 - Everyone starts as a family member.
 - **Only an Administrator can grant or remove a staff role.** Roles can never be self-declared, and they cannot be derived from fields a user can edit themselves.
+- **Nobody gets a staff role until a Verifier has accepted their family** [owner, 10 Dec 2026]. Taking a role away is always allowed. Because a Verifier never decides their own family, the very first Administrator and Verifier are set up from the server (`scripts/make-admin.js`); their families are then accepted by another Verifier.
 - Every role change is recorded (who, when, old role, new role).
 
 > Current code has only three roles (`Member`, `Approver`, `Admin`), and it derives them from editable profile fields. That must be replaced. See §17.
@@ -117,7 +118,7 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 
 - **A1 [CONFIRMED]** Sign-in is with a Google account.
 - **A2 [CONFIRMED by the owner, 22 Nov 2026]** There is no "Remember me". Everyone is signed out after 30 minutes without use (A4), on every device.
-- **A3 [PROPOSED]** On first sign-in, a new user either creates a new household or joins an existing one (§4.1).
+- **A3 [CONFIRMED by the owner, 10 Dec 2026]** On first sign-in, a new user has an empty household of their own; one whose email a family has verified joins it with one tap (§4.1).
 - **A4 [CONFIRMED]** A user who has not used the portal for 30 minutes is signed out. Coming back to an old tab after that also asks them to sign in again, with a short note saying why. The server enforces it too [CONFIRMED by the owner, 22 Nov 2026]: a sign-in pass lasts 32 minutes and is renewed only while the person is using the portal, so a copied or forgotten pass stops working about 30 minutes after the last use.
 - **A5 [PROPOSED]** Account recovery is handled by Google. The portal stores no passwords.
 - **A6 [CONFIRMED]** Sign-in by mobile number with OTP is a **next-phase** feature. Not built now.
@@ -127,41 +128,37 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 
 ## 4. Family registry
 
-### 4.1 How a person gets into a household [DECIDED by the owner, 7 Dec 2026: join by the family's recorded email]
-**Built (7 Dec 2026):** when someone signs in with Google for the first time, the portal looks for adults whose own email, as the family recorded it, is exactly that Google email and who are not yet linked to an account.
-- If they are all in **one** family, the new account **joins that family automatically** (no confirmation, by the owner's choice): the same family ID and family reference, the same people. It is linked to that person when there is only one (shown as "This is you"); with a shared email it joins the family only. The rest of the family gets a notice that they joined, and it is in the activity log.
-- If they are in **more than one** family, the portal does not guess: a new family is made as before, and the person is asked to contact the office, which links them.
-- Otherwise a new family is made, as before. An account that already exists never moves, and a person already linked to an account cannot be taken over.
-- **Known risk, accepted by the owner:** a family that types a stranger's email pulls that stranger in when they first sign in. For their first 7 days the person sees "Not your family? Tell the office", which sends the office a request.
-- **One family per person:** adding someone already in the family (same full name, or the same first name and date of birth) is refused with "… is already in your family"; adding someone already in another family (same full name and date of birth) is refused with "This person is already registered in another family. Please contact the Mandal office." It never says which family.
+### 4.1 How a person gets into a household [DECIDED by the owner, 10 Dec 2026: email verified by a one-time code]
+A sign-in sees a family only when the family has **verified that person's email with a one-time code (OTP)** and the person signs in with that email and chooses to join. The family adds the person as usual, with their email and mobile number (both required for adults, §4.2).
 
-The options considered before the decision were:
-Because **anyone in the household can add, edit and remove members (R11)**, we need a simple, safe way for a person to get access.
+- **Verifying an email:** every email entered in the family must be verified (owner, 10 Dec 2026).
+  - A family member taps **Send code**. The portal emails a 6-digit one-time code to that email. The email shows no names: "Your Bharapar SETU code is 482913. Give it only to the family member who is adding you. It works for 10 minutes."
+  - The owner of the email reads the code to the family member (usually on a phone call), who types it in. The email then shows **"Email verified"**. Because the family types the code, a mistyped email can never be verified: its owner does not know the family.
+  - One code verifies that email for everyone in the family who uses it. An email the family member saving it signs in with themselves is verified at once (Google has proven it is theirs), and so is one already verified for someone else in the family.
+  - A code works for **10 minutes** and **5 tries**; a new one can be sent after **1 minute**, at most **5** a day to one email and **20** a day in one family. Codes are kept only scrambled, never written to logs, and deleted once used or expired.
+  - A changed email is not verified until it is verified again.
+  - **The same mailbox, however typed:** a Gmail address with or without dots, capitals or a "+" part (and googlemail.com) counts as the same email everywhere: joining, verifying, Self and who may change it. It is still shown as typed. Other providers are compared without capitals only, as a dot there can be another person.
+  - The family cannot be sent to the office until every email in it is verified: "Please verify the email for Ravi before sending."
+- **Starting a family:** signing in for the first time gives a new, empty family. The person who adds themselves as Self is linked to that entry, if that entry's email is the email they signed in with.
+- **Joining:** someone whose own family is still empty, and whose Google email is verified on an adult entry not linked to anyone, in exactly one other family, sees **"Suraj Mange has added you to their family"** (the family member who verified the email) and taps **Join my family**. Nothing moves until they tap it.
+  - The account then moves to that family and is linked to that entry. The family gets a notice that they joined, and it is in the activity log (R16).
+  - If two adults in that family share that verified email, the account joins the family without being linked to either (the portal does not guess).
+  - If the email is verified in more than one family, nothing is offered: "Please contact the Mandal office."
+  - With nothing to join, an empty family shows: "If your family has already added you, ask them to put ravi@gmail.com on your details and verify it."
+  - Mobile numbers are not checked by WhatsApp for now (owner, 10 Dec 2026).
+- **A family the person started themselves** (owner, 10 Dec 2026): when another family verifies their email, a family their own sign-in started (they are its Self) is **closed at once, without asking**, if it was never sent to the office (or came back not accepted) and nobody in it has an application. Everyone in it, its address and half-filled forms are deleted; anyone else signed in to it is left with an empty family; the activity log keeps one line with no names. Every code email warns: "Giving it lets them add you to their family, and closes any family you started yourself on Bharapar SETU that was not sent to the Mandal."
+  - When adding someone clashes with another family (the same number, or the same name and date of birth), the family is asked to verify their email first, in the **same words for every clash**, so nothing about the other family shows before the email's owner gives the code: "This person may already be registered on the portal. Verify their email to add them. If they started a family of their own that was not sent to the Mandal, it will be closed." The code box is under the email. Each clash counts towards the limit of 5 a day.
+  - Once verified: if it was a family they started that may be closed, it is closed and the person is saved, already verified. Otherwise (sent to the office, an application, or someone else's family) nothing is closed and the usual "already registered in another family" stands; the office handles it.
+- **Getting in again:** whatever went wrong (a wrong email, removed by mistake, a person who moved), the family fixes the entry and verifies the email, and the person joins. The office is needed only when nobody in the family can sign in.
+- **Leaving:** when a person linked to an account is removed (in an accepted family, when the Verifier accepts the removal), the account leaves the family at once: it gets a new, empty family and can no longer see the old one.
+- **A signed-in person's email:** only that person can change the email of someone linked to a sign-in, so nobody else can take their place. If they have lost that account, the Mandal office helps.
+- **One family per number:** an adult's own mobile number can belong to only one family. Typing a number that is another family's own number is refused: "This number is already registered in another family. Please check the number. If this person lives with you, only one of you should register your home. Talk to them, or call the Mandal office." It never says which family. A number shared inside one family (an adult with no phone of their own) is still allowed: the same number typed again in that family is saved as that person's shared phone.
+  - Each refusal is kept for the Verifier, who sees it on that family ("Tried to add Ravi (98765 43212), who is already in another family") and asks about it on the call. It is deleted once the family is accepted.
+  - After **5** refusals in a day, by the same account or in the same family, no more numbers can be tried that day, so nobody can test numbers to find who is registered.
+- **One family per person:** adding someone already in the family (same full name, or the same first name and date of birth) is refused with "… is already in your family"; an adult already in another family (same full name and date of birth) goes through "verify their email first" above, then "This person is already registered in another family. Please contact the Mandal office." It never says which family.
+- **The same person in two families** (owner, 10 Dec 2026; R17): a **child** who may already be in another family is **saved as usual, and the family is told nothing**, so nobody can guess at which children are registered. A person may be the same as someone in another family when the date of birth is the same and the full name, the name as on Aadhaar, or the first name and surname are the same. The Verifier sees a note on both families ("Possibly the same person in another family", with the other family's ID), checks on the call or with the Aadhaar card, and marks **Not the same person**, recorded in the activity log without names. Until then, **nothing for that person can be approved or paid** at any stage; the family may still send an application, which waits.
 
-| Option | How it works | Verdict |
-|---|---|---|
-| A | The first person to sign in creates the household and adds everyone else as records. Others never sign in. *(Current code.)* | Doesn't fit R11 |
-| B | A **family code** that others enter to join | A leaked code lets a stranger in |
-| C | A new person **asks to join**; an existing member approves | Needs the stranger to find the household, which breaks privacy (P1) |
-| **D** | **Invite by email** *(recommended)* | Simplest and safest |
-
-**Recommended: D, invite by email.**
-1. The first person to sign in creates the household (as today).
-2. Members are added as records (as today). A child or a grandparent needs no login.
-3. For anyone who should also sign in, a member taps **"Invite to sign in"** on that person's card and types their Google email.
-4. When that person signs in with that Google account, they land in the household as themselves, linked to their own record.
-
-Why it is better than a code:
-- Nothing to share or leak, and no second approval step.
-- Only the exact invited email can join.
-- Invites expire after 7 days (value [UNDECIDED]) and can be cancelled.
-- Every invite and join is recorded (R16).
-
-Other cases:
-- **Someone who signs in without an invite** sees "Create a new household" or "Ask a family member to invite you". They cannot search for households.
-- **Members who can't use Google** (for example older relatives) need no login. The office (Verifier or Administrator) can also link an account manually after checking. Mobile OTP sign-in comes in the next phase.
-
-Until the Mandal confirms, keep the current behaviour (option A) and do not build joining.
+Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), which let a mistyped email pull a stranger in; and the invite-by-email, family-code and ask-to-join options, which were too hard for families who are not comfortable with technology.
 
 ### 4.2 Household member details
 
@@ -169,7 +166,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 |---|---|---|
 | Full name (first, middle, surname) | **All three required** [CONFIRMED by the owner] | The middle name is usually the father's name. Every part of the name, and the name as on Aadhaar, may contain **only letters**, with a single space, hyphen or apostrophe between letters, and **no part may be Bhanushali, Bhanusali or Bhansali** (the family's own surname is needed, as in the original form) [owner, 6 Dec 2026]; the name as on Aadhaar may contain it, because the card often does ("Ravi-Kumar", "D'Souza"); no numbers, dots or other signs [owner, 6 Dec 2026]. Phones' curly apostrophes are saved as a plain one. The server stores one full name, so the three parts are checked on the form. When a new person is added to a household that already has people, the surname starts as the family head's (§4.4), for every relation, with a note saying so; the person can change it, and it is saved only when they save the form [CONFIRMED by the owner, 6 Dec 2026]. The surname is chosen from a list (Mange, Bhadra, Mav, Gajra, Hurbada, Dama, Kataria) or typed in with "Other" [CONFIRMED, from the original form] |
 | Name as on Aadhaar | **Required on the form** [CONFIRMED by the owner, 6 Dec 2026] | The full name exactly as printed on the person's Aadhaar card, typed in **three boxes like the name above: first name, middle name and last name, all required** [middle name required: owner, 7 Dec 2026], with a "Same as the name above" button to copy the name [owner, 7 Dec 2026]. The three parts are saved together as one name. Only the name is asked, never the Aadhaar number. It follows the same rule: letters, with a single space, hyphen or apostrophe between them; never dots. If it contains neither the first name nor the surname, the form shows a gentle reminder to check it, but never blocks saving [owner, 6 Dec 2026]. The first name box must hold the first name only: it cannot contain a space or a surname (the listed ones, or the one chosen or typed). A change to it in an accepted family is a checked detail and waits for a Verifier |
-| Relation | Yes | From a fixed list, recorded **once, relative to the person who created the household**, and never recomputed [CONFIRMED]. The family head label is shown separately (§4.4). The list also has the relations of the original form: in-laws (father, mother, son, brother, sister), uncle, aunt, nephew, niece, cousin and guardian [CONFIRMED]. Half-brother and half-sister were removed by the owner on 6 Dec 2026; a person already saved with one keeps it |
+| Relation | Yes | From a fixed list, recorded **once, relative to the person who added them** [owner, 8 Dec 2026]: the form asks "Relation to you". Someone added by the person who created the household (Self), or by an account not linked to a person, is related to Self, as before; someone added by another family member who signs in with their own account (for example Suraj) is related to that member, and is shown as "Son of Suraj". Whom it is to (`RelationTo`) comes from the sign-in, never from the browser, never changes on an edit, and is never recomputed. A person others are related to cannot be removed while they are still in the family [CONFIRMED]. The person marked Self cannot be changed to another relation once anyone else's relation is recorded from them [owner, 10 Dec 2026]; who becomes Self when the head dies or moves out is an open decision. The family head label is shown separately (§4.4). The list also has the relations of the original form: in-laws (father, mother, son, brother, sister), uncle, aunt, nephew, niece, cousin and guardian [CONFIRMED]. Half-brother and half-sister were removed by the owner on 6 Dec 2026; a person already saved with one keeps it |
 | Email address | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED by the owner, 22 Nov 2026] | Checked to look like an email address. Family members may share one. A family cannot be sent to the office while an adult has none |
 | Gender | Yes | Male / Female / Other. **Never pre-chosen** [owner, 6 Dec 2026]: it starts empty and must be chosen, except that a relation which says the gender (Son, Mother...) sets it, and it can still be changed. The server refuses a person sent without one |
 | Date of birth | **Required for everyone** [CONFIRMED by the owner, 6 Dec 2026; was required for adults only] | Needed to decide the family head (§4.4) and the age rules below. A person saved earlier without one is asked for it when next edited, and a family cannot be sent to the office while anyone is missing it |
@@ -184,7 +181,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 | Medical insurance | Yes or No | If Yes, the type (Ayushman Bharat, other government scheme, or private policy) and the insurance company or scheme are required, and the amount covered is optional [CONFIRMED, from the original form]. None of it is asked, or saved, when the answer is No. **For everyone, babies included, and never pre-answered** [owner, 6 Dec 2026]: it starts unanswered and Yes or No must be chosen. For someone under 18, when another person in the family already has medical insurance, the form offers **"Same policy as Ravi"**, which fills in the type, company or scheme and amount from that person; they can still be changed |
 | Student details | Optional, **only for a Student** [CONFIRMED, from the original form] | Education board (not for Playgroup, Nursery or KG), last result % (0 to 100), and whether they stay in a hostel away from home (asked from the 7th Std, as on the application form) (the class or year and the stream are now the current level of education and the faculty above) |
 | Interests | Optional, for everyone **3 and over** [CONFIRMED, from the original form; not asked under 3, owner 6 Dec 2026] | Hobby or interest, and what they want to become. "Suggestions for Bharapar" was removed by the owner on 6 Dec 2026; an earlier answer is cleared when the person is next saved |
-| Membership | **Asked of everyone 18 and over, Yes or No** [owner, 6 Dec 2026; the age is PROPOSED] | At the end of the form: "Is {name} a member of Bharapar Pragati Mandal?". It is the person's own answer; the **Verifier** sees it on the family's page and checks them (R15). A change to it in an accepted family waits for a Verifier. Anyone who answers **Yes to Bharapar Pragati Mandal** is also asked **which department** (required), from the Mandal's departments in the original portal: Accounts, Agricultural Development, Collections, Documentation, Education, Governance, Kutch Work / Development, Medical, Technology, Festival / Sports / Events [owner, 6 Dec 2026]. A member is then asked **"Does {name} hold a position on the Mandal committee?"** (Yes or No), and if Yes the **position** and **term** [owner, 7 Dec 2026]. Positions, from the original portal, with how many may hold each at once: Trustee (6), VP (1), AVP (1), Minister (1), Co-op Team Member (4), Committee Member (no limit). Terms last 3 years; the list is the current term and the three before it, then "Earlier". The **Administrator sets the year the current term started** (Settings, How work moves; 2025 to start, so 2025 to 2028), and the list moves on with it. The limits never stop anyone saving, because each family answers for itself: instead the **Verifier is told** when more people claim a post for a term than it allows. A department or position never gives anyone a role or permission (§2).  It does not affect eligibility: Rule 1 stays on hold. The Bhanu Samaj lifetime member question was **removed by the owner on 7 Dec 2026**; earlier answers are no longer shown and are cleared when the person is next saved |
+| Membership | **Asked of everyone 18 and over, Yes or No** [owner, 6 Dec 2026; the age is PROPOSED] | At the end of the form: "Is {name} a member of Bharapar Pragati Mandal?". It is the person's own answer; the **Verifier** sees it on the family's page and checks them (R15). A change to it in an accepted family waits for a Verifier. Anyone who answers **Yes to Bharapar Pragati Mandal** is also asked **which department** (required), from the Mandal's departments in the original portal: Accounts, Agricultural Development, Collections, Documentation, Education, Governance, Kutch Work / Development, Medical, Technology, Festival / Sports / Events [owner, 6 Dec 2026]. A member is then asked **"Does {name} hold a position on the Mandal committee?"** (Yes or No), and if Yes the **position** and **term** [owner, 7 Dec 2026]. Positions, from the original portal, with how many may hold each at once: Trustee (6), VP (1), AVP (1), Minister (1), Co-op Team Member (4), Committee Member (no limit). Terms last 3 years; the list is the current term and the three before it, then "Earlier". The **Administrator sets the year the current term started** (Settings, How work moves; 2025 to start, so 2025 to 2028), and the list moves on with it. The limits never stop anyone saving, because each family answers for itself: instead the **Verifier is told** when more people claim a post for a term than it allows. A department or position never gives anyone a role or permission (§2). Every adult is also asked **"Does {name} have a BPM Lifetime membership?"** (Yes or No, required, never pre-chosen) [owner, 7 Dec 2026]: their own answer, shown to the family and the Verifier, and a change to it in an accepted family waits for a Verifier. It does not affect eligibility: Rule 1 stays on hold. The Bhanu Samaj lifetime member question was **removed by the owner on 7 Dec 2026**; earlier answers are no longer shown and are cleared when the person is next saved |
 | Mobile number | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED] | 10 digits. A child's contact is the household's number. If an adult has no phone, they can use **another family member's number** from a pick-list (R56). The same number inside one household is fine; the same number in two households is flagged to the Verifier |
 
 **Home address [CONFIRMED]:** the household's address is entered once, by the person marked Self, together with their own details; that person can change it later by editing themselves. For everyone else the form asks **"Does this person live at the same address?"**, already answered Yes and showing the household's address. If the answer is No, the family gives that person's own address (for example a student away at a hostel). Required parts, for either: house or flat number, street, area, landmark, city or village, state (from a list) and a 6-digit PIN code. City and state came back from the original form [CONFIRMED]; an address saved before them is asked again, once, the next time it is edited.
@@ -244,7 +241,7 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
   - *The Verifier:* sees each change, now and wanted, under **Families, Changes**, with the numbers to call, and **accepts** it (it is applied, and shows under "Recent changes" as made by the person who sent it) or **sends it back** with a reason (nothing is applied; the family sees the reason). Only a Verifier decides, never for their own household; an Administrator can look. Verifiers are told by the bell; the family is told of the decision.
   - *Kept:* the values only while the set waits. After a decision only who decided, when and how many changes are kept, in the activity log.
   - *Not covered:* a family still registering or waiting to be accepted; the Verifier checks the whole household then.
-- **R19 [PROPOSED]** Once §4.1 is confirmed: a person joins a household only by **invitation** from an existing member (or a manual link by the office). Invites expire and can be cancelled.
+- **R19 [CONFIRMED by the owner, 10 Dec 2026]** A person joins a household only when the family has added them and verified their email with a one-time code, and they sign in with that email (§4.1).
 
 ### 4.6 Family reference [CONFIRMED by the owner, 6 Dec 2026]
 - A family gets a reference like **BPM-NANDA-0001**, given **once, when a Verifier accepts the family**, and **never changed**.
@@ -269,14 +266,14 @@ Until the Mandal confirms, keep the current behaviour (option A) and do not buil
 | What is checked | By whom | When | How |
 |---|---|---|---|
 | Who is in the household | The family (self-declared) | Registration | Entered by members |
-| Someone joining | An existing member invites them | When they join | Invite by email (R19) |
+| Someone joining | The family adds them and verifies their email | Before they join | One-time code to their email, typed in by the family (R19) |
 | Mandal membership and since when | Verifier | First application, then each year | Against the Mandal's register or certificate (R15) |
 | The student really belongs to the household | Verifier | Document check | Student's or parents' Aadhaar and school records show matching names |
-| The same student claimed twice | System flags, Verifier decides | At submission | Same name and date of birth found in another household or application (R17) |
+| The same student claimed twice | System flags, Verifier decides | When added, and on every approval and payment | The same date of birth with the same full name, Aadhaar name, or first name and surname in another household (§4.1), or another application (R17); held until the Verifier clears it |
 
 Once a household is verified, it stays verified, and **its verified details stay in use**. A later change to what the Verifier checked is not applied until a Verifier accepts it (**R73**).
 
-**Why this is enough:** the risk of "anyone can edit" is someone adding a stranger as a "son" to claim money. The safeguards are invite-only joining, the change record (R16), verification at document check, and the lock on removing people with open applications (R12).
+**Why this is enough:** the risk of "anyone can edit" is someone adding a stranger as a "son" to claim money. The safeguards are joining only with an email the family has verified, the change record (R16), verification at document check, and the lock on removing people with open applications (R12).
 
 ---
 
@@ -287,7 +284,7 @@ Once a household is verified, it stays verified, and **its verified details stay
 - **R2 [RETIRED]** Application window. Replaced by R18.
 - **R3 [CONFIRMED]** **Any member of the household can create and submit an application.** Being the family head is not required.
 - **R4 [RETIRED]** One active application per student per category per year. Replaced by R18 and R17.
-- **R17 [PROPOSED]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission. *(Built 23 Nov 2026: "still going" means submitted, in review, returned for corrections, or approved and not yet paid. The family sees the warning when applying; the Verifier sees the other application numbers on the review page.)*
+- **R17 [PROPOSED; the household part CONFIRMED by the owner, 10 Dec 2026]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission. A student who may be the same person as someone in another household is held: no approval or payment until the Verifier marks them not the same person (§4.1). *(Built 23 Nov 2026: "still going" means submitted, in review, returned for corrections, or approved and not yet paid. The family sees the warning when applying; the Verifier sees the other application numbers on the review page.)*
 - **R18 [CONFIRMED]** **Applications can be submitted at any time of year, with no limit on how many.**
 
 ### 5.2 Categories
@@ -810,7 +807,7 @@ These block any use with real families' data:
 | # | Question | Section | Status |
 |---|---|---|---|
 | Q1 | Who has the final say on amounts (Option A / B / C), and what is the limit? | §8 | Open, to discuss later |
-| Q2 | How do people get access to a household (recommended: invite by email)? | §4.1 | Open, recommendation given |
+| Q2 | How do people get access to a household? | §4.1 | **Resolved** (10 Dec 2026): the family adds them and verifies their email with a one-time code; they sign in with it and join |
 | Q3 | Can an adult member apply for themselves, or only the family head? | R3 | **Resolved**: anyone |
 | Q4 | Who will hold each staff role? | §2 | Open |
 | Q5 | What deadline should each stage have? | R30 | Open |
@@ -832,7 +829,7 @@ These block any use with real families' data:
 | Q21 | What does each staff role see in the queue? | §7.1.1 | Open (starting suggestion given) |
 | Q22 | Who besides the Administrator can see the activity log? | §13.3 | Open |
 | Q23 | Should other household members get a copy of notifications? | R29 | Open (default: no) |
-| Q24 | How are relations recorded when the family head can change? | §4.2 | **Resolved**: recorded once, relative to the person who created the household, and never recomputed. The head label is shown separately |
+| Q24 | How are relations recorded when the family head can change? | §4.2 | **Resolved** (changed 8 Dec 2026): recorded once, relative to the person who added them (Self unless another member with their own account added them), and never recomputed. The head label is shown separately |
 | Q25 | What are the details of the remaining stages (§6.3)? | §6.3 | To confirm later |
 | Q26 | Is the household verification approach (§4.5) acceptable to the office? | §4.5 | Open |
 | Q27 | How many quiet days before a held application goes back to the shared list? | R72 | Open (setting, starts at 3) |
@@ -863,6 +860,21 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-12-10:**
+- Owner decided: no WhatsApp check of mobile numbers for now (§4.1).
+- Owner decided: every email entered must be verified with a one-time code sent by email and typed in by the family; a family cannot be sent to the office before that. Joining needs a verified email and one tap, "Join my family"; the typed-number check is withdrawn (§4.1).
+- Fixes: only a person signed in with an email can change it; Self is linked to the account only when the emails match (§4.1).
+- Gmail addresses with or without dots (or a "+" part) count as the same email (§4.1).
+- Owner decided: a child who may be in another family is saved without telling the family; the Verifier sees a note on both families and clears it; nothing for that person is approved or paid until then, and the family may still apply (§4.1, R17).
+- Owner decided: nobody gets a staff role until a Verifier has accepted their family; the first Administrator and Verifier are set up from the server (§2.3).
+- Fix: the person marked Self cannot be changed to another relation once anyone else's relation is recorded from them (§4.2).
+- Owner decided: verifying a person's email closes, without asking, a family they started themselves that was never sent to the office and has no applications (§4.1).
+
+**2026-12-08:**
+- Owner decided: joining a family needs the Google email and the person's own mobile number to match the family's entry; 3 wrong numbers lock that account out of the entry until the family saves it again. Joining by email alone is withdrawn (§4.1, A3, R19).
+- Owner decided: removing a person, or another member changing their email, takes their account out of the family at once; the person who starts a family is linked to their own Self entry (§4.1).
+- Owner decided: an adult's own mobile number belongs to one family only; refusals are shown to the Verifier and deleted on acceptance; 5 refusals a day at most (§4.1).
 
 **2026-11-29:**
 - Owner decided: accepting families moves out of Review to its own Families page; the Verifier sees each family in full, including income and health details; accepted families stay viewable; each decision is kept in the family's history (§4.5).

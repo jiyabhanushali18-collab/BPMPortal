@@ -66,9 +66,11 @@ Open `http://localhost:5173` and sign in with Google.
 ## Staff roles
 There are four staff roles: **Verifier** (checks documents), **Committee**, **Trustee / Treasurer** and **Administrator**. Everyone else is a family member.
 
-- **The first Administrator:** the person signs in to the portal once, then run
-  `cd backend && node scripts/make-admin.js their-google-email@example.com`
-- **Everyone else:** an Administrator opens the **Admin** tab and picks a role for each person. Every change is recorded.
+- **The first Administrator and the first Verifier:** each signs in to the portal once, then run
+  `cd backend && node scripts/make-admin.js their-google-email@example.com` (Administrator) and
+  `cd backend && node scripts/make-admin.js their-google-email@example.com Verifier`.
+  This is only for setting up: a Verifier never decides their own family, so the first one cannot get the role in the portal. Their families are then accepted by another Verifier.
+- **Everyone else:** an Administrator opens the **Admin** tab and picks a role for each person. A staff role can be given only once a Verifier has accepted that person's family. Every change is recorded.
 - **The approval limit** (Admin tab): the amount up to which the committee can approve on its own. Above it, the Trustee / Treasurer also approves. Leave it empty until the Mandal decides: every amount then goes to the Trustee / Treasurer.
 
 ## Trying the portal with demo data

@@ -111,6 +111,32 @@ export async function fetchPrivacyRequests() {
   return { requests: data.requests || [], privacyContact: data.privacyContact || null };
 }
 
+// Whether a family has verified this account's email (spec §4.1): { offer: 'join' | 'office' | 'none', byName }
+export async function fetchJoinOffer() {
+  const data = await apiRequest('/api/family/join');
+  return { offer: data.offer || 'none', byName: data.byName || '' };
+}
+
+// "Join my family": the server finds the family from the verified email, never from the browser
+export async function joinFamily() {
+  return apiRequest('/api/family/join', { method: 'POST', body: JSON.stringify({}) });
+}
+
+// A one-time code to the email on this person's entry, and checking the code the family types in (spec §4.1)
+export async function sendEmailCode(personId) {
+  return apiRequest(`/api/family/email-code/${personId}/send`, { method: 'POST', body: JSON.stringify({}) });
+}
+export async function verifyEmailCode(personId, code) {
+  return apiRequest(`/api/family/email-code/${personId}/verify`, { method: 'POST', body: JSON.stringify({ code }) });
+}
+// The same for someone not saved yet, when they started a family of their own (verifying closes it, spec §4.1)
+export async function sendCodeToEmail(email) {
+  return apiRequest('/api/family/email-code/new/send', { method: 'POST', body: JSON.stringify({ email }) });
+}
+export async function verifyCodeForEmail(email, code) {
+  return apiRequest('/api/family/email-code/new/verify', { method: 'POST', body: JSON.stringify({ email, code }) });
+}
+
 export async function sendPrivacyRequest(body) {
   return apiRequest('/api/family/requests', { method: 'POST', body: JSON.stringify(body) });
 }

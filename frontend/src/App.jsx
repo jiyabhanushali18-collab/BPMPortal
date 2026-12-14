@@ -96,6 +96,7 @@ function MemberFormRoute({ ctx, editing }) {
       {(member) => (
         <MemberFormPage
           familyId={ctx.user?.FamilyID}
+          me={ctx.user}
           member={member}
           accepted={ctx.registration?.status === 'Accepted'}
           onCancel={() => navigate(editing ? memberPath(memberId) : TAB_PATHS.family)}

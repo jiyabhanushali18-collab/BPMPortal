@@ -11,7 +11,7 @@ import { fetchPrivacyRequests } from '../services/familyService';
 import { formatDate } from '../utils/applications';
 import { PageHeader } from '../components/layout/PageHeader';
 
-export const NOTICE_VERSION = '2026-12-07';
+export const NOTICE_VERSION = '2026-12-08';
 export const NOTICE_PATH = '/privacy/notice';
 
 function Part({ title, children }) {
@@ -66,10 +66,11 @@ export function PrivacyNoticePage() {
         <Part title="What we collect">
           <List items={[
             <><span className="text-slate-100">When you sign in:</span> your name, email address and picture from your Google account.</>,
-            <><span className="text-slate-100">About each person in your family:</span> name, relation, gender, date of birth, mobile number and email (for adults), level of education and faculty, occupation, marital status and insurance details. For adults: whether they are a member of Bharapar Pragati Mandal (and if so the department, and any committee position and term). Blood group only if you choose to give it. For students: school or college and results.</>,
+            <><span className="text-slate-100">About each person in your family:</span> name, relation, gender, date of birth, mobile number and email (for adults), level of education and faculty, occupation, marital status and insurance details. For adults: whether they are a member of Bharapar Pragati Mandal (and if so the department, and any committee position and term), and whether they have a BPM Lifetime membership. Blood group only if you choose to give it. For students: school or college and results.</>,
             <><span className="text-slate-100">About your family:</span> your home address, how many people are in the family, the nature of business and the colour of your ration card.</>,
             <><span className="text-slate-100">When you apply:</span> the course and its costs, the family’s income, the parents’ occupations, the bank account for the payment, and the documents you upload, such as marksheets, fee receipts and the Aadhaar card.</>,
             <><span className="text-slate-100">What staff do:</span> who opened which application or document, and when.</>,
+            <><span className="text-slate-100">Numbers already registered:</span> if a mobile number you type is already registered in another family, we keep that number and the name it was typed for until the office has checked your family.</>,
           ]} />
           <p>We never ask for your Aadhaar number, and we do not store it. You may upload a masked Aadhaar card, which hides most of the number.</p>
         </Part>
@@ -77,6 +78,7 @@ export function PrivacyNoticePage() {
         <Part title="Why we use it">
           <List items={[
             'To register your family, and check that everyone in it is listed.',
+            'To check each adult’s email: we email it a one-time code, which the person reads to the family member adding them. Then they can sign in with that email and join the family.',
             'To decide your scholarship and loan applications.',
             'To pay the amounts that are approved.',
             'To contact you about your family or an application.',
@@ -107,6 +109,7 @@ export function PrivacyNoticePage() {
           <List items={[
             'We keep your family’s details while your family is registered on the portal.',
             'You can ask us to delete them at any time (see “Your rights” below).',
+            'If you give your email code to a family member who is adding you, a family you started yourself on the portal and never sent to the Mandal is deleted.',
             'Records of money the trust has paid out are kept as part of the trust’s accounts, which tax and trust law require.',
             'The record of who opened what is kept for at least one year.',
             'An application you started but did not send is deleted 6 months after it was last changed.',

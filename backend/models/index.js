@@ -28,16 +28,16 @@ const MemberSchema = new mongoose.Schema({
   MemberID: { type: Number, unique: true },
   Name: { type: String, required: true, trim: true },
   Email: { type: String, default: '', trim: true, lowercase: true, index: true },
+  EmailKey: { type: String, default: '', index: true }, // the mailbox, however typed (people.js emailKey)
   GoogleId: { type: String, default: '', index: true },
   Avatar: { type: String, default: '' },
   Mobile: { type: String, default: undefined, trim: true, sparse: true, unique: true },
   PasswordHash: { type: String, default: '' },
   // Family members are 'Member'. Staff roles are given only by an Administrator.
   Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'] },
-  // Set when the first sign-in joined a family that had recorded this email (spec §4.1), for the "Not your family?" link
+  // When this account joined a family that had added it, by its email and own mobile number (spec §4.1)
   JoinedByEmailAt: { type: Date, default: null },
-  // Set when the email was found in more than one family, so the office has to link them
-  InManyFamilies: { type: Boolean, default: false },
+  InManyFamilies: { type: Boolean, default: false }, // no longer set (joining by email alone was withdrawn, 8 Dec 2026)
   FamilyID: { type: String, required: true },
   Gender: { type: String, default: '' },
   Occupation: { type: String, default: '' },
@@ -77,11 +77,24 @@ const FamilyMemberSchema = new mongoose.Schema({
   FamilyID: { type: String, required: true, index: true },
   // The sign-in account that is this person, once they sign in themselves (spec §4.1); null until then
   AccountID: { type: Number, default: null, index: true },
+  // When this person's email was verified with a one-time code (spec §4.1), and by whom in the family; null until then
+  EmailVerifiedAt: { type: Date, default: null },
+  EmailVerifiedBy: { type: Number, default: null },
+  EmailVerifiedByName: { type: String, default: '' },
+  // People in other families a Verifier checked and found not to be this person (duplicates.js, spec R17)
+  NotSameAs: { type: [Number], default: [] },
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
+  // The three name boxes as typed, so a two-word middle name or surname comes back as it was typed. `Name` and
+  // `AadhaarName` are these joined. Older records have none; the form splits their name instead.
+  NameParts: { First: { type: String, default: '' }, Middle: { type: String, default: '' }, Last: { type: String, default: '' } },
+  AadhaarParts: { First: { type: String, default: '' }, Middle: { type: String, default: '' }, Last: { type: String, default: '' } },
   Relation: { type: String, required: true },
+  // Whom the relation is to (spec §4.2): null = the person marked Self; otherwise the FamilyMemberID of the family member
+  // who added them with their own account ("Son of Suraj"). Set from the sign-in when they are added, never changed.
+  RelationTo: { type: Number, default: null },
   DOB: { type: String, default: '' },
-  Gender: { type: String, default: 'Male' },
+  Gender: { type: String, default: '' }, // always chosen on the form; never assumed
   BloodGroup: { type: String, default: '' },
   // Highest education level, from a fixed list (see routes/family.js). `Education` is what a student is studying now.
   EducationLevel: { type: String, default: '' },
@@ -90,6 +103,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   IsMarried: { type: Boolean, default: false }, // kept in step with MaritalStatus for older screens
   MaritalStatus: { type: String, default: '' }, // adults only: Unmarried, Married, Divorced or Widowed
   Email: { type: String, default: '', trim: true, lowercase: true }, // adults only, optional
+  EmailKey: { type: String, default: '', index: true }, // the mailbox, however typed (people.js emailKey)
   LifeStatus: { type: String, default: '' }, // Dependent, Earning, Studying or Retired
   LifeInsuranceAmount: { type: Number, default: 0 },
   ResultStatus: { type: String, default: '' }, // a student: result known, awaited, or first year
@@ -403,6 +417,11 @@ const NoticeSchema = new mongoose.Schema({
 
 const Member = mongoose.model('Member', MemberSchema);
 const Household = mongoose.model('Household', HouseholdSchema);
+// Only one person in a family is Self, and every person's UID is different, checked by the database itself too
+FamilyMemberSchema.index({ FamilyID: 1 }, { unique: true, partialFilterExpression: { Relation: 'Self' }, name: 'one_self_per_family' });
+FamilyMemberSchema.index({ UID: 1 }, { unique: true, partialFilterExpression: { UID: { $gt: '' } }, name: 'unique_uid' });
+// An adult's own mobile number belongs to one family only (spec §4.1); the same number again in that family is shared
+FamilyMemberSchema.index({ Mobile: 1 }, { unique: true, partialFilterExpression: { MobileShared: false, Mobile: { $gt: '' } }, name: 'one_family_per_number' });
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const Payment = mongoose.model('Payment', PaymentSchema);
@@ -418,11 +437,41 @@ const ApplicationDraft = mongoose.model('ApplicationDraft', ApplicationDraftSche
 const MemberDraft = mongoose.model('MemberDraft', MemberDraftSchema);
 const Notice = mongoose.model('Notice', NoticeSchema);
 
+// A one-time code sent to an email in a family (spec §4.1): one waiting code per family and email. Only its scrambled
+// form is kept; it is deleted once used, and the whole record a day after the last code was sent.
+const EmailCode = mongoose.model('EmailCode', new mongoose.Schema({
+  FamilyID: { type: String, required: true, index: true },
+  Email: { type: String, required: true }, // the mailbox (people.js emailKey), not the email as typed
+  CodeHash: { type: String, default: '' },
+  ExpiresAt: { type: Date, default: null },
+  Tries: { type: Number, default: 0 },
+  SentAt: { type: Date, default: null },
+  SentToday: { type: Number, default: 0 }, // codes sent to this email since `Day` began
+  Day: { type: String, default: '' }, // the day those were counted, as YYYY-MM-DD in India
+  DeleteAt: { type: Date, default: null, index: { expires: 0 } },
+  // Verified before the person was saved (their own family had to be closed first): counts for a day
+  VerifiedAt: { type: Date, default: null },
+  VerifiedBy: { type: Number, default: null },
+  VerifiedByName: { type: String, default: '' },
+}).index({ FamilyID: 1, Email: 1 }, { unique: true }));
+
+// A mobile number refused because another family has it (spec §4.1): shown to the Verifier on this family, limited to
+// 5 a day by account and by family, and deleted once the family is accepted (or erased)
+const NumberRefusal = mongoose.model('NumberRefusal', new mongoose.Schema({
+  FamilyID: { type: String, required: true, index: true },
+  ByMemberID: { type: Number, required: true, index: true },
+  Name: { type: String, default: '' }, // the person it was typed for
+  Mobile: { type: String, required: true },
+  At: { type: Date, default: Date.now },
+}));
+
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
-const NOTICE_VERSION = '2026-12-07';
+const NOTICE_VERSION = '2026-12-08';
 
 module.exports = {
   NOTICE_VERSION,
+  NumberRefusal,
+  EmailCode,
   RefCounter,
   MemberDraft,
   ApplicationDraft,

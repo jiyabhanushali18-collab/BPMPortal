@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const { Household, FamilyMember, getNextSequence } = require('./models');
 const { notifyStaff } = require('./notices');
+const signins = require('./signins');
 
 const dateText = (d) => {
   if (!d) return '';
@@ -107,11 +108,13 @@ async function applyProposal(household, removalBlock) {
     } else if (item.Kind === 'add') {
       await FamilyMember.create({
         FamilyMemberID: await getNextSequence('familyMemberId'), FamilyID: familyId,
-        UID: 'UID-' + crypto.randomBytes(3).toString('hex').toUpperCase(), ...item.Set,
+        UID: 'UID-' + crypto.randomBytes(4).toString('hex').toUpperCase(), ...item.Set,
       });
       done.push(['family member added', item.Set.Name || item.Person]);
     } else if (item.Kind === 'remove') {
+      const person = await FamilyMember.findOne({ FamilyMemberID: item.PersonID, FamilyID: familyId });
       await FamilyMember.deleteOne({ FamilyMemberID: item.PersonID, FamilyID: familyId });
+      await signins.leaveWithPerson(person); // their sign-in leaves with them (spec §4.1)
       done.push(['family member removed', item.Person]);
     } else if (item.Kind === 'home') {
       await Household.updateOne({ FamilyID: familyId }, { $set: item.Set });

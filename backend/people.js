@@ -14,4 +14,16 @@ function isAdult(dob, relation, today = new Date()) {
 // A student is decided by occupation (spec R10); older records with only a school written in still count
 const isStudent = (person) => person.Occupation === 'Student' || Boolean(person.SchoolCollege) || /student/i.test(person.Occupation || '');
 
-module.exports = { CHILD_RELATIONS, isAdult, isStudent };
+// The same mailbox, whatever way it was typed (spec §4.1): Gmail ignores dots and anything after a "+" in the name,
+// and googlemail.com is gmail.com. Other providers are only compared without capitals, as a dot can be another person.
+function emailKey(email) {
+  const plain = String(email || '').trim().toLowerCase();
+  const at = plain.lastIndexOf('@');
+  if (at < 1) return plain;
+  const domain = plain.slice(at + 1);
+  if (domain !== 'gmail.com' && domain !== 'googlemail.com') return plain;
+  return `${plain.slice(0, at).split('+')[0].replace(/\./g, '')}@gmail.com`;
+}
+const keyOf = (row) => (row && (row.EmailKey || emailKey(row.Email))) || '';
+
+module.exports = { CHILD_RELATIONS, isAdult, isStudent, emailKey, keyOf };

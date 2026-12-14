@@ -2,7 +2,7 @@
 // Staff roles can be given only here, and every change is written to the audit log.
 const express = require('express');
 const router  = express.Router();
-const { Member, Notice, Application, ApplicationDraft, MemberDraft, ApplicationDocument, FamilyMember, Household, WorkflowStep, StaffNote, PrivacyRequest, AuditLog, Payment } = require('../models');
+const { Member, Notice, Application, ApplicationDraft, MemberDraft, ApplicationDocument, FamilyMember, Household, NumberRefusal, WorkflowStep, StaffNote, PrivacyRequest, AuditLog, Payment } = require('../models');
 const storage = require('../storage');
 const { COMMITTEE_TERM_START, TERM_START_DEFAULT, termsFrom } = require('../committee');
 const { getSetting, setSetting, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
@@ -53,6 +53,14 @@ router.put('/members/:id/role', async (req, res) => {
     }
     const member = await Member.findOne({ MemberID: memberId });
     if (!member) return res.status(404).json({ success: false, message: 'Person not found' });
+    // Nobody gets a staff role until a Verifier has accepted their family (owner, 10 Dec 2026). Taking a role away is
+    // always allowed. The very first staff are set up from the server (scripts/make-admin.js), never here.
+    if (role !== 'Member') {
+      const household = await Household.findOne({ FamilyID: member.FamilyID });
+      if (!household || household.Status !== 'Accepted') {
+        return res.status(400).json({ success: false, message: `${member.Name}’s family has not been accepted by a Verifier yet. A staff role can be given only once their family is accepted.` });
+      }
+    }
 
     const before = member.Role;
     member.Role = role;
@@ -341,6 +349,7 @@ async function eraseFamily(familyId) {
   await ApplicationDraft.deleteOne({ FamilyID: familyId });
   await MemberDraft.deleteMany({ FamilyID: familyId });
   await Notice.deleteMany({ FamilyID: familyId });
+  await NumberRefusal.deleteMany({ FamilyID: familyId });
   await FamilyMember.deleteMany({ FamilyID: familyId });
   await Household.deleteOne({ FamilyID: familyId });
   await Member.deleteMany({ FamilyID: familyId }); // their sign-ins stop working, since the account is gone
@@ -659,7 +668,7 @@ router.get('/users/:id', async (req, res) => {
         DecidedByName: household.DecidedByName || '', DecidedAt: household.DecidedAt || null,
       } : { FamilyID: m.FamilyID, Status: 'none' },
       people: sorted(people, 'FamilyMemberID').map((x) => ({
-        FamilyMemberID: x.FamilyMemberID, Name: x.Name, Relation: x.Relation, Age: ageFrom(x.DOB), Gender: x.Gender || '',
+        FamilyMemberID: x.FamilyMemberID, Name: x.Name, Relation: x.Relation, RelationTo: x.RelationTo ?? null, Age: ageFrom(x.DOB), Gender: x.Gender || '',
         Occupation: x.Occupation === 'Other' && x.OccupationOther ? x.OccupationOther : x.Occupation || '', Studying: x.Occupation === 'Student' ? [x.Education || x.CurrentClass, x.SchoolCollege].filter(Boolean).join(', ') : '',
       })),
       applications: sorted(apps, 'AppID', -1).map((a) => ({

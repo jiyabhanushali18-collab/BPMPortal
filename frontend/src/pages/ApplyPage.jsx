@@ -14,7 +14,8 @@ import { DetailsCheck } from '../components/family/DetailsCheck';
 import { formatAmount, normalizeStatus } from '../utils/applications';
 import { prepareFile } from '../utils/files';
 import { getStoredToken } from '../utils/storage';
-import { isStudentMember } from '../utils/family';
+import { isStudentMember, relationOf } from '../utils/family';
+import { useAuth } from '../hooks/useAuth';
 import { BOARDS, OCCUPATIONS, STREAMS } from '../utils/education';
 import {
   LEVELS,
@@ -328,6 +329,7 @@ export function ApplyPage({ familyId, initialStudentId = null, editApplication =
 }
 
 function ApplyForm({ familyMembers, applications, draft, initialStudentId, editApplication, onBack, onSubmitted }) {
+  const { user } = useAuth();
   // Correcting a returned application uses the same form: the student is fixed and the documents are fixed on the application page
   const editing = Boolean(editApplication);
   const [initial] = useState(() =>
@@ -675,7 +677,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               >
                 <option value="">Choose a family member</option>
                 {students.map((m) => (
-                  <option key={m.FamilyMemberID} value={m.FamilyMemberID}>{m.Name} ({m.Relation})</option>
+                  <option key={m.FamilyMemberID} value={m.FamilyMemberID}>{m.Name} ({relationOf(m, familyMembers, { me: user })})</option>
                 ))}
               </SelectBox>
             </Field>

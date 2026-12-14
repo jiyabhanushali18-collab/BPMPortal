@@ -8,7 +8,8 @@ import { addFamilyMember, updateFamilyMember, fetchFamilyMembers, fetchAddressAn
 import { getStoredToken } from '../utils/storage';
 import { AddressFields } from '../components/family/AddressFields';
 import { EMPTY_ADDRESS, addressComplete, addressProblems, addressFromSaved, addressLine } from '../utils/address';
-import { isAdultPerson, getFamilyHead, genderForRelation, ageLabel } from '../utils/family';
+import { VerifyFirst } from '../components/family/EmailChecks';
+import { isAdultPerson, getFamilyHead, genderForRelation, ageLabel, isSelfRelation, myRecord } from '../utils/family';
 import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
@@ -122,15 +123,23 @@ const emptyForm = {
   bpmTerm: '', // on the committee: which 3-year term
 };
 
-// Fill the form from a saved member (the saved name is one string)
-function formFromMember(member) {
+// The name boxes for a saved name: as they were typed, or for an older record (one string) split by words
+function nameBoxes(member) {
+  const kept = member.NameParts;
+  if (kept?.First) return { first: kept.First, middle: kept.Middle || '', last: kept.Last || '' };
   const parts = (member.Name || '').trim().split(/\s+/).filter(Boolean);
+  return { first: parts[0] || '', middle: parts.slice(1, -1).join(' '), last: parts.length > 1 ? parts[parts.length - 1] : '' };
+}
+
+// Fill the form from a saved member
+function formFromMember(member) {
+  const name = nameBoxes(member);
   return {
-    firstName: parts[0] || '',
-    middleName: parts.slice(1, -1).join(' '),
-    lastName: parts.length > 1 ? parts[parts.length - 1] : '',
-    surnamePick: parts.length > 1 ? (SURNAMES.includes(parts[parts.length - 1]) ? parts[parts.length - 1] : 'Other') : '',
-    ...aadhaarParts(member.AadhaarName),
+    firstName: name.first,
+    middleName: name.middle,
+    lastName: name.last,
+    surnamePick: name.last ? (SURNAMES.includes(name.last) ? name.last : 'Other') : '',
+    ...aadhaarParts(member.AadhaarName, member.AadhaarParts),
     relation: member.Relation || 'Son',
     dob: (member.DOB || '').slice(0, 10),
     gender: member.Gender || '',
@@ -199,8 +208,9 @@ function surnameSuggestion(list) {
 
 const firstNameOf = (name) => String(name || '').trim().split(/\s+/)[0] || 'them';
 
-// A saved Aadhaar name, split into the three boxes: the first word, the last word, and anything between
-function aadhaarParts(saved) {
+// A saved Aadhaar name in its three boxes: as typed, or for an older record the first word, the last word, and anything between
+function aadhaarParts(saved, kept) {
+  if (kept?.First) return { aadhaarFirst: kept.First, aadhaarMiddle: kept.Middle || '', aadhaarLast: kept.Last || '' };
   const words = String(saved || '').trim().split(/\s+/).filter(Boolean);
   return {
     aadhaarFirst: words[0] || '',
@@ -226,11 +236,17 @@ function Field({ id, label, optional, hint, error, wide, children }) {
   );
 }
 
-export function MemberFormPage({ familyId, member = null, accepted = false, onCancel, onSaved }) {
+export function MemberFormPage({ familyId, me = null, member = null, accepted = false, onCancel, onSaved }) {
   const isEdit = Boolean(member);
+  // Someone who signs in with their own account: only they change their email (spec §4.1)
+  const emailLocked = Boolean(isEdit && member?.AccountID && member.AccountID !== me?.MemberID);
   const [formData, setFormData] = useState(() => (member ? formFromMember(member) : emptyForm));
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
+  // This person started a family of their own: their email is verified first, then they are saved (spec §4.1)
+  const [verifyFirst, setVerifyFirst] = useState(null);
+  const [resave, setResave] = useState(false);
+  const formRef = useRef(null);
   const [errors, setErrors] = useState({}); // a message under the box that needs fixing
   // Only one person in a family is "Self", so once someone else is, it is not offered again
   const [selfTaken, setSelfTaken] = useState(false);
@@ -444,7 +460,23 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
 
   // Date of birth can be left blank for children; adults need it (the oldest adult is the family head)
   // Keep an older saved relation selectable even if it's no longer in the list
-  const available = selfTaken ? RELATIONS.filter((r) => r !== 'Self') : RELATIONS;
+  // "Relation to you" (spec §4.2): a new person is related to whoever adds them; the server records it from the sign-in.
+  // Someone already saved keeps whom their relation is to: the person marked Self, or the member who added them.
+  const everyone = member ? [...family, member] : family;
+  const mine = myRecord(everyone, me);
+  const selfPerson = everyone.find((m) => isSelfRelation(m.Relation)) || null;
+  const relationTo = member
+    ? (member.RelationTo ? everyone.find((m) => m.FamilyMemberID === member.RelationTo) || null : selfPerson)
+    : (mine && !isSelfRelation(mine.Relation) ? mine : selfPerson);
+  const relationLabel = isEdit && isSelfRelation(member.Relation) && member.FamilyMemberID !== mine?.FamilyMemberID
+    ? 'Relation'
+    : !relationTo || relationTo.FamilyMemberID === mine?.FamilyMemberID ? 'Relation to you' : `Relation to ${firstNameOf(relationTo.Name)}`;
+  // Self is the person who registered the family: only offered while nobody is, and never for someone related to another member
+  const notSelf = selfTaken || Boolean(relationTo && !isSelfRelation(relationTo.Relation));
+  // Self stays Self once anyone else's relation is recorded from them (spec §4.2)
+  const selfFixed = Boolean(isEdit && isSelfRelation(member.Relation)
+    && family.some((m) => m.FamilyMemberID !== member.FamilyMemberID && m.RelationTo == null));
+  const available = selfFixed ? ['Self'] : notSelf ? RELATIONS.filter((r) => r !== 'Self') : RELATIONS;
   const relationOptions = available.includes(formData.relation) ? available : [formData.relation, ...available];
 
   const handleChange = (e) => {
@@ -567,6 +599,14 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
     return found;
   };
 
+  // Once their email is verified, save them again from the last step
+  useEffect(() => {
+    if (!resave) return;
+    if (step !== LAST_STEP) { setStep(LAST_STEP); return; }
+    setResave(false);
+    formRef.current?.requestSubmit();
+  }, [resave, step]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
@@ -605,8 +645,13 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
       const payload = {
         changeSet,
         familyId,
-        name: fullName,
-        aadhaarName: aadhaarFull.replace(/\s+/g, ' '), // the three parts, saved as one name
+        // Each box is kept as typed, so a two-word surname reopens in the surname box
+        firstName: formData.firstName.trim(),
+        middleName: formData.middleName.trim().replace(/\s+/g, ' '),
+        lastName: surname,
+        aadhaarFirst: formData.aadhaarFirst.trim().replace(/\s+/g, ' '),
+        aadhaarMiddle: formData.aadhaarMiddle.trim().replace(/\s+/g, ' '),
+        aadhaarLast: formData.aadhaarLast.trim().replace(/\s+/g, ' '),
         relation: formData.relation,
         dob: formData.dob,
         gender: formData.gender,
@@ -654,6 +699,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
         setError(res?.message || `Failed to ${isEdit ? 'save' : 'add'} family member.`);
       }
     } catch (err) {
+      if (err.data?.code === 'VERIFY_EMAIL_FIRST') setVerifyFirst(err.data.email || null);
       // The server names the box when the person is already in this family or another one (spec §4.1)
       if (err.data?.field) {
         const field = err.data.field;
@@ -669,7 +715,7 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
   };
 
   return (
-    <form onSubmit={handleSubmit} onChange={() => { touched.current = true; }} noValidate>
+    <form ref={formRef} onSubmit={handleSubmit} onChange={() => { touched.current = true; }} noValidate>
       <FormPage
         backLabel="Back to Family Hub"
         onBack={onCancel}
@@ -723,7 +769,8 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
 
         <div className={stepCls(1)}>
           <FormSection title="Basic details">
-            <Field id="relation" label="Relation to you">
+            <Field id="relation" label={relationLabel}
+              hint={selfFixed ? `${firstNameOf(member.Name)} is marked Self, and everyone else’s relation is recorded from them, so this cannot be changed.` : undefined}>
               <SelectBox
                 id="relation"
                 name="relation"
@@ -966,13 +1013,17 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
             )}
 
             {needsMobile && (
-              <Field id="email" label="Email address" error={errors.email} hint="Family members can share one email address.">
+              <Field id="email" label="Email address" error={errors.email}
+                hint={emailLocked
+                  ? `Only ${firstNameOf(member.Name)} can change this email, because they sign in with it.`
+                  : 'Family members can share one email address. A new email is verified with a code we send to it.'}>
                 <input
                   id="email"
                   type="email"
                   name="email"
                   required
                   aria-required="true"
+                  readOnly={emailLocked}
                   inputMode="email"
                   autoComplete="email"
                   maxLength={120}
@@ -980,9 +1031,15 @@ export function MemberFormPage({ familyId, member = null, accepted = false, onCa
                   aria-describedby={errors.email ? 'email-error' : undefined}
                   value={formData.email}
                   onChange={handleChange}
-                  className={`${fieldCls}${errors.email ? errorCls : ''}`}
+                  className={`${fieldCls}${errors.email ? errorCls : ''}${emailLocked ? ' cursor-not-allowed' : ''}`}
                 />
               </Field>
+            )}
+            {needsMobile && verifyFirst && formData.email.trim().toLowerCase() === verifyFirst && (
+              <VerifyFirst
+                email={verifyFirst}
+                onVerified={() => { setVerifyFirst(null); setErrors((prev) => ({ ...prev, email: undefined })); setResave(true); }}
+              />
             )}
 
             </FormSection>

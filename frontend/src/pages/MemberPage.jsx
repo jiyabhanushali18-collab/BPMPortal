@@ -9,7 +9,8 @@ import { Spinner } from '../components/common/Spinner';
 import { fetchMemberProfile, fetchFamilyMembers, deleteFamilyMember } from '../services/familyService';
 import { statusVariant, statusLabel, formatAmount, formatDate, amountOf } from '../utils/applications';
 import { isEarner } from '../utils/education';
-import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson, occupationText } from '../utils/family';
+import { useAuth } from '../hooks/useAuth';
+import { ageLabel, getFamilyHead, isStudentMember, missingDetails, getInitials, isAdultPerson, occupationText, relationOf } from '../utils/family';
 import { addressLine } from '../utils/address';
 import { Pencil, Trash2 } from 'lucide-react';
 
@@ -65,8 +66,10 @@ function Details({ title, rows }) {
 }
 
 export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenApplication, onRemoved }) {
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [head, setHead] = useState(null);
+  const [people, setPeople] = useState([]); // the family, to say whom a relation is to ("Son of Suraj")
   const [error, setError] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -78,6 +81,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
       const [profile, household] = await Promise.all([fetchMemberProfile(memberId), fetchFamilyMembers(familyId)]);
       setData(profile);
       setHead(getFamilyHead(household));
+      setPeople(household);
     } catch (err) {
       setError(err.message || 'We could not load this person.');
     }
@@ -129,7 +133,7 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
       backLabel="Back to Family Hub"
       onBack={onBack}
       title={member.Name}
-      subtitle={[member.Relation, age].filter(Boolean).join(' · ')}
+      subtitle={[relationOf(member, people, { me: user }), age].filter(Boolean).join(' · ')}
       headerExtra={
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-3">
           <span
