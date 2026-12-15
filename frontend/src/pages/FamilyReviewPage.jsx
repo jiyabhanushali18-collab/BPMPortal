@@ -80,6 +80,8 @@ function Card({ id, title, aside, children }) {
 // their details here (`correction`: the form's lists, or null; spec §4.5).
 function Person({ p, people, familyId, correction, onCorrected }) {
   const [correcting, setCorrecting] = useState(false);
+  const opener = useRef(null);
+  const stopCorrecting = () => { setCorrecting(false); setTimeout(() => opener.current?.querySelector('button')?.focus(), 0); };
   const age = ageLabel(p.DOB);
   const adult = isAdultPerson(p.DOB, p.Relation);
   const groups = [
@@ -136,7 +138,9 @@ function Person({ p, people, familyId, correction, onCorrected }) {
             <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Registered in another family: nothing can be approved or paid here</p>
           )}
           {correction && !correcting && (
-            <Button size="sm" variant="ghost" icon={Pencil} className="mt-1 -ml-2" onClick={() => setCorrecting(true)}>Correct details</Button>
+            <span ref={opener} className="block mt-1 -ml-2">
+              <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setCorrecting(true)}>Correct details</Button>
+            </span>
           )}
         </div>
         <div className="flex flex-col items-start sm:items-end gap-0.5 min-w-0">
@@ -151,10 +155,12 @@ function Person({ p, people, familyId, correction, onCorrected }) {
         </div>
       </div>
       {correction && correcting && (
-        <CorrectPerson person={p} familyId={familyId} lists={correction} onCancel={() => setCorrecting(false)}
-          onDone={(msg) => { setCorrecting(false); onCorrected?.(msg); }} />
+        <div className="mt-3">
+          <CorrectPerson person={p} familyId={familyId} lists={correction} onCancel={stopCorrecting}
+            onDone={(msg) => { setCorrecting(false); onCorrected?.(msg); }} />
+        </div>
       )}
-      {groups.length > 0 && (
+      {!correcting && groups.length > 0 && (
         <div className="mt-3 flex flex-col gap-3">
           {groups.map(([title, items]) => (
             <div key={title} className="grid grid-cols-1 md:grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-1">
@@ -182,6 +188,7 @@ export function FamilyReviewPage() {
   const [actionError, setActionError] = useState(null);
   const [cleared, setCleared] = useState(null);
   const [correctingHome, setCorrectingHome] = useState(false); // the household's details, on the call (spec §4.5)
+  const homeOpener = useRef(null);
   const [reloadKey, setReloadKey] = useState(0);
   const reasonRef = useRef(null);
 
@@ -296,14 +303,16 @@ export function FamilyReviewPage() {
               id="household-title"
               title="Household"
               aside={data.correction && !correctingHome && (
-                <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setCorrectingHome(true)}>Correct details</Button>
+                <span ref={homeOpener}><Button size="sm" variant="ghost" icon={Pencil} onClick={() => setCorrectingHome(true)}>Correct details</Button></span>
               )}
             >
               <div className="px-5 sm:px-6 pb-5 border-t border-slate-800 pt-4 flex flex-col gap-4">
                 {data.correction && correctingHome && (
-                  <CorrectHousehold family={family} lists={data.correction} onCancel={() => setCorrectingHome(false)}
+                  <CorrectHousehold family={family} lists={data.correction}
+                    onCancel={() => { setCorrectingHome(false); setTimeout(() => homeOpener.current?.querySelector('button')?.focus(), 0); }}
                     onDone={(msg) => { setCorrectingHome(false); setCleared(msg); setReloadKey((k) => k + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
                 )}
+                {!correctingHome && <>
                 <div>
                   <p className="text-xs text-slate-500 flex items-center gap-2">Home address {!family.AddressComplete && <span className="inline-flex items-center gap-1 text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Incomplete</span>}</p>
                   <p className="mt-0.5 flex items-start gap-2 text-sm text-slate-100">
@@ -319,6 +328,7 @@ export function FamilyReviewPage() {
                   ['Registered by', family.RegisteredByName],
                   ['Agreed to the privacy notice', family.Consent && `${family.Consent.ByName}, ${formatDate(family.Consent.At)}${family.Consent.Version ? ` (version ${family.Consent.Version})` : ''}`],
                 ]} />
+                </>}
               </div>
             </Card>
 
