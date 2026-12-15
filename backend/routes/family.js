@@ -306,18 +306,24 @@ function cleanDetails(body, currentRelation = null, terms = []) {
 
 // Mobile number rules (spec §4.1, §4.2). Children are not asked. An adult gives their own 10-digit number, or
 // says they use another family member's, which must be a number already in the household. An own number belongs to
-// one family only: another family's number is refused (without saying whose), the refusal is kept for the Verifier,
-// and after MAX_REFUSALS in a day by the account or in the family no new number is looked up. The same number as
-// someone else's in this family is their phone, kept as shared.
+// one family only: another family's number is refused (without saying whose),
+// and after MAX_REFUSALS different numbers in a day by the account or in the family no other number is looked up.
+// The same number as someone else's in this family is their phone, kept as shared.
 const MAX_REFUSALS = 5;
 const TOO_MANY_REFUSALS = 'Several numbers typed today are already registered in other families. Please check with your family, or call the Mandal office. You can try again tomorrow.';
-// Numbers refused today, by this account or in this family
-async function refusalsToday(req, familyId) {
+// Whether no other number may be tried today. Each number refused to this account or in this family counts once, so
+// trying the same one again costs nothing.
+async function atRefusalLimit(req, familyId, mobile) {
   const since = new Date();
   since.setHours(0, 0, 0, 0);
   const mine = (r) => r.FamilyID === familyId || r.ByMemberID === req.user.memberID;
-  return (await NumberRefusal.find({ $or: [{ FamilyID: familyId }, { ByMemberID: req.user.memberID }], At: { $gte: since } }))
-    .filter((r) => mine(r) && new Date(r.At) >= since).length;
+  const refused = new Set((await NumberRefusal.find({ $or: [{ FamilyID: familyId }, { ByMemberID: req.user.memberID }], At: { $gte: since } }))
+    .filter((r) => mine(r) && new Date(r.At) >= since).map((r) => r.Mobile));
+  return refused.size >= MAX_REFUSALS && !refused.has(mobile);
+}
+// Counted towards the daily limit
+async function noteRefusal(req, familyId, mobile) {
+  await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, Mobile: mobile, At: new Date() });
 }
 async function mobileFor(req, details, familyId, existing = null) {
   const body = req.body;
@@ -334,10 +340,10 @@ async function mobileFor(req, details, familyId, existing = null) {
   }
   if (existing && existing.Mobile === mobile) return { value: { Mobile: mobile, MobileShared: Boolean(existing.MobileShared) } };
 
-  if ((await refusalsToday(req, familyId)) >= MAX_REFUSALS) return { error: TOO_MANY_REFUSALS, field: 'mobile' };
+  if (await atRefusalLimit(req, familyId, mobile)) return { error: TOO_MANY_REFUSALS, field: 'mobile' };
   const holders = (await FamilyMember.find({ Mobile: { $in: [mobile] } })).filter((m) => m.Mobile === mobile && m.FamilyMemberID !== selfId);
   if (holders.some((m) => m.FamilyID !== familyId)) {
-    await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, Name: details.Name, Mobile: mobile, At: new Date() });
+    await noteRefusal(req, familyId, mobile);
     return { error: NUMBER_TAKEN, field: 'mobile' };
   }
   if (holders.some((m) => m.FamilyID === familyId && !m.MobileShared)) return { value: { Mobile: mobile, MobileShared: true } };
@@ -356,32 +362,24 @@ async function guardianConsentFor(body, details, familyId, user, existing = null
   return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION } } };
 }
 
-// Whether another family already has this person: the same number, or the same name and date of birth (the checks
-// below would refuse them)
+// Another family's mobile number that this person was typed with, or null (the checks below would refuse it). A name and
+// date of birth are never looked for in other families: the family would learn who is registered (spec §4.1).
 const VERIFY_FIRST = 'This person may already be registered on the portal. Verify their email to add them. If they started a family of their own that was not sent to the Mandal, it will be closed.';
-async function clashElsewhere(familyId, details, body) {
+async function numberElsewhere(familyId, body) {
   const mobile = typeof body.mobile === 'string' ? body.mobile.replace(/\s+/g, '') : '';
-  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-  if (mobile && body.mobileShared !== true) {
-    if ((await FamilyMember.find({ Mobile: { $in: [mobile] } })).some((m) => m.Mobile === mobile && m.FamilyID !== familyId)) return true;
-  }
-  return (await FamilyMember.find({ DOB: details.DOB })).some((m) => m.FamilyID !== familyId && m.DOB === details.DOB && same(m.Name, details.Name));
+  if (!mobile || body.mobileShared === true) return null;
+  const taken = (await FamilyMember.find({ Mobile: { $in: [mobile] } })).some((m) => m.Mobile === mobile && m.FamilyID !== familyId);
+  return taken ? mobile : null;
 }
 
-// Someone already in this family, or already in another family (spec §4.1, owner 7 Dec 2026). A person is in one family.
-// Another family is never named, so nothing about it is shown.
+// Someone already in this family (spec §4.1). The same person in another family is never refused or mentioned: the
+// family is told nothing, and the Verifier sees a note instead (duplicates.js; owner, 10 and 15 Dec 2026).
 async function duplicateOf(familyId, details, selfId = null) {
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
   const firstOf = (n) => String(n || '').trim().split(/\s+/)[0].toLowerCase();
   const ours = (await FamilyMember.find({ FamilyID: familyId })).filter((m) => m.FamilyID === familyId && m.FamilyMemberID !== selfId);
   const here = ours.find((m) => same(m.Name, details.Name) || (details.DOB && m.DOB === details.DOB && firstOf(m.Name) === firstOf(details.Name)));
   if (here) return `${here.Name} is already in your family. Open their profile to change their details.`;
-  // A child is never refused for being in another family: the family is told nothing, and the Verifier sees a note
-  // instead (duplicates.js), so nobody can guess at which children are registered (owner, 10 Dec 2026)
-  if (details.DOB && isAdult(details.DOB, details.Relation)) {
-    const elsewhere = (await FamilyMember.find({ DOB: details.DOB })).some((m) => m.FamilyID !== familyId && m.DOB === details.DOB && same(m.Name, details.Name));
-    if (elsewhere) return 'This person is already registered in another family. Please contact the Mandal office.';
-  }
   return null;
 }
 
@@ -1025,14 +1023,13 @@ router.post('/add', async (req, res) => {
     const details = cleaned.value;
     const familyId = req.user.familyId;
     details.RelationTo = await relationToFor(req, details); // "Relation to you": the person adding them
-    // Someone already in another family (their number, or the same name and date of birth): the family verifies their
-    // email first. If they started that family themselves and it was never sent, verifying closes it (owner, 10 Dec
-    // 2026). The same words for every clash, so nothing about the other family shows before the email's owner gives
-    // the code; each clash counts towards the daily limit, so nobody can keep testing emails.
-    if (details.Email && await clashElsewhere(familyId, details, req.body)
-        && !(await emailcodes.verificationFor(req, details.Email, familyId)).EmailVerifiedAt) {
-      if ((await refusalsToday(req, familyId)) >= MAX_REFUSALS) return res.status(400).json({ success: false, field: 'mobile', message: TOO_MANY_REFUSALS });
-      await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, Name: details.Name, Mobile: String(req.body.mobile || '').replace(/\s+/g, '').slice(0, 10), At: new Date() });
+    // Another family has this number: the family verifies the person's email first. If they started that family
+    // themselves and it was never sent, verifying closes it (owner, 10 Dec 2026). The same words whatever that family
+    // is, so nothing about it shows before the email's owner gives the code; the number counts towards the daily limit.
+    const taken = details.Email ? await numberElsewhere(familyId, req.body) : null;
+    if (taken && !(await emailcodes.verificationFor(req, details.Email, familyId)).EmailVerifiedAt) {
+      if (await atRefusalLimit(req, familyId, taken)) return res.status(400).json({ success: false, field: 'mobile', message: TOO_MANY_REFUSALS });
+      await noteRefusal(req, familyId, taken);
       return res.status(409).json({ success: false, code: 'VERIFY_EMAIL_FIRST', field: 'email', email: details.Email, message: VERIFY_FIRST });
     }
     const phone = await mobileFor(req, details, familyId);

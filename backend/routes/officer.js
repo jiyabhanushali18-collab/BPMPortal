@@ -8,7 +8,7 @@ const { lastChecked } = require('../detailsCheck');
 const { limitOf, overLimit: postsOverLimit } = require('../committee');
 // Everyone who says they hold a committee post, to find posts claimed by too many people
 const committeeOverLimit = async () => postsOverLimit((await FamilyMember.find({ BpmCommittee: true })).filter((p) => p.BpmCommittee === true));
-const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, NumberRefusal, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
+const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor } = require('../workflow');
@@ -151,18 +151,10 @@ async function numbersElsewhere(familyId, people) {
   return new Set(others.map((p) => p.Mobile));
 }
 
-// Numbers this family tried to give that another family already has (spec §4.1), oldest first
-async function refusalsOf(familyId) {
-  return (await NumberRefusal.find({ FamilyID: familyId })).filter((r) => r.FamilyID === familyId)
-    .sort((a, b) => new Date(a.At) - new Date(b.At));
-}
-const spacedMobile = (m) => `${m.slice(0, 5)} ${m.slice(5)}`;
-
 // The things worth checking twice, in plain words
 // `over` is the committee posts claimed by more people than they allow, across every family (committee.js)
-// `refused` is the numbers the family tried to give that another family has; `same` is people who may be in another
-// family too (duplicates.js)
-function concernsOf(h, people, elsewhere, over = {}, refused = [], same = new Map()) {
+// `same` is people who may be in another family too (duplicates.js)
+function concernsOf(h, people, elsewhere, over = {}, same = new Map()) {
   const found = [];
   for (const p of people) {
     const n = over[`${p.BpmPosition}|${p.BpmTerm}`];
@@ -175,7 +167,6 @@ function concernsOf(h, people, elsewhere, over = {}, refused = [], same = new Ma
   const noPhone = people.filter((p) => !p.Mobile && adultAt(p));
   if (noPhone.length > 0) found.push(`No mobile number for ${noPhone.map((p) => p.Name).join(', ')}`);
   if (people.some((p) => p.Mobile && elsewhere.has(p.Mobile))) found.push('A number is also used by another family');
-  for (const r of refused) found.push(`Tried to add ${r.Name || 'someone'} (${spacedMobile(r.Mobile)}), who is already in another family`);
   for (const p of people) if (same.has(p.FamilyMemberID)) found.push(`${p.Name} may be the same person as someone in another family`);
   return found;
 }
@@ -210,7 +201,7 @@ router.get('/families', async (req, res) => {
     const families = [];
     for (const h of shown) {
       const theirs = people.filter((p) => p.FamilyID === h.FamilyID);
-      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, await numbersElsewhere(h.FamilyID, theirs), over, await refusalsOf(h.FamilyID), await sameElsewhere(theirs)) : [];
+      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, await numbersElsewhere(h.FamilyID, theirs), over, await sameElsewhere(theirs)) : [];
       families.push({
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
@@ -246,7 +237,7 @@ router.get('/families/:familyId', async (req, res) => {
         RationCard: h.RationCard || '', MemberCount: h.MemberCount || 0,
         Consent: h.Consent ? { ByName: h.Consent.ByName || '', At: h.Consent.At || null, Version: h.Consent.Version || '' } : null,
       },
-      concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere, await committeeOverLimit(), await refusalsOf(h.FamilyID)) : [], // the same person: its own box below
+      concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere, await committeeOverLimit()) : [], // the same person: its own box below
       // Who may be the same person as someone in another family (spec R17): the Verifier checks and clears it
       sameElsewhere: people.flatMap((p) => (same.get(p.FamilyMemberID) || []).map((o) => ({
         PersonID: p.FamilyMemberID, Person: p.Name, OtherID: o.FamilyMemberID, OtherName: o.Name, OtherFamilyID: o.FamilyID, DOB: o.DOB,
@@ -340,7 +331,6 @@ router.post('/households/:familyId/decision', async (req, res) => {
     // still accepted and `npm run backfill:refs` gives it one.
     if (decision === 'accept') {
       try { await assignReference(household); } catch (e) { console.error('Could not give the family a reference.'); }
-      await NumberRefusal.deleteMany({ FamilyID: household.FamilyID }); // checked on the call; not kept after (spec §4.1)
     }
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: household.FamilyID, Target: household.FamilyID,

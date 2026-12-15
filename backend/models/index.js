@@ -455,14 +455,14 @@ const EmailCode = mongoose.model('EmailCode', new mongoose.Schema({
   VerifiedByName: { type: String, default: '' },
 }).index({ FamilyID: 1, Email: 1 }, { unique: true }));
 
-// A mobile number refused because another family has it (spec §4.1): shown to the Verifier on this family, limited to
-// 5 a day by account and by family, and deleted once the family is accepted (or erased)
+// A mobile number refused because another family has it (spec §4.1). Kept only to count the limit of 5 different
+// numbers a day by account and by family: nobody sees it, and the database removes it after a day
 const NumberRefusal = mongoose.model('NumberRefusal', new mongoose.Schema({
   FamilyID: { type: String, required: true, index: true },
   ByMemberID: { type: Number, required: true, index: true },
-  Name: { type: String, default: '' }, // the person it was typed for
   Mobile: { type: String, required: true },
   At: { type: Date, default: Date.now },
+  DeleteAt: { type: Date, default: () => new Date(Date.now() + 24 * 3600000), index: { expires: 0 } },
 }));
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.

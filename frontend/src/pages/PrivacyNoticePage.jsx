@@ -70,7 +70,7 @@ export function PrivacyNoticePage() {
             <><span className="text-slate-100">About your family:</span> your home address, how many people are in the family, the nature of business and the colour of your ration card.</>,
             <><span className="text-slate-100">When you apply:</span> the course and its costs, the family’s income, the parents’ occupations, the bank account for the payment, and the documents you upload, such as marksheets, fee receipts and the Aadhaar card.</>,
             <><span className="text-slate-100">What staff do:</span> who opened which application or document, and when.</>,
-            <><span className="text-slate-100">Numbers already registered:</span> if a mobile number you type is already registered in another family, we keep that number and the name it was typed for until the office has checked your family.</>,
+            <><span className="text-slate-100">Numbers already registered:</span> if a mobile number you type is already registered in another family, we keep that number for one day, only to limit how many can be tried.</>,
           ]} />
           <p>We never ask for your Aadhaar number, and we do not store it. You may upload a masked Aadhaar card, which hides most of the number.</p>
         </Part>
