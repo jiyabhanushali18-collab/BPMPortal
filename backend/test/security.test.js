@@ -21,6 +21,7 @@ const emailcodes = require('../emailcodes');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
 const { emailKey, keyOf } = require('../people');
+const verifierTextCorrection = require('../verifierTextCorrection');
 
 const MEMBERS = [
   { MemberID: 1, Name: 'Asha A', FamilyID: 'FAM-A', Role: 'Member' },
@@ -857,6 +858,43 @@ test('once submitted, an application and its documents cannot be changed', async
 });
 
 // ── Sending back for corrections, and sending in again ──
+
+test('only a Verifier can request a bounded send-back wording suggestion', async () => {
+  let calls = 0;
+  mock.method(verifierTextCorrection, 'correctVerifierReason', async (text) => { calls += 1; return { status: 'corrected', text: `Polite: ${text}` }; });
+  assert.equal((await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(4), body: { text: 'Please add this.' } })).status, 403);
+  assert.equal((await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: '   ' } })).status, 400);
+  assert.equal((await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: 'x'.repeat(301) } })).status, 400);
+  assert.equal(calls, 0);
+  const suggested = await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: 'Please add this.' } });
+  assert.equal(suggested.status, 200);
+  assert.deepEqual(suggested.json.suggestion, { status: 'corrected', text: 'Polite: Please add this.' });
+  assert.equal(calls, 1);
+  assert.equal(allApps.find((a) => a.AppID === 5).Status, 'Submitted');
+  assert.equal(allApps.find((a) => a.AppID === 5).Remarks, undefined); // suggestion alone never changes or sends the application
+});
+
+test('keeping the original rejects the suggestion and only the chosen text is sent to the family', async () => {
+  mock.method(verifierTextCorrection, 'correctVerifierReason', async () => ({ status: 'corrected', text: 'Please provide the missing document.' }));
+  const suggested = await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: 'add the doc' } });
+  assert.equal(suggested.status, 200);
+  const original = 'add the doc'; // the Verifier selected Keep original
+  const sent = await review(3, 5, { action: 'return', remarks: original });
+  assert.equal(sent.status, 200);
+  assert.equal(allApps.find((a) => a.AppID === 5).Remarks, original);
+  assert.ok(noticeStore.some((notice) => notice.MemberID === 2 && notice.Kind === 'returned'));
+});
+
+test('an edited applied suggestion is sent only after the normal send-back action', async () => {
+  mock.method(verifierTextCorrection, 'correctVerifierReason', async () => ({ status: 'corrected', text: 'Please add the missing document.' }));
+  const suggested = await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: 'add doc' } });
+  assert.equal(suggested.status, 200);
+  const verifierEditedSuggestion = 'Please add the missing, signed document.';
+  assert.equal(allApps.find((a) => a.AppID === 5).Remarks, undefined);
+  const sent = await review(3, 5, { action: 'return', remarks: verifierEditedSuggestion });
+  assert.equal(sent.status, 200);
+  assert.equal(allApps.find((a) => a.AppID === 5).Remarks, verifierEditedSuggestion);
+});
 
 test('staff must give a reason to send an application back or not approve it', async () => {
   for (const action of ['return', 'reject']) {

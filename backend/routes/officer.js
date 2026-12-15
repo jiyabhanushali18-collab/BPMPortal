@@ -23,9 +23,25 @@ const { notifyApplicant, notifyFamily } = require('../notices');
 const R = require('../recheck');
 const { looksSame, sameElsewhere } = require('../duplicates');
 const numbers = require('../numbers');
+const familyRoutes = require('./family');
+const verifierTextCorrection = require('../verifierTextCorrection');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
+
+// Optional wording help for the Verifier. This only returns an editable suggestion; it never saves an application.
+router.post('/correct-send-back-reason', limits.aiCorrections, async (req, res) => {
+  if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier can request a send-back wording suggestion.' });
+  const checked = verifierTextCorrection.validateReason(req.body?.text);
+  if (checked.error) return res.status(400).json({ success: false, message: checked.error });
+  try {
+    const suggestion = await verifierTextCorrection.correctVerifierReason(checked.text);
+    return res.json({ success: true, suggestion });
+  } catch (err) {
+    const status = err.code === 'INVALID_INPUT' ? 400 : 503;
+    return res.status(status).json({ success: false, message: err.message || 'AI correction is temporarily unavailable. You can still edit and send the message yourself.' });
+  }
+});
 
 // What is waiting for each role. An Administrator can see everything that is open, but does not decide.
 const QUEUE_FILTER = {
@@ -278,6 +294,109 @@ router.get('/families/:familyId', async (req, res) => {
       history: history.map((e) => ({ At: e.At, By: e.ByName, Action: e.Action, About: e.Target || '', Reason: e.Detail?.reason || '' })),
     });
   } catch(e) { serverError(res, e); }
+});
+
+// While accepting a submitted family, a Verifier may correct identity and phone details that were checked with
+// the family. Email stays out of this route: changing it requires verification by its owner.
+router.put('/families/:familyId/people/:personId/correction', async (req, res) => {
+  try {
+    if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier can correct family details.' });
+    const familyId = String(req.params.familyId || '').slice(0, 40);
+    const personId = Number(req.params.personId);
+    if (!familyId || !Number.isInteger(personId)) return res.status(400).json({ success: false, message: 'Invalid family member.' });
+    if (familyId === req.user.familyId) return res.status(403).json({ success: false, message: 'You cannot correct your own family.' });
+
+    const household = await Household.findOne({ FamilyID: familyId });
+    if (!household || household.Status !== 'Pending') return res.status(409).json({ success: false, message: 'Only a family waiting for acceptance can be corrected here.' });
+    const person = await FamilyMember.findOne({ FamilyID: familyId, FamilyMemberID: personId });
+    if (!person) return res.status(404).json({ success: false, message: 'Family member not found.' });
+
+    const body = req.body || {};
+    const tidy = (value, max = 100) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, max) : '';
+    const name = tidy(body.name);
+    const aadhaarName = tidy(body.aadhaarName);
+    const relation = tidy(body.relation, 80);
+    const dob = typeof body.dob === 'string' ? body.dob : '';
+    const gender = tidy(body.gender, 20);
+    const bloodGroup = tidy(body.bloodGroup, 5);
+    const namePattern = /^[A-Za-z]+(?:[ '-][A-Za-z]+)*$/;
+    if (!name || !namePattern.test(name) || /\b(bhanushali|bhanusali|bhansali)\b/i.test(name)) {
+      return res.status(400).json({ success: false, field: 'name', message: 'Please enter a valid name using letters, spaces, hyphens or apostrophes.' });
+    }
+    if (aadhaarName && (!namePattern.test(aadhaarName) || aadhaarName.split(' ').length < 3)) {
+      return res.status(400).json({ success: false, field: 'aadhaarName', message: 'Please enter the first, middle and last name as printed on Aadhaar.' });
+    }
+    if (!familyRoutes.RELATIONS.includes(relation)) return res.status(400).json({ success: false, field: 'relation', message: 'Please choose a relation from the list.' });
+    if (!['Male', 'Female', 'Other'].includes(gender)) return res.status(400).json({ success: false, field: 'gender', message: 'Please choose Male, Female or Other.' });
+    if (bloodGroup && !['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].includes(bloodGroup)) {
+      return res.status(400).json({ success: false, field: 'bloodGroup', message: 'Please choose a blood group from the list.' });
+    }
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
+    const date = dateMatch ? new Date(Date.UTC(+dateMatch[1], +dateMatch[2] - 1, +dateMatch[3])) : null;
+    if (!date || date.getUTCFullYear() !== +dateMatch[1] || date.getUTCMonth() !== +dateMatch[2] - 1 || date.getUTCDate() !== +dateMatch[3] || +dateMatch[1] < 1900 || date > new Date()) {
+      return res.status(400).json({ success: false, field: 'dob', message: 'Please enter a valid date of birth.' });
+    }
+    if (isAdult(person.DOB, person.Relation) !== isAdult(dob, relation)) {
+      return res.status(409).json({ success: false, field: 'dob', message: 'This correction changes whether the person is an adult. Please send the family back so they can update the record.' });
+    }
+
+    const mobile = String(body.mobile || '').replace(/\s+/g, '');
+    const adult = isAdult(dob, relation);
+    if (adult && !/^[6-9]\d{9}$/.test(mobile)) return res.status(400).json({ success: false, field: 'mobile', message: 'Please enter a valid 10-digit mobile number.' });
+    const nextMobile = adult ? mobile : '';
+    let mobileShared = false;
+    let mobileOwned = false;
+    if (nextMobile) {
+      const sameFamily = (await FamilyMember.find({ FamilyID: familyId })).filter((p) => p.FamilyID === familyId && p.FamilyMemberID !== personId && p.Mobile === nextMobile && !p.MobileShared);
+      if (sameFamily.length) mobileShared = true;
+      else {
+        if (await numbers.ownedElsewhere(nextMobile, familyId)) return res.status(409).json({ success: false, field: 'mobile', message: 'This number is already registered in another submitted family.' });
+        mobileOwned = true;
+      }
+    }
+
+    if (/^self$/i.test(relation) && !/^self$/i.test(person.Relation)
+        && await FamilyMember.findOne({ FamilyID: familyId, Relation: /^self$/i, FamilyMemberID: { $ne: personId } })) {
+      return res.status(409).json({ success: false, field: 'relation', message: 'Someone in this family is already marked as Self.' });
+    }
+    if (/^self$/i.test(person.Relation) && !/^self$/i.test(relation)
+        && (await FamilyMember.find({ FamilyID: familyId })).some((p) => p.FamilyID === familyId && p.FamilyMemberID !== personId && p.RelationTo == null)) {
+      return res.status(409).json({ success: false, field: 'relation', message: 'This person is marked Self and other family relationships depend on them. Send the family back to correct this.' });
+    }
+
+    const split = (value) => {
+      const parts = value.trim().split(/\s+/);
+      return { First: parts[0] || '', Middle: parts.length > 2 ? parts.slice(1, -1).join(' ') : '', Last: parts.length > 1 ? parts.at(-1) : '' };
+    };
+    const changedFields = [];
+    const values = {
+      Name: name, AadhaarName: aadhaarName, Relation: relation, DOB: dob, Gender: gender, BloodGroup: bloodGroup,
+      Mobile: nextMobile, MobileShared: mobileShared, MobileOwned: mobileOwned,
+      NameParts: split(name), AadhaarParts: aadhaarName ? split(aadhaarName) : { First: '', Middle: '', Last: '' },
+      ...( /^self$/i.test(relation) ? { RelationTo: null } : {}),
+    };
+    for (const [field, value] of Object.entries(values)) {
+      if (JSON.stringify(person[field] ?? null) !== JSON.stringify(value ?? null)
+          && !['NameParts', 'AadhaarParts', 'MobileShared', 'MobileOwned', 'RelationTo'].includes(field)) changedFields.push(field);
+    }
+    if (changedFields.length === 0) return res.status(400).json({ success: false, message: 'No details have changed.' });
+
+    const updated = await FamilyMember.findOneAndUpdate(
+      { FamilyID: familyId, FamilyMemberID: personId },
+      { $set: values },
+      { new: true },
+    );
+    if (!updated) return res.status(404).json({ success: false, message: 'Family member not found.' });
+    await AuditLog.create({
+      ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: familyId,
+      Action: 'family member corrected by Verifier', Target: name,
+      Detail: { fields: changedFields },
+    });
+    res.json({ success: true, message: 'Person details corrected.', member: { FamilyMemberID: updated.FamilyMemberID, Name: updated.Name } });
+  } catch (e) {
+    if (e?.code === 11000 && e.keyPattern?.Mobile) return res.status(409).json({ success: false, field: 'mobile', message: 'This number was just registered in another submitted family.' });
+    serverError(res, e);
+  }
 });
 
 // The Verifier checked, on the call or with the documents, that two people in different families are not the same

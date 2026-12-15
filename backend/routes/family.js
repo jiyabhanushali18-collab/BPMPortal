@@ -1245,3 +1245,4 @@ router.delete('/:id', async (req, res) => {
 
 module.exports = router;
 module.exports.removalBlock = removalBlock; // also when a Verifier accepts a removal (recheck.js)
+module.exports.RELATIONS = RELATIONS;
