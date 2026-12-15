@@ -235,6 +235,11 @@ beforeEach(() => {
     if (!m) return null;
     Object.assign(m, update.$set || {});
     for (const [key, value] of Object.entries(update.$addToSet || {})) m[key] = [...new Set([...(m[key] || []), value])];
+    for (const [key, value] of Object.entries(update.$push || {})) m[key] = [...(m[key] || []), value];
+    // $pull: a value, or rows whose fields all match
+    for (const [key, cond] of Object.entries(update.$pull || {})) {
+      m[key] = (m[key] || []).filter((x) => (cond && typeof cond === 'object' ? !Object.entries(cond).every(([k, v]) => x[k] === v) : x !== cond));
+    }
     for (const [key, by] of Object.entries(update.$inc || {})) {
       const [outer, inner] = key.split('.');
       m[outer] = { ...(m[outer] || {}), [inner]: ((m[outer] || {})[inner] || 0) + by };
@@ -4965,4 +4970,41 @@ test('at most 20 different numbers or emails refused a day from one internet con
   const logged = auditStore.filter((e) => e.Action === 'many contact checks from one connection');
   assert.equal(logged.length, 1);
   assert.equal(/98765|127\.0/.test(JSON.stringify(logged)), false);
+});
+
+test('the Verifier sees both entries to compare, what was decided and by whom, and can undo it; undoing holds the person again', async () => {
+  familyStore.push({ FamilyMemberID: 804, FamilyID: 'FAM-A', Name: 'Child B', AadhaarName: 'Child B', Relation: 'Nephew', Gender: 'Male', DOB: '2016-01-01' });
+  const familyB = async () => (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json;
+  // Side by side: both entries, their families and how many applications each has
+  const [x] = (await familyB()).sameElsewhere;
+  assert.deepEqual([x.Person, x.PersonDOB, x.OtherName, x.DOB, x.OtherAadhaar, x.OtherGender, x.OtherRelation, x.OtherFamilyID, x.OtherFamilyStatus, x.OtherApps],
+    ['Child B', '2015-01-01', 'Child B', '2016-01-01', 'Child B', 'Male', 'Nephew', 'FAM-A', 'Accepted', 0]);
+  assert.ok(x.PersonApps > 0);
+  // Not the same person: listed under what was decided, on both families, with who decided
+  assert.equal((await call('POST', '/api/officer/people/20/not-same', { headers: asUser(3), body: { otherId: 804 } })).status, 200);
+  let view = await familyB();
+  assert.deepEqual(view.sameElsewhere, []);
+  assert.deepEqual(view.checked.map((c) => [c.Person, c.OtherFamilyID, c.Same, c.ByName]), [['Child B', 'FAM-A', false, 'Vera Verifier']]);
+  assert.equal((await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) })).json.checked.length, 1);
+  // Only a Verifier undoes it; then the note is back
+  assert.equal((await call('POST', '/api/officer/people/20/undo-check', { headers: asUser(4), body: { otherId: 804 } })).status, 403);
+  assert.equal((await call('POST', '/api/officer/people/20/undo-check', { headers: asUser(3), body: { otherId: 804 } })).status, 200);
+  view = await familyB();
+  assert.equal(view.sameElsewhere.length, 1);
+  assert.deepEqual(view.checked, []);
+  // The same person, kept in Asha's family: undone by mistake, Child B here is held again only as possibly the same
+  assert.equal((await call('POST', '/api/officer/people/20/same', { headers: asUser(3), body: { otherId: 804, keep: 804 } })).status, 200);
+  view = await familyB();
+  assert.deepEqual(view.checked.map((c) => [c.Same, c.KeptHere]), [[true, false]]);
+  assert.deepEqual((await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) })).json.checked.map((c) => [c.Same, c.KeptHere]), [[true, true]]);
+  assert.match((await call('POST', '/api/officer/applications/12/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 40000 } })).json.message, /found by the office/);
+  assert.equal((await call('POST', '/api/officer/people/804/undo-check', { headers: asUser(3), body: { otherId: 20 } })).status, 200);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 20).HeldAsDuplicate, null);
+  assert.deepEqual(familyStore.find((m) => m.FamilyMemberID === 20).SameChecks, []);
+  const r = await call('POST', '/api/officer/applications/12/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 40000 } });
+  assert.equal(r.status, 409);
+  assert.match(r.json.message, /may be the same person/);
+  assert.ok(auditStore.some((e) => e.Action === 'checked: decision undone' && !/Child/.test(JSON.stringify(e))));
+  // Nothing to undo
+  assert.equal((await call('POST', '/api/officer/people/20/undo-check', { headers: asUser(3), body: { otherId: 804 } })).status, 400);
 });

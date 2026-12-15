@@ -85,6 +85,11 @@ const FamilyMemberSchema = new mongoose.Schema({
   NotSameAs: { type: [Number], default: [] },
   SameAs: { type: [Number], default: [] }, // people in other families a Verifier found to be this person (spec §4.1)
   HeldAsDuplicate: { type: Date, default: null }, // this entry is the one in the wrong family: nothing is approved or paid
+  // What a Verifier decided about each pair, for "Already checked" and Undo (spec §4.1)
+  SameChecks: {
+    type: [{ _id: false, OtherID: Number, Same: Boolean, Kept: Boolean, ByMemberID: Number, ByName: String, At: Date }],
+    default: [],
+  },
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
   // The three name boxes as typed, so a two-word middle name or surname comes back as it was typed. `Name` and

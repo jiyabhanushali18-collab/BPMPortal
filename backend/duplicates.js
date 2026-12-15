@@ -62,7 +62,7 @@ const decided = (a, b) => [...(a.NotSameAs || []), ...(a.SameAs || [])].includes
 const shifted = (dob, days) => new Date(new Date(dob).getTime() + days * DAY).toISOString().slice(0, 10);
 
 // For each of these people (one family's, or one student), who in another family may be the same person:
-// a Map of FamilyMemberID → [{ FamilyMemberID, FamilyID, Name, DOB, Why }]
+// a Map of FamilyMemberID → [{ FamilyMemberID, FamilyID, Name, DOB, AadhaarName, Gender, Relation, Why }]
 async function sameElsewhere(people) {
   const found = new Map();
   const dated = people.filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(String(p.DOB || '')));
@@ -79,7 +79,7 @@ async function sameElsewhere(people) {
   for (const p of dated) {
     const matches = others.flatMap((o) => {
       const why = decided(p, o) ? null : looksSame(p, o);
-      return why ? [{ FamilyMemberID: o.FamilyMemberID, FamilyID: o.FamilyID, Name: o.Name, DOB: o.DOB, Why: why }] : [];
+      return why ? [{ FamilyMemberID: o.FamilyMemberID, FamilyID: o.FamilyID, Name: o.Name, DOB: o.DOB, AadhaarName: o.AadhaarName || '', Gender: o.Gender || '', Relation: o.Relation || '', Why: why }] : [];
     });
     if (matches.length > 0) found.set(p.FamilyMemberID, matches);
   }

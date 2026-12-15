@@ -165,11 +165,11 @@ A sign-in sees a family only when the family has **verified that person's email 
   - the first name and surname are the same and the day and month of birth are swapped (3 Apr and 4 Mar), or the birth year is one apart;
   - the first name, father's name and surname are the same and they were born within 4 months of each other.
 
-  The Verifier sees a note on both families ("Possibly the same person in another family", with the other family's ID, both dates of birth, and why), checks on the call or with the Aadhaar card, and marks one of:
+  The Verifier sees a note on both families ("Possibly the same person in another family"), with the two entries side by side (name, name as on Aadhaar, date of birth, gender, relation, their family, its status and who registered it, and how many applications each has), what differs said in words, and why they were matched. The Verifier checks on the call or with the Aadhaar card, and marks one of, after being told what it will do:
   - **Not the same person:** the note goes, for that pair only. Twins with near names (Jay and Jai) are expected false alarms, cleared this way once.
   - **Same person** (owner, 15 Dec 2026): the Verifier chooses which family the person belongs to. In the other family that entry is held for good: nothing for them can be approved or paid there, the Verifier sees "registered in another family" on it, and the family sees on that person: "The office found this person is registered in another family. Nothing can be approved or paid for them here. Please call the Mandal office." Removing the entry is done as usual, by the family or the office.
 
-  Both are recorded in the activity log without names. Only families **sent to the office** count (owner, 15 Dec 2026): a family still being filled in cannot apply or be paid, and the Verifier cannot open it, so it never causes a note or a hold. Until the Verifier marks one of these, **nothing for that person can be approved or paid** at any stage; the family may still send an application, which waits.
+  Both are recorded in the activity log without names; who decided and when is kept on the two entries and shown under "Already checked" on both families. A Verifier can **undo** either (owner, 15 Dec 2026), for example after a mistake: the marks on both entries go, the note comes back, and nothing for that person is approved or paid until it is decided again. Only families **sent to the office** count (owner, 15 Dec 2026): a family still being filled in cannot apply or be paid, and the Verifier cannot open it, so it never causes a note or a hold. Until the Verifier marks one of these, **nothing for that person can be approved or paid** at any stage; the family may still send an application, which waits.
 
 Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), which let a mistyped email pull a stranger in; and the invite-by-email, family-code and ask-to-join options, which were too hard for families who are not comfortable with technology.
 
@@ -886,6 +886,7 @@ These block any use with real families' data:
 - Owner decided: the same person in two families is also looked for with names spelled a little differently and dates of birth mixed up; the Verifier sees why, and the same hold applies (§4.1, R17).
 - Owner decided: a "Same person" choice for the Verifier, who picks the family the person belongs to; the other entry is held for good and that family is told to call the office (§4.1).
 - Owner decided: at most 20 different numbers or emails refused a day from one internet connection; Administrators are told when one reaches it (§4.1).
+- Owner decided: the Verifier compares the two entries side by side, is told what each choice does, sees what was already decided, and can undo it (§4.1).
 
 **2026-12-10:**
 - Owner decided: no WhatsApp check of mobile numbers for now (§4.1).

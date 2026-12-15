@@ -28,6 +28,11 @@ export async function markSame(personId, otherId, keep) {
   return apiRequest(`/api/officer/people/${personId}/same`, { method: 'POST', body: JSON.stringify({ otherId, keep }) });
 }
 
+// Undo what a Verifier decided about two people, for example after a mistake (spec §4.1)
+export async function undoSameCheck(personId, otherId) {
+  return apiRequest(`/api/officer/people/${personId}/undo-check`, { method: 'POST', body: JSON.stringify({ otherId }) });
+}
+
 export async function decideHousehold(familyId, decision, reason = '') {
   return apiRequest(`/api/officer/households/${encodeURIComponent(familyId)}/decision`, {
     method: 'POST',
