@@ -21,6 +21,7 @@ const MAX = 1000;
 // A tool inside the message box (mention, attach, tips): 44px to tap on a touch screen, 32px under a mouse
 const TOOL = 'w-11 h-11 [@media(hover:hover)]:w-8 [@media(hover:hover)]:h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 const REFRESH_MS = 10000;
+const TEAM_REFRESH_MS = 60000;
 const ROLE_ORDER = ['Trustee', 'Committee', 'Verifier', 'Admin'];
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -180,7 +181,12 @@ function TeamList({ team, meId, onMention }) {
                   <span className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-medium ${me ? 'bg-brand-950 text-brand-300' : 'bg-slate-800 text-slate-300'}`} aria-hidden="true">{getInitials(t.Name)}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm text-slate-100">{t.Name}{me && <span className="ml-1.5 text-xs text-slate-500">You</span>}</span>
-                    {t.Designation && <span className="block truncate text-xs text-slate-500" title={t.Designation}>{t.Designation}</span>}
+                    {/* Whether they are around, in words, with a dot only when online (spec R74) */}
+                    <span className="flex items-center gap-1.5 min-w-0 text-xs text-slate-500">
+                      {t.Online && <span className="w-2 h-2 rounded-full bg-success-500 shrink-0" aria-hidden="true" />}
+                      <span className={`shrink-0 ${t.Online ? 'text-success-300' : ''}`}>{t.Presence || ''}</span>
+                      {t.Designation && <span className="truncate" title={t.Designation}>· {t.Designation}</span>}
+                    </span>
                   </span>
                 </>
               );
@@ -356,11 +362,13 @@ export function TeamChatPage() {
   }, []);
 
   useEffect(() => {
-    fetchTeam().then(setTeam).catch(() => { /* the chat still works without the list */ });
+    const loadTeam = () => fetchTeam().then(setTeam).catch(() => { /* the chat still works without the list */ });
+    loadTeam();
     load();
-    // Colleagues may write while this page is open
+    // Colleagues may write while this page is open; who is online is looked at again each minute (spec R74)
     const timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
-    return () => clearInterval(timer);
+    const teamTimer = setInterval(() => { if (!document.hidden) loadTeam(); }, TEAM_REFRESH_MS);
+    return () => { clearInterval(timer); clearInterval(teamTimer); };
   }, [load]);
 
   useEffect(() => {
@@ -436,6 +444,7 @@ export function TeamChatPage() {
       : [];
   const open = options.length > 0;
   // Typed "@" or "#" but nothing matches: say so, instead of showing nothing
+  const onlineOthers = team.filter((t) => t.Online && t.MemberID !== user?.MemberID).length;
   const noMatch = !open && !pickerOff && ((mentionQuery && team.length > 0) || (appQuery && apps !== null));
   // Who this message will tell, so the writer can see it before sending
   const willTell = [
@@ -560,6 +569,10 @@ export function TeamChatPage() {
                 )}
                 <Button size="sm" variant="secondary" icon={Users} className="lg:hidden" aria-expanded={showTeam} aria-controls="team-list-mobile" onClick={() => setShowTeam((v) => !v)}>
                   People <span className="text-slate-500 tabular-nums">{team.length}</span>
+                  {/* Who else is online, so it shows without opening the list (spec R74) */}
+                  {onlineOthers > 0 && (
+                    <span className="ml-1.5 inline-flex items-center gap-1 text-xs text-success-300"><span className="w-2 h-2 rounded-full bg-success-500" aria-hidden="true" />{onlineOthers} online</span>
+                  )}
                 </Button>
               </div>
             </header>

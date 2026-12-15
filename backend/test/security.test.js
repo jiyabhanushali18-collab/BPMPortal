@@ -59,7 +59,7 @@ beforeEach(() => {
   mock.restoreAll();
   resetLimits();
   MEMBERS.length = 7; // accounts a test added are gone
-  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; });
+  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; });
   refusalStore = [];
   mock.method(NumberRefusal, 'create', async (doc) => { refusalStore.push(doc); return doc; });
   mock.method(NumberRefusal, 'find', async () => refusalStore); // the code filters what it asked for
@@ -2899,13 +2899,13 @@ test('a family never reaches the team chat or the team list, and signed-out visi
   assert.equal(teamStore.length, 0);
 });
 
-test('the team list is staff only, shows name, role and designation, and nothing private', async () => {
+test('the team list is staff only, shows name, role, designation and whether they are around, and nothing private', async () => {
   MEMBERS.find((m) => m.MemberID === 4).Designation = 'Vice President, Education Committee';
   const { status, json } = await call('GET', '/api/officer/team', { headers: asUser(4) });
   assert.equal(status, 200);
   assert.deepEqual(json.team.map((t) => t.Name), ['Vera Verifier', 'Carl Committee', 'Tara Trustee', 'Ada Admin']);
   assert.equal(json.team[1].Designation, 'Vice President, Education Committee');
-  for (const person of json.team) assert.deepEqual(Object.keys(person).sort(), ['Designation', 'MemberID', 'Name', 'Role']);
+  for (const person of json.team) assert.deepEqual(Object.keys(person).sort(), ['Designation', 'MemberID', 'Name', 'Online', 'Presence', 'Role']);
   assert.ok(!JSON.stringify(json).includes('example.com'));
 });
 
@@ -5167,4 +5167,43 @@ test('the household: the address spelling needs no reason; city, PIN, business, 
   assert.match(changes[1].Detail, /Street: Station Rd → Station Road/);
   // Nothing changed
   assert.equal((await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)' })).status, 400);
+});
+
+// ── Who is around (spec R74) ──
+test('who is around is said in words, by the day in India', () => {
+  const { presenceOf } = require('../presence');
+  const now = new Date('2026-12-16T10:00:00+05:30');
+  const ago = (ms) => new Date(now.getTime() - ms);
+  assert.deepEqual(presenceOf(null, now), { Online: false, Presence: 'Not active yet' });
+  assert.deepEqual(presenceOf(ago(2 * 60000), now), { Online: true, Presence: 'Online now' });
+  assert.equal(presenceOf(ago(6 * 60000), now).Presence, 'Active today');
+  assert.equal(presenceOf(new Date('2026-12-16T00:30:00+05:30'), now).Presence, 'Active today'); // after midnight in India
+  assert.equal(presenceOf(new Date('2026-12-15T23:30:00+05:30'), now).Presence, 'Active yesterday');
+  assert.equal(presenceOf(new Date('2026-12-13T12:00:00+05:30'), now).Presence, 'Active 3 days ago');
+});
+
+test('only staff are noted as active, at most once a minute, and the Team list never sends the time', async () => {
+  const vera = MEMBERS.find((m) => m.MemberID === 3);
+  const asha = MEMBERS.find((m) => m.MemberID === 1);
+  delete vera.LastActiveAt; delete asha.LastActiveAt;
+  await call('GET', '/api/family/address', { headers: asUser(1) }); // a family member
+  await call('GET', '/api/officer/team', { headers: asUser(3) }); // a Verifier
+  await new Promise((r) => setImmediate(r));
+  assert.equal(asha.LastActiveAt, undefined); // nothing is kept about families
+  const first = vera.LastActiveAt;
+  assert.ok(first instanceof Date);
+  await call('GET', '/api/officer/team', { headers: asUser(3) });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(vera.LastActiveAt, first); // not written again within a minute
+  // Carl was here yesterday; Tara never: only words go out, never the time
+  MEMBERS.find((m) => m.MemberID === 4).LastActiveAt = new Date(Date.now() - 86400000 - 3600000);
+  const r = await call('GET', '/api/officer/team', { headers: asUser(3) });
+  const of = (id) => r.json.team.find((t) => t.MemberID === id);
+  assert.deepEqual([of(3).Online, of(3).Presence], [true, 'Online now']); // yourself
+  assert.match(of(4).Presence, /^Active (yesterday|2 days ago)$/);
+  assert.equal(of(5).Presence, 'Not active yet');
+  assert.equal(/LastActiveAt|T\d{2}:\d{2}/.test(JSON.stringify(r.json)), false);
+  // Families cannot see the Team list
+  assert.equal((await call('GET', '/api/officer/team', { headers: asUser(1) })).status, 403);
+  delete vera.LastActiveAt; delete MEMBERS.find((m) => m.MemberID === 4).LastActiveAt;
 });

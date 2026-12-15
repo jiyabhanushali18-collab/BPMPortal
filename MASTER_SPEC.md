@@ -459,6 +459,7 @@ A place where all staff (Verifier, Committee, Trustee and Administrator) talk to
 - **R67 [PROPOSED]** **Alerts for a mention.** A staff member who is mentioned in the Team chat gets an email saying who mentioned them and that they should open the Team tab. The email never contains the message. At most one such email is sent to a person every 15 minutes. If their account has no email, or email is not set up, only the badge is shown. Phone (push) alerts are not built; they come with the notification phase (§12).
 - **R67a [CONFIRMED by the owner, 22 Nov 2026]** **Replies.** Any staff member can reply to any message, their own included. The reply shows a short quote of the message it answers, and choosing the quote jumps to it. The person being answered is told as if mentioned (R67). A removed message (R66) cannot be answered and is never quoted. An application in a message (R64) shows as a link with the student's name, its number and its stage.
 - The chat shows the latest 100 messages, an older set of 50 on request ("Load earlier messages"), and refreshes by fetching only what is new.
+- **R74 [CONFIRMED by the owner, 16 Dec 2026]** **Who is around.** The Team list shows each staff member as **Online now** (used the portal in the last 5 minutes, with a green dot and the words), **Active today**, **Active yesterday**, **Active 3 days ago**, or **Not active yet**, counting days in India. Only staff see it, in the Team list; families never do, and nothing is recorded about families. Exact times are never shown or sent to anyone: the server keeps only the latest time each staff member used the portal, updated at most once a minute, never a history. It cannot be hidden for now, as the team is small. Staff are told in the privacy notice.
 
 ### 7.3 Conflict of interest
 - **R25 [PROPOSED]** No staff member can act on an application from their own household. Such applications are hidden from their queue, and the action is blocked on the server.
@@ -887,6 +888,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-16:**
+- Owner decided: the Team list shows whether each staff member is online now or when they were last active, in days, never the exact time; staff only (R74).
 - Owner decided: no AI help to word messages to families; nothing is sent to an outside AI service.
 - Owner decided: while a family waits, the Verifier may correct a person's details on the call: spelling, gender and blood group freely; date of birth, relation and mobile number with a reason; never email. The same checks as the family form, the family told with old and new values, and earlier "same person" decisions cleared (§4.5).
 - Owner decided: the Verifier may also correct the household's details the same way: the address's house, street, area and landmark freely; city, state, PIN code, business, ration card and the number of people with a reason (§4.5).

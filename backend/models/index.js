@@ -37,6 +37,8 @@ const MemberSchema = new mongoose.Schema({
   Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'] },
   // When this account joined a family that had added it, by its email and own mobile number (spec §4.1)
   JoinedByEmailAt: { type: Date, default: null },
+  // Staff only: the latest time they used the portal, for "Online now" in the Team list (spec R74; presence.js)
+  LastActiveAt: { type: Date, default: null },
   InManyFamilies: { type: Boolean, default: false }, // no longer set (joining by email alone was withdrawn, 8 Dec 2026)
   FamilyID: { type: String, required: true },
   Gender: { type: String, default: '' },

@@ -23,6 +23,7 @@ const { notifyApplicant, notifyFamily } = require('../notices');
 const R = require('../recheck');
 const { looksSame, sameElsewhere } = require('../duplicates');
 const numbers = require('../numbers');
+const { presenceOf } = require('../presence');
 const familyRoutes = require('./family');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
@@ -865,7 +866,7 @@ async function discussedApplication(req, res) {
 }
 
 // ── Team chat for all staff (spec R62–R65) ─────────────────────
-// The team list shows name, role and designation only: never phone, email, address or photo.
+// The team list shows name, role, designation and whether they are around only: never phone, email, address or photo.
 const CHAT_MAX = 1000;
 const CHAT_SHOWN = 100; // the latest messages when the chat is opened
 const CHAT_MORE = 50; // each time older ones are asked for
@@ -877,7 +878,8 @@ router.get('/team', async (req, res) => {
   try {
     const people = await Member.find({ Role: { $in: STAFF_ROLES } });
     const team = people
-      .map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role, Designation: m.Designation || '' }))
+      // Whether they are around, in words only: never the time itself (spec R74)
+      .map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role, Designation: m.Designation || '', ...presenceOf(m.MemberID === req.user.memberID ? new Date() : m.LastActiveAt) }))
       .sort((a, b) => ROLE_ORDER[a.Role] - ROLE_ORDER[b.Role] || a.Name.localeCompare(b.Name));
     res.json({ success: true, team });
   } catch(e) { serverError(res, e); }
