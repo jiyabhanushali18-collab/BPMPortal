@@ -286,6 +286,18 @@ Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), whic
 
 Once a household is verified, it stays verified, and **its verified details stay in use**. A later change to what the Verifier checked is not applied until a Verifier accepts it (**R73**).
 
+**Corrections by the Verifier** [CONFIRMED by the owner, 16 Dec 2026]. While a family waits to be accepted, the Verifier may correct a person's details on the call instead of sending the family back:
+- **Small mistakes, with no reason needed:** the spelling of the name and of the name as on Aadhaar, gender and blood group.
+- **The date of birth, relation and mobile number only with a reason**, chosen from: "Checked on the Aadhaar card", "Checked on another document", "Confirmed with the family on the call". Anything the Verifier cannot back up goes back to the family, as before.
+- **Email is never corrected by the office:** it needs its owner's code (§4.1).
+- **The same checks as the family's own form:** the name rules, the name as on Aadhaar cannot be removed, the age against the level of education and occupation, someone already in the family, Self, and the mobile number rules. A correction that would make a child an adult, or the other way round, goes back to the family.
+- **The family is told every time**, in the bell and in Recent changes, with the old and new values and the reason: "The office corrected Hetal's date of birth from 3 Apr 2005 to 4 Apr 2005 (checked on the Aadhaar card)". If it is wrong, they call the office.
+- The old and new values are kept with the family and deleted with its data; the activity log keeps who, when, which details and the reason, never the values.
+- After a correction to a name, name as on Aadhaar or date of birth, any "same person" decision about that person is cleared, so the Verifier looks again (§4.1).
+- **The household's details too** (owner, 16 Dec 2026): the house, street, area and landmark of the home address with no reason; the city, state, PIN code, business or work, business address, ration card and the number of people in the family only with a reason, chosen from: "Checked on the ration card", "Checked on another document", "Confirmed with the family on the call". The same checks as the family's own address form; the family is told the same way ("The office corrected your family's details").
+- Never on the Verifier's own family, and only while the family is waiting; an accepted family's changes go through R73.
+- Open (for later, once there is more than one Verifier): the Verifier who corrected a family should not also accept it.
+
 **Why this is enough:** the risk of "anyone can edit" is someone adding a stranger as a "son" to claim money. The safeguards are joining only with an email the family has verified, the change record (R16), verification at document check, and the lock on removing people with open applications (R12).
 
 ---
@@ -873,6 +885,11 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-12-16:**
+- Owner decided: no AI help to word messages to families; nothing is sent to an outside AI service.
+- Owner decided: while a family waits, the Verifier may correct a person's details on the call: spelling, gender and blood group freely; date of birth, relation and mobile number with a reason; never email. The same checks as the family form, the family told with old and new values, and earlier "same person" decisions cleared (§4.5).
+- Owner decided: the Verifier may also correct the household's details the same way: the address's house, street, area and landmark freely; city, state, PIN code, business, ration card and the number of people with a reason (§4.5).
 
 **2026-12-15:**
 - Owner decided: an adult whose name and date of birth match someone in another family is saved and the family is told nothing, as for a child; the Verifier sees the note (§4.1, R17). Only another family's mobile number is still refused.

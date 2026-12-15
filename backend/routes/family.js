@@ -125,7 +125,9 @@ const duplicateMessage = (e) => (e.keyPattern && e.keyPattern.FamilyID ? SELF_TA
 
 // Check what was sent and tidy it up. `currentRelation` lets an older saved relation stay as it is when someone is edited.
 // `terms` is the committee terms that may be chosen now (committee.js)
-function cleanDetails(body, currentRelation = null, terms = []) {
+// Who the person is: name, name as on Aadhaar, relation, gender, blood group and date of birth. A Verifier's correction
+// uses this too (routes/officer.js), so both follow the same rules.
+function cleanIdentity(body, currentRelation = null) {
   // The form sends the three name boxes; they are kept as typed and joined into the name. Without them, `name` is used.
   const nameParts = partsOf(body.firstName, body.middleName, body.lastName);
   const name = nameParts ? joinParts(nameParts) : plainName(text(body.name, 100));
@@ -161,6 +163,21 @@ function cleanDetails(body, currentRelation = null, terms = []) {
     if (date.getTime() > Date.now()) return { error: 'The date of birth cannot be in the future.' };
     dob = `${match[1]}-${match[2]}-${match[3]}`;
   }
+  return { value: { name, nameParts, aadhaarName, aadhaarParts, relation, gender, bloodGroup, dob } };
+}
+
+// The date of birth against the level of education and the occupation, or null when they fit
+function ageProblem(dob, educationLevel, occupation) {
+  const age = ageOn(dob);
+  if (age !== null && age < minAgeFor(educationLevel)) return `${educationLevel} is not possible at ${age}. Please check the level or the date of birth.`;
+  if (age !== null && occupation === 'Retired' && age < MIN_RETIRED_AGE) return `Retired is not possible at ${age}. Please check the occupation or the date of birth.`;
+  return null;
+}
+
+function cleanDetails(body, currentRelation = null, terms = []) {
+  const who = cleanIdentity(body, currentRelation);
+  if (who.error) return who;
+  const { name, nameParts, aadhaarName, aadhaarParts, relation, gender, bloodGroup, dob } = who.value;
 
   const educationLevel = typeof body.educationLevel === 'string' ? body.educationLevel : '';
   if (!EDUCATION_LEVELS.includes(educationLevel)) return { error: 'Please choose the current level of education.' };
@@ -177,9 +194,8 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   // "Other" needs the occupation typed in (owner, 6 Dec 2026)
   const occupationOther = occupation === 'Other' ? text(body.occupationOther, 80).replace(/\s+/g, ' ') : '';
   if (occupation === 'Other' && !occupationOther) return { error: 'Please type the occupation.' };
-  const age = ageOn(dob);
-  if (age !== null && age < minAgeFor(educationLevel)) return { error: `${educationLevel} is not possible at ${age}. Please check the level or the date of birth.` };
-  if (age !== null && occupation === 'Retired' && age < MIN_RETIRED_AGE) return { error: `Retired is not possible at ${age}. Please check the occupation or the date of birth.` };
+  const tooYoung = ageProblem(dob, educationLevel, occupation);
+  if (tooYoung) return { error: tooYoung };
 
   // Only a student has a school or college; from a diploma up, also the course name
   const isStudent = occupation === 'Student';
@@ -645,11 +661,18 @@ const recordChange = (req, action, person = '') =>
 
 router.get('/changes', async (req, res) => {
   try {
-    const rows = await AuditLog.find({ FamilyID: req.user.familyId, Action: { $in: HOUSEHOLD_ACTIONS } }).sort({ At: -1 }).limit(30);
-    res.json({
-      success: true,
-      changes: rows.map((r) => ({ At: r.At, By: r.ByMemberID === req.user.memberID ? 'You' : r.ByName, Action: r.Action, Person: r.Target })),
-    });
+    const rows = (await AuditLog.find({ FamilyID: req.user.familyId, Action: { $in: HOUSEHOLD_ACTIONS } }).sort({ At: -1 }).limit(30))
+      .filter((r) => r.FamilyID === req.user.familyId && HOUSEHOLD_ACTIONS.includes(r.Action));
+    // Corrections the Mandal office made on the call, with what changed and how it was checked (spec §4.5)
+    const household = await Household.findOne({ FamilyID: req.user.familyId });
+    const said = (x) => x || 'not given';
+    const corrected = (household?.Corrections || []).map((c) => ({
+      At: c.At, By: c.ByName ? `${c.ByName} (Mandal office)` : 'The Mandal office', Action: 'details corrected by the office', Person: c.Person || '',
+      Detail: `${(c.Changes || []).map((x) => `${x.What}: ${said(x.Old)} → ${said(x.New)}`).join('; ')}${c.Reason ? ` (${c.Reason.charAt(0).toLowerCase()}${c.Reason.slice(1)})` : ''}`,
+    }));
+    const changes = [...rows.map((r) => ({ At: r.At, By: r.ByMemberID === req.user.memberID ? 'You' : r.ByName, Action: r.Action, Person: r.Target })), ...corrected]
+      .sort((x, y) => new Date(y.At) - new Date(x.At)).slice(0, 30);
+    res.json({ success: true, changes });
   } catch(e) { serverError(res, e); }
 });
 
@@ -821,6 +844,8 @@ router.get('/my-data', async (req, res) => {
           Consent: household.Consent || null,
           // Changes to what the Verifier checked, still waiting to be checked again (spec R73)
           ChangesWaiting: R.changesView(household), ChangesSentBackReason: household.RecheckReason || '',
+          // What the Mandal office corrected on the call, old and new (spec §4.5)
+          CorrectionsByOffice: (household.Corrections || []).map((c) => ({ Person: c.Person, Changes: c.Changes, Reason: c.Reason, By: c.ByName, At: c.At })),
         } : null,
         people: people.map(plain),
         // Each application, and the answers as first sent if the family corrected it after it was sent back (their own data)
@@ -1246,3 +1271,5 @@ router.delete('/:id', async (req, res) => {
 module.exports = router;
 module.exports.removalBlock = removalBlock; // also when a Verifier accepts a removal (recheck.js)
 module.exports.RELATIONS = RELATIONS;
+// A Verifier's correction follows the family form's rules (routes/officer.js; spec §4.5)
+Object.assign(module.exports, { cleanIdentity, ageProblem, duplicateOf, BLOOD_GROUPS, GENDERS, cleanAddress, cleanFamilyDetails, STATES, RATION_CARDS, BUSINESS_TYPES });

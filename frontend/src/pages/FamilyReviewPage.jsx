@@ -5,9 +5,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, MapPin, Phone, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, MapPin, Pencil, Phone, XCircle } from 'lucide-react';
 import { fetchFamily, fetchFamilies, decideHousehold } from '../services/staffService';
 import { SamePersonChecks } from '../components/review/SamePersonChecks';
+import { CorrectPerson } from '../components/review/CorrectPerson';
+import { CorrectHousehold } from '../components/review/CorrectHousehold';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
@@ -74,8 +76,10 @@ function Card({ id, title, aside, children }) {
   );
 }
 
-// One person in full: who, then a short heading per kind of detail
-function Person({ p, people }) {
+// One person in full: who, then a short heading per kind of detail. While the family waits, the Verifier can correct
+// their details here (`correction`: the form's lists, or null; spec §4.5).
+function Person({ p, people, familyId, correction, onCorrected }) {
+  const [correcting, setCorrecting] = useState(false);
   const age = ageLabel(p.DOB);
   const adult = isAdultPerson(p.DOB, p.Relation);
   const groups = [
@@ -131,6 +135,9 @@ function Person({ p, people }) {
           {p.RegisteredElsewhere && (
             <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Registered in another family: nothing can be approved or paid here</p>
           )}
+          {correction && !correcting && (
+            <Button size="sm" variant="ghost" icon={Pencil} className="mt-1 -ml-2" onClick={() => setCorrecting(true)}>Correct details</Button>
+          )}
         </div>
         <div className="flex flex-col items-start sm:items-end gap-0.5 min-w-0">
         {p.Mobile && !p.MobileShared ? (
@@ -143,6 +150,10 @@ function Person({ p, people }) {
         {p.Email && <a href={`mailto:${p.Email}`} className="px-2 text-xs text-slate-400 hover:text-slate-200 break-all rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{p.Email}</a>}
         </div>
       </div>
+      {correction && correcting && (
+        <CorrectPerson person={p} familyId={familyId} lists={correction} onCancel={() => setCorrecting(false)}
+          onDone={(msg) => { setCorrecting(false); onCorrected?.(msg); }} />
+      )}
       {groups.length > 0 && (
         <div className="mt-3 flex flex-col gap-3">
           {groups.map(([title, items]) => (
@@ -170,6 +181,7 @@ export function FamilyReviewPage() {
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [cleared, setCleared] = useState(null);
+  const [correctingHome, setCorrectingHome] = useState(false); // the household's details, on the call (spec §4.5)
   const [reloadKey, setReloadKey] = useState(0);
   const reasonRef = useRef(null);
 
@@ -277,11 +289,21 @@ export function FamilyReviewPage() {
             >
               {people.length === 0
                 ? <p className="px-5 sm:px-6 pb-5 text-sm text-slate-400">Nobody is listed yet.</p>
-                : <ul className="border-t border-slate-800 divide-y divide-slate-800">{people.map((p) => <Person key={p.FamilyMemberID} p={p} people={people} />)}</ul>}
+                : <ul className="border-t border-slate-800 divide-y divide-slate-800">{people.map((p) => <Person key={p.FamilyMemberID} p={p} people={people} familyId={family.FamilyID} correction={data.correction} onCorrected={(msg) => { setCleared(msg); setReloadKey((k) => k + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />)}</ul>}
             </Card>
 
-            <Card id="household-title" title="Household">
+            <Card
+              id="household-title"
+              title="Household"
+              aside={data.correction && !correctingHome && (
+                <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setCorrectingHome(true)}>Correct details</Button>
+              )}
+            >
               <div className="px-5 sm:px-6 pb-5 border-t border-slate-800 pt-4 flex flex-col gap-4">
+                {data.correction && correctingHome && (
+                  <CorrectHousehold family={family} lists={data.correction} onCancel={() => setCorrectingHome(false)}
+                    onDone={(msg) => { setCorrectingHome(false); setCleared(msg); setReloadKey((k) => k + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+                )}
                 <div>
                   <p className="text-xs text-slate-500 flex items-center gap-2">Home address {!family.AddressComplete && <span className="inline-flex items-center gap-1 text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Incomplete</span>}</p>
                   <p className="mt-0.5 flex items-start gap-2 text-sm text-slate-100">

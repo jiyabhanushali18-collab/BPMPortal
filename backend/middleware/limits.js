@@ -39,9 +39,8 @@ const perAddress = limiter({
 
 // The Team chat: posting and reporting
 const chat = limiter({ minutes: 1, max: 30, message: 'You are sending messages too quickly. Please wait a minute.' });
-const aiCorrections = limiter({ minutes: 10, max: 15, message: 'You have requested a lot of wording suggestions. Please wait a few minutes or continue editing manually.' });
 
 // For tests: start every test with nothing counted
 const resetLimits = () => stores.forEach((s) => s.resetAll());
 
-module.exports = { perUser, perAddress, chat, aiCorrections, resetLimits };
+module.exports = { perUser, perAddress, chat, resetLimits };

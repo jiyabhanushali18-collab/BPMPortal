@@ -339,6 +339,11 @@ const HouseholdSchema = new mongoose.Schema({
   RegisteredByName: { type: String, default: '' },
   // Draft: only the home address is saved so far; the family has not registered yet
   Status: { type: String, default: 'Draft', enum: ['Draft', 'Pending', 'Accepted', 'Not accepted'] },
+  // Corrections a Verifier made on the call while the family waited (spec §4.5): old and new values, shown to the family
+  Corrections: {
+    type: [{ _id: false, PersonID: Number, Person: String, Changes: [{ _id: false, What: String, Old: String, New: String }], Reason: String, ByMemberID: Number, ByName: String, At: Date }],
+    default: [],
+  },
   // One home address for the whole household (spec §4.2)
   Address: AddressShape(),
   // From the original form: given with the home address by the person marked Self
@@ -418,7 +423,9 @@ const NoticeSchema = new mongoose.Schema({
       // someone the family had added signed in themselves and joined it (spec §4.1)
       'family member joined',
       // for Administrators: one internet connection reached its daily limit of contact checks (spec §4.1)
-      'many checks'],
+      'many checks',
+      // the Verifier corrected a person's details on the call (spec §4.5)
+      'details corrected'],
   },
   Detail: { type: String, default: '' }, // for a data request, its kind (correction, erasure, complaint)
   At: { type: Date, default: Date.now },
@@ -479,7 +486,7 @@ const NumberRefusal = mongoose.model('NumberRefusal', new mongoose.Schema({
 }));
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
-const NOTICE_VERSION = '2026-12-15';
+const NOTICE_VERSION = '2026-12-08';
 
 // The family an email belongs to: the one it was verified in (spec §4.1; owner, 15 Dec 2026). One per mailbox, kept by
 // the database, so two families verifying the same email at the same moment cannot both have it (emailcodes.js)

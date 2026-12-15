@@ -35,6 +35,7 @@ function describe(n) {
     case 'changes sent back': return { text: 'The office did not accept your family’s changes. Open the Family Hub to see why.', to: '/family' };
     case 'family member joined': return { text: `${n.Detail || 'Someone you added'} signed in and joined your family.`, to: '/family' };
     case 'family changed': return { text: 'A family changed details you checked. Please look at the change.', to: '/families?status=changes' };
+    case 'details corrected': return { text: `The Mandal office corrected ${n.Detail ? `${n.Detail}’s` : 'your family’s'} details. Open the Family Hub to see what changed.`, to: '/family' };
     case 'many checks': return { text: 'Many contact details were checked from one internet connection today. Someone may be testing who is registered.', to: '/admin/activity' };
     case 'new request': return { text: `A family asked ${REQUEST_WORDS[n.Detail] || 'something about its data'}.`, to: '/admin/requests' };
     default: return { text: n.AppUID ? `${which} has an update.` : 'There is an update.', to: n.AppID ? applicationPath(n.AppID) : '/' };

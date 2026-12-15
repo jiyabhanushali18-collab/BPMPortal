@@ -21,7 +21,6 @@ const emailcodes = require('../emailcodes');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
 const { emailKey, keyOf } = require('../people');
-const verifierTextCorrection = require('../verifierTextCorrection');
 
 const MEMBERS = [
   { MemberID: 1, Name: 'Asha A', FamilyID: 'FAM-A', Role: 'Member' },
@@ -118,10 +117,11 @@ beforeEach(() => {
   mock.method(Household, 'find', (q) => ({ sort: async () => waitingHouseholds(q), then: (ok, fail) => Promise.resolve(waitingHouseholds(q)).then(ok, fail) }));
   mock.method(Household, 'updateOne', async (q, update) => {
     const row = { Status: 'Draft', ...(households[q.FamilyID] || {}), FamilyID: q.FamilyID };
-    for (const [key, value] of Object.entries(update.$set)) {
+    for (const [key, value] of Object.entries(update.$set || {})) {
       const [outer, inner] = key.split('.');
       if (inner) row[outer] = { ...row[outer], [inner]: value }; else row[key] = value;
     }
+    for (const [key, value] of Object.entries(update.$push || {})) row[key] = [...(row[key] || []), value];
     households[q.FamilyID] = row;
     return {};
   });
@@ -858,43 +858,6 @@ test('once submitted, an application and its documents cannot be changed', async
 });
 
 // ── Sending back for corrections, and sending in again ──
-
-test('only a Verifier can request a bounded send-back wording suggestion', async () => {
-  let calls = 0;
-  mock.method(verifierTextCorrection, 'correctVerifierReason', async (text) => { calls += 1; return { status: 'corrected', text: `Polite: ${text}` }; });
-  assert.equal((await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(4), body: { text: 'Please add this.' } })).status, 403);
-  assert.equal((await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: '   ' } })).status, 400);
-  assert.equal((await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: 'x'.repeat(301) } })).status, 400);
-  assert.equal(calls, 0);
-  const suggested = await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: 'Please add this.' } });
-  assert.equal(suggested.status, 200);
-  assert.deepEqual(suggested.json.suggestion, { status: 'corrected', text: 'Polite: Please add this.' });
-  assert.equal(calls, 1);
-  assert.equal(allApps.find((a) => a.AppID === 5).Status, 'Submitted');
-  assert.equal(allApps.find((a) => a.AppID === 5).Remarks, undefined); // suggestion alone never changes or sends the application
-});
-
-test('keeping the original rejects the suggestion and only the chosen text is sent to the family', async () => {
-  mock.method(verifierTextCorrection, 'correctVerifierReason', async () => ({ status: 'corrected', text: 'Please provide the missing document.' }));
-  const suggested = await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: 'add the doc' } });
-  assert.equal(suggested.status, 200);
-  const original = 'add the doc'; // the Verifier selected Keep original
-  const sent = await review(3, 5, { action: 'return', remarks: original });
-  assert.equal(sent.status, 200);
-  assert.equal(allApps.find((a) => a.AppID === 5).Remarks, original);
-  assert.ok(noticeStore.some((notice) => notice.MemberID === 2 && notice.Kind === 'returned'));
-});
-
-test('an edited applied suggestion is sent only after the normal send-back action', async () => {
-  mock.method(verifierTextCorrection, 'correctVerifierReason', async () => ({ status: 'corrected', text: 'Please add the missing document.' }));
-  const suggested = await call('POST', '/api/officer/correct-send-back-reason', { headers: asUser(3), body: { text: 'add doc' } });
-  assert.equal(suggested.status, 200);
-  const verifierEditedSuggestion = 'Please add the missing, signed document.';
-  assert.equal(allApps.find((a) => a.AppID === 5).Remarks, undefined);
-  const sent = await review(3, 5, { action: 'return', remarks: verifierEditedSuggestion });
-  assert.equal(sent.status, 200);
-  assert.equal(allApps.find((a) => a.AppID === 5).Remarks, verifierEditedSuggestion);
-});
 
 test('staff must give a reason to send an application back or not approve it', async () => {
   for (const action of ['return', 'reject']) {
@@ -5045,4 +5008,163 @@ test('the Verifier sees both entries to compare, what was decided and by whom, a
   assert.ok(auditStore.some((e) => e.Action === 'checked: decision undone' && !/Child/.test(JSON.stringify(e))));
   // Nothing to undo
   assert.equal((await call('POST', '/api/officer/people/20/undo-check', { headers: asUser(3), body: { otherId: 804 } })).status, 400);
+});
+
+// ── Corrections by the Verifier (spec §4.5; owner, 16 Dec 2026) ──
+const hetelInB = (extra = {}) => {
+  households['FAM-B'] = { FamilyID: 'FAM-B', Status: 'Pending' };
+  const row = { FamilyMemberID: 610, FamilyID: 'FAM-B', Name: 'Hetel Ramesh Mav', NameParts: { First: 'Hetel', Middle: 'Ramesh', Last: 'Mav' }, AadhaarName: 'Hetel Ramesh Mav',
+    Relation: 'Sister', DOB: '1995-04-04', Gender: 'Female', Mobile: '9876500071', MobileOwned: true, EducationLevel: '12th Std', Occupation: 'Homemaker', ...extra };
+  familyStore.push(row);
+  return row;
+};
+const hetalFix = { firstName: 'Hetal', middleName: 'Ramesh', lastName: 'Mav', aadhaarFirst: 'Hetal', aadhaarMiddle: 'Ramesh', aadhaarLast: 'Mav', relation: 'Sister', gender: 'Female', dob: '1995-04-04', mobile: '9876500071' };
+const correct = (user, body, familyId = 'FAM-B', id = 610) => call('PUT', `/api/officer/families/${familyId}/people/${id}/correction`, { headers: asUser(user), body });
+
+test('only a Verifier corrects a person, never in their own family, and only while the family is waiting', async () => {
+  hetelInB();
+  assert.equal((await correct(4, hetalFix)).status, 403); // the committee
+  assert.equal((await correct(2, hetalFix)).status, 403); // the family itself
+  assert.equal((await correct(3, hetalFix, 'FAM-S')).status, 403); // the Verifier's own family
+  households['FAM-B'].Status = 'Accepted'; // an accepted family's changes go through R73
+  assert.equal((await correct(3, hetalFix)).status, 409);
+  households['FAM-B'].Status = 'Draft';
+  assert.equal((await correct(3, hetalFix)).status, 409);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 610).Name, 'Hetel Ramesh Mav');
+});
+
+test('a spelling fix needs no reason; the family is told with old and new values, and the log keeps no values', async () => {
+  hetelInB();
+  const r = await correct(3, hetalFix);
+  assert.equal(r.status, 200);
+  const hetal = familyStore.find((m) => m.FamilyMemberID === 610);
+  assert.deepEqual([hetal.Name, hetal.AadhaarName, hetal.NameParts.First], ['Hetal Ramesh Mav', 'Hetal Ramesh Mav', 'Hetal']);
+  // Kept with the family, old and new
+  const [kept] = households['FAM-B'].Corrections;
+  assert.deepEqual(kept.Changes.map((c) => [c.What, c.Old, c.New]), [['Name', 'Hetel Ramesh Mav', 'Hetal Ramesh Mav'], ['Name as on Aadhaar', 'Hetel Ramesh Mav', 'Hetal Ramesh Mav']]);
+  assert.equal(kept.ByName, 'Vera Verifier');
+  // The activity log: who, when, which details, never the values
+  const logged = auditStore.find((e) => e.Action === 'family member corrected by Verifier');
+  assert.deepEqual(logged.Detail.fields, ['Name', 'Name as on Aadhaar']);
+  assert.equal(/Hetel/.test(JSON.stringify(logged)), false);
+  // The family: a notice, and the change in Recent changes with what changed
+  assert.ok(noticeStore.some((n) => n.MemberID === 2 && n.Kind === 'details corrected' && n.Detail === 'Hetal Ramesh Mav'));
+  const change = (await call('GET', '/api/family/changes', { headers: asUser(2) })).json.changes.find((c) => c.Action === 'details corrected by the office');
+  assert.equal(change.By, 'Vera Verifier (Mandal office)');
+  assert.match(change.Detail, /Name: Hetel Ramesh Mav → Hetal Ramesh Mav/);
+  // It is in the family's own data download too
+  assert.equal((await call('GET', '/api/family/my-data', { headers: asUser(2) })).json.data.family.CorrectionsByOffice[0].Person, 'Hetal Ramesh Mav');
+  // Another family does not see it
+  assert.equal((await call('GET', '/api/family/changes', { headers: asUser(1) })).json.changes.some((c) => c.Action === 'details corrected by the office'), false);
+});
+
+test('the date of birth, relation and mobile number need a reason, and the reason is shown to the family', async () => {
+  hetelInB();
+  let r = await correct(3, { ...hetalFix, dob: '1995-04-05' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.field, 'reason');
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 610).DOB, '1995-04-04');
+  r = await correct(3, { ...hetalFix, dob: '1995-04-05', reason: 'Something made up' });
+  assert.equal(r.status, 400);
+  r = await correct(3, { ...hetalFix, dob: '1995-04-05', reason: 'Checked on the Aadhaar card' });
+  assert.equal(r.status, 200);
+  const change = (await call('GET', '/api/family/changes', { headers: asUser(2) })).json.changes[0];
+  assert.match(change.Detail, /Date of birth: 4 Apr 1995 → 5 Apr 1995/);
+  assert.match(change.Detail, /\(checked on the Aadhaar card\)/);
+  assert.equal(auditStore.find((e) => e.Action === 'family member corrected by Verifier').Detail.reason, 'Checked on the Aadhaar card');
+});
+
+test('a correction follows the family form: names, Aadhaar name, age, someone already in the family, numbers, child or adult', async () => {
+  hetelInB();
+  const refused = async (body, field) => {
+    const r = await correct(3, { ...hetalFix, reason: 'Confirmed with the family on the call', ...body });
+    assert.ok([400, 409].includes(r.status), JSON.stringify(body));
+    if (field) assert.equal(r.json.field, field, JSON.stringify(body));
+  };
+  await refused({ firstName: 'Het4l' });
+  await refused({ lastName: 'Bhanushali' });
+  await refused({ aadhaarFirst: '', aadhaarMiddle: '', aadhaarLast: '' }, 'aadhaarName'); // cannot be removed
+  await refused({ aadhaarMiddle: '' }); // all three parts
+  await refused({ dob: '2014-01-01' }, 'dob'); // 12th Std is not possible at that age
+  await refused({ firstName: 'Child', middleName: '', lastName: 'B', aadhaarFirst: 'Child', aadhaarMiddle: 'X', aadhaarLast: 'B' }, 'name'); // already in the family
+  familyStore.push({ FamilyMemberID: 611, FamilyID: 'FAM-C', Name: 'Other Person', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500072', MobileOwned: true });
+  await refused({ mobile: '9876500072' }, 'mobile'); // another sent family's number
+  await refused({ relation: 'Daughter', dob: '2012-01-01' }); // would make her a child
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 610).Name, 'Hetel Ramesh Mav'); // nothing changed
+  assert.equal(households['FAM-B'].Corrections, undefined);
+  // A number already in the family is saved as shared, not owned twice
+  familyStore.push({ FamilyMemberID: 612, FamilyID: 'FAM-B', Name: 'Ramesh K Mav', Relation: 'Father', DOB: '1965-01-01', Mobile: '9876500073', MobileOwned: true });
+  assert.equal((await correct(3, { ...hetalFix, mobile: '9876500073', reason: 'Confirmed with the family on the call' })).status, 200);
+  const hetel = familyStore.find((m) => m.FamilyMemberID === 610);
+  assert.deepEqual([hetel.Mobile, hetel.MobileShared, hetel.MobileOwned], ['9876500073', true, false]);
+});
+
+test('after a name or date of birth is corrected, earlier same-person decisions about that person are cleared', async () => {
+  hetelInB({ NotSameAs: [620], SameAs: [621], HeldAsDuplicate: new Date(), SameChecks: [{ OtherID: 620, Same: false }, { OtherID: 621, Same: true, Kept: false }] });
+  familyStore.push(
+    { FamilyMemberID: 620, FamilyID: 'FAM-C', Name: 'Hetal R Mav', Relation: 'Daughter', DOB: '1995-04-04', NotSameAs: [610], SameChecks: [{ OtherID: 610, Same: false }] },
+    { FamilyMemberID: 621, FamilyID: 'FAM-A', Name: 'Hetal Ramesh Mav', Relation: 'Daughter', DOB: '1995-04-04', SameAs: [610], SameChecks: [{ OtherID: 610, Same: true, Kept: true }] },
+  );
+  assert.equal((await correct(3, hetalFix)).status, 200);
+  const [hetel, c620, c621] = [610, 620, 621].map((id) => familyStore.find((m) => m.FamilyMemberID === id));
+  assert.deepEqual([hetel.NotSameAs, hetel.SameAs, hetel.SameChecks, hetel.HeldAsDuplicate], [[], [], [], null]);
+  assert.deepEqual([c620.NotSameAs, c620.SameChecks], [[], []]);
+  assert.deepEqual([c621.SameAs, c621.SameChecks], [[], []]);
+  // Only gender or blood group corrected: nothing about the same person changes
+  familyStore.find((m) => m.FamilyMemberID === 610).NotSameAs = [620];
+  assert.equal((await correct(3, { ...hetalFix, gender: 'Other' })).status, 200);
+  assert.deepEqual(familyStore.find((m) => m.FamilyMemberID === 610).NotSameAs, [620]);
+});
+
+test('the family page offers the correction form only to a Verifier, only while the family is waiting', async () => {
+  hetelInB();
+  let view = (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json;
+  assert.ok(view.correction.reasons.includes('Checked on the Aadhaar card'));
+  assert.ok(view.correction.relations.includes('Sister'));
+  assert.deepEqual(view.people.find((p) => p.FamilyMemberID === 610).NameParts, { First: 'Hetel', Middle: 'Ramesh', Last: 'Mav' });
+  households['FAM-B'].Status = 'Accepted';
+  view = (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json;
+  assert.equal(view.correction, null);
+  households['FAM-B'].Status = 'Pending';
+  assert.equal((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(6) })).json.correction, null); // an Administrator can look, not correct
+});
+
+test('the household: the address spelling needs no reason; city, PIN, business, ration card and size need one; the family is told', async () => {
+  const home = { House: '12, Shivam Society', Street: 'Station Rd', Area: 'Bharapar', Landmark: 'Near the temple', City: 'Bharapar', State: 'Gujarat', Pincode: '370165' };
+  households['FAM-B'] = { FamilyID: 'FAM-B', Status: 'Pending', Address: { ...home }, RationCard: 'Green (BPL)', BusinessType: '', MemberCount: 3 };
+  const body = { house: home.House, street: home.Street, area: home.Area, landmark: home.Landmark, city: home.City, state: home.State, pincode: home.Pincode, rationCard: 'Green (BPL)', memberCount: 3 };
+  const fix = (user, extra, familyId = 'FAM-B') => call('PUT', `/api/officer/families/${familyId}/household/correction`, { headers: asUser(user), body: { ...body, ...extra } });
+  // Only a Verifier, never their own family, only while waiting
+  assert.equal((await fix(4, { street: 'Station Road' })).status, 403);
+  assert.equal((await fix(3, { street: 'Station Road' }, 'FAM-S')).status, 403);
+  households['FAM-B'].Status = 'Accepted';
+  assert.equal((await fix(3, { street: 'Station Road' })).status, 409);
+  households['FAM-B'].Status = 'Pending';
+  // The family address form's rules
+  assert.equal((await fix(3, { pincode: '3701' })).status, 400);
+  assert.equal((await fix(3, { rationCard: 'Purple' })).status, 400);
+  assert.equal((await fix(3, { memberCount: 40, reason: 'Confirmed with the family on the call' })).status, 400);
+  // A spelling fix in the street: no reason
+  assert.equal((await fix(3, { street: 'Station Road' })).status, 200);
+  assert.equal(households['FAM-B'].Address.Street, 'Station Road');
+  // The number of people and the ration card: a reason is needed
+  let r = await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.field, 'reason');
+  assert.equal(households['FAM-B'].MemberCount, 3);
+  r = await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)', reason: 'Checked on the ration card' });
+  assert.equal(r.status, 200);
+  assert.deepEqual([households['FAM-B'].MemberCount, households['FAM-B'].RationCard], [4, 'Yellow (APL)']);
+  // Kept with the family, old and new; the log has no values; the family is told
+  assert.deepEqual(households['FAM-B'].Corrections.at(-1).Changes.map((c) => [c.What, c.Old, c.New]), [['Ration card', 'Green (BPL)', 'Yellow (APL)'], ['Number of people in the family', '3', '4']]);
+  const logged = auditStore.filter((e) => e.Action === 'household corrected by Verifier');
+  assert.equal(logged.length, 2);
+  assert.equal(/Yellow|Green|Station/.test(JSON.stringify(logged)), false);
+  assert.ok(noticeStore.some((n) => n.MemberID === 2 && n.Kind === 'details corrected' && n.Detail === ''));
+  const changes = (await call('GET', '/api/family/changes', { headers: asUser(2) })).json.changes.filter((c) => c.Action === 'details corrected by the office');
+  assert.equal(changes[0].Person, '');
+  assert.match(changes[0].Detail, /Ration card: Green \(BPL\) → Yellow \(APL\); Number of people in the family: 3 → 4 \(checked on the ration card\)/);
+  assert.match(changes[1].Detail, /Street: Station Rd → Station Road/);
+  // Nothing changed
+  assert.equal((await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)' })).status, 400);
 });
