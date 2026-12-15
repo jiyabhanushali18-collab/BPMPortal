@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const router  = express.Router();
 const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, NumberRefusal, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const signins = require('../signins');
+const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
 const { isAdult, emailKey, keyOf } = require('../people');
@@ -304,30 +305,57 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   };
 }
 
+// Numbers and emails refused because of another family count towards a daily limit (spec §4.1; owner, 15 Dec 2026),
+// so nobody can keep testing them to find who is registered: after MAX_REFUSALS different ones in a day by the account
+// or in the family, whichever comes first, or MAX_FROM_CONNECTION from one internet connection whatever the accounts,
+// no new one is looked up. A number and an email count separately; one already counted may be tried again, as it tells
+// nothing new. Nobody sees them, the connection is kept only scrambled, and the database removes them after a day.
+const MAX_REFUSALS = 5;
+const MAX_FROM_CONNECTION = 20;
+const connectionOf = (req) => crypto.createHash('sha256').update(`${process.env.JWT_SECRET}:connection:${req.ip || ''}`).digest('hex').slice(0, 32);
+const TOO_MANY_REFUSALS = 'Today\u2019s limit for checking new contact details has been reached. Please try again tomorrow, or call the Mandal office.';
+// Midnight in India, where the families are, so the day starts there whatever the server's clock says
+function indiaDayStart(now = new Date()) {
+  const india = new Date(now.getTime() + 330 * 60000);
+  india.setUTCHours(0, 0, 0, 0);
+  return new Date(india.getTime() - 330 * 60000);
+}
+const refusalKey = (r) => (r.Mobile ? `m:${r.Mobile}` : `e:${r.Email}`);
+// `value` is { Mobile } or { Email } (the mailbox)
+// Today's refusals: those by this account or in this family, and those from this connection, each as a set of values
+async function refusedToday(req, familyId) {
+  const since = indiaDayStart();
+  const from = connectionOf(req);
+  const today = (await NumberRefusal.find({ $or: [{ FamilyID: familyId }, { ByMemberID: req.user.memberID }, { From: from }], At: { $gte: since } }))
+    .filter((r) => new Date(r.At) >= since);
+  return {
+    mine: new Set(today.filter((r) => r.FamilyID === familyId || r.ByMemberID === req.user.memberID).map(refusalKey)),
+    here: new Set(today.filter((r) => r.From === from).map(refusalKey)),
+  };
+}
+async function atRefusalLimit(req, familyId, value) {
+  const { mine, here } = await refusedToday(req, familyId);
+  const key = refusalKey(value);
+  return (mine.size >= MAX_REFUSALS && !mine.has(key)) || (here.size >= MAX_FROM_CONNECTION && !here.has(key));
+}
+// When a connection reaches its limit, Administrators are told, with no personal details (spec §4.1)
+async function noteRefusal(req, familyId, value) {
+  const { here } = await refusedToday(req, familyId);
+  await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, ...value, From: connectionOf(req), At: new Date() });
+  if (!here.has(refusalKey(value)) && here.size + 1 === MAX_FROM_CONNECTION) {
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: familyId, Action: 'many contact checks from one connection', Target: '', Detail: { refused: MAX_FROM_CONNECTION } });
+    await notifyStaff(['Admin'], { familyId, kind: 'many checks' });
+  }
+}
+
 // Mobile number rules (spec §4.1, §4.2). Children are not asked. An adult gives their own 10-digit number, or
 // says they use another family member's, which must be a number already in the household. An own number belongs to
-// one family only: another family's number is refused (without saying whose),
-// and after MAX_REFUSALS different numbers in a day by the account or in the family no other number is looked up.
-// The same number as someone else's in this family is their phone, kept as shared.
-const MAX_REFUSALS = 5;
-const TOO_MANY_REFUSALS = 'Several numbers typed today are already registered in other families. Please check with your family, or call the Mandal office. You can try again tomorrow.';
-// Whether no other number may be tried today. Each number refused to this account or in this family counts once, so
-// trying the same one again costs nothing.
-async function atRefusalLimit(req, familyId, mobile) {
-  const since = new Date();
-  since.setHours(0, 0, 0, 0);
-  const mine = (r) => r.FamilyID === familyId || r.ByMemberID === req.user.memberID;
-  const refused = new Set((await NumberRefusal.find({ $or: [{ FamilyID: familyId }, { ByMemberID: req.user.memberID }], At: { $gte: since } }))
-    .filter((r) => mine(r) && new Date(r.At) >= since).map((r) => r.Mobile));
-  return refused.size >= MAX_REFUSALS && !refused.has(mobile);
-}
-// Counted towards the daily limit
-async function noteRefusal(req, familyId, mobile) {
-  await NumberRefusal.create({ FamilyID: familyId, ByMemberID: req.user.memberID, Mobile: mobile, At: new Date() });
-}
-async function mobileFor(req, details, familyId, existing = null) {
+// one family once that family is sent to the office (numbers.js): a number such a family has is refused (without saying
+// whose). A family still being filled in holds no number, so it blocks nobody. The same number as someone else's in
+// this family is their phone, kept as shared. `sent`: this family is sent to the office, so its own numbers are owned.
+async function mobileFor(req, details, familyId, existing = null, sent = false) {
   const body = req.body;
-  if (!isAdult(details.DOB, details.Relation)) return { value: { Mobile: '', MobileShared: false } };
+  if (!isAdult(details.DOB, details.Relation)) return { value: { Mobile: '', MobileShared: false, MobileOwned: false } };
   const selfId = existing ? existing.FamilyMemberID : null;
   const mobile = typeof body.mobile === 'string' ? body.mobile.replace(/\s+/g, '') : '';
   if (!MOBILE.test(mobile)) return { error: 'Please enter a 10-digit mobile number.' };
@@ -336,18 +364,21 @@ async function mobileFor(req, details, familyId, existing = null) {
     if (!others.some((m) => m.FamilyMemberID !== selfId && m.Mobile === mobile && !m.MobileShared)) {
       return { error: 'Please choose a number that belongs to someone in your family.' };
     }
-    return { value: { Mobile: mobile, MobileShared: true } };
+    return { value: { Mobile: mobile, MobileShared: true, MobileOwned: false } };
   }
-  if (existing && existing.Mobile === mobile) return { value: { Mobile: mobile, MobileShared: Boolean(existing.MobileShared) } };
+  if (existing && existing.Mobile === mobile) {
+    const shared = Boolean(existing.MobileShared);
+    return { value: { Mobile: mobile, MobileShared: shared, MobileOwned: sent && !shared } };
+  }
 
-  if (await atRefusalLimit(req, familyId, mobile)) return { error: TOO_MANY_REFUSALS, field: 'mobile' };
+  if (await atRefusalLimit(req, familyId, { Mobile: mobile })) return { error: TOO_MANY_REFUSALS, field: 'mobile' };
   const holders = (await FamilyMember.find({ Mobile: { $in: [mobile] } })).filter((m) => m.Mobile === mobile && m.FamilyMemberID !== selfId);
-  if (holders.some((m) => m.FamilyID !== familyId)) {
-    await noteRefusal(req, familyId, mobile);
+  if (holders.some((m) => m.FamilyID !== familyId && m.MobileOwned === true && !m.MobileShared)) {
+    await noteRefusal(req, familyId, { Mobile: mobile });
     return { error: NUMBER_TAKEN, field: 'mobile' };
   }
-  if (holders.some((m) => m.FamilyID === familyId && !m.MobileShared)) return { value: { Mobile: mobile, MobileShared: true } };
-  return { value: { Mobile: mobile, MobileShared: false } };
+  if (holders.some((m) => m.FamilyID === familyId && !m.MobileShared)) return { value: { Mobile: mobile, MobileShared: true, MobileOwned: false } };
+  return { value: { Mobile: mobile, MobileShared: false, MobileOwned: sent } };
 }
 
 // Parent or guardian consent for a child under 18 (spec P21; DPDP Act s.9, Rule 10). Asked once per child and kept;
@@ -362,15 +393,29 @@ async function guardianConsentFor(body, details, familyId, user, existing = null
   return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION } } };
 }
 
-// Another family's mobile number that this person was typed with, or null (the checks below would refuse it). A name and
-// date of birth are never looked for in other families: the family would learn who is registered (spec §4.1).
+// The email typed for someone (spec §4.1; owner, 15 Dec 2026). An email belongs to the family it is verified in. One that
+// another family has makes this family verify it first, in the same words whatever that family is, so nothing shows
+// before the email's owner gives the code; the code then decides (emailcodes.js). An email counted as verified here
+// without a code (the saver's own, or one already verified in this family) is claimed now. A copy in another family
+// that nobody verified never blocks. Returns the answer to send, or null.
 const VERIFY_FIRST = 'This person may already be registered on the portal. Verify their email to add them. If they started a family of their own that was not sent to the Mandal, it will be closed.';
-async function numberElsewhere(familyId, body) {
-  const mobile = typeof body.mobile === 'string' ? body.mobile.replace(/\s+/g, '') : '';
-  if (!mobile || body.mobileShared === true) return null;
-  const taken = (await FamilyMember.find({ Mobile: { $in: [mobile] } })).some((m) => m.Mobile === mobile && m.FamilyID !== familyId);
-  return taken ? mobile : null;
+async function emailProblem(req, familyId, email, verifiedAt) {
+  const key = emailKey(email);
+  if (!key) return null;
+  if (verifiedAt) {
+    if (await emailcodes.claim(key, familyId)) return null;
+    await noteRefusal(req, familyId, { Email: key });
+    return { status: 400, field: 'email', message: emailcodes.EMAIL_TAKEN };
+  }
+  if (await atRefusalLimit(req, familyId, { Email: key })) return { status: 400, field: 'email', message: TOO_MANY_REFUSALS };
+  if (!(await emailcodes.heldElsewhere(key, familyId))) return null;
+  await noteRefusal(req, familyId, { Email: key });
+  return { status: 409, code: 'VERIFY_EMAIL_FIRST', field: 'email', email: String(email).trim().toLowerCase(), message: VERIFY_FIRST };
 }
+const sendProblem = (res, p) => {
+  const { status, ...body } = p;
+  return res.status(status).json({ success: false, ...body });
+};
 
 // Someone already in this family (spec §4.1). The same person in another family is never refused or mentioned: the
 // family is told nothing, and the Verifier sees a note instead (duplicates.js; owner, 10 and 15 Dec 2026).
@@ -715,6 +760,11 @@ router.post('/register', async (req, res) => {
           : `You listed ${people.length} people, but said ${said} are in your family. Please change the number, or remove anyone listed by mistake.`,
       });
     }
+    // The family's own numbers become its own now, checked again in case another family was sent with one meanwhile
+    const taken = await numbers.claimNumbers(familyId);
+    if (taken.length > 0) {
+      return res.status(400).json({ success: false, message: `The mobile number for ${taken.map((m) => m.Name).join(', ')} is already registered in another family. Please check it. If this person lives with you, only one of you should register your home. Talk to them, or call the Mandal office.` });
+    }
     await Household.updateOne(
       { FamilyID: familyId },
       {
@@ -1023,16 +1073,12 @@ router.post('/add', async (req, res) => {
     const details = cleaned.value;
     const familyId = req.user.familyId;
     details.RelationTo = await relationToFor(req, details); // "Relation to you": the person adding them
-    // Another family has this number: the family verifies the person's email first. If they started that family
-    // themselves and it was never sent, verifying closes it (owner, 10 Dec 2026). The same words whatever that family
-    // is, so nothing about it shows before the email's owner gives the code; the number counts towards the daily limit.
-    const taken = details.Email ? await numberElsewhere(familyId, req.body) : null;
-    if (taken && !(await emailcodes.verificationFor(req, details.Email, familyId)).EmailVerifiedAt) {
-      if (await atRefusalLimit(req, familyId, taken)) return res.status(400).json({ success: false, field: 'mobile', message: TOO_MANY_REFUSALS });
-      await noteRefusal(req, familyId, taken);
-      return res.status(409).json({ success: false, code: 'VERIFY_EMAIL_FIRST', field: 'email', email: details.Email, message: VERIFY_FIRST });
-    }
-    const phone = await mobileFor(req, details, familyId);
+    const household = await Household.findOne({ FamilyID: familyId });
+    // In an accepted family the person waits for a Verifier (below), so their email is verified with a code afterwards
+    const verified = R.isAccepted(household) ? { ...emailcodes.NOT_VERIFIED } : await emailcodes.verificationFor(req, details.Email, familyId);
+    const problem = await emailProblem(req, familyId, details.Email, verified.EmailVerifiedAt);
+    if (problem) return sendProblem(res, problem);
+    const phone = await mobileFor(req, details, familyId, null, numbers.isSent(household));
     if (phone.error) return res.status(400).json({ success: false, field: phone.field, message: phone.error });
     Object.assign(details, phone.value);
     const where = addressChoice(req.body, details);
@@ -1052,7 +1098,6 @@ router.post('/add', async (req, res) => {
     }
 
     // Someone new in an accepted family is added only once a Verifier accepts them (spec R73)
-    const household = await Household.findOne({ FamilyID: familyId });
     if (R.isAccepted(household)) {
       const sent = await R.propose(req, household, {
         Kind: 'add', PersonID: null, Person: details.Name, Set: details,
@@ -1063,7 +1108,7 @@ router.post('/add', async (req, res) => {
       return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
     }
 
-    Object.assign(details, await emailcodes.verificationFor(req, details.Email, familyId));
+    Object.assign(details, verified);
     // The person who adds themselves as Self is that person (spec §4.1): only when it is the email they sign in with,
     // and their account is nobody yet. Someone recording another person as Self is never linked to them.
     if (isSelf(details.Relation) && details.Email && details.EmailVerifiedBy === req.user.memberID
@@ -1099,7 +1144,8 @@ router.put('/:id', async (req, res) => {
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
     const details = cleaned.value;
     if (isSelf(details.Relation)) details.RelationTo = null; // whom it is to never changes on an edit, except to Self
-    const phone = await mobileFor(req, details, familyId, existing);
+    const household = await Household.findOne({ FamilyID: familyId });
+    const phone = await mobileFor(req, details, familyId, existing, numbers.isSent(household));
     if (phone.error) return res.status(400).json({ success: false, field: phone.field, message: phone.error });
     Object.assign(details, phone.value);
     const where = addressChoice(req.body, details);
@@ -1118,6 +1164,10 @@ router.put('/:id', async (req, res) => {
       return res.status(400).json({ success: false, field: 'email', message: `Only ${first} can change this email, because ${first} signs in with it. If ${first} has lost that account, please call the Mandal office.` });
     }
     Object.assign(details, await emailcodes.verificationFor(req, details.Email, familyId, existing));
+    if (emailKey(details.Email) !== keyOf(existing)) { // a changed email is checked like a new one (spec §4.1)
+      const problem = await emailProblem(req, familyId, details.Email, details.EmailVerifiedAt);
+      if (problem) return sendProblem(res, problem);
+    }
 
     const duplicate = await duplicateOf(familyId, details, id);
     if (duplicate) return res.status(400).json({ success: false, field: 'firstName', message: duplicate });
@@ -1134,7 +1184,6 @@ router.put('/:id', async (req, res) => {
     }
 
     // In an accepted family, an edit to a checked detail is held, whole, until a Verifier accepts it (spec R73)
-    const household = await Household.findOne({ FamilyID: familyId });
     if (R.isAccepted(household)) {
       const changes = R.personChanges(existing, details);
       if (changes.length > 0) {

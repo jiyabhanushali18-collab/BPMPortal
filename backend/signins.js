@@ -5,7 +5,7 @@
 // at sign-in, kept on the account.
 
 const crypto = require('crypto');
-const { Member, FamilyMember, Household, MemberDraft, ApplicationDraft, Application, NumberRefusal, EmailCode, AuditLog } = require('./models');
+const { Member, FamilyMember, Household, MemberDraft, ApplicationDraft, Application, NumberRefusal, EmailCode, EmailOwner, AuditLog } = require('./models');
 const { isAdult, emailKey, keyOf } = require('./people');
 const { notifyFamily } = require('./notices');
 
@@ -107,6 +107,7 @@ async function closeFamily(closable, req) {
   await ApplicationDraft.deleteOne({ FamilyID: familyId });
   await NumberRefusal.deleteMany({ FamilyID: familyId });
   await EmailCode.deleteMany({ FamilyID: familyId });
+  await EmailOwner.deleteMany({ FamilyID: familyId });
   await AuditLog.create({
     ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: familyId, Action: 'family closed', Target: '',
     Detail: { reason: 'their email was verified in another family', people: closable.people.length },

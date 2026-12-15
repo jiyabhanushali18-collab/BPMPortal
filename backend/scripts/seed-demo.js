@@ -14,6 +14,7 @@ const {
   Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Setting, PrivacyRequest, Notice, getNextSequence,
 } = require('../models');
 const storage = require('../storage');
+const numbers = require('../numbers');
 const { checkPolicy, cleanInput, isInPerson } = require('../routes/eligibility');
 
 const REMOVE_ONLY = process.argv.includes('--remove');
@@ -595,6 +596,7 @@ async function catchUpCounters() {
 (async () => {
   refuseIfUnsafe();
   await mongoose.connect(URI);
+  await numbers.moveToSentOnly();
   const removed = await removeDemo();
   if (removed.applications > 0) console.log(`Removed the earlier demo data (${removed.applications} applications, ${removed.documents} documents).`);
   if (REMOVE_ONLY) {
@@ -614,6 +616,7 @@ async function catchUpCounters() {
       });
       console.log(`Added ${many.applications} more applications from ${many.families} more families (DEMO-B1 to DEMO-B${many.families}).`);
     }
+    await numbers.ownSentNumbers(); // numbers of the demo families sent to the office are theirs (spec §4.1)
     const accounts = await Member.find({ IsDemo: true, FamilyID: { $not: /^DEMO-B/ } }).sort({ MemberID: 1 });
     console.log('\nDemo data is ready. Test accounts (sign in from the sign-in page when DEV_LOGIN=true):\n');
     for (const a of accounts) console.log(`  ${a.Name.padEnd(16)} ${(a.Role === 'Member' ? 'Family' : a.Role).padEnd(10)} ${a.FamilyID}`);

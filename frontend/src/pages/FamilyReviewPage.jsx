@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, MapPin, Phone, XCircle } from 'lucide-react';
-import { fetchFamily, fetchFamilies, decideHousehold, markNotSame } from '../services/staffService';
+import { fetchFamily, fetchFamilies, decideHousehold, markNotSame, markSame } from '../services/staffService';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
@@ -127,6 +127,9 @@ function Person({ p, people }) {
           {p.MobileInOtherHousehold && (
             <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Number also used by another family</p>
           )}
+          {p.RegisteredElsewhere && (
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Registered in another family: nothing can be approved or paid here</p>
+          )}
         </div>
         <div className="flex flex-col items-start sm:items-end gap-0.5 min-w-0">
         {p.Mobile && !p.MobileShared ? (
@@ -153,24 +156,31 @@ function Person({ p, people }) {
   );
 }
 
-// People who may be the same person as someone in another family (spec R17). The family is never told; the Verifier
-// checks on the call or with the documents. Until cleared, nothing for that person is approved or paid.
-function SameElsewhere({ items, canClear, onCleared }) {
+// People who may be the same person as someone in another family (spec R17, §4.1). The family is never told; the
+// Verifier checks on the call or with the documents, sees why the two were matched, and marks "Not the same person", or
+// "Same person" and the family they belong to. Until then, nothing for that person is approved or paid.
+function SameElsewhere({ items, canClear, familyId, onCleared }) {
   const [busy, setBusy] = useState(null);
+  const [choosing, setChoosing] = useState(null); // the pair whose family is being chosen
   const [error, setError] = useState(null);
   if (items.length === 0) return null;
-  const clear = async (x) => {
-    setBusy(`${x.PersonID}-${x.OtherID}`);
+  const keyOf = (x) => `${x.PersonID}-${x.OtherID}`;
+  const run = async (x, action, done) => {
+    setBusy(keyOf(x));
     setError(null);
     try {
-      await markNotSame(x.PersonID, x.OtherID);
-      onCleared?.(`Marked: ${x.Person} is not the same person as ${x.OtherName}.`);
+      await action();
+      setChoosing(null);
+      onCleared?.(done);
     } catch (err) {
       setError(err.message || 'We could not save this.');
     } finally {
       setBusy(null);
     }
   };
+  const born = (x) => (x.PersonDOB && x.PersonDOB !== x.DOB
+    ? `${x.Person} (born ${formatDate(x.PersonDOB)}) and ${x.OtherName} (born ${formatDate(x.DOB)})`
+    : `${x.Person} and ${x.OtherName}, both born ${formatDate(x.DOB)}`);
   return (
     <section className="rounded-xl border border-warning-800/60 bg-warning-950/30 px-5 py-4 flex flex-col gap-3" aria-labelledby="same-title">
       <h2 id="same-title" className="flex items-center gap-2 text-sm font-semibold text-warning-200">
@@ -182,15 +192,38 @@ function SameElsewhere({ items, canClear, onCleared }) {
       </p>
       <ul className="flex flex-col divide-y divide-warning-800/40">
         {items.map((x) => (
-          <li key={`${x.PersonID}-${x.OtherID}`} className="py-2 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between">
-            <span className="text-sm text-slate-100">
-              {x.Person} and {x.OtherName}, both born {formatDate(x.DOB)},{' '}
-              in family <Link to={`/families/${encodeURIComponent(x.OtherFamilyID)}`} className="font-mono text-brand-400 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{x.OtherFamilyID}</Link>
-            </span>
-            {canClear && (
-              <Button size="sm" variant="secondary" onClick={() => clear(x)} isLoading={busy === `${x.PersonID}-${x.OtherID}`}>
-                Not the same person
-              </Button>
+          <li key={keyOf(x)} className="py-2 flex flex-col gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between">
+              <span className="text-sm text-slate-100 min-w-0">
+                {born(x)},{' '}
+                in family <Link to={`/families/${encodeURIComponent(x.OtherFamilyID)}`} className="font-mono text-brand-400 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{x.OtherFamilyID}</Link>
+                {x.Why && <span className="block text-xs text-warning-300">Why: {x.Why}</span>}
+              </span>
+              {canClear && choosing !== keyOf(x) && (
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <Button size="sm" variant="secondary" onClick={() => setChoosing(keyOf(x))} disabled={busy !== null}>Same person</Button>
+                  <Button size="sm" variant="secondary" isLoading={busy === keyOf(x)} disabled={busy !== null && busy !== keyOf(x)}
+                    onClick={() => run(x, () => markNotSame(x.PersonID, x.OtherID), `Marked: ${x.Person} is not the same person as ${x.OtherName}.`)}>
+                    Not the same person
+                  </Button>
+                </div>
+              )}
+            </div>
+            {canClear && choosing === keyOf(x) && (
+              <div className="rounded-lg border border-warning-800/50 px-3 py-3 flex flex-col gap-2" role="group" aria-label="Which family does this person belong to?">
+                <p className="text-sm text-slate-100">Which family does this person belong to? In the other family, nothing can be approved or paid for them, and that family is asked to call the office.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" isLoading={busy === keyOf(x)} disabled={busy !== null}
+                    onClick={() => run(x, () => markSame(x.PersonID, x.OtherID, x.PersonID), `Marked: the same person. They stay in this family (${familyId}).`)}>
+                    This family ({familyId})
+                  </Button>
+                  <Button size="sm" variant="secondary" disabled={busy !== null}
+                    onClick={() => run(x, () => markSame(x.PersonID, x.OtherID, x.OtherID), `Marked: the same person. They stay in family ${x.OtherFamilyID}.`)}>
+                    Family {x.OtherFamilyID}
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setChoosing(null)}>Cancel</Button>
+                </div>
+              </div>
             )}
           </li>
         ))}
@@ -293,7 +326,7 @@ export function FamilyReviewPage() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
         {location.state?.notice && <Alert type="success">{location.state.notice}</Alert>}
         {cleared && <Alert type="success" onDismiss={() => setCleared(null)}>{cleared}</Alert>}
-        <SameElsewhere items={data.sameElsewhere || []} canClear={data.canClearSame} onCleared={(msg) => { setCleared(msg); setReloadKey((k) => k + 1); }} />
+        <SameElsewhere items={data.sameElsewhere || []} canClear={data.canClearSame} familyId={data.family.FamilyID} onCleared={(msg) => { setCleared(msg); setReloadKey((k) => k + 1); }} />
 
         {concerns.length > 0 && (
           <section className="rounded-xl border border-warning-800/60 bg-warning-950/30 px-5 py-4" aria-labelledby="concerns-title">

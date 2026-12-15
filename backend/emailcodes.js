@@ -5,7 +5,7 @@
 // The email names nobody. Only a scrambled form of the code is kept, and it is never written to a log.
 
 const crypto = require('crypto');
-const { EmailCode, FamilyMember, Member, AuditLog } = require('./models');
+const { EmailCode, EmailOwner, FamilyMember, Member, AuditLog } = require('./models');
 const mailer = require('./mailer');
 const signins = require('./signins');
 const { emailKey, keyOf } = require('./people');
@@ -21,6 +21,8 @@ const WARNING = 'Giving it lets them add you to their family, and closes any fam
 const NOT_VERIFIED = { EmailVerifiedAt: null, EmailVerifiedBy: null, EmailVerifiedByName: '' };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const KEEP_VERIFIED_HOURS = 24; // an email verified before its person is saved counts for a day
+const CLAIM_FRESH_MINUTES = 60; // a family that has just claimed an email is saving it, so it keeps it meanwhile
+const EMAIL_TAKEN = 'This email is already registered in another family. Please check the email, or use another one. If this person lives with you, call the Mandal office.';
 // The day in India (where the families are), so daily limits start at midnight there
 const indiaDay = (at) => new Date(at.getTime() + 330 * 60000).toISOString().slice(0, 10);
 const scramble = (familyId, email, code) =>
@@ -48,6 +50,64 @@ async function verificationFor(req, email, familyId, existing = null) {
     return { EmailVerifiedAt: early.VerifiedAt, EmailVerifiedBy: early.VerifiedBy ?? null, EmailVerifiedByName: early.VerifiedByName || '' };
   }
   return { ...NOT_VERIFIED };
+}
+
+// ── One family per email (spec §4.1; owner, 15 Dec 2026) ──
+// An email belongs to the family it is verified in (EmailOwner, one per mailbox). A copy typed in another family and
+// never verified there blocks nobody: whoever the owner gives the code to has it.
+
+// Whether another family has this email verified for someone (`except`: a family the owner started, that may be closed)
+async function verifiedElsewhere(key, familyId, except = null) {
+  return (await FamilyMember.find({ EmailKey: key }))
+    .some((p) => keyOf(p) === key && p.EmailVerifiedAt && p.FamilyID !== familyId && p.FamilyID !== except);
+}
+
+// Whether a family still uses the email it owns: someone there has it verified, it was verified there for someone not
+// saved yet, or the family claimed it just now and is saving it
+async function holds(familyId, key, claimedAt) {
+  if (claimedAt && Date.now() - new Date(claimedAt) < CLAIM_FRESH_MINUTES * 60000) return true;
+  if ((await FamilyMember.find({ FamilyID: familyId, EmailKey: key })).some((p) => p.FamilyID === familyId && keyOf(p) === key && p.EmailVerifiedAt)) return true;
+  const early = await EmailCode.findOne({ FamilyID: familyId, Email: key });
+  return Boolean(early && early.VerifiedAt && Date.now() - new Date(early.VerifiedAt) < KEEP_VERIFIED_HOURS * 3600000);
+}
+
+// Whether another family has this email, before any code: then the family is asked to verify it first
+async function heldElsewhere(key, familyId) {
+  if (await verifiedElsewhere(key, familyId)) return true;
+  const owner = await EmailOwner.findOne({ EmailKey: key });
+  return Boolean(owner && owner.FamilyID !== familyId && await holds(owner.FamilyID, key, owner.At));
+}
+
+// Make the email this family's. The database allows one owner per mailbox, so of two families claiming it at the same
+// moment only one gets it. It is taken over only from a family that no longer uses it, or from `except`.
+async function claim(key, familyId, except = null) {
+  if (await verifiedElsewhere(key, familyId, except)) return false;
+  for (let i = 0; i < 3; i += 1) {
+    const owner = await EmailOwner.findOne({ EmailKey: key });
+    if (!owner) {
+      try {
+        await EmailOwner.create({ EmailKey: key, FamilyID: familyId, At: new Date() });
+        return true;
+      } catch (e) {
+        if (e.code !== 11000) throw e;
+        continue; // claimed at the same moment by someone else: look again
+      }
+    }
+    if (owner.FamilyID === familyId) return true;
+    if (owner.FamilyID !== except && await holds(owner.FamilyID, key, owner.At)) return false;
+    if (await EmailOwner.findOneAndUpdate({ EmailKey: key, FamilyID: owner.FamilyID }, { $set: { FamilyID: familyId, At: new Date() } })) return true;
+  }
+  return false;
+}
+
+// The owner of the email gave the code. Everything is checked before anything changes: the email becomes this
+// family's only if no other family has it, apart from a family the owner started themselves that may be closed, and
+// only then is that family closed (owner, 10 and 15 Dec 2026). Otherwise nothing changes.
+async function takeEmail(req, key, email) {
+  const closable = await signins.closableFamilyOf(email, req.user.familyId);
+  if (!(await claim(key, req.user.familyId, closable ? closable.familyId : null))) return { status: 409, error: EMAIL_TAKEN };
+  if (closable) await signins.closeFamily(closable, req);
+  return { ok: true };
 }
 
 // The person, in the caller's own family, whose email is to be verified; or why not
@@ -122,13 +182,14 @@ async function verifyCode(req, personId, typed) {
   const person = found.person;
   const checked = await checkCode(req, person.FamilyID, keyOf(person), typed);
   if (checked.error) return checked;
+  const taken = await takeEmail(req, keyOf(person), person.Email);
+  if (taken.error) return taken;
   const at = new Date();
   await FamilyMember.updateMany(
     { FamilyID: person.FamilyID, EmailKey: keyOf(person) },
     { $set: { EmailVerifiedAt: at, EmailVerifiedBy: req.user.memberID, EmailVerifiedByName: req.user.name } }
   );
   await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: person.FamilyID, Action: 'email verified', Target: person.Name });
-  await closeTheirOwnFamily(req, person.Email);
   return { message: 'The email is verified.' };
 }
 
@@ -138,20 +199,14 @@ async function verifyCodeForEmail(req, typedEmail, typed) {
   if (!EMAIL.test(email)) return { status: 400, error: 'Please enter a correct email address.' };
   const checked = await checkCode(req, req.user.familyId, emailKey(email), typed);
   if (checked.error) return checked;
+  const taken = await takeEmail(req, emailKey(email), email);
+  if (taken.error) return taken;
   await EmailCode.updateOne(
     { FamilyID: req.user.familyId, Email: emailKey(email) },
     { $set: { VerifiedAt: new Date(), VerifiedBy: req.user.memberID, VerifiedByName: req.user.name } }
   );
   await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: 'email verified', Target: '' });
-  await closeTheirOwnFamily(req, email);
   return { message: 'The email is verified. You can save them now.' };
-}
-
-// The owner of the email gave the code, so a family they started themselves (not sent to the office, no applications)
-// is closed at once, without asking (owner, 10 Dec 2026)
-async function closeTheirOwnFamily(req, email) {
-  const closable = await signins.closableFamilyOf(email, req.user.familyId);
-  if (closable) await signins.closeFamily(closable, req);
 }
 
 async function checkCode(req, familyId, key, typed) {
@@ -177,4 +232,4 @@ async function checkCode(req, familyId, key, typed) {
   return { ok: true };
 }
 
-module.exports = { NOT_VERIFIED, verificationFor, sendCode, verifyCode, sendCodeToEmail, verifyCodeForEmail };
+module.exports = { NOT_VERIFIED, EMAIL_TAKEN, verificationFor, heldElsewhere, claim, sendCode, verifyCode, sendCodeToEmail, verifyCodeForEmail };

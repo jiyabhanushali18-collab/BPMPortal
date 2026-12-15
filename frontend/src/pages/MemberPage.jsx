@@ -152,6 +152,10 @@ export function MemberPage({ familyId, memberId, notice, onBack, onEdit, onOpenA
     >
       {notice && <Alert type="success">{notice}</Alert>}
 
+      {member.HeldAsDuplicate && (
+        <Alert type="warning">The office found that {firstName} is registered in another family. Nothing can be approved or paid for {firstName} here. Please call the Mandal office.</Alert>
+      )}
+
       {missing.length > 0 && (
         <section className="rounded-xl border border-warning-900 bg-warning-950/40 p-5 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-slate-200">

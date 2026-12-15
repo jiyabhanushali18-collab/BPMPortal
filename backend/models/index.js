@@ -83,6 +83,8 @@ const FamilyMemberSchema = new mongoose.Schema({
   EmailVerifiedByName: { type: String, default: '' },
   // People in other families a Verifier checked and found not to be this person (duplicates.js, spec R17)
   NotSameAs: { type: [Number], default: [] },
+  SameAs: { type: [Number], default: [] }, // people in other families a Verifier found to be this person (spec §4.1)
+  HeldAsDuplicate: { type: Date, default: null }, // this entry is the one in the wrong family: nothing is approved or paid
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
   // The three name boxes as typed, so a two-word middle name or surname comes back as it was typed. `Name` and
@@ -142,6 +144,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   // Asked for everyone 18 and over; children use the household's number (spec §4.2)
   Mobile: { type: String, default: '', trim: true },
   MobileShared: { type: Boolean, default: false }, // the number is another family member's
+  MobileOwned: { type: Boolean, default: false }, // the family is sent to the office, so the number is its own (numbers.js)
   // Lives at the household's address, unless the family says otherwise and gives their own
   SameAddress: { type: Boolean, default: true },
   Address: AddressShape(),
@@ -408,7 +411,9 @@ const NoticeSchema = new mongoose.Schema({
       // an accepted family changed something the Verifier checked, and the Verifier's answer (spec R73)
       'family changed', 'changes accepted', 'changes sent back',
       // someone the family had added signed in themselves and joined it (spec §4.1)
-      'family member joined'],
+      'family member joined',
+      // for Administrators: one internet connection reached its daily limit of contact checks (spec §4.1)
+      'many checks'],
   },
   Detail: { type: String, default: '' }, // for a data request, its kind (correction, erasure, complaint)
   At: { type: Date, default: Date.now },
@@ -420,8 +425,9 @@ const Household = mongoose.model('Household', HouseholdSchema);
 // Only one person in a family is Self, and every person's UID is different, checked by the database itself too
 FamilyMemberSchema.index({ FamilyID: 1 }, { unique: true, partialFilterExpression: { Relation: 'Self' }, name: 'one_self_per_family' });
 FamilyMemberSchema.index({ UID: 1 }, { unique: true, partialFilterExpression: { UID: { $gt: '' } }, name: 'unique_uid' });
-// An adult's own mobile number belongs to one family only (spec §4.1); the same number again in that family is shared
-FamilyMemberSchema.index({ Mobile: 1 }, { unique: true, partialFilterExpression: { MobileShared: false, Mobile: { $gt: '' } }, name: 'one_family_per_number' });
+// An adult's own mobile number belongs to one family once it is sent to the office (spec §4.1, numbers.js); the same
+// number again in that family is shared
+FamilyMemberSchema.index({ Mobile: 1 }, { unique: true, partialFilterExpression: { MobileOwned: true, MobileShared: false, Mobile: { $gt: '' } }, name: 'one_sent_family_per_number' });
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const Payment = mongoose.model('Payment', PaymentSchema);
@@ -455,12 +461,14 @@ const EmailCode = mongoose.model('EmailCode', new mongoose.Schema({
   VerifiedByName: { type: String, default: '' },
 }).index({ FamilyID: 1, Email: 1 }, { unique: true }));
 
-// A mobile number refused because another family has it (spec §4.1). Kept only to count the limit of 5 different
-// numbers a day by account and by family: nobody sees it, and the database removes it after a day
+// A mobile number or email refused because another family has it (spec §4.1). Kept only to count the limit of 5
+// different ones a day by account and by family: nobody sees it, and the database removes it after a day
 const NumberRefusal = mongoose.model('NumberRefusal', new mongoose.Schema({
   FamilyID: { type: String, required: true, index: true },
   ByMemberID: { type: Number, required: true, index: true },
-  Mobile: { type: String, required: true },
+  Mobile: { type: String, default: '' },
+  Email: { type: String, default: '' }, // the mailbox (people.js emailKey)
+  From: { type: String, default: '', index: true }, // the internet connection, scrambled (20 a day from one)
   At: { type: Date, default: Date.now },
   DeleteAt: { type: Date, default: () => new Date(Date.now() + 24 * 3600000), index: { expires: 0 } },
 }));
@@ -468,9 +476,18 @@ const NumberRefusal = mongoose.model('NumberRefusal', new mongoose.Schema({
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
 const NOTICE_VERSION = '2026-12-08';
 
+// The family an email belongs to: the one it was verified in (spec §4.1; owner, 15 Dec 2026). One per mailbox, kept by
+// the database, so two families verifying the same email at the same moment cannot both have it (emailcodes.js)
+const EmailOwner = mongoose.model('EmailOwner', new mongoose.Schema({
+  EmailKey: { type: String, required: true, unique: true },
+  FamilyID: { type: String, required: true, index: true },
+  At: { type: Date, default: Date.now },
+}));
+
 module.exports = {
   NOTICE_VERSION,
   NumberRefusal,
+  EmailOwner,
   EmailCode,
   RefCounter,
   MemberDraft,

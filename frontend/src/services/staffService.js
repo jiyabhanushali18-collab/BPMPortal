@@ -23,6 +23,11 @@ export async function markNotSame(personId, otherId) {
   return apiRequest(`/api/officer/people/${personId}/not-same`, { method: 'POST', body: JSON.stringify({ otherId }) });
 }
 
+// The Verifier found they are the same person, and chose the entry (`keep`) in the family they belong to (spec §4.1)
+export async function markSame(personId, otherId, keep) {
+  return apiRequest(`/api/officer/people/${personId}/same`, { method: 'POST', body: JSON.stringify({ otherId, keep }) });
+}
+
 export async function decideHousehold(familyId, decision, reason = '') {
   return apiRequest(`/api/officer/households/${encodeURIComponent(familyId)}/decision`, {
     method: 'POST',
