@@ -540,7 +540,8 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 
 ### 9.5 Loans
 - **Rule 16:** repayment of ₹3,000 per month per ₹1 lakh, over 3 years (36 instalments). Repayment starts after the course is completed or the student starts earning.
-- **Rule 16(iii):** post-dated cheques for every instalment must be submitted before disbursement.
+- **Rule 16(iii):** post-dated cheques for every instalment must be submitted before disbursement. They are on the document list of **every** loan, at any level.
+- **Rule 7C:** a post-graduation or professional loan of more than ₹2,00,000 a year is refused when the application is sent.
 - The applicant accepts or declines the offer before any payment (R26).
 - **Interest: none for Mandal members** (rulebook Rule 16) [owner, 16 Dec 2026: follow the rulebook]. The portal adds no interest.
 

@@ -752,21 +752,26 @@ test('the server takes the student and the result from its own records; a schola
   assert.equal(createdApps[1].AmountRequested, 35000);
 });
 
-test('a loan needs the amount to borrow, no more than the costs still to be covered', async () => {
-  const pg = { eduLevel: 'pg', totalExpenses: 300000 };
+test('a loan needs the amount to borrow, no more than the costs still to be covered, and a post-graduation loan at most ₹2,00,000', async () => {
+  const pg = { eduLevel: 'pg', totalExpenses: 150000 };
   const ask = (requestedAmount, extra = {}) => submitApp(1, { studentId: 10, category: 'Loan', answers: { ...pg, ...extra }, requestedAmount });
   assert.equal((await ask(0)).status, 400);
   assert.match((await ask(undefined)).json.message, /borrow/);
   assert.equal((await ask(-5)).status, 400);
-  const tooMuch = await ask(300001);
+  const tooMuch = await ask(150001);
   assert.equal(tooMuch.status, 400);
-  assert.match(tooMuch.json.message, /3,00,000/);
-  assert.equal((await ask(300000)).status, 200); // exactly what is needed is fine
+  assert.match(tooMuch.json.message, /1,50,000/);
+  assert.equal((await ask(150000)).status, 200); // exactly what is needed is fine
   assert.equal((await ask(120000)).status, 200); // less is fine: the family chooses how much to borrow
   assert.equal(createdApps[1].AmountRequested, 120000);
   // other scholarships come off the costs
-  assert.equal((await ask(250001, { otherScholarship: 50000 })).status, 400);
+  assert.equal((await ask(100001, { otherScholarship: 50000 })).status, 400);
+  // Rule 7C: however high the costs, at most ₹2,00,000 a year
+  const overCap = await ask(200001, { totalExpenses: 300000 });
+  assert.equal(overCap.status, 400);
+  assert.match(overCap.json.message, /2,00,000/);
   assert.equal(createdApps.length, 2);
+  assert.equal((await ask(200000, { totalExpenses: 300000 })).status, 200);
 });
 
 test('a scholarship whose costs are already covered has nothing to ask for', async () => {
@@ -5361,4 +5366,12 @@ test('only staff are noted as active, at most once a minute, and the Team list n
   // Families cannot see the Team list
   assert.equal((await call('GET', '/api/officer/team', { headers: asUser(1) })).status, 403);
   delete vera.LastActiveAt; delete MEMBERS.find((m) => m.MemberID === 4).LastActiveAt;
+});
+
+test('every loan asks for post-dated cheques, whatever the level (Rule 16(iii))', () => {
+  for (const eduLevel of ['std9to12', 'diploma', 'graduation', 'pg']) {
+    const loan = checkPolicy({ eduLevel, appType: 'Loan', totalExpenses: 100000 });
+    assert.equal(loan.documents.filter((d) => /post-dated/i.test(d)).length, 1, eduLevel);
+  }
+  assert.equal(checkPolicy({ eduLevel: 'graduation', appType: 'Scholarship', totalExpenses: 100000 }).documents.some((d) => /post-dated/i.test(d)), false);
 });

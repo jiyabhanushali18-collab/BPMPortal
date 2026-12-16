@@ -290,7 +290,10 @@ function checkPolicy(raw) {
 
     // A hostel receipt is needed whenever the hostel allowance applies (spec §9.6)
     const tuitionReceipt = eduLevel === 'std1to8' && stdNum >= 5 && (+tuitionFees || 0) > 0;
-    const documents = [...(POLICY.docs[docCategory] || POLICY.docs.pg), ...(tuitionReceipt ? [TUITION_RECEIPT] : []), ...(hostelAmt > 0 ? [HOSTEL_RECEIPT] : [])];
+    // Rule 16(iii): every loan needs post-dated cheques, whatever the level
+    const list = POLICY.docs[docCategory] || POLICY.docs.pg;
+    const cheques = (loanOnly || appType === 'Loan') && !list.some((d) => /post-dated/i.test(d)) ? POLICY.docs.pg.filter((d) => /post-dated/i.test(d)) : [];
+    const documents = [...list, ...cheques, ...(tuitionReceipt ? [TUITION_RECEIPT] : []), ...(hostelAmt > 0 ? [HOSTEL_RECEIPT] : [])];
 
     const effectiveGrantFinal = specialGrant > 0 ? specialGrant : baseGrant;
     return {
