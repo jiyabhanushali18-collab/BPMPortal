@@ -4,23 +4,30 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../hooks/useAuth';
-import { fetchDemoAccounts } from '../../services/authService';
+import { fetchDemoAccounts, fetchDemoSeedStatus } from '../../services/authService';
+import { DemoSeedButton } from './DemoSeedButton';
 import { ROLE_LABELS } from '../../utils/roles';
 import { FlaskConical } from 'lucide-react';
 
 export function DemoAccounts() {
   const { loginAsDemo, isAuthenticating } = useAuth();
   const [accounts, setAccounts] = useState([]);
+  const [canCreate, setCanCreate] = useState(false); // a development setup with no test accounts yet
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let ignore = false;
     fetchDemoAccounts()
-      .then((list) => { if (!ignore) setAccounts(list); })
+      .then((list) => {
+        if (ignore) return;
+        setAccounts(list);
+        if (list.length === 0) fetchDemoSeedStatus().then((st) => { if (!ignore) setCanCreate(st.canCreate || st.state === 'running'); }).catch(() => {});
+      })
       .catch(() => { /* not a development setup: show nothing */ });
     return () => { ignore = true; };
-  }, []);
+  }, [reload]);
 
-  if (accounts.length === 0) return null;
+  if (accounts.length === 0) return canCreate ? <DemoSeedButton onCreated={() => { setCanCreate(false); setReload((n) => n + 1); }} /> : null;
 
   const groups = [
     ['Families', accounts.filter((a) => a.Role === 'Member')],
@@ -34,7 +41,7 @@ export function DemoAccounts() {
         <h3 id="demo-accounts-title" className="text-sm font-semibold text-white">Test accounts</h3>
       </div>
       <p className="mt-1 text-xs text-slate-400">
-        For trying the portal on your own computer. Pick one to sign in without Google.
+        For trying the portal. Pick one to sign in without Google.
       </p>
 
       <div className="mt-3 flex flex-col gap-4">

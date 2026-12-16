@@ -158,6 +158,14 @@ export async function fetchPeople(query = '', kind = '', page = 1) {
   return { members, matching: data.matching ?? members.length, counts: data.counts || null, page: data.page || 1, pages: data.pages || 1 };
 }
 
+// Rebuild or remove the test accounts (Administrator, development setup only; else "not found")
+export async function fetchTestDataStatus() {
+  return apiRequest('/api/admin/demo-seed');
+}
+export async function runTestData(action) {
+  return apiRequest('/api/admin/demo-seed', { method: 'POST', body: JSON.stringify({ action }) });
+}
+
 export async function changeRole(memberId, role) {
   return apiRequest(`/api/admin/members/${memberId}/role`, { method: 'PUT', body: JSON.stringify({ role }) });
 }

@@ -31,6 +31,15 @@ export async function fetchDemoAccounts() {
   return data.accounts || [];
 }
 
+// Creating the test accounts from the sign-in page when there are none (development setup only; else "not found")
+export async function fetchDemoSeedStatus() {
+  const data = await apiRequest('/api/auth/demo-seed', { method: 'GET', timeout: 4000 });
+  return { state: data.state || 'idle', canCreate: Boolean(data.canCreate) };
+}
+export async function createDemoAccounts() {
+  return apiRequest('/api/auth/demo-seed', { method: 'POST', body: JSON.stringify({}) });
+}
+
 export async function loginAsDemo(memberId) {
   const data = await apiRequest('/api/auth/dev-login', {
     method: 'POST',

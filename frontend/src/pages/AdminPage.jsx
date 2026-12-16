@@ -1,5 +1,6 @@
 // src/pages/AdminPage.jsx — Administrator: roles, limits, families' data requests and privacy settings (the activity log has its own page)
 
+import { TestDataCard } from '../components/admin/TestDataCard';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
@@ -1418,7 +1419,12 @@ export function AdminPage() {
   if (!current) return <Navigate to="/admin/people" replace />;
 
   const body = {
-    people: <PeopleSection meId={user?.MemberID} onChanged={setMessage} />,
+    people: (
+      <>
+        <TestDataCard />
+        <PeopleSection meId={user?.MemberID} onChanged={setMessage} />
+      </>
+    ),
     requests: <PrivacyRequests onDecided={setMessage} />,
     money: (
       <>

@@ -4386,6 +4386,94 @@ test('an email is verified with a one-time code the family types in: sent only t
   assert.equal((await call('POST', '/api/family/email-code/501/send', { body: {} })).status, 401);
 });
 
+// A pretend seed process: we choose when it ends and how
+function fakeSeed() {
+  const { EventEmitter } = require('node:events');
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.kill = () => {};
+  const started = [];
+  mock.method(require('node:child_process'), 'spawn', (cmd, args) => { started.push(args); return child; });
+  return { child, started };
+}
+const seedCall = (method, path, user, body) => call(method, path, { headers: user ? asUser(user) : JSON_HEADERS, body });
+
+test('test accounts can be created from the sign-in page only when there are none, and only on a development setup', async () => {
+  const demoseed = require('../demoseed');
+  demoseed.reset();
+  const { child, started } = fakeSeed();
+  const noDemo = () => mock.method(Member, 'countDocuments', async () => 0);
+  mock.method(Member, 'countDocuments', async () => 3); // test accounts exist
+  try {
+    // Test sign-in off (a real server): nothing exists
+    assert.equal((await seedCall('GET', '/api/auth/demo-seed')).status, 404);
+    assert.equal((await seedCall('POST', '/api/auth/demo-seed', null, {})).status, 404);
+    // Production mode with the flag on: still nothing
+    const before = process.env.NODE_ENV;
+    process.env.DEV_LOGIN = 'true';
+    process.env.NODE_ENV = 'production';
+    assert.equal((await seedCall('POST', '/api/auth/demo-seed', null, {})).status, 404);
+    process.env.NODE_ENV = before;
+    // Development setup, test accounts already there: shown as not creatable, and refused
+    assert.equal((await seedCall('GET', '/api/auth/demo-seed')).json.canCreate, false);
+    assert.equal((await seedCall('POST', '/api/auth/demo-seed', null, {})).status, 409);
+    assert.equal(started.length, 0);
+    // None yet: offered, started once, and not twice at the same time
+    mock.restoreAll(); const again = fakeSeed(); noDemo(); // none exist now
+    assert.equal((await seedCall('GET', '/api/auth/demo-seed')).json.canCreate, true);
+    assert.equal((await seedCall('POST', '/api/auth/demo-seed', null, {})).status, 202);
+    assert.equal(again.started.length, 1);
+    assert.ok(again.started[0].includes('--hosted-test'));
+    assert.equal(again.started[0].includes('--remove'), false);
+    assert.equal((await seedCall('GET', '/api/auth/demo-seed')).json.state, 'running');
+    assert.equal((await seedCall('GET', '/api/auth/demo-seed')).json.canCreate, false);
+    assert.equal((await seedCall('POST', '/api/auth/demo-seed', null, {})).status, 409);
+    again.child.emit('close', 0);
+    assert.equal(demoseed.status().state, 'done');
+  } finally {
+    delete process.env.DEV_LOGIN;
+    process.env.DEV_LOGIN = 'false';
+    demoseed.reset();
+  }
+});
+
+test('only an Administrator rebuilds or removes the test accounts, only on a development setup, and a failed run says why', async () => {
+  const demoseed = require('../demoseed');
+  demoseed.reset();
+  const { child, started } = fakeSeed();
+  mock.method(Member, 'countDocuments', async () => 3);
+  try {
+    // Off: not found, even for the Administrator
+    assert.equal((await seedCall('GET', '/api/admin/demo-seed', 6)).status, 404);
+    assert.equal((await seedCall('POST', '/api/admin/demo-seed', 6, { action: 'rebuild' })).status, 404);
+    process.env.DEV_LOGIN = 'true';
+    // Everyone else is refused
+    for (const user of [1, 3, 4, 5]) assert.equal((await seedCall('POST', '/api/admin/demo-seed', user, { action: 'rebuild' })).status, 403);
+    assert.equal((await seedCall('POST', '/api/admin/demo-seed', null, { action: 'rebuild' })).status, 401);
+    assert.equal((await seedCall('POST', '/api/admin/demo-seed', 6, { action: 'burn it all' })).status, 400);
+    // The Administrator: rebuild, recorded, one at a time, then it ends
+    assert.equal((await seedCall('POST', '/api/admin/demo-seed', 6, { action: 'rebuild' })).status, 202);
+    assert.equal(auditStore.some((e) => e.Action === 'test data rebuilt' && e.ByMemberID === 6), true);
+    assert.equal((await seedCall('POST', '/api/admin/demo-seed', 6, { action: 'remove' })).status, 409);
+    child.stderr.emit('data', Buffer.from('Refusing to seed demo data when NODE_ENV=production.\n'));
+    child.emit('close', 1);
+    const failed = (await seedCall('GET', '/api/admin/demo-seed', 6)).json;
+    assert.equal(failed.state, 'error');
+    assert.match(failed.message, /Refusing to seed demo data/);
+    // The public answer never carries that text
+    assert.equal(JSON.stringify((await seedCall('GET', '/api/auth/demo-seed')).json).includes('Refusing'), false);
+    // Remove passes the flag, and the database name is passed for the script's own confirmation
+    assert.equal((await seedCall('POST', '/api/admin/demo-seed', 6, { action: 'remove' })).status, 202);
+    assert.ok(started.at(-1).includes('--remove') && started.at(-1).some((a) => a.startsWith('--confirm=')));
+    child.emit('close', 0);
+    assert.equal((await seedCall('GET', '/api/admin/demo-seed', 6)).json.message, 'The test accounts were removed.');
+  } finally {
+    process.env.DEV_LOGIN = 'false';
+    demoseed.reset();
+  }
+});
+
 test('the code is also shown on screen only on a development setup, never in production or with test sign-in off', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }));

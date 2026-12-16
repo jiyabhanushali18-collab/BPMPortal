@@ -125,6 +125,7 @@ router.post('/google', async (req, res) => {
 // It exists only when DEV_LOGIN=true, never when NODE_ENV=production, and only for the test accounts
 // made by `npm run seed:demo`. It gives the same session as Google sign-in, so every permission rule still applies.
 const devLoginEnabled = require('../devmode').enabled;
+const demoseed = require('../demoseed');
 
 router.get('/dev-accounts', async (req, res) => {
   if (!devLoginEnabled()) return res.status(404).json({ success: false, message: 'Not found' });
@@ -135,6 +136,29 @@ router.get('/dev-accounts', async (req, res) => {
       success: true,
       accounts: members.map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role || 'Member', FamilyID: m.FamilyID, Note: m.DemoNote || '' })),
     });
+  } catch (e) { serverError(res, e); }
+});
+
+// The test accounts, created from the sign-in page when there are none yet (development setup only, like the test
+// sign-in). Pressing it can wipe nothing: it works only while no test account exists. After that, an Administrator
+// rebuilds or removes them from the Admin page.
+router.get('/demo-seed', async (req, res) => {
+  if (!devLoginEnabled()) return res.status(404).json({ success: false, message: 'Not found' });
+  try {
+    const { state } = demoseed.status();
+    res.json({ success: true, state, canCreate: state !== 'running' && !(await demoseed.hasDemoAccounts()) });
+  } catch (e) { serverError(res, e); }
+});
+
+router.post('/demo-seed', async (req, res) => {
+  if (!devLoginEnabled()) return res.status(404).json({ success: false, message: 'Not found' });
+  try {
+    if (await demoseed.hasDemoAccounts()) {
+      return res.status(409).json({ success: false, message: 'Test accounts already exist. Sign in as the Administrator to rebuild them.' });
+    }
+    const started = demoseed.start('rebuild');
+    if (started.error) return res.status(started.status).json({ success: false, message: started.error });
+    res.status(202).json({ success: true, message: 'Creating the test accounts. This can take a minute.' });
   } catch (e) { serverError(res, e); }
 });
 
