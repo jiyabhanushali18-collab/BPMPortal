@@ -88,4 +88,5 @@ export const BUSINESS_TYPES = [
 export const BPM_DEPARTMENTS = ['Accounts', 'Agricultural Development', 'Collections', 'Documentation', 'Education', 'Governance', 'Kutch Work / Development', 'Medical', 'Technology', 'Festival / Sports / Events'];
 // The community name is not a family surname (as in the original form)
 export const NOT_A_SURNAME = /\b(bhanushali|bhanusali|bhansali)\b/i;
-export const STATES = ['Gujarat', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Rajasthan', 'Madhya Pradesh', 'Delhi', 'Goa', 'Other'];
+// All states and union territories, the nearest first. Keep in step with backend/routes/family.js.
+export const STATES = ['Gujarat', 'Maharashtra', 'Rajasthan', 'Madhya Pradesh', 'Karnataka', 'Tamil Nadu', 'Goa', 'Delhi', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Kerala', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Sikkim', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands', 'Chandigarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry', 'Other'];

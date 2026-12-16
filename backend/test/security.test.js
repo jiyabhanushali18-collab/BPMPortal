@@ -2067,7 +2067,7 @@ test('a family cannot accept itself again after it was decided', async () => {
 test('the household address is one for the whole family, needs every part, and is private to it', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const put = (user, body) => call('PUT', '/api/family/address', { headers: asUser(user), body });
-  for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
+  for (const missing of ['house', 'street', 'area', 'pincode']) {
     assert.equal((await put(1, { ...HOME, [missing]: '  ' })).status, 400, missing);
   }
   assert.equal((await put(1, { ...HOME, pincode: '12345' })).status, 400); // 6 digits
@@ -2383,7 +2383,7 @@ test('a person lives at the household address unless the family gives another, a
   assert.equal(familyStore.find((m) => m.Name === 'Away A').Address.Street, '');
 
   assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false })).status, 400); // No needs an address
-  for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
+  for (const missing of ['house', 'street', 'area', 'pincode']) {
     assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false, address: { ...away, [missing]: ' ' } })).status, 400, missing);
   }
   assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false, address: { ...away, pincode: '12' } })).status, 400);
@@ -2510,7 +2510,7 @@ test('a temporary or correspondence address is optional, but needs every part wh
   assert.equal(familyStore.find((m) => m.Name === 'Temp A').HasTempAddress, false);
 
   assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true })).status, 400); // Yes needs an address
-  for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
+  for (const missing of ['house', 'street', 'area', 'pincode']) {
     assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true, tempAddress: { ...temp, [missing]: ' ' } })).status, 400, missing);
   }
   assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true, tempAddress: { ...temp, pincode: '12' } })).status, 400);
@@ -5387,4 +5387,24 @@ test('every loan asks for post-dated cheques, whatever the level (Rule 16(iii))'
     assert.equal(loan.documents.filter((d) => /post-dated/i.test(d)).length, 1, eduLevel);
   }
   assert.equal(checkPolicy({ eduLevel: 'graduation', appType: 'Scholarship', totalExpenses: 100000 }).documents.some((d) => /post-dated/i.test(d)), false);
+});
+
+test('a landmark is optional and any state or union territory is accepted', async () => {
+  const r = await call('PUT', '/api/family/address', { headers: asUser(1), body: { house: '4', street: 'MG Road', area: 'Indiranagar', landmark: '', city: 'Kochi', state: 'Kerala', pincode: '682001' } });
+  assert.equal(r.status, 200);
+  assert.equal((await call('PUT', '/api/family/address', { headers: asUser(1), body: { house: '4', street: 'MG Road', area: 'A', city: 'C', state: 'Narnia', pincode: '682001' } })).status, 400);
+});
+
+test('staff deciding the amount see what the same student was already given this year; the Verifier does not (R75)', async () => {
+  const year = appById(12).AcademicYear;
+  allApps.push(
+    { AppID: 90, AppUID: 'APP-26-0090', FamilyID: appById(12).FamilyID, StudentID: appById(12).StudentID, Category: appById(12).Category, AcademicYear: year, Status: 'Paid', ApprovedAmount: 30000, History: [] },
+    { AppID: 91, AppUID: 'APP-26-0091', FamilyID: appById(12).FamilyID, StudentID: appById(12).StudentID, Category: appById(12).Category, AcademicYear: '1999-00', Status: 'Paid', ApprovedAmount: 50000, History: [] },
+    { AppID: 92, AppUID: 'APP-26-0092', FamilyID: appById(12).FamilyID, StudentID: appById(12).StudentID, Category: appById(12).Category, AcademicYear: year, Status: 'Rejected', ApprovedAmount: 0, History: [] },
+  );
+  const given = (await call('GET', '/api/officer/applications/12', { headers: asUser(4) })).json.application.GivenThisYear;
+  // The paid one this year and the one already approved (APP 14), not another year's and not a refused one
+  assert.equal(given.Amount, 30000 + appById(14).ApprovedAmount);
+  assert.deepEqual(given.Applications.map((a) => a.AppID).sort(), [14, 90]);
+  assert.equal((await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).json.application.GivenThisYear, undefined);
 });
