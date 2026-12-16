@@ -11,7 +11,7 @@ import { fetchPrivacyRequests } from '../services/familyService';
 import { formatDate } from '../utils/applications';
 import { PageHeader } from '../components/layout/PageHeader';
 
-export const NOTICE_VERSION = '2026-12-08';
+export const NOTICE_VERSION = '2026-12-15';
 export const NOTICE_PATH = '/privacy/notice';
 
 function Part({ title, children }) {
@@ -101,7 +101,10 @@ export function PrivacyNoticePage() {
           </dl>
           <p>
             The portal runs on these services, which store or carry the information for the Mandal and may not use it for anything else:
-            MongoDB Atlas (the database), Render (the server), Vercel (the website), Google (sign-in) and the email service.
+            MongoDB Atlas (the database), Render (the server), Vercel (the website), Google (sign-in and optional AI wording suggestions) and the email service.
+          </p>
+          <p>
+            When a Verifier chooses <span className="font-medium text-slate-100">AI Correct</span>, the wording they typed for a send-back message is sent to Google Gemini for a suggestion. The suggestion is not saved or sent to your family unless the Verifier reviews it, chooses to apply it, and then sends the message back. The Verifier can edit the suggestion or keep the original message.
           </p>
         </Part>
 

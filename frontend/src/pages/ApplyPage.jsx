@@ -332,11 +332,14 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
   const { user } = useAuth();
   // Correcting a returned application uses the same form: the student is fixed and the documents are fixed on the application page
   const editing = Boolean(editApplication);
-  const [initial] = useState(() =>
-    editApplication
+  const [initial] = useState(() => {
+    const value = editApplication
       ? { answers: answersFromApplication(editApplication), step: 1, restored: false }
-      : startingPoint(draft, familyMembers, initialStudentId)
-  );
+      : startingPoint(draft, familyMembers, initialStudentId);
+    if (value.answers.level === 'pg') value.answers.helpType = 'loan';
+    else if (value.answers.level !== 'graduation') value.answers.helpType = 'scholarship';
+    return value;
+  });
   const stepNumbers = editing ? [1, 2, STEPS.length] : STEPS.map((_, i) => i + 1);
   const nextStep = (n) => (editing && n === 2 ? LAST : n + 1);
   const previousStep = (n) => (editing && n === LAST ? 2 : n - 1);
@@ -425,13 +428,14 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
 
   const handleLevel = (e) => {
     const level = e.target.value;
+    const loanAllowed = level === 'graduation' || level === 'pg';
     touched.current = true;
     setA((prev) => ({
       ...prev,
       level,
       stream: level === 'graduation' ? prev.stream || '' : '',
       currentStd: level === 'std1to8' || level === 'std9to12' ? '' : prev.currentStd,
-      helpType: level === 'pg' ? 'loan' : prev.helpType,
+      helpType: level === 'pg' ? 'loan' : loanAllowed ? prev.helpType : 'scholarship',
     }));
     setErrors((prev) => ({ ...prev, level: undefined }));
   };
@@ -446,6 +450,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
   // Only a loan asks for an amount: it is paid back, so the family chooses how much to borrow. For a scholarship the family
   // asks for the costs still to be covered and the committee decides the amount (owner, 23 Nov 2026).
   const borrowing = a.helpType === 'loan' || a.level === 'pg' || Boolean(preview?.loanOnly);
+  const loanAllowed = a.level === 'graduation' || a.level === 'pg';
 
   // An application still going for the same student and kind of support (the Verifier is told too, spec R17)
   const duplicate = applications.some(
@@ -706,7 +711,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {[
                   ['scholarship', 'Scholarship', 'Money given to the student. Nothing to pay back.'],
-                  ['loan', 'Loan', 'Paid back in monthly instalments over 3 years.'],
+                  ...(loanAllowed ? [['loan', 'Loan', 'Paid back in monthly instalments over 3 years.']] : []),
                 ].map(([value, title, text]) => {
                   const locked = a.level === 'pg' && value === 'scholarship';
                   const selected = (a.level === 'pg' ? 'loan' : a.helpType) === value;
@@ -725,6 +730,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                 })}
               </div>
               {a.level === 'pg' && <p className="mt-2 text-xs text-slate-400">Post-graduation courses can only get a loan.</p>}
+              {a.level && !loanAllowed && <p className="mt-2 text-xs text-slate-400">Loans are available only to graduation and post-graduation students.</p>}
             </fieldset>
           </FormSection>
 

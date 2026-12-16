@@ -224,7 +224,7 @@ export function ApplicationsHubPage({ onStartApply, onOpenApplication, notice, o
               <div>
                 <h3 className="text-base font-semibold text-white mb-1 text-balance">No applications yet</h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  Apply for an education loan or a merit scholarship for any student in your family.
+                  Apply for a merit scholarship for a student in your family. Education loans are available only for graduation and post-graduation students.
                 </p>
               </div>
               <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)} className="mt-2">

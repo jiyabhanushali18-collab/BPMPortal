@@ -18,6 +18,14 @@ export async function fetchFamily(familyId) {
   return apiRequest(`/api/officer/families/${encodeURIComponent(familyId)}`);
 }
 
+// Correct checked identity/contact details while a family is waiting for a Verifier to accept it.
+export async function correctFamilyMember(familyId, personId, body) {
+  return apiRequest(`/api/officer/families/${encodeURIComponent(familyId)}/people/${personId}/correction`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
 // The Verifier checked that a person here and one in another family are not the same person (spec R17)
 export async function markNotSame(personId, otherId) {
   return apiRequest(`/api/officer/people/${personId}/not-same`, { method: 'POST', body: JSON.stringify({ otherId }) });
@@ -143,6 +151,11 @@ export async function reassignApplication(appId, memberId, reason) {
 // action: 'approve', 'return' or 'reject'
 export async function reviewApplication(appId, body) {
   return apiRequest(`/api/officer/applications/${appId}/review`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+// Returns a suggestion only. The Verifier still chooses what text the send-back action submits.
+export async function correctSendBackReason(text) {
+  return apiRequest('/api/officer/correct-send-back-reason', { method: 'POST', body: JSON.stringify({ text }) });
 }
 
 // status: 'Accepted' or 'Needs another look' (with a note)

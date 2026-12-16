@@ -34,11 +34,11 @@ const POLICY = {
   loanRepayYears: 3,
   bpmMembershipMinYears: 2,      // Rule 1
   docs: {
-    std1to8:   ['Aadhaar Card (Student)','School Fees Receipt','Bus/Uniform Proof','Income Certificate','Bank Account Details (Student / Parent)','BPM Membership Certificate'],
-    std9to12:  ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','School Fees Receipt','Tuition Receipt','Income Certificate','Bank Account Details (Student / Parent)','BPM Membership Certificate','Passport Photos x4'],
-    graduation:['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','College Admission Letter','Fee Structure Letter','Income Certificate','Bank Statement (6 months)','Community Certificate','BPM Membership Certificate','Passport Photos x4','Parent Contribution Declaration'],
-    pg:        ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last Marksheet','College Admission Letter','Fee Structure Letter','Income Certificate','Bank Account Details (Student / Parent)','Post-dated Cheques (all EMIs)','BPM Membership Certificate','Passport Photos x4'],
-    loan:      ['Aadhaar Card (Applicant)','Aadhaar Card (Father & Mother)','Income Certificate','IT Returns / Form 16','Salary Slips (3 months)','Admission Letter','Fee Structure','Post-dated Cheques','Bank Statement (6 months)','BPM Membership Certificate'],
+    std1to8:   ['Aadhaar Card (Student)','School / College Fees Receipt','Income Certificate (Parent)','BPM Membership Certificate'],
+    std9to12:  ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','School / College Fees Receipt','Income Certificate (Parent)','BPM Membership Certificate','Passport Photos x 4'],
+    graduation:['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','School / College Fees Receipt','College Admission Letter / Bonafide','Fee Structure Letter from College','Income Certificate (Parent)','BPM Membership Certificate','Bank Account Details (Student / Parent)','Bank Statement (6 months)','Passport Photos x 4','Parent Contribution Declaration'],
+    pg:        ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last Marksheet','School / College Fees Receipt','College Admission Letter / Bonafide','Fee Structure Letter from College','Income Certificate (Parent)','BPM Membership Certificate','Bank Account Details (Student / Parent)','Bank Statement (6 months)','Passport Photos x 4','Post-dated Cheques (36 PDCs)'],
+    loan:      ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last Marksheet','School / College Fees Receipt','College Admission Letter / Bonafide','Fee Structure Letter from College','Income Certificate (Parent)','BPM Membership Certificate','Bank Account Details (Student / Parent)','Bank Statement (6 months)','Passport Photos x 4','Post-dated Cheques (36 PDCs)'],
   }
 };
 
@@ -137,7 +137,10 @@ function checkPolicy(raw) {
     // Rule 15: High income = loan only
     const isHighIncome = totalAnnualIncome > POLICY.loanOnlyMinIncomePA;
     if (isHighIncome && totalExp <= POLICY.loanOnlyExpenseThreshold) {
-      errors.push(`Rule 15: Your family’s yearly income (₹${totalAnnualIncome.toLocaleString('en-IN')}) is more than ₹20 lakh, so a scholarship is not possible under the rules. A loan may be.`);
+      const canApplyForLoan = eduLevel === 'graduation' || eduLevel === 'pg';
+      errors.push(canApplyForLoan
+        ? `Rule 15: Your family’s yearly income (₹${totalAnnualIncome.toLocaleString('en-IN')}) is more than ₹20 lakh, so a scholarship is not possible under the rules. A loan may be.`
+        : `Rule 15: Your family’s yearly income (₹${totalAnnualIncome.toLocaleString('en-IN')}) is more than ₹20 lakh, so a scholarship is not possible. Loans are available only for graduation and post-graduation students.`);
     }
 
     // ══════════════════════════════════════════════════════════
@@ -183,7 +186,7 @@ function checkPolicy(raw) {
       info.push(`Std 9–12: Base max ₹${baseGrant.toLocaleString('en-IN')}/AY.`);
 
     } else if (eduLevel === 'diploma' || eduLevel === 'graduation') {
-      docCategory = 'graduation';
+      docCategory = appType === 'Loan' ? 'loan' : 'graduation';
       // Rule 8
       if (parentC > 0 && otherSchol > 0) {
         warnings.push('Rule 8: Parent contribution must be from own funds — not from other scholarships or seva samaj.');
@@ -192,10 +195,13 @@ function checkPolicy(raw) {
       // Net for parent calculation = totalExp - otherSchol (parent pays from their pocket)
       const netForParentCalc = Math.max(0, totalExp - otherSchol);
       const requiredParentContrib = netForParentCalc * POLICY.parentMinContrib;
-      if (!isSpecialCase && parentC < requiredParentContrib) {
+      const parentContributionMayBeWaived = isSpecialCase && !isMetroCity;
+      if (!parentContributionMayBeWaived && parentC < requiredParentContrib) {
         errors.push(`Rule 7B(i): Parent must contribute ≥ 25% of ₹${netForParentCalc.toLocaleString('en-IN')} = ₹${requiredParentContrib.toLocaleString('en-IN')}. Provided: ₹${parentC.toLocaleString('en-IN')}.`);
       } else {
-        info.push(`✅ Rule 7B(i): Parent contribution ₹${parentC.toLocaleString('en-IN')} (≥ 25% of ₹${netForParentCalc.toLocaleString('en-IN')})`);
+        info.push(parentContributionMayBeWaived
+          ? 'Rule 14: The committee may waive the parent contribution for a qualifying family outside a metro city.'
+          : `✅ Rule 7B(i): Parent contribution ₹${parentC.toLocaleString('en-IN')} (≥ 25% of ₹${netForParentCalc.toLocaleString('en-IN')})`);
       }
       // Stream grant
       if (stream === 'science') {

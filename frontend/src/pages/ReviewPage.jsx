@@ -12,13 +12,13 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { fetchDocuments, fetchDocumentFile } from '../services/applicationService';
-import { fetchStaffApplication, reviewApplication, checkDocument } from '../services/staffService';
+import { fetchStaffApplication, reviewApplication, checkDocument, correctSendBackReason } from '../services/staffService';
 import { HoldPanel } from '../components/review/HoldPanel';
 import { statusVariant, statusLabel, formatAmount, formatDate, isLoanApp, neededLabel } from '../utils/applications';
 import { formatSize } from '../utils/files';
 import { ROLE_LABELS } from '../utils/roles';
 import { PaymentPanel } from '../components/review/PaymentPanel';
-import { FileText, Check, CheckCircle2, AlertCircle, AlertTriangle, CircleDashed, Hand, Eye, ChevronDown, Send, Undo2, XCircle, Banknote, Info } from 'lucide-react';
+import { FileText, Check, CheckCircle2, AlertCircle, AlertTriangle, CircleDashed, Hand, Eye, ChevronDown, Send, Undo2, XCircle, Banknote, Info, Sparkles } from 'lucide-react';
 
 const fieldCls =
   'w-full px-3 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100' +
@@ -442,6 +442,10 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const [budgetWarning, setBudgetWarning] = useState(null);
   const [paidMessage, setPaidMessage] = useState(null);
   const [mode, setMode] = useState(null); // while a reason is being written: 'return' or 'reject'
+  const [correctionBusy, setCorrectionBusy] = useState(false);
+  const [correctionError, setCorrectionError] = useState(null);
+  const [correction, setCorrection] = useState(null);
+  const [correctedText, setCorrectedText] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -512,6 +516,23 @@ export function ReviewPage({ appId, onBack, onDone }) {
       else setActionError(err.message || 'We could not save your decision.');
     } finally {
       setBusy(null);
+    }
+  };
+
+  const requestReasonCorrection = async () => {
+    setCorrectionError(null);
+    setCorrection(null);
+    setCorrectedText('');
+    if (!note.trim()) return;
+    setCorrectionBusy(true);
+    try {
+      const result = await correctSendBackReason(note);
+      setCorrection(result.suggestion);
+      setCorrectedText(result.suggestion?.text || '');
+    } catch (err) {
+      setCorrectionError(err.message || 'AI correction is unavailable. You can still write and send the message yourself.');
+    } finally {
+      setCorrectionBusy(false);
     }
   };
 
@@ -717,18 +738,59 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
       {(mode || lowerThanAsked) && (
         <div className="mt-3">
-          <label htmlFor="note" className="block text-sm text-slate-200 mb-1.5">
-            {mode ? reasonLabel : isLoanApp(app) ? 'Why less than was asked?' : 'Why less than the costs still to cover?'} <span className="text-xs text-slate-500">The family will read this.</span>
-          </label>
+          <div className="mb-1.5">
+            <label htmlFor="note" className="block text-sm text-slate-200">
+              {mode ? reasonLabel : isLoanApp(app) ? 'Why less than was asked?' : 'Why less than the costs still to cover?'} <span className="text-xs text-slate-500">The family will read this.</span>
+            </label>
+          </div>
           <textarea
             id="note"
             rows={3}
             maxLength={300}
             autoFocus={Boolean(mode)}
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => { setNote(e.target.value); setCorrection(null); setCorrectedText(''); setCorrectionError(null); }}
             className={`${fieldCls} py-2`}
           />
+          {isVerifier && mode === 'return' && (
+            <div className="mt-2">
+              <Button size="sm" variant="outline" isLoading={correctionBusy} disabled={!note.trim() || correctionBusy || busy !== null} onClick={requestReasonCorrection}>
+                ✨ AI Correct
+              </Button>
+            </div>
+          )}
+          {correctionError && <p className="mt-2 text-sm text-warning-300" role="status">{correctionError}</p>}
+          {correction?.status === 'corrected' && (
+            <section className="mt-3 rounded-lg border border-brand-800/60 bg-brand-950/30 p-3" aria-label="AI wording suggestion">
+              <p className="text-sm font-medium text-slate-100">Suggested wording — review it before applying</p>
+              <textarea
+                aria-label="Edit suggested wording"
+                rows={3}
+                maxLength={300}
+                value={correctedText}
+                onChange={(e) => setCorrectedText(e.target.value)}
+                className={`${fieldCls} mt-2 py-2`}
+              />
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button size="sm" icon={Check} disabled={!correctedText.trim()} onClick={() => {
+                  setNote(correctedText.trim()); setCorrection(null); setCorrectedText(''); setCorrectionError(null);
+                }}>Apply correction</Button>
+                <Button size="sm" variant="ghost" onClick={() => { setCorrection(null); setCorrectedText(''); }}>Keep original</Button>
+              </div>
+            </section>
+          )}
+          {correction?.status === 'unchanged' && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2" role="status">
+              <p className="text-sm text-slate-400">No correction is needed. Your original message is unchanged.</p>
+              <Button size="sm" variant="ghost" onClick={() => setCorrection(null)}>Keep original</Button>
+            </div>
+          )}
+          {correction?.status === 'unclear' && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2" role="status">
+              <p className="text-sm text-warning-300">The meaning is unclear. Please rewrite the message; nothing was changed.</p>
+              <Button size="sm" variant="ghost" onClick={() => setCorrection(null)}>Keep original</Button>
+            </div>
+          )}
         </div>
       )}
 

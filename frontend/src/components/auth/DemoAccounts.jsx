@@ -30,6 +30,7 @@ export function DemoAccounts() {
 
   if (accounts.length === 0) return canCreate ? <DemoSeedButton onCreated={() => { setCanCreate(false); setReload((n) => n + 1); }} /> : null;
 
+
   // Accounts are grouped by the first part of their note ("Registration · …"), so a long list stays easy to scan
   const split = (a) => { const i = (a.Note || '').indexOf(' · '); return i < 0 ? [a.Role === 'Member' ? 'Families' : 'Staff', a.Note || ''] : [a.Note.slice(0, i), a.Note.slice(i + 3)]; };
   const words = query.trim().toLowerCase();
@@ -42,6 +43,7 @@ export function DemoAccounts() {
     group.list.push({ ...a, note });
   }
   const openAll = Boolean(words) || accounts.length <= 12;
+
 
   return (
     <section className="rounded-lg border border-dashed border-slate-700 p-4" aria-labelledby="demo-accounts-title">

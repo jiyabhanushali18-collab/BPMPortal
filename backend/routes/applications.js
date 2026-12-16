@@ -145,6 +145,9 @@ async function computeApplication(body, familyId) {
   // The student must be someone in the caller's own household
   const student = await FamilyMember.findOne({ FamilyMemberID: parseInt(studentId), FamilyID: familyId });
   if (!student) return { error: { status: 400, message: 'Please choose a student from your family.' } };
+  if (!student.SchoolCollege && !/student/i.test(student.Occupation || '')) {
+    return { error: { status: 400, message: 'Applications are only for students. Please update this family member’s student details in the Family Hub first.' } };
+  }
   // A child's details are used only with a parent's or guardian's consent (spec P21)
   if (!isAdult(student.DOB, student.Relation) && !student.GuardianConsent?.At) {
     return { error: { status: 400, message: `Please open ${student.Name} in the Family Hub and confirm you are their parent or guardian first.` } };
@@ -152,6 +155,9 @@ async function computeApplication(body, familyId) {
 
   // Work out the result on the server, so it never depends on what the browser says it is
   const input = { ...cleanInput(answers), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
+  if (input.appType === 'Loan' && !['graduation', 'pg'].includes(input.eduLevel)) {
+    return { error: { status: 400, message: 'Loans are available only to graduation and post-graduation students.' } };
+  }
   if (!(input.totalExpenses > 0)) return { error: { status: 400, message: 'Please enter the total yearly costs.' } };
   if (input.tuitionFees > input.totalExpenses) return { error: { status: 400, message: 'The tuition fees are part of the total costs, so they cannot be more than the total.' } };
   // Post-graduation is loan only, so the reason is asked only for a scholarship (spec §5.3)
@@ -161,6 +167,9 @@ async function computeApplication(body, familyId) {
   // What the family's own costs still need: costs, less what it pays and other scholarships, plus any hostel allowance.
   // The policy amount is the committee's to weigh, so it is not used here.
   const probe = checkPolicy({ ...input, requestedAmount: 0 });
+  if (input.appType === 'Scholarship' && probe.errors.some((message) => message.startsWith('Rule 15:'))) {
+    return { error: { status: 400, message: probe.errors.find((message) => message.startsWith('Rule 15:')) } };
+  }
   const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
   // Post-graduation is loan only, whatever was chosen
   const isLoan = probe.loanOnly || input.appType === 'Loan';
@@ -169,6 +178,9 @@ async function computeApplication(body, familyId) {
     // A loan is paid back, so the family says how much it wants to borrow, up to what its costs still need
     const asked = Math.round(Math.max(parseFloat(requestedAmount) || 0, 0));
     if (!(asked > 0)) return { error: { status: 400, message: 'Please enter how much you want to borrow.' } };
+    if (probe.loanOnly && asked > probe.loanMax) {
+      return { error: { status: 400, message: `Post-graduation and professional loans are capped at ₹${probe.loanMax.toLocaleString('en-IN')} per academic year.` } };
+    }
     if (asked > stillNeeded) {
       return { error: { status: 400, message: `The amount cannot be more than the costs still to be covered (₹${stillNeeded.toLocaleString('en-IN')}).` } };
     }

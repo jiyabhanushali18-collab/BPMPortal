@@ -5,8 +5,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, MapPin, Pencil, Phone, XCircle } from 'lucide-react';
-import { fetchFamily, fetchFamilies, decideHousehold } from '../services/staffService';
+
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronRight, MapPin, Pencil, Phone, XCircle } from 'lucide-react';
+import { fetchFamily, fetchFamilies, decideHousehold, correctFamilyMember, correctSendBackReason } from '../services/staffService';
+
 import { SamePersonChecks } from '../components/review/SamePersonChecks';
 import { CorrectPerson } from '../components/review/CorrectPerson';
 import { CorrectHousehold } from '../components/review/CorrectHousehold';
@@ -32,10 +34,20 @@ const REASONS = [
   'We could not reach you on the number given. Please check it.',
   'Your home address is incomplete. Please add the missing parts.',
 ];
+const RELATIONS = [
+  'Self', 'Spouse (Husband / Wife)', 'Son', 'Daughter', 'Father', 'Mother', 'Brother', 'Sister', 'Grandfather', 'Grandmother',
+  'Grandson', 'Granddaughter', 'Son-in-law', 'Daughter-in-law', 'Father-in-law', 'Mother-in-law', 'Brother-in-law', 'Sister-in-law',
+  'Uncle', 'Aunt', 'Nephew', 'Niece', 'Cousin', 'Guardian', "Grandfather (father's side)", "Grandmother (father's side)",
+  "Grandfather (mother's side)", "Grandmother (mother's side)", 'Uncle (Kaka)', 'Aunt (Kaki)', 'Uncle (Mama)', 'Aunt (Mami)',
+  'Uncle (Fua)', 'Aunt (Foi)', 'Ward', 'Other',
+];
+const GENDERS = ['Male', 'Female', 'Other'];
+const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 const HISTORY_WORDS = {
   'family sent to the office': 'Sent the family to the Mandal',
   'family accepted': 'Accepted the family',
   'family sent back': 'Sent the family back',
+  'family member corrected by Verifier': 'Corrected a family member’s details',
   'family opened': 'Opened this family',
   'joined the family': 'Signed in and joined the family',
 };
@@ -78,7 +90,7 @@ function Card({ id, title, aside, children }) {
 
 // One person in full: who, then a short heading per kind of detail. While the family waits, the Verifier can correct
 // their details here (`correction`: the form's lists, or null; spec §4.5).
-function Person({ p, people, familyId, correction, onCorrected }) {
+function Person({ p, people, familyId, correction, onCorrected, canEdit, onEdit }) {
   const [correcting, setCorrecting] = useState(false);
   const opener = useRef(null);
   const stopCorrecting = () => { setCorrecting(false); setTimeout(() => opener.current?.querySelector('button')?.focus(), 0); };
@@ -131,6 +143,11 @@ function Person({ p, people, familyId, correction, onCorrected }) {
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-white">{p.Name}</h3>
           <p className="text-xs text-slate-400">{[relationOf(p, people), age || 'age not given', p.Gender].filter(Boolean).join(' · ')}</p>
+          {canEdit && (
+            <button type="button" onClick={() => onEdit(p)} className="mt-1 inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-brand-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+              <Pencil className="w-3 h-3" aria-hidden="true" />Edit details
+            </button>
+          )}
           {p.MobileInOtherHousehold && (
             <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Number also used by another family</p>
           )}
@@ -184,12 +201,20 @@ export function FamilyReviewPage() {
   const [error, setError] = useState(null);
   const [mode, setMode] = useState(null); // 'send back' while the reason is written
   const [reason, setReason] = useState('');
+  const [correctionBusy, setCorrectionBusy] = useState(false);
+  const [correctionError, setCorrectionError] = useState(null);
+  const [correction, setCorrection] = useState(null);
+  const [correctedText, setCorrectedText] = useState('');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [cleared, setCleared] = useState(null);
   const [correctingHome, setCorrectingHome] = useState(false); // the household's details, on the call (spec §4.5)
   const homeOpener = useRef(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [editError, setEditError] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const reasonRef = useRef(null);
 
   useEffect(() => {
@@ -197,6 +222,10 @@ export function FamilyReviewPage() {
     setData(null);
     setMode(null);
     setReason('');
+    setCorrectionBusy(false);
+    setCorrectionError(null);
+    setCorrection(null);
+    setCorrectedText('');
     setActionError(null);
     fetchFamily(familyId)
       .then((res) => { if (!ignore) { setData(res); setError(null); } })
@@ -223,6 +252,50 @@ export function FamilyReviewPage() {
       setActionError(err.message || 'We could not save this. Please try again.');
     } finally {
       setBusy(null);
+    }
+  };
+
+  const requestReasonCorrection = async () => {
+    setCorrectionError(null);
+    setCorrection(null);
+    setCorrectedText('');
+    if (!reason.trim()) return;
+    setCorrectionBusy(true);
+    try {
+      const result = await correctSendBackReason(reason);
+      setCorrection(result.suggestion);
+      setCorrectedText(result.suggestion?.text || '');
+    } catch (err) {
+      setCorrectionError(err.message || 'AI correction is temporarily unavailable. You can still write and send the message yourself.');
+    } finally {
+      setCorrectionBusy(false);
+    }
+  };
+
+  const startEdit = (person) => {
+    setEditing(person);
+    setEditForm({
+      name: person.Name || '', aadhaarName: person.AadhaarName || '', relation: person.Relation || '',
+      dob: (person.DOB || '').slice(0, 10), gender: person.Gender || '', bloodGroup: person.BloodGroup || '', mobile: person.Mobile || '',
+    });
+    setEditError(null);
+  };
+
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (!editing || !editForm) return;
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      const result = await correctFamilyMember(familyId, editing.FamilyMemberID, editForm);
+      setEditing(null);
+      setEditForm(null);
+      setCleared(result.message || 'Person details corrected.');
+      setReloadKey((key) => key + 1);
+    } catch (err) {
+      setEditError(err.message || 'We could not save these corrections. Please try again.');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -296,7 +369,7 @@ export function FamilyReviewPage() {
             >
               {people.length === 0
                 ? <p className="px-5 sm:px-6 pb-5 text-sm text-slate-400">Nobody is listed yet.</p>
-                : <ul className="border-t border-slate-800 divide-y divide-slate-800">{people.map((p) => <Person key={p.FamilyMemberID} p={p} people={people} familyId={family.FamilyID} correction={data.correction} onCorrected={(msg) => { setCleared(msg); setReloadKey((k) => k + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />)}</ul>}
+                : <ul className="border-t border-slate-800 divide-y divide-slate-800">{people.map((p) => <Person key={p.FamilyMemberID} p={p} people={people} familyId={family.FamilyID} correction={data.correction} onCorrected={(msg) => { setCleared(msg); setReloadKey((k) => k + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} canEdit={canDecide && !data.correction} onEdit={startEdit} />)}</ul>}
             </Card>
 
             <Card
@@ -390,12 +463,32 @@ export function FamilyReviewPage() {
                   <div className="mt-3 flex flex-col gap-3">
                     <div>
                       <label htmlFor="sendback-reason" className={labelCls}>What does the family need to fix?</label>
-                      <textarea id="sendback-reason" ref={reasonRef} rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setActionError(null); }} aria-describedby="sendback-hint" className={`${fieldCls} !h-auto py-2`} />
+                      <textarea id="sendback-reason" ref={reasonRef} rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setActionError(null); setCorrection(null); setCorrectedText(''); setCorrectionError(null); }} aria-describedby="sendback-hint" className={`${fieldCls} !h-auto py-2`} />
+                      <div className="mt-2">
+                        <Button variant="outline" size="sm" isLoading={correctionBusy} disabled={!canDecide || !reason.trim() || correctionBusy || Boolean(busy)} onClick={requestReasonCorrection}>
+                          ✨ AI Correct
+                        </Button>
+                      </div>
+                      {correctionError && <p className="mt-2 text-sm text-warning-300" role="status">{correctionError}</p>}
+                      {correction?.status === 'corrected' && (
+                        <section className="mt-3 rounded-lg border border-brand-800/60 bg-brand-950/30 p-3" aria-label="AI wording suggestion">
+                          <p className="text-sm font-medium text-slate-100">Suggested wording — review it before applying</p>
+                          <textarea aria-label="Edit suggested wording" rows={3} maxLength={300} value={correctedText} onChange={(e) => setCorrectedText(e.target.value)} className={`${fieldCls} mt-2 !h-auto py-2`} />
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <Button size="sm" icon={Check} disabled={!correctedText.trim()} onClick={() => { setReason(correctedText.trim()); setCorrection(null); setCorrectedText(''); setCorrectionError(null); }}>
+                              Apply correction
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => { setCorrection(null); setCorrectedText(''); }}>Keep original</Button>
+                          </div>
+                        </section>
+                      )}
+                      {correction?.status === 'unchanged' && <div className="mt-2 flex flex-wrap items-center justify-between gap-2" role="status"><p className="text-sm text-slate-400">No correction is needed. Your original message is unchanged.</p><Button size="sm" variant="ghost" onClick={() => setCorrection(null)}>Keep original</Button></div>}
+                      {correction?.status === 'unclear' && <div className="mt-2 flex flex-wrap items-center justify-between gap-2" role="status"><p className="text-sm text-warning-300">The meaning is unclear. Please rewrite the message; nothing was changed.</p><Button size="sm" variant="ghost" onClick={() => setCorrection(null)}>Keep original</Button></div>}
                       <p id="sendback-hint" className="mt-1 text-xs text-slate-500">The family reads this, fixes it and sends the family again.</p>
                     </div>
                     <div className="flex flex-col gap-1.5" aria-label="Start from a common reason">
                       {REASONS.map((r) => (
-                        <button key={r} type="button" onClick={() => { setReason(r); setActionError(null); }} className="rounded-md border border-slate-700 px-2.5 py-1.5 text-xs text-left text-slate-300 hover:bg-slate-800 hover:text-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{r}</button>
+                        <button key={r} type="button" onClick={() => { setReason(r); setActionError(null); setCorrection(null); setCorrectedText(''); setCorrectionError(null); }} className="rounded-md border border-slate-700 px-2.5 py-1.5 text-xs text-left text-slate-300 hover:bg-slate-800 hover:text-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{r}</button>
                       ))}
                     </div>
                     {actionError && <p role="alert" className="text-sm text-danger-400">{actionError}</p>}
@@ -452,6 +545,67 @@ export function FamilyReviewPage() {
             )}
           </div>
         </div>
+        {editing && editForm && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingEdit) setEditing(null); }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="edit-person-title" className="my-auto w-full max-w-2xl rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 id="edit-person-title" className="text-lg font-semibold text-white">Correct person’s details</h2>
+                  <p className="mt-1 text-sm text-slate-400">Use the details confirmed with the family or their documents. The correction is recorded in the family history.</p>
+                </div>
+                <button type="button" aria-label="Close" disabled={savingEdit} onClick={() => setEditing(null)} className="rounded p-2 text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+                  <XCircle className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <form onSubmit={saveEdit} className="mt-5 flex flex-col gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="correct-name" className={labelCls}>Full name</label>
+                    <input id="correct-name" autoFocus required maxLength={100} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className={fieldCls} />
+                  </div>
+                  <div>
+                    <label htmlFor="correct-aadhaar-name" className={labelCls}>Name as on Aadhaar</label>
+                    <input id="correct-aadhaar-name" maxLength={100} value={editForm.aadhaarName} onChange={(e) => setEditForm({ ...editForm, aadhaarName: e.target.value })} className={fieldCls} />
+                  </div>
+                  <div>
+                    <label htmlFor="correct-relation" className={labelCls}>Relation</label>
+                    <select id="correct-relation" required value={editForm.relation} onChange={(e) => setEditForm({ ...editForm, relation: e.target.value })} className={fieldCls}>
+                      <option value="">Choose relation</option>{RELATIONS.map((relation) => <option key={relation} value={relation}>{relation}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="correct-dob" className={labelCls}>Date of birth</label>
+                    <input id="correct-dob" type="date" required value={editForm.dob} onChange={(e) => setEditForm({ ...editForm, dob: e.target.value })} className={fieldCls} />
+                  </div>
+                  <div>
+                    <label htmlFor="correct-gender" className={labelCls}>Gender</label>
+                    <select id="correct-gender" required value={editForm.gender} onChange={(e) => setEditForm({ ...editForm, gender: e.target.value })} className={fieldCls}>
+                      <option value="">Choose gender</option>{GENDERS.map((gender) => <option key={gender} value={gender}>{gender}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="correct-blood-group" className={labelCls}>Blood group</label>
+                    <select id="correct-blood-group" value={editForm.bloodGroup} onChange={(e) => setEditForm({ ...editForm, bloodGroup: e.target.value })} className={fieldCls}>
+                      <option value="">Not given</option>{BLOOD_GROUPS.map((group) => <option key={group} value={group}>{group}</option>)}
+                    </select>
+                  </div>
+                  {isAdultPerson(editForm.dob, editForm.relation) && (
+                    <div>
+                      <label htmlFor="correct-mobile" className={labelCls}>Mobile number</label>
+                      <input id="correct-mobile" type="tel" inputMode="numeric" maxLength={10} required value={editForm.mobile} onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) })} className={fieldCls} />
+                    </div>
+                  )}
+                </div>
+                {editing.Email && <p className="text-xs text-slate-400">Email: {editing.Email}. Email changes must be made by the family and verified by the email owner.</p>}
+                {editError && <p role="alert" className="text-sm text-danger-300">{editError}</p>}
+                <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-end">
+                  <Button type="button" variant="ghost" disabled={savingEdit} onClick={() => setEditing(null)}>Cancel</Button>
+                  <Button type="submit" variant="primary" isLoading={savingEdit} disabled={savingEdit}>Save corrections</Button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
       </div>
     </div>
   );
