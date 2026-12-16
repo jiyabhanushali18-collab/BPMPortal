@@ -38,6 +38,8 @@ app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
 const googleLimiter = rateLimit({ windowMs:15*60*1000, max:40, message:{success:false,message:'Too many Google login attempts. Try again in 15 minutes.'} });
 app.use('/api/auth/google', googleLimiter);
+// Creating the test accounts from the sign-in page (development setup only): a few tries, however often it is checked
+app.use('/api/auth/demo-seed', rateLimit({ windowMs: 15 * 60 * 1000, max: 10, skip: (req) => req.method !== 'POST', message: { success: false, message: 'Too many tries. Please wait a few minutes.' } }));
 
 if (process.env.NODE_ENV !== 'production') {
   app.use((req, res, next) => {

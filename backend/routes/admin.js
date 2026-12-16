@@ -2,6 +2,8 @@
 // Staff roles can be given only here, and every change is written to the audit log.
 const express = require('express');
 const router  = express.Router();
+const devmode = require('../devmode');
+const demoseed = require('../demoseed');
 const { Member, Notice, Application, ApplicationDraft, MemberDraft, ApplicationDocument, FamilyMember, Household, NumberRefusal, EmailOwner, WorkflowStep, StaffNote, PrivacyRequest, AuditLog, Payment } = require('../models');
 const storage = require('../storage');
 const { COMMITTEE_TERM_START, TERM_START_DEFAULT, termsFrom } = require('../committee');
@@ -37,6 +39,27 @@ router.get('/members', async (req, res) => {
       Member.countDocuments({ ...search, ...FAMILY_ONLY }),
     ]);
     res.json({ success: true, members: members.map(describe), matching, counts: { staff, family }, page, pages: Math.max(1, Math.ceil(matching / PEOPLE_PAGE)) });
+  } catch(e) { serverError(res, e); }
+});
+
+// ── Test accounts (development setup only: test sign-in on, never production) ──
+// An Administrator rebuilds or removes the made-up accounts and families (DEMO-…). Real data is never touched.
+router.get('/demo-seed', async (req, res) => {
+  if (!devmode.enabled()) return res.status(404).json({ success: false, message: 'Not found' });
+  try {
+    res.json({ success: true, ...demoseed.status(), hasAccounts: await demoseed.hasDemoAccounts() });
+  } catch(e) { serverError(res, e); }
+});
+
+router.post('/demo-seed', async (req, res) => {
+  if (!devmode.enabled()) return res.status(404).json({ success: false, message: 'Not found' });
+  try {
+    const action = req.body.action;
+    if (!['rebuild', 'remove'].includes(action)) return res.status(400).json({ success: false, message: 'Please choose Rebuild or Remove.' });
+    const started = demoseed.start(action);
+    if (started.error) return res.status(started.status).json({ success: false, message: started.error });
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: action === 'remove' ? 'test data removed' : 'test data rebuilt', Target: '' });
+    res.status(202).json({ success: true, message: action === 'remove' ? 'Removing the test accounts…' : 'Rebuilding the test accounts. This can take a minute.' });
   } catch(e) { serverError(res, e); }
 });
 

@@ -1,5 +1,6 @@
 // Rebuild the local development demo as one predictable, scenario-based set.
-// `--remove` deletes only demo records. Never use `--allow-remote` for this dataset.
+// `--remove` deletes only demo records. By default it runs only against a MongoDB on this computer. A hosted database
+// that is NOT live can be filled on purpose: `--hosted-test --confirm=<the database name>` (see README). Never a live one.
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const mongoose = require('mongoose');
@@ -14,6 +15,12 @@ const { emailKey } = require('../people');
 const { checkPolicy, cleanInput, isInPerson } = require('../routes/eligibility');
 
 const REMOVE_ONLY = process.argv.includes('--remove');
+// A hosted database is allowed only on purpose, and only one that is NOT live: `--hosted-test --confirm=<its name>`
+const HOSTED = process.argv.includes('--hosted-test');
+// Extra made-up families that only fill the lists (DEMO-B…), 3 applications each: --many=N (default 30, 0 for none)
+const manyArg = process.argv.find((a) => a.startsWith('--many'));
+const MANY = manyArg ? (Number(manyArg.split('=')[1]) || (manyArg === '--many' ? 30 : 0)) : 30;
+const CONFIRM = (process.argv.find((a) => a.startsWith('--confirm=')) || '').slice('--confirm='.length);
 const URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/KutumbSevaDB';
 const DEMO_FAMILY = /^DEMO-/;
 const DEMO_APPROVAL_LIMIT = 50000;
@@ -24,9 +31,35 @@ const home = { House: '12, Shivam Society', Street: 'Station Road', Area: 'Bhara
 let phone = 9876500000;
 const familyAccounts = new Map();
 
+const isLocal = () => /^mongodb:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(URI);
+// The database name written at the end of the address, before any "?"
+const nameInAddress = () => { try { return decodeURIComponent(new URL(URI).pathname.replace(/^\//, '')); } catch { return ''; } };
+
 function refuseIfUnsafe() {
   if (process.env.NODE_ENV === 'production') throw new Error('Refusing to seed demo data when NODE_ENV=production.');
-  if (!/^mongodb:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(URI)) throw new Error('Refusing to seed demo data: MONGODB_URI must point to a local MongoDB database.');
+  if (isLocal()) return;
+  if (!HOSTED) {
+    throw new Error('MONGODB_URI is not on this computer, so nothing was changed.\n'
+      + 'If this hosted database is NOT live and holds test data only, add: --hosted-test --confirm=<the database name>');
+  }
+  const name = nameInAddress();
+  if (!name) throw new Error('The MongoDB address must end with the database name (…mongodb.net/NAME?…), so it can be confirmed.');
+  if (CONFIRM !== name) {
+    throw new Error(`Hosted database "${name}". Nothing was changed. To go on, add --confirm=${name}\nDo this only if this database is NOT live.`);
+  }
+}
+
+// Once connected to a hosted database: say what it holds. Real-looking data is left alone; only demo data is touched.
+async function describeHosted() {
+  if (isLocal()) return;
+  if (mongoose.connection.name !== CONFIRM) throw new Error(`Connected to "${mongoose.connection.name}", not "${CONFIRM}". Nothing was changed.`);
+  const [families, accounts] = await Promise.all([
+    Household.countDocuments({ FamilyID: { $not: DEMO_FAMILY } }),
+    Member.countDocuments({ IsDemo: { $ne: true } }),
+  ]);
+  console.log(`\nHosted database "${mongoose.connection.name}" on ${mongoose.connection.host}`);
+  console.log(`  It already holds ${families} families and ${accounts} accounts that are not demo data. They are left alone.`);
+  console.log(`  Demo accounts and families (DEMO-…) are rebuilt. The approval limit is set to ₹${DEMO_APPROVAL_LIMIT.toLocaleString('en-IN')} (your old value is saved and restored by --remove).\n`);
 }
 
 function samplePdf(title) {
@@ -47,6 +80,8 @@ async function removeDemo() {
   const appIds = apps.map((a) => a.AppID);
   const docs = await ApplicationDocument.find({ AppID: { $in: appIds } }).select('StorageKey');
   for (const doc of docs) await storage.remove(doc.StorageKey);
+  const demoMembers = (await Member.find({ IsDemo: true }).select('MemberID')).map((m) => m.MemberID);
+  await TeamMessage.deleteMany({ ByMemberID: { $in: demoMembers } });
   await Promise.all([
     ApplicationDocument.deleteMany({ AppID: { $in: appIds } }), WorkflowStep.deleteMany({ AppID: { $in: appIds } }),
     Payment.deleteMany({ FamilyID: DEMO_FAMILY }), Application.deleteMany({ FamilyID: DEMO_FAMILY }),
@@ -135,8 +170,9 @@ function answers(level = 'std9to12', expenses = 50000, parent = 10000, pct = 75)
   return { ...common, currentStd: 11, board: 'Gujarat Board' };
 }
 
+let sharedSample = null; // the one sample file that light applications (the bulk lists) all point to
 async function addApplication({ account, student, category = 'Scholarship', level = 'std9to12', expenses = 50000, parent = 10000,
-  status = 'Submitted', step = 1, approved = 0, days = 4, remarks = '', history = [], needsLook = false, requested }) {
+  status = 'Submitted', step = 1, approved = 0, days = 4, remarks = '', history = [], needsLook = false, requested, light = false }) {
   const input = { ...cleanInput(answers(level, expenses, parent)), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
   const probe = checkPolicy({ ...input, requestedAmount: 0 });
   const needed = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
@@ -159,10 +195,15 @@ async function addApplication({ account, student, category = 'Scholarship', leve
   await WorkflowStep.insertMany(stepNames.map((StepName, i) => ({ AppID: appId, StepNumber: i + 1, StepName,
     Status: i + 1 < step ? 'Approved' : i + 1 === step ? (status === 'Returned for corrections' ? 'Returned' : status === 'Rejected' ? 'Rejected' : 'In Progress') : 'Pending' })));
   for (const [index, DocType] of forUpload.entries()) {
-    const key = storage.newKey(appId, '.pdf'); const file = samplePdf(`${DocType} · ${student.Name}`);
-    await storage.save(key, file);
+    let key; let size;
+    if (light && sharedSample) ({ key, size } = sharedSample);
+    else {
+      key = storage.newKey(appId, '.pdf'); const file = samplePdf(`${DocType} · ${student.Name}`);
+      await storage.save(key, file); size = file.length;
+      if (light) sharedSample = { key, size };
+    }
     await ApplicationDocument.create({ DocID: await getNextSequence('documentId'), AppID: appId, FamilyID: account.FamilyID,
-      DocType, FileName: `${DocType.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`, StorageKey: key, MimeType: 'application/pdf', Size: file.length,
+      DocType, FileName: `${DocType.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`, StorageKey: key, MimeType: 'application/pdf', Size: size,
       UploadedBy: account.MemberID, Status: needsLook && index === 0 ? 'Needs another look' : index === 0 ? 'Accepted' : 'Uploaded',
       Note: needsLook && index === 0 ? 'Please check this sample again.' : '', UploadedAt: daysAgo(days) });
   }
@@ -346,6 +387,13 @@ async function createDemo() {
   await addApplication({ account: staff.carl, student: carlChild, expenses: 40000, parent: 10000, status: 'In Review', step: 2,
     history: [{ At: daysAgo(2), By: 'Vera Verifier', ByMemberID: staff.vera.MemberID, ByRole: 'Verifier', Stage: 'Document check', Action: 'approved', To: 'In Review' }] });
 
+  // The larger set: many more accounts and situations, in demo-more.js
+  await require('./demo-more')({
+    Member, FamilyMember, Household, Application, PrivacyRequest, Notice, TeamMessage, getNextSequence,
+    makeAccount, addPerson, createFamily, addApplication, setPaid, staff, daysAgo, home, emailKey,
+    nextPhone: () => String(++phone), many: MANY,
+  });
+
   // These sign-ins are empty by design; their placeholder FamilyID is only a sandbox identifier.
   const emptyIds = [acc.new, acc.joinVerified, acc.joinHint];
   for (const member of emptyIds) await Household.deleteOne({ FamilyID: member.FamilyID });
@@ -354,8 +402,8 @@ async function createDemo() {
   await catchUpCounters();
   await numbers.ownSentNumbers();
 
-  const accounts = await Member.find({ IsDemo: true }).sort({ MemberID: 1 });
-  console.log('\nDemo data ready. Test accounts (DEV_LOGIN=true):\n');
+  const accounts = await Member.find({ IsDemo: true, FamilyID: { $not: /^DEMO-B/ } }).sort({ MemberID: 1 });
+  console.log(`\nDemo data ready. ${accounts.length} test accounts (DEV_LOGIN=true), plus ${MANY} extra families that only fill the lists:\n`);
   for (const account of accounts) console.log(`  ${account.Name} — ${account.Role} — ${account.DemoNote}`);
   console.log(`\nDemo approval limit: ₹${DEMO_APPROVAL_LIMIT.toLocaleString('en-IN')}. It is restored when --remove runs.\n`);
 }
@@ -363,6 +411,7 @@ async function createDemo() {
 (async () => {
   refuseIfUnsafe();
   await mongoose.connect(URI);
+  await describeHosted();
   await numbers.moveToSentOnly();
   const removed = await removeDemo();
   console.log(`Removed prior demo data (${removed.applications} applications, ${removed.documents} documents).`);
