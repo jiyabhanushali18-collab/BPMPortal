@@ -78,13 +78,13 @@ You can try every screen and every role without Google accounts.
 
 1. In `backend/.env`, set `DEV_LOGIN=true`, then restart the backend.
 2. Fill the database with made-up data: `cd backend && npm run seed:demo`
-3. Open the sign-in page. A **Test accounts** box lists four families and four staff, each with a note about what to try. Click one to sign in.
+3. Open the sign-in page. A **Test accounts** box lists about seventy accounts, grouped (Staff, Registration, Joining, Same person, Scholarships, Loans and more), each with a note about what to try. Search it by name or situation, then click one to sign in.
 
 The demo has applications at every stage: waiting at Document check, with the committee, waiting for the Trustee, approved and waiting for payment, sent back for corrections, and not approved. The sample documents are small real PDFs, so **View** works.
 
 - **Start over:** `npm run seed:demo` again. It removes the earlier demo data first.
 - **Remove it:** `npm run seed:demo -- --remove`. This removes only the demo data.
-- **A full year's intake:** `npm run seed:demo -- --many` adds 200 more made-up applications over every stage (or `--many=500`), to see how long lists hold up. These families (DEMO-B…) are not in the test sign-in list.
+- **Many more families:** the script also adds 30 extra made-up families (DEMO-B…, three applications each, spread over every stage) so the lists have something to scroll. `npm run seed:demo -- --many=200` adds more, `--many=0` adds none. These families are not in the test sign-in list. The accounts, the situations they cover and the checks on them live in `backend/scripts/demo-more.js` and `backend/test/demoMore.test.js`.
 - **From the portal itself (a development setup, so no command line):** with `DEV_LOGIN=true` and `NODE_ENV` not `production`, a sign-in page with no test accounts shows **Create test accounts**. After that, sign in as **Ada Admin** and use **Rebuild test accounts** or **Remove test accounts** on the Admin page. It runs the same script, only touches the made-up DEMO accounts and families, and does not exist on a real server. Rebuilding starts every test account over. Free hosting may take about a minute.
 - **A hosted database that is NOT live** (for example your testers' site, before launch): the script refuses by default, so a hosted database is only filled on purpose. Run it from your own computer, with the database address on the command line, and its name typed again to confirm:
   - PowerShell: `$env:MONGODB_URI="mongodb+srv://USER:PASSWORD@CLUSTER.mongodb.net/DBNAME?retryWrites=true&w=majority"; cd backend; npm run seed:demo -- --hosted-test --confirm=DBNAME`

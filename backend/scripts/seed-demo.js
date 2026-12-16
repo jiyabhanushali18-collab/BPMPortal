@@ -17,6 +17,9 @@ const { checkPolicy, cleanInput, isInPerson } = require('../routes/eligibility')
 const REMOVE_ONLY = process.argv.includes('--remove');
 // A hosted database is allowed only on purpose, and only one that is NOT live: `--hosted-test --confirm=<its name>`
 const HOSTED = process.argv.includes('--hosted-test');
+// Extra made-up families that only fill the lists (DEMO-B…), 3 applications each: --many=N (default 30, 0 for none)
+const manyArg = process.argv.find((a) => a.startsWith('--many'));
+const MANY = manyArg ? (Number(manyArg.split('=')[1]) || (manyArg === '--many' ? 30 : 0)) : 30;
 const CONFIRM = (process.argv.find((a) => a.startsWith('--confirm=')) || '').slice('--confirm='.length);
 const URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/KutumbSevaDB';
 const DEMO_FAMILY = /^DEMO-/;
@@ -77,6 +80,8 @@ async function removeDemo() {
   const appIds = apps.map((a) => a.AppID);
   const docs = await ApplicationDocument.find({ AppID: { $in: appIds } }).select('StorageKey');
   for (const doc of docs) await storage.remove(doc.StorageKey);
+  const demoMembers = (await Member.find({ IsDemo: true }).select('MemberID')).map((m) => m.MemberID);
+  await TeamMessage.deleteMany({ ByMemberID: { $in: demoMembers } });
   await Promise.all([
     ApplicationDocument.deleteMany({ AppID: { $in: appIds } }), WorkflowStep.deleteMany({ AppID: { $in: appIds } }),
     Payment.deleteMany({ FamilyID: DEMO_FAMILY }), Application.deleteMany({ FamilyID: DEMO_FAMILY }),
@@ -165,8 +170,9 @@ function answers(level = 'std9to12', expenses = 50000, parent = 10000, pct = 75)
   return { ...common, currentStd: 11, board: 'Gujarat Board' };
 }
 
+let sharedSample = null; // the one sample file that light applications (the bulk lists) all point to
 async function addApplication({ account, student, category = 'Scholarship', level = 'std9to12', expenses = 50000, parent = 10000,
-  status = 'Submitted', step = 1, approved = 0, days = 4, remarks = '', history = [], needsLook = false, requested }) {
+  status = 'Submitted', step = 1, approved = 0, days = 4, remarks = '', history = [], needsLook = false, requested, light = false }) {
   const input = { ...cleanInput(answers(level, expenses, parent)), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
   const probe = checkPolicy({ ...input, requestedAmount: 0 });
   const needed = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
@@ -189,10 +195,15 @@ async function addApplication({ account, student, category = 'Scholarship', leve
   await WorkflowStep.insertMany(stepNames.map((StepName, i) => ({ AppID: appId, StepNumber: i + 1, StepName,
     Status: i + 1 < step ? 'Approved' : i + 1 === step ? (status === 'Returned for corrections' ? 'Returned' : status === 'Rejected' ? 'Rejected' : 'In Progress') : 'Pending' })));
   for (const [index, DocType] of forUpload.entries()) {
-    const key = storage.newKey(appId, '.pdf'); const file = samplePdf(`${DocType} · ${student.Name}`);
-    await storage.save(key, file);
+    let key; let size;
+    if (light && sharedSample) ({ key, size } = sharedSample);
+    else {
+      key = storage.newKey(appId, '.pdf'); const file = samplePdf(`${DocType} · ${student.Name}`);
+      await storage.save(key, file); size = file.length;
+      if (light) sharedSample = { key, size };
+    }
     await ApplicationDocument.create({ DocID: await getNextSequence('documentId'), AppID: appId, FamilyID: account.FamilyID,
-      DocType, FileName: `${DocType.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`, StorageKey: key, MimeType: 'application/pdf', Size: file.length,
+      DocType, FileName: `${DocType.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`, StorageKey: key, MimeType: 'application/pdf', Size: size,
       UploadedBy: account.MemberID, Status: needsLook && index === 0 ? 'Needs another look' : index === 0 ? 'Accepted' : 'Uploaded',
       Note: needsLook && index === 0 ? 'Please check this sample again.' : '', UploadedAt: daysAgo(days) });
   }
@@ -376,6 +387,13 @@ async function createDemo() {
   await addApplication({ account: staff.carl, student: carlChild, expenses: 40000, parent: 10000, status: 'In Review', step: 2,
     history: [{ At: daysAgo(2), By: 'Vera Verifier', ByMemberID: staff.vera.MemberID, ByRole: 'Verifier', Stage: 'Document check', Action: 'approved', To: 'In Review' }] });
 
+  // The larger set: many more accounts and situations, in demo-more.js
+  await require('./demo-more')({
+    Member, FamilyMember, Household, Application, PrivacyRequest, Notice, TeamMessage, getNextSequence,
+    makeAccount, addPerson, createFamily, addApplication, setPaid, staff, daysAgo, home, emailKey,
+    nextPhone: () => String(++phone), many: MANY,
+  });
+
   // These sign-ins are empty by design; their placeholder FamilyID is only a sandbox identifier.
   const emptyIds = [acc.new, acc.joinVerified, acc.joinHint];
   for (const member of emptyIds) await Household.deleteOne({ FamilyID: member.FamilyID });
@@ -384,8 +402,8 @@ async function createDemo() {
   await catchUpCounters();
   await numbers.ownSentNumbers();
 
-  const accounts = await Member.find({ IsDemo: true }).sort({ MemberID: 1 });
-  console.log('\nDemo data ready. Test accounts (DEV_LOGIN=true):\n');
+  const accounts = await Member.find({ IsDemo: true, FamilyID: { $not: /^DEMO-B/ } }).sort({ MemberID: 1 });
+  console.log(`\nDemo data ready. ${accounts.length} test accounts (DEV_LOGIN=true), plus ${MANY} extra families that only fill the lists:\n`);
   for (const account of accounts) console.log(`  ${account.Name} — ${account.Role} — ${account.DemoNote}`);
   console.log(`\nDemo approval limit: ₹${DEMO_APPROVAL_LIMIT.toLocaleString('en-IN')}. It is restored when --remove runs.\n`);
 }
