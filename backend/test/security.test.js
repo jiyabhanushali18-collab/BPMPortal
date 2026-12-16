@@ -5408,3 +5408,18 @@ test('staff deciding the amount see what the same student was already given this
   assert.deepEqual(given.Applications.map((a) => a.AppID).sort(), [14, 90]);
   assert.equal((await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).json.application.GivenThisYear, undefined);
 });
+
+test('an older person saved without a mailbox key is still marked verified, with everyone sharing the email', async () => {
+  registering();
+  familyStore.push(
+    { FamilyMemberID: 1201, FamilyID: 'FAM-A', Name: 'Old Entry Mange', Relation: 'Brother', DOB: '1980-01-01', Email: 'Old.Entry@Example.com' },
+    { FamilyMemberID: 1202, FamilyID: 'FAM-A', Name: 'Old Wife Mange', Relation: 'Sister-in-law', DOB: '1982-01-01', Email: 'old.entry@example.com' },
+  );
+  assert.equal((await sendCode(1, 1201)).status, 200);
+  assert.equal((await typeCode(1, 1201, codeIn(sentMail.at(-1)))).status, 200);
+  for (const id of [1201, 1202]) {
+    const p = familyStore.find((m) => m.FamilyMemberID === id);
+    assert.ok(p.EmailVerifiedAt, String(id));
+    assert.equal(p.EmailKey, 'old.entry@example.com');
+  }
+});
