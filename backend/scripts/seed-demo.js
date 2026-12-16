@@ -1,5 +1,6 @@
 // Rebuild the local development demo as one predictable, scenario-based set.
-// `--remove` deletes only demo records. Never use `--allow-remote` for this dataset.
+// `--remove` deletes only demo records. By default it runs only against a MongoDB on this computer. A hosted database
+// that is NOT live can be filled on purpose: `--hosted-test --confirm=<the database name>` (see README). Never a live one.
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const mongoose = require('mongoose');
@@ -14,6 +15,9 @@ const { emailKey } = require('../people');
 const { checkPolicy, cleanInput, isInPerson } = require('../routes/eligibility');
 
 const REMOVE_ONLY = process.argv.includes('--remove');
+// A hosted database is allowed only on purpose, and only one that is NOT live: `--hosted-test --confirm=<its name>`
+const HOSTED = process.argv.includes('--hosted-test');
+const CONFIRM = (process.argv.find((a) => a.startsWith('--confirm=')) || '').slice('--confirm='.length);
 const URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/KutumbSevaDB';
 const DEMO_FAMILY = /^DEMO-/;
 const DEMO_APPROVAL_LIMIT = 50000;
@@ -24,9 +28,35 @@ const home = { House: '12, Shivam Society', Street: 'Station Road', Area: 'Bhara
 let phone = 9876500000;
 const familyAccounts = new Map();
 
+const isLocal = () => /^mongodb:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(URI);
+// The database name written at the end of the address, before any "?"
+const nameInAddress = () => { try { return decodeURIComponent(new URL(URI).pathname.replace(/^\//, '')); } catch { return ''; } };
+
 function refuseIfUnsafe() {
   if (process.env.NODE_ENV === 'production') throw new Error('Refusing to seed demo data when NODE_ENV=production.');
-  if (!/^mongodb:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(URI)) throw new Error('Refusing to seed demo data: MONGODB_URI must point to a local MongoDB database.');
+  if (isLocal()) return;
+  if (!HOSTED) {
+    throw new Error('MONGODB_URI is not on this computer, so nothing was changed.\n'
+      + 'If this hosted database is NOT live and holds test data only, add: --hosted-test --confirm=<the database name>');
+  }
+  const name = nameInAddress();
+  if (!name) throw new Error('The MongoDB address must end with the database name (…mongodb.net/NAME?…), so it can be confirmed.');
+  if (CONFIRM !== name) {
+    throw new Error(`Hosted database "${name}". Nothing was changed. To go on, add --confirm=${name}\nDo this only if this database is NOT live.`);
+  }
+}
+
+// Once connected to a hosted database: say what it holds. Real-looking data is left alone; only demo data is touched.
+async function describeHosted() {
+  if (isLocal()) return;
+  if (mongoose.connection.name !== CONFIRM) throw new Error(`Connected to "${mongoose.connection.name}", not "${CONFIRM}". Nothing was changed.`);
+  const [families, accounts] = await Promise.all([
+    Household.countDocuments({ FamilyID: { $not: DEMO_FAMILY } }),
+    Member.countDocuments({ IsDemo: { $ne: true } }),
+  ]);
+  console.log(`\nHosted database "${mongoose.connection.name}" on ${mongoose.connection.host}`);
+  console.log(`  It already holds ${families} families and ${accounts} accounts that are not demo data. They are left alone.`);
+  console.log(`  Demo accounts and families (DEMO-…) are rebuilt. The approval limit is set to ₹${DEMO_APPROVAL_LIMIT.toLocaleString('en-IN')} (your old value is saved and restored by --remove).\n`);
 }
 
 function samplePdf(title) {
@@ -363,6 +393,7 @@ async function createDemo() {
 (async () => {
   refuseIfUnsafe();
   await mongoose.connect(URI);
+  await describeHosted();
   await numbers.moveToSentOnly();
   const removed = await removeDemo();
   console.log(`Removed prior demo data (${removed.applications} applications, ${removed.documents} documents).`);
