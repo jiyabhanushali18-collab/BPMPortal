@@ -33,12 +33,13 @@ const POLICY = {
   loanEMIPerLakh: 3000,          // Rule 16
   loanRepayYears: 3,
   bpmMembershipMinYears: 2,      // Rule 1
+  // The checklist in the rulebook, section 13 (owner, 16 Dec 2026: follow the rulebook). Bank account details are also
+  // asked at school levels: the money is paid by bank transfer (from the original form, spec §9.6).
   docs: {
-    std1to8:   ['Aadhaar Card (Student)','School Fees Receipt','Bus/Uniform Proof','Income Certificate','Bank Account Details (Student / Parent)','BPM Membership Certificate'],
-    std9to12:  ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','School Fees Receipt','Tuition Receipt','Income Certificate','Bank Account Details (Student / Parent)','BPM Membership Certificate','Passport Photos x4'],
-    graduation:['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','College Admission Letter','Fee Structure Letter','Income Certificate','Bank Statement (6 months)','Community Certificate','BPM Membership Certificate','Passport Photos x4','Parent Contribution Declaration'],
-    pg:        ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last Marksheet','College Admission Letter','Fee Structure Letter','Income Certificate','Bank Account Details (Student / Parent)','Post-dated Cheques (all EMIs)','BPM Membership Certificate','Passport Photos x4'],
-    loan:      ['Aadhaar Card (Applicant)','Aadhaar Card (Father & Mother)','Income Certificate','IT Returns / Form 16','Salary Slips (3 months)','Admission Letter','Fee Structure','Post-dated Cheques','Bank Statement (6 months)','BPM Membership Certificate'],
+    std1to8:   ['Aadhaar Card (Student)','School Fees Receipt','Income Certificate','Bank Account Details (Student / Parent)','BPM Membership Certificate'],
+    std9to12:  ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','School Fees Receipt','Income Certificate','Bank Account Details (Student / Parent)','BPM Membership Certificate','Passport Photos x4'],
+    graduation:['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','College Fees Receipt','College Admission Letter / Bonafide','Fee Structure Letter','Income Certificate','Bank Account Details (Student / Parent)','Bank Statement (6 months)','BPM Membership Certificate','Passport Photos x4','Parent Contribution Declaration'],
+    pg:        ['Aadhaar Card (Student)','Aadhaar Card (Father & Mother)','Last 3 Year Marksheets','College Fees Receipt','College Admission Letter / Bonafide','Fee Structure Letter','Income Certificate','Bank Account Details (Student / Parent)','Bank Statement (6 months)','BPM Membership Certificate','Passport Photos x4','Parent Contribution Declaration','Post-dated Cheques (36)'],
   }
 };
 
@@ -46,6 +47,8 @@ const POLICY = {
 const isInPerson = (name) => /post-dated cheque|passport photo/i.test(name);
 
 const HOSTEL_RECEIPT = 'Hostel / Accommodation Receipt';
+// Rule 7A: in Std 5 to 8, private tuition counts as a cost, and needs its receipts
+const TUITION_RECEIPT = 'Private Tuition Receipts';
 
 // Keep only the answers the rules use, with safe types and sizes.
 // The extra answers from the original form (spec §5.3) are kept too; the rules do not use them.
@@ -94,7 +97,7 @@ function cleanInput(raw = {}) {
 function checkPolicy(raw) {
     const {
       eduLevel, stream, currentStd, lastResultPct, promoted_atkt,
-      totalExpenses, parentContrib, otherScholarship, requestedAmount,
+      totalExpenses, parentContrib, otherScholarship, requestedAmount, tuitionFees,
       hostelMonths, studyingRemote,
       fatherMonthlyIncome, motherMonthlyIncome, otherMonthlyIncome,
       isMetroCity, ownsProperty, appType,
@@ -166,7 +169,7 @@ function checkPolicy(raw) {
     // STEP 4: Policy band grant limit
     // ══════════════════════════════════════════════════════════
     let baseGrant = 0, specialGrant = 0, loanOnly = false, loanMax = 0;
-    let docCategory = 'loan';
+    let docCategory = 'pg';
 
     if (eduLevel === 'std1to8') {
       baseGrant = POLICY.std1to8.maxGrant;
@@ -176,7 +179,7 @@ function checkPolicy(raw) {
     } else if (eduLevel === 'std9to12') {
       baseGrant = POLICY.std9to12.maxGrant;
       docCategory = 'std9to12';
-      if (lastPct >= POLICY.specialResultThreshold && stdNum >= 10 && isSpecialCase) {
+      if (lastPct >= POLICY.specialResultThreshold && isSpecialCase) { // any of Std 9 to 12 (rulebook Rule 7A(iv))
         specialGrant = POLICY.std9to12.specialGrant;
         info.push(`🌟 Rule 7A(iv): ${lastPct}% + special case → enhanced limit ₹${specialGrant.toLocaleString('en-IN')}`);
       }
@@ -192,13 +195,18 @@ function checkPolicy(raw) {
       // Net for parent calculation = totalExp - otherSchol (parent pays from their pocket)
       const netForParentCalc = Math.max(0, totalExp - otherSchol);
       const requiredParentContrib = netForParentCalc * POLICY.parentMinContrib;
-      if (!isSpecialCase && parentC < requiredParentContrib) {
+      // Rule 14: only a low-income family outside the big cities may be let off its share, and only by the committee
+      const mayBeWaived = isSpecialCase && !isMetroCity;
+      if (parentC < requiredParentContrib && !mayBeWaived) {
         errors.push(`Rule 7B(i): Parent must contribute ≥ 25% of ₹${netForParentCalc.toLocaleString('en-IN')} = ₹${requiredParentContrib.toLocaleString('en-IN')}. Provided: ₹${parentC.toLocaleString('en-IN')}.`);
+      } else if (parentC < requiredParentContrib) {
+        warnings.push(`Rule 14: The parent’s share is less than 25% of ₹${netForParentCalc.toLocaleString('en-IN')} (₹${requiredParentContrib.toLocaleString('en-IN')}). The Education Committee may let you off it, but it decides.`);
       } else {
         info.push(`✅ Rule 7B(i): Parent contribution ₹${parentC.toLocaleString('en-IN')} (≥ 25% of ₹${netForParentCalc.toLocaleString('en-IN')})`);
       }
       // Stream grant
-      if (stream === 'science') {
+      // Rule 7B: a diploma, ITI or vocational course has the lower limit, whatever the subject
+      if (stream === 'science' && eduLevel === 'graduation') {
         baseGrant = POLICY.gradScience;
       } else {
         baseGrant = POLICY.gradCommerceArts;
@@ -214,8 +222,8 @@ function checkPolicy(raw) {
       docCategory = 'pg';
       info.push(`Rule 7C: PG/Professional — Loan only, max ₹${loanMax.toLocaleString('en-IN')}/AY.`);
       if (lastPct >= POLICY.specialResultThreshold) {
-        info.push(`🌟 ${lastPct}% — loan may convert to scholarship (Rule D). Committee decision required.`);
-        warnings.push('Conversion of loan to scholarship requires committee approval (Rule D).');
+        info.push(`🌟 ${lastPct}% — loan may convert to scholarship (Rule 7D). Committee decision required.`);
+        warnings.push('Conversion of loan to scholarship requires committee approval (Rule 7D).');
       }
     }
 
@@ -281,7 +289,8 @@ function checkPolicy(raw) {
     }
 
     // A hostel receipt is needed whenever the hostel allowance applies (spec §9.6)
-    const documents = [...(POLICY.docs[docCategory] || POLICY.docs.loan), ...(hostelAmt > 0 ? [HOSTEL_RECEIPT] : [])];
+    const tuitionReceipt = eduLevel === 'std1to8' && stdNum >= 5 && (+tuitionFees || 0) > 0;
+    const documents = [...(POLICY.docs[docCategory] || POLICY.docs.pg), ...(tuitionReceipt ? [TUITION_RECEIPT] : []), ...(hostelAmt > 0 ? [HOSTEL_RECEIPT] : [])];
 
     const effectiveGrantFinal = specialGrant > 0 ? specialGrant : baseGrant;
     return {
@@ -313,13 +322,14 @@ function checkPolicy(raw) {
         'Rule 1: Parent BPM member ≥ 2 years',
         'Rule 7A(iii): Hostel ₹1,500/month for Std 7+ remote students',
         'Rule 7A(iv): Std 9-12, 80%+ special case → up to ₹75,000',
+        'Rule 7B: Diploma / ITI ₹50,000 (₹75,000 at 80%+), whatever the subject',
         'Rule 7B(i): Parent min 25% of net expenses (own funds)',
         'Rule 7B(iii): 80%+ results → 50% extra grant for graduation',
         'Rule 7C: PG/Professional — Loan only, max ₹2L/AY',
         'Rule 8: Parent contribution must be own funds only',
         'Rule 11: Other scholarships deducted from eligible amount',
-        'Rule 14: Special cases — low income, no property',
-        'Rule 16: Loan EMI ₹3,000/lakh/month × 3 years',
+        'Rule 14: Special cases — low income, no property; outside big cities the committee may waive the parent share',
+        'Rule 16: Loan EMI ₹3,000/lakh/month × 3 years, no interest',
       ],
     };
 }

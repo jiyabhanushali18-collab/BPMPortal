@@ -516,7 +516,7 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 | Rule | Policy | Effect |
 |---|---|---|
 | Rule 1 | Parent must be a Mandal member for ≥ 2 years | Not eligible if not met. Uses the verified membership (R15) |
-| Rule 14 | Special case: monthly income ≤ ₹75,000 (metro) or ≤ ₹50,000 (other), and no property | Enhanced limits; parent contribution rule relaxed |
+| Rule 14 | Special case: monthly income ≤ ₹75,000 (metro) or ≤ ₹50,000 (other), and no house or four-wheeler | Enhanced limits. Outside the big cities only, the Education Committee **may** let the family off the parent's 25% share: the form warns instead of refusing, and the committee decides [owner, 16 Dec 2026: follow the rulebook] |
 | Rule 15 | Annual income > ₹20 lakh and expenses ≤ ₹5 lakh | Not eligible for scholarship (loan only) |
 
 ### 9.3 Grant limits per academic year
@@ -524,34 +524,36 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 | Level | Maximum | Enhanced |
 |---|---|---|
 | Std 1–8 | ₹20,000 (fees, bus, uniform) | — |
-| Std 9–12 | ₹30,000 | ₹75,000 if Std 10+, result ≥ 80% **and** special case (Rule 7A(iv)) |
-| Diploma / Graduation: Commerce / Arts | ₹50,000 | +50% if result ≥ 80% (Rule 7B(iii)) |
-| Diploma / Graduation: Science / Engineering / Medical | ₹1,00,000 | +50% if result ≥ 80% |
-| PG / Professional | **Loan only**, max ₹2,00,000 (Rule 7C) | Loan may convert to a scholarship if result ≥ 80% — committee decision (Rule D) |
+| Std 9–12 | ₹30,000 | ₹75,000 for any of Std 9 to 12 if result ≥ 80% **and** special case (Rule 7A(iv)) [owner, 16 Dec 2026: follow the rulebook] |
+| Diploma / ITI / vocational, any subject | ₹50,000 | ₹75,000 if result ≥ 80% (Rule 7B(iii)) [owner, 16 Dec 2026: follow the rulebook] |
+| Graduation: Commerce / Arts / Law / Management | ₹50,000 | +50% if result ≥ 80% (Rule 7B(iii)) |
+| Graduation: Science / Engineering / Medical / IT / Architecture / Design | ₹1,00,000 | +50% if result ≥ 80%, so ₹1,50,000. The rulebook's table and Rule 7B(iii) say ₹1,50,000; its Example 2 says the limit stays at ₹1,00,000, which is taken to be a mistake in the example |
+| PG / Professional | **Loan only**, max ₹2,00,000 (Rule 7C) | Loan may convert to a scholarship if result ≥ 80% — committee decision (Rule 7D) |
 
 ### 9.4 Calculation rules
 - **Rule 11:** other scholarships are deducted. Net expenses = total expenses − parent's contribution − other scholarships.
-- **Rule 7B(i):** for Diploma / Graduation, the parent must contribute ≥ 25% of (total expenses − other scholarships), unless it is a special case.
+- **Rule 7B(i):** for Diploma / Graduation, the parent must contribute ≥ 25% of (total expenses − other scholarships). A special case outside the big cities is warned instead of refused, because the committee may waive it (Rule 14) [owner, 16 Dec 2026: follow the rulebook].
 - **Rule 8:** the parent's contribution must come from their own funds, not from other scholarships or community funds (shown as a warning).
 - **Rule 7A(iii):** hostel allowance of ₹1,500 per month for students in Std 7 and above who study away from home. It is added on top of the grant.
-- **Rule 7B(iv):** ATKT promotion at Diploma / Graduation: the committee *may* reject. Shown as a warning, not an automatic rejection. *(The current code treats it as a blocking error; confirm with the Mandal.)*
+- **Rule 7B(iv):** ATKT promotion at Diploma / Graduation: the committee *may* reject. Shown as a warning, not an automatic rejection.
 - **Eligible amount** = the lowest of: net expenses, the policy limit, and the amount requested. The hostel allowance is then added, and the total is capped at the amount requested. *(For a scholarship the amount requested is the costs still to be covered, §5.3, so the cap is the family's own costs.)*
 
 ### 9.5 Loans
 - **Rule 16:** repayment of ₹3,000 per month per ₹1 lakh, over 3 years (36 instalments). Repayment starts after the course is completed or the student starts earning.
 - **Rule 16(iii):** post-dated cheques for every instalment must be submitted before disbursement.
 - The applicant accepts or declines the offer before any payment (R26).
-- Interest: [UNDECIDED] (the current policy implies interest-free; confirm).
+- **Interest: none for Mandal members** (rulebook Rule 16) [owner, 16 Dec 2026: follow the rulebook]. The portal adds no interest.
 
 ### 9.6 Required documents per level
 
 | Level | Documents |
 |---|---|
-| Std 1–8 | Student Aadhaar, school fee receipt, bus/uniform proof, income certificate, Mandal membership certificate |
-| Std 9–12 | Student Aadhaar, parents' Aadhaar, last 3 years' marksheets, school fee receipt, tuition receipt, income certificate, membership certificate, 4 passport photos |
-| Diploma / Graduation | Student Aadhaar, parents' Aadhaar, last 3 years' marksheets, admission letter, fee structure letter, income certificate, 6-month bank statement, community certificate, membership certificate, 4 passport photos, parent contribution declaration |
-| PG / Professional | Student Aadhaar, parents' Aadhaar, last marksheet, admission letter, fee structure letter, income certificate, post-dated cheques (all instalments), membership certificate, 4 passport photos |
-| Any loan | Applicant's and parents' Aadhaar, income certificate, IT returns / Form 16, 3 months' salary slips, admission letter, fee structure, post-dated cheques, 6-month bank statement, membership certificate |
+| Std 1–8 | Student Aadhaar, school fee receipt, income certificate, Mandal membership certificate. Std 5–8 with private tuition in the costs: tuition receipts (Rule 7A) |
+| Std 9–12 | Student Aadhaar, parents' Aadhaar, last 3 years' marksheets, school fee receipt, income certificate, membership certificate, 4 passport photos |
+| Diploma / Graduation | Student Aadhaar, parents' Aadhaar, last 3 years' marksheets, college fee receipt, admission letter or bonafide, fee structure letter, income certificate, bank account details, 6-month bank statement, membership certificate, 4 passport photos, parent contribution declaration |
+| PG / Professional and loans | As Diploma / Graduation, plus 36 post-dated cheques (handed in at the office) |
+
+The lists follow the rulebook's checklist (section 13) [owner, 16 Dec 2026: follow the rulebook]. The bus or uniform proof, the Std 9–12 tuition receipt, the community certificate, and the loan list's IT returns and salary slips are no longer asked.
 
 From the original form [CONFIRMED]: **bank account details** (student or parent) are also needed for Std 1–8, Std 9–12 and PG, which have no bank statement on the list; and a **hostel receipt** is needed whenever the hostel allowance applies.
 

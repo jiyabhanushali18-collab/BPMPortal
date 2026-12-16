@@ -1141,9 +1141,43 @@ test('the eligibility result lists each document and whether it is handed in at 
   assert.equal(r.status, 200);
   const byName = Object.fromEntries(r.json.documentItems.map((d) => [d.name, d.inPerson]));
   assert.equal(byName['Passport Photos x4'], true);
-  assert.equal(byName['Post-dated Cheques (all EMIs)'], true);
+  assert.equal(byName['Post-dated Cheques (36)'], true);
   assert.equal(byName['Income Certificate'], false);
   assert.equal(r.json.documentItems.length, r.json.documents.length);
+});
+
+// The Mandal's rulebook (docs/Bharapar_Policy_Rulebook_2023-24.pdf), followed by the owner's decision of 16 Dec 2026
+test('the rulebook: Std 9 can get the higher grant, a diploma has the lower limit, and only the committee waives the parent share', () => {
+  const lowIncome = { fatherMonthlyIncome: 20000, ownsProperty: false };
+  // Rule 7A(iv): any of Std 9 to 12 with 80% or more in a special case
+  const std9 = checkPolicy({ eduLevel: 'std9to12', currentStd: 9, lastResultPct: 85, totalExpenses: 100000, ...lowIncome });
+  assert.equal(std9.effectiveMaxGrant, 75000);
+  // Rule 7B: a diploma is ₹50,000 (₹75,000 at 80%+), even when "science" is sent
+  assert.equal(checkPolicy({ eduLevel: 'diploma', stream: 'science', lastResultPct: 60, totalExpenses: 200000, parentContrib: 60000 }).effectiveMaxGrant, 50000);
+  assert.equal(checkPolicy({ eduLevel: 'diploma', stream: 'science', lastResultPct: 85, totalExpenses: 200000, parentContrib: 60000 }).effectiveMaxGrant, 75000);
+  assert.equal(checkPolicy({ eduLevel: 'graduation', stream: 'science', lastResultPct: 85, totalExpenses: 300000, parentContrib: 80000 }).effectiveMaxGrant, 150000);
+  // Rule 7B(i) and Rule 14: too small a parent share is refused in a big city, even for a special case...
+  const short = { eduLevel: 'graduation', totalExpenses: 100000, parentContrib: 5000, ...lowIncome };
+  const city = checkPolicy({ ...short, isMetroCity: true, fatherMonthlyIncome: 60000 });
+  assert.equal(city.eligible, false);
+  // ...and outside the big cities it is a warning: the committee may let the family off it
+  const town = checkPolicy(short);
+  assert.equal(town.eligible, true);
+  assert.ok(town.warnings.some((w) => /committee may let you off/i.test(w)));
+  // Not a special case: refused anywhere
+  assert.equal(checkPolicy({ ...short, fatherMonthlyIncome: 90000 }).eligible, false);
+});
+
+test('the rulebook checklist: no community certificate, private tuition receipts only in Std 5-8 with tuition, loans need the bank statement', () => {
+  const docs = (body) => checkPolicy(body).documents;
+  assert.ok(!docs({ eduLevel: 'graduation' }).some((d) => /community/i.test(d)));
+  assert.ok(docs({ eduLevel: 'graduation' }).includes('College Fees Receipt'));
+  assert.ok(!docs({ eduLevel: 'std1to8', currentStd: 3, tuitionFees: 5000, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
+  assert.ok(docs({ eduLevel: 'std1to8', currentStd: 6, tuitionFees: 5000, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
+  assert.ok(!docs({ eduLevel: 'std1to8', currentStd: 6, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
+  assert.ok(!docs({ eduLevel: 'std9to12' }).some((d) => /tuition/i.test(d)));
+  const pg = docs({ eduLevel: 'pg' });
+  for (const d of ['Bank Statement (6 months)', 'Parent Contribution Declaration', 'Last 3 Year Marksheets', 'Post-dated Cheques (36)']) assert.ok(pg.includes(d), d);
 });
 
 // ── The staff side ──────────────────────────────────────────────
@@ -1509,7 +1543,7 @@ test('while returned, the family can correct the answers; the result and the doc
   assert.equal(saved.AmountRequested, 30000); // a scholarship asks for the costs still to be covered
   assert.equal(saved.InstitutionName, 'New School');
   assert.equal(saved.StudentID, 10); // the student cannot be changed
-  assert.equal(saved.Details.result.documents.length, 9); // the document list for Std 9-12, with the bank account details
+  assert.equal(saved.Details.result.documents.length, 8); // the rulebook's list for Std 9-12, with the bank account details
   assert.equal(saved.Details.answers.totalExpenses, 30000);
 });
 
