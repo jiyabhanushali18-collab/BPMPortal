@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { EmailCode, EmailOwner, FamilyMember, Member, AuditLog } = require('./models');
 const mailer = require('./mailer');
 const signins = require('./signins');
+const devmode = require('./devmode');
 const { emailKey, keyOf } = require('./people');
 
 const CODE_MINUTES = 10;
@@ -172,7 +173,9 @@ async function sendTo(familyId, key, email) {
     await EmailCode.updateOne({ FamilyID: familyId, Email: key }, { $set: { CodeHash: '', ExpiresAt: null, SentAt: null } });
     return { status: 502, error: 'We could not send the email just now. Please try again in a few minutes.' };
   }
-  return { message: `We sent a code to ${email}. Ask them for it and type it here.` };
+  // On a development setup only (test sign-in on, never production), the code is also shown on screen, so the flow can
+  // be tried without an email service (spec §4.1)
+  return { message: `We sent a code to ${email}. Ask them for it and type it here.`, ...(devmode.enabled() ? { debugCode: code } : {}) };
 }
 
 // Every try counts before the code is looked at, so tries made at the same moment cannot get round the limit

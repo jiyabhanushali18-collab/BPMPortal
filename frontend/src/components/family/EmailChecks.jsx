@@ -17,6 +17,7 @@ function CodeBox({ boxId, send: sendNow, verify: verifyNow, onVerified, startLab
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
+  const [testCode, setTestCode] = useState(null); // shown only on a development setup (the server decides)
   const [wait, setWait] = useState(0);
   const box = boxId;
 
@@ -33,6 +34,7 @@ function CodeBox({ boxId, send: sendNow, verify: verifyNow, onVerified, startLab
       const res = await sendNow();
       setSent(true);
       setNote(res.message || 'We sent a code.');
+      setTestCode(res.debugCode || null);
       setWait(WAIT_SECONDS);
       setTimeout(() => document.getElementById(box)?.focus(), 0);
     } catch (err) {
@@ -66,6 +68,11 @@ function CodeBox({ boxId, send: sendNow, verify: verifyNow, onVerified, startLab
       ) : (
         <div className="flex flex-col gap-2">
           {note && <p className="text-sm text-slate-300">{note}</p>}
+          {testCode && (
+            <p className="text-sm text-warning-300">
+              Test mode: no email is sent here. The code is <span className="font-mono font-semibold tabular-nums">{testCode}</span>.
+            </p>
+          )}
           <div className="flex flex-col sm:flex-row sm:items-end gap-2">
             <div className="sm:w-44">
               <label htmlFor={box} className={labelCls}>6-digit code</label>

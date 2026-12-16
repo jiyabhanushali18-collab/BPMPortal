@@ -944,7 +944,7 @@ router.post('/email-code/new/send', async (req, res) => {
   try {
     const result = await emailcodes.sendCodeToEmail(req, req.body.email);
     if (result.error) return res.status(result.status).json({ success: false, message: result.error });
-    res.json({ success: true, message: result.message });
+    res.json({ success: true, message: result.message, ...(result.debugCode ? { debugCode: result.debugCode } : {}) });
   } catch(e) { serverError(res, e); }
 });
 
@@ -962,7 +962,7 @@ router.post('/email-code/:id/send', async (req, res) => {
     if (id === null) return res.status(400).json({ success: false, message: 'Invalid member' });
     const result = await emailcodes.sendCode(req, id);
     if (result.error) return res.status(result.status).json({ success: false, message: result.error });
-    res.json({ success: true, message: result.message });
+    res.json({ success: true, message: result.message, ...(result.debugCode ? { debugCode: result.debugCode } : {}) });
   } catch(e) { serverError(res, e); }
 });
 

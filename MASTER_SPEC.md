@@ -137,6 +137,7 @@ A sign-in sees a family only when the family has **verified that person's email 
   - One code verifies that email for everyone in the family who uses it. An email the family member saving it signs in with themselves is verified at once (Google has proven it is theirs), and so is one already verified for someone else in the family.
   - A code works for **10 minutes** and **5 tries**; a new one can be sent after **1 minute**, at most **5** a day to one email and **20** a day in one family. Codes are kept only scrambled, never written to logs, and deleted once used or expired.
   - A changed email is not verified until it is verified again.
+  - **Development setups only:** where the test sign-in is on (`DEV_LOGIN=true`, never when `NODE_ENV=production`; the server refuses to start with both), the code is also shown on screen, so the flow can be tried without an email service. It is never shown otherwise.
   - **The same mailbox, however typed:** a Gmail address with or without dots, capitals or a "+" part (and googlemail.com) counts as the same email everywhere: joining, verifying, Self and who may change it. It is still shown as typed. Other providers are compared without capitals only, as a dot there can be another person.
   - The family cannot be sent to the office until every email in it is verified: "Please verify the email for Ravi before sending."
 - **Starting a family:** signing in for the first time gives a new, empty family. The person who adds themselves as Self is linked to that entry, if that entry's email is the email they signed in with.
@@ -913,6 +914,7 @@ These block any use with real families' data:
 - Fixes: only a person signed in with an email can change it; Self is linked to the account only when the emails match (§4.1).
 - Gmail addresses with or without dots (or a "+" part) count as the same email (§4.1).
 - Owner decided: a child who may be in another family is saved without telling the family; the Verifier sees a note on both families and clears it; nothing for that person is approved or paid until then, and the family may still apply (§4.1, R17).
+- Development setups only (test sign-in on, never production): the email code is also shown on screen for testing (§4.1).
 - Owner decided: nobody gets a staff role until a Verifier has accepted their family; the first Administrator and Verifier are set up from the server (§2.3).
 - Fix: the person marked Self cannot be changed to another relation once anyone else's relation is recorded from them (§4.2).
 - Owner decided: verifying a person's email closes, without asking, a family they started themselves that was never sent to the office and has no applications (§4.1).

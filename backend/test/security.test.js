@@ -4386,6 +4386,39 @@ test('an email is verified with a one-time code the family types in: sent only t
   assert.equal((await call('POST', '/api/family/email-code/501/send', { body: {} })).status, 401);
 });
 
+test('the code is also shown on screen only on a development setup, never in production or with test sign-in off', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }));
+  const before = process.env.NODE_ENV;
+  const ask = async () => { codeStore.length = 0; return sendCode(1, 501); };
+  try {
+    // Test sign-in off (as on a real server): never
+    let r = await ask();
+    assert.equal(r.status, 200);
+    assert.equal('debugCode' in r.json, false);
+    // Test sign-in on in a development setup: shown, and it is the real code
+    process.env.DEV_LOGIN = 'true';
+    r = await ask();
+    assert.match(r.json.debugCode, /^\d{6}$/);
+    assert.equal((await typeCode(1, 501, r.json.debugCode)).status, 200);
+    // Test sign-in on but NODE_ENV=production: never (the server would not even start like this)
+    familyStore.find((m) => m.FamilyMemberID === 501).EmailVerifiedAt = null;
+    process.env.NODE_ENV = 'production';
+    r = await ask();
+    assert.equal('debugCode' in r.json, false);
+    assert.equal(JSON.stringify(r.json).includes(codeIn(sentMail.at(-1))), false);
+    // The same for an email not saved yet
+    process.env.NODE_ENV = before;
+    const fresh = await call('POST', '/api/family/email-code/new/send', { headers: asUser(1), body: { email: 'new.person@example.com' } });
+    assert.match(fresh.json.debugCode, /^\d{6}$/);
+    process.env.DEV_LOGIN = 'false';
+    assert.equal('debugCode' in (await call('POST', '/api/family/email-code/new/send', { headers: asUser(2), body: { email: 'other.person@example.com' } })).json, false);
+  } finally {
+    process.env.NODE_ENV = before;
+    process.env.DEV_LOGIN = 'false';
+  }
+});
+
 test('a code lasts 10 minutes and 5 tries, at most 5 a day to one email; one code covers a shared email; the saver\'s own email needs none', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }), hetal('FAM-A', { FamilyMemberID: 502, Name: 'Kamla Bharat Mange', Relation: 'Mother', DOB: '1960-01-01' }));
