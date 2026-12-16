@@ -2,8 +2,7 @@
 const express   = require('express');
 const cors      = require('cors');
 const rateLimit = require('express-rate-limit');
-const path      = require('node:path');
-require('dotenv').config({ path: path.join(__dirname, '.env') });
+require('dotenv').config();
 const connectDB = require('./db');
 const { verifyToken, requireAcceptedHousehold, requireStaff, requireAdmin } = require('./middleware/auth');
 const { serverError } = require('./serverError');
@@ -51,6 +50,9 @@ if (process.env.NODE_ENV !== 'production') {
 
 // A high ceiling per internet address on everything, then per-person limits once signed in (middleware/limits.js)
 app.use('/api', perAddress);
+
+// Tests run without a database
+if (process.env.NODE_ENV !== 'test') connectDB();
 
 // Everything except sign-in and the health check needs a signed-in user.
 app.use('/api/auth',         require('./routes/auth'));   // /me checks the session itself
@@ -102,24 +104,14 @@ if (require.main === module) {
   setInterval(() => sweep().catch((e) => console.error('Hold check failed:', e.code || e.name)), 60 * 60 * 1000).unref();
 
   const PORT = process.env.PORT || 3000;
-  async function start() {
-    try {
-      // Tests import the app without a database; normal server startup must establish MongoDB first.
-      if (process.env.NODE_ENV !== 'test') await connectDB();
-      app.listen(PORT, () => {
-        console.log('');
-        console.log('🏛️  Bharapar SETU v4 — Family Welfare Portal (MongoDB)');
-        console.log('─────────────────────────────────────────────');
-        console.log(`🚀  Server   → http://localhost:${PORT}`);
-        console.log(`🔧  Health   → http://localhost:${PORT}/api/health`);
-        if (process.env.DEV_LOGIN === 'true') console.log('🧪  Test sign-in is ON (development only)');
-        console.log('─────────────────────────────────────────────');
-        console.log('');
-      });
-    } catch (error) {
-      console.error(`❌ Backend startup failed: ${error.message}`);
-      process.exitCode = 1;
-    }
-  }
-  start();
+  app.listen(PORT, () => {
+    console.log('');
+    console.log('🏛️  Bharapar SETU v4 — Family Welfare Portal (MongoDB)');
+    console.log('─────────────────────────────────────────────');
+    console.log(`🚀  Server   → http://localhost:${PORT}`);
+    console.log(`🔧  Health   → http://localhost:${PORT}/api/health`);
+    if (process.env.DEV_LOGIN === 'true') console.log('🧪  Test sign-in is ON (development only)');
+    console.log('─────────────────────────────────────────────');
+    console.log('');
+  });
 }
