@@ -5368,6 +5368,19 @@ test('only staff are noted as active, at most once a minute, and the Team list n
   delete vera.LastActiveAt; delete MEMBERS.find((m) => m.MemberID === 4).LastActiveAt;
 });
 
+test('Rule 15: a high income rules out only a scholarship with costs up to ₹5 lakh; a loan is still worked out, and above that the committee decides', () => {
+  const rich = { eduLevel: 'graduation', stream: 'science', fatherMonthlyIncome: 200000, parentContrib: 200000, requestedAmount: 100000, ownsProperty: true };
+  const run = (appType, totalExpenses) => checkPolicy({ ...rich, appType, totalExpenses });
+  const scholarship = run('Scholarship', 300000);
+  assert.equal(scholarship.eligible, false);
+  assert.equal(scholarship.eligibleAmount, 0);
+  const loan = run('Loan', 300000);
+  assert.deepEqual([loan.eligible, loan.eligibleAmount, loan.emi.emi], [true, 100000, 3000]);
+  const costly = run('Scholarship', 600000);
+  assert.deepEqual([costly.eligible, costly.eligibleAmount], [true, 100000]);
+  assert.ok(costly.warnings.some((w) => /Education Committee decides/.test(w)));
+});
+
 test('every loan asks for post-dated cheques, whatever the level (Rule 16(iii))', () => {
   for (const eduLevel of ['std9to12', 'diploma', 'graduation', 'pg']) {
     const loan = checkPolicy({ eduLevel, appType: 'Loan', totalExpenses: 100000 });

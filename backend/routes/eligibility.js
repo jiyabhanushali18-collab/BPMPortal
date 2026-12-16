@@ -137,10 +137,14 @@ function checkPolicy(raw) {
       info.push(`✅ Rule 14: Special case — income ₹${totalMonthlyIncome.toLocaleString('en-IN')}/mo, no property. Enhanced limits may apply.`);
     }
 
-    // Rule 15: High income = loan only
+    // Rule 15: a high income means no scholarship when the costs are up to ₹5 lakh (a loan is still possible); above
+    // that the committee decides
     const isHighIncome = totalAnnualIncome > POLICY.loanOnlyMinIncomePA;
-    if (isHighIncome && totalExp <= POLICY.loanOnlyExpenseThreshold) {
+    const noScholarship = isHighIncome && totalExp <= POLICY.loanOnlyExpenseThreshold && appType !== 'Loan';
+    if (noScholarship) {
       errors.push(`Rule 15: Your family’s yearly income (₹${totalAnnualIncome.toLocaleString('en-IN')}) is more than ₹20 lakh, so a scholarship is not possible under the rules. A loan may be.`);
+    } else if (isHighIncome && appType !== 'Loan') {
+      warnings.push(`Rule 15: Your family’s yearly income (₹${totalAnnualIncome.toLocaleString('en-IN')}) is more than ₹20 lakh. You can still apply for a scholarship, and the Education Committee decides.`);
     }
 
     // ══════════════════════════════════════════════════════════
@@ -240,7 +244,7 @@ function checkPolicy(raw) {
     // ══════════════════════════════════════════════════════════
     let eligibleAmount = 0;
 
-    if (!loanOnly && !isHighIncome) {
+    if (!loanOnly && !noScholarship) {
       const effectiveGrant = specialGrant > 0 ? specialGrant : baseGrant;
 
       // Candidates for minimum: only include if > 0

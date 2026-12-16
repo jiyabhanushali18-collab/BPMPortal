@@ -517,7 +517,7 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 |---|---|---|
 | Rule 1 | Parent must be a Mandal member for ≥ 2 years | Not eligible if not met. Uses the verified membership (R15) |
 | Rule 14 | Special case: monthly income ≤ ₹75,000 (metro) or ≤ ₹50,000 (other), and no house or four-wheeler | Enhanced limits. Outside the big cities only, the Education Committee **may** let the family off the parent's 25% share: the form warns instead of refusing, and the committee decides [owner, 16 Dec 2026: follow the rulebook] |
-| Rule 15 | Annual income > ₹20 lakh and expenses ≤ ₹5 lakh | Not eligible for scholarship (loan only) |
+| Rule 15 | Annual income > ₹20 lakh | Expenses ≤ ₹5 lakh: not eligible for a scholarship; a loan is allowed and worked out as usual. Expenses > ₹5 lakh: may still apply for a scholarship, the committee decides; the amount is worked out as usual with a note saying so [fixed 17 Dec 2026 to follow the rulebook] |
 
 ### 9.3 Grant limits per academic year
 
