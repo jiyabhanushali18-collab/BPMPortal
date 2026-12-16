@@ -2,22 +2,24 @@
 // Shown to someone whose own family is still empty. Once a family has verified their email with a one-time code, they
 // see who added them and tap "Join my family"; nothing moves until they do. Until then, a line says what to ask for.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../common/Button';
 import { Alert } from '../common/Alert';
 import { fetchJoinOffer, joinFamily } from '../../services/familyService';
 import { useAuth } from '../../hooks/useAuth';
 import { Users } from 'lucide-react';
 
-export function JoinFamily({ onJoined }) {
+export function JoinFamily({ onJoined, onOffer }) {
   const { user, refreshUser } = useAuth();
   const [offer, setOffer] = useState(null);
+  const tellOffer = useRef(onOffer);
+  tellOffer.current = onOffer;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let live = true;
-    fetchJoinOffer().then((o) => { if (live) setOffer(o); }).catch(() => {}); // only an offer; nothing else waits on it
+    fetchJoinOffer().then((o) => { if (live) { setOffer(o); tellOffer.current?.(o?.offer === 'join'); } }).catch(() => {}); // only an offer; nothing else waits on it
     return () => { live = false; };
   }, []);
 
