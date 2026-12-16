@@ -5,8 +5,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, MapPin, Phone, XCircle } from 'lucide-react';
-import { fetchFamily, fetchFamilies, decideHousehold, markNotSame } from '../services/staffService';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, MapPin, Pencil, Phone, XCircle } from 'lucide-react';
+import { fetchFamily, fetchFamilies, decideHousehold } from '../services/staffService';
+import { SamePersonChecks } from '../components/review/SamePersonChecks';
+import { CorrectPerson } from '../components/review/CorrectPerson';
+import { CorrectHousehold } from '../components/review/CorrectHousehold';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
@@ -73,8 +76,12 @@ function Card({ id, title, aside, children }) {
   );
 }
 
-// One person in full: who, then a short heading per kind of detail
-function Person({ p, people }) {
+// One person in full: who, then a short heading per kind of detail. While the family waits, the Verifier can correct
+// their details here (`correction`: the form's lists, or null; spec §4.5).
+function Person({ p, people, familyId, correction, onCorrected }) {
+  const [correcting, setCorrecting] = useState(false);
+  const opener = useRef(null);
+  const stopCorrecting = () => { setCorrecting(false); setTimeout(() => opener.current?.querySelector('button')?.focus(), 0); };
   const age = ageLabel(p.DOB);
   const adult = isAdultPerson(p.DOB, p.Relation);
   const groups = [
@@ -127,6 +134,14 @@ function Person({ p, people }) {
           {p.MobileInOtherHousehold && (
             <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Number also used by another family</p>
           )}
+          {p.RegisteredElsewhere && (
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Registered in another family: nothing can be approved or paid here</p>
+          )}
+          {correction && !correcting && (
+            <span ref={opener} className="block mt-1 -ml-2">
+              <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setCorrecting(true)}>Correct details</Button>
+            </span>
+          )}
         </div>
         <div className="flex flex-col items-start sm:items-end gap-0.5 min-w-0">
         {p.Mobile && !p.MobileShared ? (
@@ -139,7 +154,13 @@ function Person({ p, people }) {
         {p.Email && <a href={`mailto:${p.Email}`} className="px-2 text-xs text-slate-400 hover:text-slate-200 break-all rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{p.Email}</a>}
         </div>
       </div>
-      {groups.length > 0 && (
+      {correction && correcting && (
+        <div className="mt-3">
+          <CorrectPerson person={p} familyId={familyId} lists={correction} onCancel={stopCorrecting}
+            onDone={(msg) => { setCorrecting(false); onCorrected?.(msg); }} />
+        </div>
+      )}
+      {!correcting && groups.length > 0 && (
         <div className="mt-3 flex flex-col gap-3">
           {groups.map(([title, items]) => (
             <div key={title} className="grid grid-cols-1 md:grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-1">
@@ -150,53 +171,6 @@ function Person({ p, people }) {
         </div>
       )}
     </li>
-  );
-}
-
-// People who may be the same person as someone in another family (spec R17). The family is never told; the Verifier
-// checks on the call or with the documents. Until cleared, nothing for that person is approved or paid.
-function SameElsewhere({ items, canClear, onCleared }) {
-  const [busy, setBusy] = useState(null);
-  const [error, setError] = useState(null);
-  if (items.length === 0) return null;
-  const clear = async (x) => {
-    setBusy(`${x.PersonID}-${x.OtherID}`);
-    setError(null);
-    try {
-      await markNotSame(x.PersonID, x.OtherID);
-      onCleared?.(`Marked: ${x.Person} is not the same person as ${x.OtherName}.`);
-    } catch (err) {
-      setError(err.message || 'We could not save this.');
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <section className="rounded-xl border border-warning-800/60 bg-warning-950/30 px-5 py-4 flex flex-col gap-3" aria-labelledby="same-title">
-      <h2 id="same-title" className="flex items-center gap-2 text-sm font-semibold text-warning-200">
-        <AlertTriangle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-        Possibly the same person in another family
-      </h2>
-      <p className="text-sm text-warning-300">
-        The family was not told. Check on the call, or with the Aadhaar card when they apply. Until you mark it, nothing for this person can be approved or paid.
-      </p>
-      <ul className="flex flex-col divide-y divide-warning-800/40">
-        {items.map((x) => (
-          <li key={`${x.PersonID}-${x.OtherID}`} className="py-2 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between">
-            <span className="text-sm text-slate-100">
-              {x.Person} and {x.OtherName}, both born {formatDate(x.DOB)},{' '}
-              in family <Link to={`/families/${encodeURIComponent(x.OtherFamilyID)}`} className="font-mono text-brand-400 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{x.OtherFamilyID}</Link>
-            </span>
-            {canClear && (
-              <Button size="sm" variant="secondary" onClick={() => clear(x)} isLoading={busy === `${x.PersonID}-${x.OtherID}`}>
-                Not the same person
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {error && <p role="alert" className="text-sm text-danger-400">{error}</p>}
-    </section>
   );
 }
 
@@ -213,6 +187,8 @@ export function FamilyReviewPage() {
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [cleared, setCleared] = useState(null);
+  const [correctingHome, setCorrectingHome] = useState(false); // the household's details, on the call (spec §4.5)
+  const homeOpener = useRef(null);
   const [reloadKey, setReloadKey] = useState(0);
   const reasonRef = useRef(null);
 
@@ -293,7 +269,7 @@ export function FamilyReviewPage() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
         {location.state?.notice && <Alert type="success">{location.state.notice}</Alert>}
         {cleared && <Alert type="success" onDismiss={() => setCleared(null)}>{cleared}</Alert>}
-        <SameElsewhere items={data.sameElsewhere || []} canClear={data.canClearSame} onCleared={(msg) => { setCleared(msg); setReloadKey((k) => k + 1); }} />
+        <SamePersonChecks items={data.sameElsewhere || []} checked={data.checked || []} canDecide={data.canClearSame} familyId={data.family.FamilyID} onDone={(msg) => { setCleared(msg); setReloadKey((k) => k + 1); }} />
 
         {concerns.length > 0 && (
           <section className="rounded-xl border border-warning-800/60 bg-warning-950/30 px-5 py-4" aria-labelledby="concerns-title">
@@ -320,11 +296,23 @@ export function FamilyReviewPage() {
             >
               {people.length === 0
                 ? <p className="px-5 sm:px-6 pb-5 text-sm text-slate-400">Nobody is listed yet.</p>
-                : <ul className="border-t border-slate-800 divide-y divide-slate-800">{people.map((p) => <Person key={p.FamilyMemberID} p={p} people={people} />)}</ul>}
+                : <ul className="border-t border-slate-800 divide-y divide-slate-800">{people.map((p) => <Person key={p.FamilyMemberID} p={p} people={people} familyId={family.FamilyID} correction={data.correction} onCorrected={(msg) => { setCleared(msg); setReloadKey((k) => k + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />)}</ul>}
             </Card>
 
-            <Card id="household-title" title="Household">
+            <Card
+              id="household-title"
+              title="Household"
+              aside={data.correction && !correctingHome && (
+                <span ref={homeOpener}><Button size="sm" variant="ghost" icon={Pencil} onClick={() => setCorrectingHome(true)}>Correct details</Button></span>
+              )}
+            >
               <div className="px-5 sm:px-6 pb-5 border-t border-slate-800 pt-4 flex flex-col gap-4">
+                {data.correction && correctingHome && (
+                  <CorrectHousehold family={family} lists={data.correction}
+                    onCancel={() => { setCorrectingHome(false); setTimeout(() => homeOpener.current?.querySelector('button')?.focus(), 0); }}
+                    onDone={(msg) => { setCorrectingHome(false); setCleared(msg); setReloadKey((k) => k + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+                )}
+                {!correctingHome && <>
                 <div>
                   <p className="text-xs text-slate-500 flex items-center gap-2">Home address {!family.AddressComplete && <span className="inline-flex items-center gap-1 text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />Incomplete</span>}</p>
                   <p className="mt-0.5 flex items-start gap-2 text-sm text-slate-100">
@@ -340,6 +328,7 @@ export function FamilyReviewPage() {
                   ['Registered by', family.RegisteredByName],
                   ['Agreed to the privacy notice', family.Consent && `${family.Consent.ByName}, ${formatDate(family.Consent.At)}${family.Consent.Version ? ` (version ${family.Consent.Version})` : ''}`],
                 ]} />
+                </>}
               </div>
             </Card>
 

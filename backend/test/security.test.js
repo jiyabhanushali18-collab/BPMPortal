@@ -14,8 +14,10 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, NumberRefusal, EmailCode, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
+const { Member, FamilyMember, Household, NumberRefusal, EmailCode, EmailOwner, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
+const numbers = require('../numbers');
+const emailcodes = require('../emailcodes');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
 const { emailKey, keyOf } = require('../people');
@@ -31,7 +33,7 @@ const MEMBERS = [
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 // Each test starts with the accounts in their own families (joining and leaving move them)
 const HOME_FAMILY = Object.fromEntries(MEMBERS.map((m) => [m.MemberID, m.FamilyID]));
-let refusalStore, codeStore;
+let refusalStore, codeStore, ownerStore;
 
 let noticeStore, draftStore, memberDraftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
@@ -57,7 +59,7 @@ beforeEach(() => {
   mock.restoreAll();
   resetLimits();
   MEMBERS.length = 7; // accounts a test added are gone
-  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; });
+  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; });
   refusalStore = [];
   mock.method(NumberRefusal, 'create', async (doc) => { refusalStore.push(doc); return doc; });
   mock.method(NumberRefusal, 'find', async () => refusalStore); // the code filters what it asked for
@@ -82,9 +84,24 @@ beforeEach(() => {
   mock.method(FamilyMember, 'deleteMany', async (q) => { familyStore = familyStore.filter((m) => m.FamilyID !== q.FamilyID); return {}; });
   mock.method(EmailCode, 'deleteMany', async (q) => { codeStore = codeStore.filter((c) => c.FamilyID !== q.FamilyID); return {}; });
   mock.method(FamilyMember, 'updateMany', async (q, update) => {
-    familyStore.filter((m) => m.FamilyID === q.FamilyID && keyOf(m) === q.EmailKey).forEach((m) => Object.assign(m, update.$set));
+    familyStore.filter((m) => m.FamilyID === q.FamilyID && (q.EmailKey === undefined || keyOf(m) === q.EmailKey)
+      && (!q.FamilyMemberID || q.FamilyMemberID.$in.includes(m.FamilyMemberID))).forEach((m) => Object.assign(m, update.$set));
     return {};
   });
+  // Which family an email belongs to: one per mailbox, like the database
+  ownerStore = [];
+  mock.method(EmailOwner, 'findOne', async (q) => ownerStore.find((o) => o.EmailKey === q.EmailKey) || null);
+  mock.method(EmailOwner, 'create', async (doc) => {
+    if (ownerStore.some((o) => o.EmailKey === doc.EmailKey)) throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+    ownerStore.push({ ...doc });
+    return doc;
+  });
+  mock.method(EmailOwner, 'findOneAndUpdate', async (q, update) => {
+    const row = ownerStore.find((o) => o.EmailKey === q.EmailKey && o.FamilyID === q.FamilyID);
+    if (row) Object.assign(row, update.$set);
+    return row || null;
+  });
+  mock.method(EmailOwner, 'deleteMany', async (q) => { ownerStore = ownerStore.filter((o) => o.FamilyID !== q.FamilyID); return {}; });
   familyStore = [
     { FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Child A', Relation: 'Son', DOB: '2015-01-01', EducationLevel: '5th Std', Occupation: 'Student', GuardianConsent: { ByMemberID: 1, ByName: 'Asha A', At: new Date('2026-10-01'), Version: '2026-11-22' } },
     { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Child B', Relation: 'Son', DOB: '2015-01-01', GuardianConsent: { ByMemberID: 2, ByName: 'Bharat B', At: new Date('2026-10-01'), Version: '2026-11-22' } },
@@ -100,10 +117,11 @@ beforeEach(() => {
   mock.method(Household, 'find', (q) => ({ sort: async () => waitingHouseholds(q), then: (ok, fail) => Promise.resolve(waitingHouseholds(q)).then(ok, fail) }));
   mock.method(Household, 'updateOne', async (q, update) => {
     const row = { Status: 'Draft', ...(households[q.FamilyID] || {}), FamilyID: q.FamilyID };
-    for (const [key, value] of Object.entries(update.$set)) {
+    for (const [key, value] of Object.entries(update.$set || {})) {
       const [outer, inner] = key.split('.');
       if (inner) row[outer] = { ...row[outer], [inner]: value }; else row[key] = value;
     }
+    for (const [key, value] of Object.entries(update.$push || {})) row[key] = [...(row[key] || []), value];
     households[q.FamilyID] = row;
     return {};
   });
@@ -201,7 +219,7 @@ beforeEach(() => {
   mock.method(AuditLog, 'find', (q) => ({ sort: () => ({ limit: async (n) => auditStore.filter((e) => !q?.FamilyID || e.FamilyID === q.FamilyID).reverse().slice(0, n) }) }));
   const familyIdMatches = (want, id) => want === undefined || (typeof want === 'object' ? (want.$in ? want.$in.includes(id) : id !== want.$ne) : id === want);
   const householdOf = (q) => familyStore.filter((m) => familyIdMatches(q.FamilyID, m.FamilyID) && (!q.Mobile || q.Mobile.$in.includes(m.Mobile))
-    && (!q.$or || q.$or.some((c) => Object.entries(c).every(([k, re]) => re.test(m[k] || '')))));
+    && (!q.$or || q.$or.some((c) => Object.entries(c).every(([k, re]) => !(re instanceof RegExp) || re.test(m[k] || '')))));
   mock.method(FamilyMember, 'find', (q) => ({ sort: async () => householdOf(q), then: (ok, fail) => Promise.resolve(householdOf(q)).then(ok, fail) }));
   // Looking up a student by id finds them in the store; a name lookup (duplicate check) finds nothing
   mock.method(FamilyMember, 'findOne', async (q) => {
@@ -218,6 +236,11 @@ beforeEach(() => {
     if (!m) return null;
     Object.assign(m, update.$set || {});
     for (const [key, value] of Object.entries(update.$addToSet || {})) m[key] = [...new Set([...(m[key] || []), value])];
+    for (const [key, value] of Object.entries(update.$push || {})) m[key] = [...(m[key] || []), value];
+    // $pull: a value, or rows whose fields all match
+    for (const [key, cond] of Object.entries(update.$pull || {})) {
+      m[key] = (m[key] || []).filter((x) => (cond && typeof cond === 'object' ? !Object.entries(cond).every(([k, v]) => x[k] === v) : x !== cond));
+    }
     for (const [key, by] of Object.entries(update.$inc || {})) {
       const [outer, inner] = key.split('.');
       m[outer] = { ...(m[outer] || {}), [inner]: ((m[outer] || {})[inner] || 0) + by };
@@ -2876,13 +2899,13 @@ test('a family never reaches the team chat or the team list, and signed-out visi
   assert.equal(teamStore.length, 0);
 });
 
-test('the team list is staff only, shows name, role and designation, and nothing private', async () => {
+test('the team list is staff only, shows name, role, designation and whether they are around, and nothing private', async () => {
   MEMBERS.find((m) => m.MemberID === 4).Designation = 'Vice President, Education Committee';
   const { status, json } = await call('GET', '/api/officer/team', { headers: asUser(4) });
   assert.equal(status, 200);
   assert.deepEqual(json.team.map((t) => t.Name), ['Vera Verifier', 'Carl Committee', 'Tara Trustee', 'Ada Admin']);
   assert.equal(json.team[1].Designation, 'Vice President, Education Committee');
-  for (const person of json.team) assert.deepEqual(Object.keys(person).sort(), ['Designation', 'MemberID', 'Name', 'Role']);
+  for (const person of json.team) assert.deepEqual(Object.keys(person).sort(), ['Designation', 'MemberID', 'Name', 'Online', 'Presence', 'Role']);
   assert.ok(!JSON.stringify(json).includes('example.com'));
 });
 
@@ -3161,6 +3184,24 @@ test('Google sign-in is refused when Google has not verified the email, so nobod
   const ok = await signIn();
   assert.equal(ok.status, 200);
   assert.equal(ok.json.user.MemberID, 3);
+});
+
+test('an account is found by its Google account, so another Google account with the same email cannot take it over', async () => {
+  const { OAuth2Client } = require('google-auth-library');
+  const vera = MEMBERS.find((m) => m.MemberID === 3);
+  vera.GoogleId = 'g-3';
+  // Found by Google's ID, or by email only while the account has no Google ID yet
+  mock.method(Member, 'findOne', async (q) => MEMBERS.find((m) => (q.GoogleId !== undefined ? m.GoogleId === q.GoogleId : m.Email === q.Email)) || null);
+  const signIn = (sub) => {
+    mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => ({ getPayload: () => ({ email: 'vera@example.com', sub, name: 'Vera', email_verified: true }) }));
+    return call('POST', '/api/auth/google', { headers: { 'Content-Type': 'application/json' }, body: { credential: 'x' } });
+  };
+  const r = await signIn('g-someone-else');
+  assert.equal(r.status, 401);
+  assert.match(r.json.message, /linked to a different Google account/);
+  assert.equal(r.json.token, undefined);
+  assert.equal((await signIn('g-3')).json.user.MemberID, 3);
+  delete vera.GoogleId;
 });
 
 test('every answer carries the safety headers, so the API cannot be framed by another site or run as a page', async () => {
@@ -4345,6 +4386,39 @@ test('an email is verified with a one-time code the family types in: sent only t
   assert.equal((await call('POST', '/api/family/email-code/501/send', { body: {} })).status, 401);
 });
 
+test('the code is also shown on screen only on a development setup, never in production or with test sign-in off', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }));
+  const before = process.env.NODE_ENV;
+  const ask = async () => { codeStore.length = 0; return sendCode(1, 501); };
+  try {
+    // Test sign-in off (as on a real server): never
+    let r = await ask();
+    assert.equal(r.status, 200);
+    assert.equal('debugCode' in r.json, false);
+    // Test sign-in on in a development setup: shown, and it is the real code
+    process.env.DEV_LOGIN = 'true';
+    r = await ask();
+    assert.match(r.json.debugCode, /^\d{6}$/);
+    assert.equal((await typeCode(1, 501, r.json.debugCode)).status, 200);
+    // Test sign-in on but NODE_ENV=production: never (the server would not even start like this)
+    familyStore.find((m) => m.FamilyMemberID === 501).EmailVerifiedAt = null;
+    process.env.NODE_ENV = 'production';
+    r = await ask();
+    assert.equal('debugCode' in r.json, false);
+    assert.equal(JSON.stringify(r.json).includes(codeIn(sentMail.at(-1))), false);
+    // The same for an email not saved yet
+    process.env.NODE_ENV = before;
+    const fresh = await call('POST', '/api/family/email-code/new/send', { headers: asUser(1), body: { email: 'new.person@example.com' } });
+    assert.match(fresh.json.debugCode, /^\d{6}$/);
+    process.env.DEV_LOGIN = 'false';
+    assert.equal('debugCode' in (await call('POST', '/api/family/email-code/new/send', { headers: asUser(2), body: { email: 'other.person@example.com' } })).json, false);
+  } finally {
+    process.env.NODE_ENV = before;
+    process.env.DEV_LOGIN = 'false';
+  }
+});
+
 test('a code lasts 10 minutes and 5 tries, at most 5 a day to one email; one code covers a shared email; the saver\'s own email needs none', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }), hetal('FAM-A', { FamilyMemberID: 502, Name: 'Kamla Bharat Mange', Relation: 'Mother', DOB: '1960-01-01' }));
@@ -4487,7 +4561,7 @@ const VERIFY_FIRST_WORDS = 'This person may already be registered on the portal.
 const hetalsOwnFamily = (household = { Status: 'Draft' }, selfAccount = 8) => {
   households['FAM-H'] = { FamilyID: 'FAM-H', ...household };
   familyStore.push(
-    { FamilyMemberID: 601, FamilyID: 'FAM-H', Name: 'Hetal Bharat Mange', Relation: 'Self', DOB: '1995-04-04', AccountID: selfAccount, Mobile: '9876500077', Email: 'hetal@example.com' },
+    { FamilyMemberID: 601, FamilyID: 'FAM-H', Name: 'Hetal Bharat Mange', Relation: 'Self', DOB: '1995-04-04', AccountID: selfAccount, Mobile: '9876500077', Email: 'hetal@example.com', EmailVerifiedAt: new Date('2026-12-01') },
     { FamilyMemberID: 602, FamilyID: 'FAM-H', Name: 'Pooja Hetal Mange', Relation: 'Daughter', DOB: '2015-01-01' },
   );
 };
@@ -4547,13 +4621,15 @@ test('a family is never closed once sent to the office, with an application, or 
     let r = await addHetal();
     assert.equal(r.status, 409);
     assert.equal(r.json.message, VERIFY_FIRST_WORDS);
-    // Her code verifies the email, but her family stays, and adding her is refused as usual
+    // Her code is checked before anything changes: her family stays, the email is not verified here, and the family is
+    // told it is registered elsewhere, without saying where
     await call('POST', '/api/family/email-code/new/send', { headers: asUser(1), body: { email: 'hetal@example.com' } });
-    assert.equal((await call('POST', '/api/family/email-code/new/verify', { headers: asUser(1), body: { email: 'hetal@example.com', code: codeIn(sentMail.at(-1)) } })).status, 200);
-    assert.equal(familyStore.filter((m) => m.FamilyID === 'FAM-H').length, 2);
-    r = await addHetal();
-    assert.equal(r.status, 400);
+    r = await call('POST', '/api/family/email-code/new/verify', { headers: asUser(1), body: { email: 'hetal@example.com', code: codeIn(sentMail.at(-1)) } });
+    assert.equal(r.status, 409);
     assert.match(r.json.message, /already registered in another family/);
+    assert.equal(/FAM-H/.test(r.json.message), false);
+    assert.equal(familyStore.filter((m) => m.FamilyID === 'FAM-H').length, 2);
+    assert.equal((await addHetal()).status, 409); // still to be verified first
   }
 });
 
@@ -4627,6 +4703,10 @@ test('a child already in another family is saved without telling the family; the
   await addMember(1, { ...kid, name: 'Ronak Kumar Mav', aadhaarName: 'Rohan Suraj Mange' });
   await addMember(1, { ...kid, name: 'Meet Hiren Mav' });
   households['FAM-A'] = { ...households['FAM-A'], Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Asha A' };
+  // Bharat's and Carl's families are still being filled in, so they count for nothing yet
+  assert.deepEqual((await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) })).json.sameElsewhere, []);
+  households['FAM-B'] = { ...households['FAM-B'], Status: 'Accepted' };
+  households['FAM-C'] = { FamilyID: 'FAM-C', Status: 'Accepted' };
   const view = (await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) })).json;
   // Rohan matches Bharat's family's Rohan and Carl's family's; Ronak matches by his Aadhaar name
   assert.deepEqual(view.sameElsewhere.map((x) => `${x.Person} / ${x.OtherFamilyID}`).sort(), ['Rohan S Mange / FAM-B', 'Rohan S Mange / FAM-C', 'Ronak Kumar Mav / FAM-B']);
@@ -4673,44 +4753,72 @@ test('in an accepted family, the removed person leaves when the Verifier accepts
   assert.notEqual(account.FamilyID, 'FAM-A');
 });
 
-test('a mobile number belongs to one family: another family\'s is refused without saying whose, shown to the Verifier, and limited to 5 a day', async () => {
+test('a mobile number belongs to a family only once it is sent to the office; another sent family\'s is refused, not shown to the Verifier', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   assert.equal((await addMember(1, { name: 'Ravi Bharat Mange', relation: 'Brother', mobile: '9876500055' })).status, 200);
-  let r = await addMember(2, { name: 'Ravi B Mav', relation: 'Brother', mobile: '9876500055' });
-  assert.equal(r.status, 409); // the family is asked to verify the email first, as for every clash
-  assert.equal(r.json.message, VERIFY_FIRST_WORDS);
-  assert.equal(/FAM-A|Asha|Ravi/.test(r.json.message), false);
-  assert.deepEqual(refusalStore.map((x) => [x.FamilyID, x.ByMemberID, x.Name, x.Mobile]), [['FAM-B', 2, 'Ravi B Mav', '9876500055']]);
-  // In the same family, the same number is that person's phone, shared
-  assert.equal((await addMember(1, { name: 'Kamla Bharat Mange', relation: 'Mother', mobile: '9876500055' })).status, 200);
-  assert.equal(familyStore.find((m) => m.Name === 'Kamla Bharat Mange').MobileShared, true);
-  // An edit that keeps the number needs no new look-up; changing it to another family's is refused too
+  // Asha's family is not sent yet, so it holds no number: a typo or a stranger cannot block anyone
+  assert.equal((await addMember(2, { name: 'Ravi B Mav', relation: 'Brother', mobile: '9876500055' })).status, 200);
+  assert.equal(refusalStore.length, 0);
+  familyStore = familyStore.filter((m) => m.Name !== 'Ravi B Mav');
+  // Once it is sent, the number is its own, and another family typing it is refused without saying whose
+  households['FAM-A'].Status = 'Pending';
+  assert.deepEqual(await numbers.claimNumbers('FAM-A'), []);
   const ravi = familyStore.find((m) => m.Name === 'Ravi Bharat Mange');
-  familyStore.push({ FamilyMemberID: 504, FamilyID: 'FAM-B', Name: 'Bharat B', Relation: 'Self', DOB: '1970-01-01', Mobile: '9876500099' });
+  assert.equal(ravi.MobileOwned, true);
+  let r = await addMember(2, { name: 'Ravi B Mav', relation: 'Brother', mobile: '9876500055' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.field, 'mobile');
+  assert.match(r.json.message, /already registered in another family/);
+  assert.equal(/FAM-A|Asha|Ravi/.test(r.json.message), false);
+  assert.deepEqual(refusalStore.map((x) => [x.FamilyID, x.ByMemberID, x.Mobile]), [['FAM-B', 2, '9876500055']]);
+  // In the same family, the same number is that person's phone, shared, and not owned twice
+  assert.equal((await addMember(1, { name: 'Kamla Bharat Mange', relation: 'Mother', mobile: '9876500055' })).status, 200);
+  const kamla = familyStore.find((m) => m.Name === 'Kamla Bharat Mange');
+  assert.deepEqual([kamla.MobileShared, kamla.MobileOwned], [true, false]);
+  // Someone new in a family already sent owns their number at once
+  assert.equal((await addMember(1, { name: 'Sunil Bharat Mange', relation: 'Brother', mobile: '9876500044' })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Sunil Bharat Mange').MobileOwned, true);
+  // An edit that keeps the number needs no new look-up; changing it to a sent family's is refused too
+  familyStore.push({ FamilyMemberID: 504, FamilyID: 'FAM-B', Name: 'Bharat B', Relation: 'Self', DOB: '1970-01-01', Mobile: '9876500099', MobileOwned: true });
   const edit = { ...BASICS, name: 'Ravi Bharat Mange', relation: 'Brother', dob: ravi.DOB, email: 'family@example.com' };
   assert.equal((await call('PUT', `/api/family/${ravi.FamilyMemberID}`, { headers: asUser(1), body: { ...edit, mobile: '9876500055' } })).status, 200);
+  assert.equal(ravi.MobileOwned, true);
   assert.equal((await call('PUT', `/api/family/${ravi.FamilyMemberID}`, { headers: asUser(1), body: { ...edit, mobile: '9876500099' } })).status, 400);
-  // The Verifier sees each refusal on the family, and they are gone once it is accepted
+  // The Verifier is not shown refused numbers
   households['FAM-B'] = { ...households['FAM-B'], Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Bharat B' };
   const concerns = (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json.concerns;
-  assert.ok(concerns.includes('Tried to add Ravi B Mav (98765 00055), who is already in another family'));
-  assert.equal((await call('POST', '/api/officer/households/FAM-B/decision', { headers: asUser(3), body: { decision: 'accept' } })).status, 200);
-  assert.equal(refusalStore.some((x) => x.FamilyID === 'FAM-B'), false);
-  // 5 refusals in a day in a family: no new number is looked up that day, even a free one
-  for (let i = 0; i < 4; i += 1) assert.equal((await addMember(1, { name: `Other ${'ABCD'[i]} Mange`, relation: 'Cousin', mobile: '9876500099' })).status, 409);
-  assert.equal(refusalStore.filter((x) => x.FamilyID === 'FAM-A').length, 5);
-  r = await addMember(1, { name: 'Free E Mange', relation: 'Cousin', mobile: '9876500088' });
-  assert.equal(r.status, 400);
-  assert.match(r.json.message, /try again tomorrow/);
+  assert.equal(concerns.some((c) => /Tried to add|00055/.test(c)), false);
   // Two families saving the same number at the same moment: the database refuses the second, with the same message
   mock.method(FamilyMember, 'create', async () => { throw Object.assign(new Error('E11000 duplicate key'), { code: 11000, keyPattern: { Mobile: 1 } }); });
-  refusalStore = [];
-  r = await addMember(1, { name: 'Sunil B Mange', relation: 'Brother', mobile: '9876500044' });
+  r = await addMember(1, { name: 'Mohan Bharat Mange', relation: 'Brother', mobile: '9876500033' });
   assert.equal(r.status, 400);
   assert.match(r.json.message, /already registered in another family/);
 });
 
-test('a person cannot be added twice: in the same family by name or by first name and date of birth, nor in another family', async () => {
+test('when a family is sent, its numbers are checked again; one not accepted gives them up; an accepted change is checked again', async () => {
+  // Two unsent families typed the same number; the first is sent and owns it
+  familyStore.push(
+    { FamilyMemberID: 901, FamilyID: 'FAM-A', Name: 'Ravi Bharat Mange', Relation: 'Brother', DOB: '1990-01-01', Mobile: '9876500055' },
+    { FamilyMemberID: 902, FamilyID: 'FAM-B', Name: 'Ravi B Mav', Relation: 'Brother', DOB: '1991-01-01', Mobile: '9876500055' },
+  );
+  assert.deepEqual(await numbers.claimNumbers('FAM-A'), []);
+  // The second cannot be sent with it, and nothing of its own is marked
+  assert.deepEqual((await numbers.claimNumbers('FAM-B')).map((m) => m.Name), ['Ravi B Mav']);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 902).MobileOwned, undefined);
+  // The Verifier does not accept the first: its numbers are free until it is sent again
+  households['FAM-A'] = { FamilyID: 'FAM-A', Status: 'Pending' };
+  assert.equal((await call('POST', '/api/officer/households/FAM-A/decision', { headers: asUser(3), body: { decision: 'not accept', reason: 'Please list your parents.' } })).status, 200);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 901).MobileOwned, false);
+  assert.deepEqual(await numbers.claimNumbers('FAM-B'), []);
+  // An accepted family's held change to that number is checked again when the Verifier accepts it
+  households['FAM-A'] = { FamilyID: 'FAM-A', Status: 'Accepted', Proposal: { ByMemberID: 1, ByName: 'Asha A', At: new Date(), Items: [{ Kind: 'edit', PersonID: 901, Person: 'Ravi Bharat Mange', Set: { Name: 'Ravi Bharat Mange', Mobile: '9876500055', MobileShared: false, MobileOwned: true }, Changes: [] }] } };
+  const fam = (await call('GET', '/api/officer/household-changes', { headers: asUser(3) })).json.families.find((f) => f.FamilyID === 'FAM-A');
+  const r = await call('POST', '/api/officer/household-changes/FAM-A/decision', { headers: asUser(3), body: { decision: 'accept', version: fam.Version } });
+  assert.equal(r.status, 409);
+  assert.match(r.json.message, /now registered in another family/);
+});
+
+test('a person cannot be added twice to a family; in another family a matching name and birthday is saved and nothing is said', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const y = new Date().getFullYear();
   const person = { gender: 'Female', relation: 'Sister', dob: '1995-04-04', mobile: '9876500088', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Homemaker', bpmMember: false, bpmLifetimeMember: false };
@@ -4723,17 +4831,412 @@ test('a person cannot be added twice: in the same family by name or by first nam
   r = await add(1, { name: 'Hetal B Mange' }); // the same first name and date of birth
   assert.equal(r.status, 400);
   assert.equal((await add(1, { name: 'Hetal B Mange', dob: '1997-07-07' })).status, 200); // another Hetal, born another day
-  // Another family adding her (same full name and date of birth) is refused, without naming the family
-  r = await add(2, { name: 'Hetal Bharat Mange', mobile: '9876500089' });
-  assert.equal(r.status, 409); // verify their email first, in words that say nothing about the other family
-  assert.equal(r.json.message, VERIFY_FIRST_WORDS);
-  // Once verified (her code), the clash stands, and adding her is refused without naming the family
-  await call('POST', '/api/family/email-code/new/send', { headers: asUser(2), body: { email: 'family@example.com' } });
-  await call('POST', '/api/family/email-code/new/verify', { headers: asUser(2), body: { email: 'family@example.com', code: codeIn(sentMail.at(-1)) } });
-  r = await add(2, { name: 'Hetal Bharat Mange', mobile: '9876500089' });
-  assert.equal(r.status, 400);
-  assert.match(r.json.message, /already registered in another family/);
-  assert.equal(/FAM-A|Asha/.test(r.json.message), false);
+  // Another family adding her (same full name and date of birth) is told nothing: she is saved, and nothing is counted
+  for (const [user, email] of [[2, 'someone@example.com'], [4, 'family@example.com']]) {
+    r = await add(user, { name: 'Hetal Bharat Mange', mobile: `987650008${user + 5}`, email });
+    assert.equal(r.status, 200);
+    assert.equal(/another family|FAM-A|registered/.test(JSON.stringify(r.json)), false);
+  }
+  assert.equal(refusalStore.length, 0);
+  // The Verifier sees the note for families sent to the office only
+  households['FAM-B'] = { ...households['FAM-B'], Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Bharat B' };
+  const sameOf = async () => [...new Set((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json.sameElsewhere.map((x) => x.OtherFamilyID))].sort();
+  assert.deepEqual(await sameOf(), []); // Asha's and Carl's families are still being filled in
+  households['FAM-A'].Status = 'Pending';
+  households['FAM-C'] = { FamilyID: 'FAM-C', Status: 'Accepted' };
+  assert.deepEqual(await sameOf(), ['FAM-A', 'FAM-C']);
   // A shared email or number alone never blocks
   assert.equal((await add(1, { name: 'Kavita Bharat Mange', dob: `${y - 40}-02-02` })).status, 200);
+});
+
+test('one family per email: one verified in another family is verified first, then refused; one only typed there blocks nobody', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  const hetalIn = (familyId, extra = {}) => familyStore.push({ FamilyMemberID: 950 + familyStore.length, FamilyID: familyId, Name: 'Hetal Bharat Mange', Relation: 'Sister', DOB: '1995-04-04', Email: 'hetal@example.com', ...extra });
+  // Carl's family typed Hetal's email but never verified it: it blocks nobody
+  hetalIn('FAM-C');
+  let r = await addMember(1, { name: 'Hetal Bharat Mange', relation: 'Sister', mobile: '9876500077', email: 'Hetal@Example.com' });
+  assert.equal(r.status, 200);
+  const entry = familyStore.find((m) => m.FamilyID === 'FAM-A' && m.Name === 'Hetal Bharat Mange');
+  assert.equal(entry.EmailVerifiedAt, null);
+  // Asha's family verifies it with Hetal's code: now it is Asha's family's
+  await sendCode(1, entry.FamilyMemberID);
+  assert.equal((await typeCode(1, entry.FamilyMemberID, codeIn(sentMail.at(-1)))).status, 200);
+  assert.deepEqual(ownerStore.map((o) => [o.EmailKey, o.FamilyID]), [['hetal@example.com', 'FAM-A']]);
+  // Carl's family can no longer verify it, even with a code, and nothing about Asha's family shows
+  const carls = familyStore.find((m) => m.FamilyID === 'FAM-C' && m.Name === 'Hetal Bharat Mange');
+  await sendCode(4, carls.FamilyMemberID);
+  r = await typeCode(4, carls.FamilyMemberID, codeIn(sentMail.at(-1)));
+  assert.equal(r.status, 409);
+  assert.match(r.json.message, /already registered in another family/);
+  assert.equal(carls.EmailVerifiedAt, undefined);
+  // Bharat's family typing it is asked to verify it first, in the usual words, and the email counts towards the limit
+  r = await addMember(2, { name: 'Hetal B Mav', relation: 'Sister', mobile: '9876500078', email: 'hetal@example.com' });
+  assert.equal(r.status, 409);
+  assert.equal(r.json.code, 'VERIFY_EMAIL_FIRST');
+  assert.equal(r.json.message, VERIFY_FIRST_WORDS);
+  assert.deepEqual(refusalStore.map((x) => [x.FamilyID, x.Email]), [['FAM-B', 'hetal@example.com']]);
+  // Changing someone's email to it is checked the same way
+  const bharat = familyStore.find((m) => m.FamilyID === 'FAM-B' && m.Name === 'Child B');
+  bharat.DOB = '1980-01-01'; bharat.Relation = 'Brother'; bharat.Mobile = '9876500079';
+  const body = { ...BASICS, name: 'Child B', relation: 'Brother', dob: '1980-01-01', mobile: '9876500079' };
+  assert.equal((await call('PUT', `/api/family/${bharat.FamilyMemberID}`, { headers: asUser(2), body: { ...body, email: 'hetal@example.com' } })).status, 409);
+  // An email the person saving signs in with counts as verified at once, so it is refused straight away if taken
+  MEMBERS.find((m) => m.MemberID === 2).Email = 'hetal@example.com';
+  r = await addMember(2, { name: 'Bharat B Mav', relation: 'Self', mobile: '9876500066', email: 'hetal@example.com' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.field, 'email');
+  assert.match(r.json.message, /already registered in another family/);
+  MEMBERS.find((m) => m.MemberID === 2).Email = 'bharat@example.com';
+  // People in one family may share an email
+  assert.equal((await addMember(1, { name: 'Kamla Bharat Mange', relation: 'Mother', mobile: '9876500076', email: 'hetal@example.com' })).status, 200);
+});
+
+test('her own family is not closed when her email is also verified in a third family: everything is checked first', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  hetalAccount();
+  hetalsOwnFamily(); // closable on its own
+  familyStore.push({ FamilyMemberID: 960, FamilyID: 'FAM-C', Name: 'Hetal Bharat Mange', Relation: 'Daughter', DOB: '1995-04-04', Email: 'hetal@example.com', EmailVerifiedAt: new Date() });
+  assert.equal((await addHetal()).status, 409);
+  await call('POST', '/api/family/email-code/new/send', { headers: asUser(1), body: { email: 'hetal@example.com' } });
+  const r = await call('POST', '/api/family/email-code/new/verify', { headers: asUser(1), body: { email: 'hetal@example.com', code: codeIn(sentMail.at(-1)) } });
+  assert.equal(r.status, 409);
+  assert.equal(familyStore.filter((m) => m.FamilyID === 'FAM-H').length, 2); // nothing was deleted
+  assert.equal(households['FAM-H'].Status, 'Draft');
+});
+
+test('two families verifying the same email at the same moment: only one gets it', async () => {
+  const results = await Promise.all([emailcodes.claim('ravi@example.com', 'FAM-A'), emailcodes.claim('ravi@example.com', 'FAM-B')]);
+  assert.deepEqual(results.sort(), [false, true]);
+  assert.equal(ownerStore.filter((o) => o.EmailKey === 'ravi@example.com').length, 1);
+  // A family that no longer uses an email it once had gives it up to the next family that verifies it
+  ownerStore[0].At = new Date('2026-01-01');
+  const other = ownerStore[0].FamilyID === 'FAM-A' ? 'FAM-B' : 'FAM-A';
+  assert.equal(await emailcodes.claim('ravi@example.com', other), true);
+});
+
+test('the daily limit counts 5 different numbers or emails, by account or family; one already counted can be tried again', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  // Three numbers and two emails another family sent or verified
+  for (let i = 1; i <= 3; i += 1) familyStore.push({ FamilyMemberID: 970 + i, FamilyID: 'FAM-C', Name: `Holder ${i}`, Relation: 'Cousin', DOB: '1970-01-01', Mobile: `987650006${i}`, MobileOwned: true });
+  for (let i = 1; i <= 3; i += 1) familyStore.push({ FamilyMemberID: 980 + i, FamilyID: 'FAM-C', Name: `Mail ${i}`, Relation: 'Cousin', DOB: '1971-01-01', Email: `taken${i}@example.com`, EmailVerifiedAt: new Date() });
+  const other = (letter, extra) => addMember(1, { name: `Other ${letter} Mange`, relation: 'Cousin', mobile: '9876500010', ...extra });
+  for (let i = 1; i <= 3; i += 1) assert.equal((await other('ABC'[i - 1], { mobile: `987650006${i}` })).status, 400);
+  assert.equal((await other('D', { email: 'taken1@example.com' })).status, 409);
+  assert.equal((await other('E', { email: 'taken2@example.com' })).status, 409);
+  assert.equal(new Set(refusalStore.map((x) => x.Mobile || x.Email)).size, 5);
+  // A sixth new one is not looked up at all, whether it is taken or free, and the message says only that
+  for (const extra of [{ email: 'taken3@example.com' }, { mobile: '9876500011', email: 'free@example.com' }]) {
+    const r = await other('F', extra);
+    assert.equal(r.status, 400);
+    assert.match(r.json.message, /Today’s limit for checking new contact details has been reached/);
+  }
+  // One already counted tells nothing new, so it can be tried again (here with Asha's own email, verified at once)
+  assert.match((await other('G', { mobile: '9876500061', email: 'asha@example.com' })).json.message, /already registered/);
+  assert.equal((await other('H', { email: 'taken1@example.com' })).status, 409);
+  // The same account in another family is still at its limit
+  const asha = MEMBERS.find((m) => m.MemberID === 1);
+  asha.FamilyID = 'FAM-NEW';
+  assert.match((await addMember(1, { name: 'New N Mange', relation: 'Self', mobile: '9876500012', email: 'new@example.com' })).json.message, /Today’s limit/);
+});
+
+
+test('the same person is also found with a name spelled a little differently or a date of birth mixed up, and held the same way', () => {
+  const { looksSame } = require('../duplicates');
+  const same = (a, b, da, db = da) => looksSame({ Name: a, DOB: da }, { Name: b, DOB: db });
+  assert.match(same('Hetal Bharat Mange', 'Hetel Bharat Mange', '1995-04-04'), /spelled a little differently/);
+  assert.match(same('Kiran Ramesh Bhadra', 'Kiran R Bhadhra', '2001-08-15'), /spelled a little differently/);
+  assert.match(same('Priya Mehul Mav', 'Priya M Mav', '2005-04-03', '2005-03-04'), /day and month of birth swapped/);
+  assert.match(same('Kiran Ramesh Mav', 'Kiran R Mav', '2001-08-15', '2002-08-15'), /year of birth one apart/);
+  assert.match(same('Yash Dinesh Gajra', 'Yash Dinesh Gajra', '2006-01-10', '2006-02-22'), /father’s name and surname; born within 4 months/);
+  // Not the same: clearly different names, the same name years apart, both parts of the name spelled differently
+  assert.equal(same('Rohan Suraj Mange', 'Rohit Suraj Mange', '2012-06-30'), null);
+  assert.equal(same('Meena Kanji Mange', 'Meena Kanji Mange', '1980-05-01', '1992-05-01'), null);
+  assert.equal(same('Hetal Mange', 'Hetel Mangi', '1995-04-04'), null);
+  assert.equal(same('Child A', 'Child B', '2015-01-01'), null); // short words must match exactly
+});
+
+test('a Verifier can mark the same person and choose their family; the other entry is held for good and that family is told', async () => {
+  // Child B (FAM-B, applying) and a Child B in Asha's family born a year later: possibly the same person
+  familyStore.push({ FamilyMemberID: 803, FamilyID: 'FAM-A', Name: 'Child B', Relation: 'Nephew', DOB: '2016-01-01' });
+  let r = await call('POST', '/api/officer/applications/12/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 40000 } });
+  assert.equal(r.status, 409);
+  const view = (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json;
+  assert.deepEqual(view.sameElsewhere.map((x) => [x.Person, x.PersonDOB, x.OtherName, x.DOB, x.Why]), [['Child B', '2015-01-01', 'Child B', '2016-01-01', 'Same name; year of birth one apart']]);
+  // Only a Verifier, only for two people shown as possibly the same, and only choosing one of the two
+  assert.equal((await call('POST', '/api/officer/people/20/same', { headers: asUser(4), body: { otherId: 803, keep: 803 } })).status, 403);
+  assert.equal((await call('POST', '/api/officer/people/20/same', { headers: asUser(3), body: { otherId: 10, keep: 10 } })).status, 400);
+  assert.equal((await call('POST', '/api/officer/people/20/same', { headers: asUser(3), body: { otherId: 803, keep: 99 } })).status, 400);
+  // They belong to Asha's family: Child B in Bharat's family is held for good
+  r = await call('POST', '/api/officer/people/20/same', { headers: asUser(3), body: { otherId: 803, keep: 803 } });
+  assert.equal(r.status, 200);
+  const logged = auditStore.find((e) => e.Action === 'checked: the same person');
+  assert.equal(logged.Target, 'kept in FAM-A, held in FAM-B');
+  assert.equal(/Child/.test(JSON.stringify(logged)), false); // no names in the log
+  r = await call('POST', '/api/officer/applications/12/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 40000 } });
+  assert.equal(r.status, 409);
+  assert.match(r.json.message, /found by the office to be registered in another family/);
+  assert.match((await call('GET', '/api/officer/applications/12', { headers: asUser(4) })).json.application.SameHeldWhy, /registered in another family/);
+  // The note is gone from both families, the Verifier sees why on the person, and Bharat's family is told on the person
+  assert.deepEqual((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json.sameElsewhere, []);
+  assert.deepEqual((await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) })).json.sameElsewhere, []);
+  assert.equal((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json.people.find((p) => p.FamilyMemberID === 20).RegisteredElsewhere, true);
+  assert.ok((await call('GET', '/api/family/member/20', { headers: asUser(2) })).json.member.HeldAsDuplicate);
+  // Asha's family's Child B is not held
+  assert.equal((await call('GET', '/api/family/member/803', { headers: asUser(1) })).json.member.HeldAsDuplicate, undefined);
+});
+
+test('at most 20 different numbers or emails refused a day from one internet connection, whatever the accounts; Administrators are told once', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  for (let i = 0; i < 21; i += 1) familyStore.push({ FamilyMemberID: 1000 + i, FamilyID: 'FAM-X', Name: `Holder ${i}`, Relation: 'Cousin', DOB: '1970-01-01', Mobile: `98765100${String(i).padStart(2, '0')}`, MobileOwned: true });
+  let n = 0;
+  const tryNumber = (user) => addMember(user, { name: `Try ${'ABCDEFGHIJKLMNOPQRSTU'[n]} Mange`, relation: 'Cousin', mobile: `98765100${String(n++).padStart(2, '0')}` });
+  // Four accounts in four families, 5 each: every one refused, all from the same connection
+  for (const user of [1, 2, 4, 5]) for (let i = 0; i < 5; i += 1) assert.equal((await tryNumber(user)).status, 400);
+  assert.equal(new Set(refusalStore.map((x) => x.From)).size, 1);
+  assert.equal(refusalStore.some((x) => /127\.0\.0\.1/.test(x.From)), false); // kept only scrambled
+  // A fifth account, still under its own limit, cannot check a new one from here today
+  const r = await tryNumber(6);
+  assert.equal(r.status, 400);
+  assert.match(r.json.message, /Today’s limit/);
+  // Administrators are told once, with no personal details, and it is in the activity log
+  const told = noticeStore.filter((x) => x.Kind === 'many checks');
+  assert.deepEqual(told.map((x) => x.MemberID), [6]);
+  const logged = auditStore.filter((e) => e.Action === 'many contact checks from one connection');
+  assert.equal(logged.length, 1);
+  assert.equal(/98765|127\.0/.test(JSON.stringify(logged)), false);
+});
+
+test('the Verifier sees both entries to compare, what was decided and by whom, and can undo it; undoing holds the person again', async () => {
+  familyStore.push({ FamilyMemberID: 804, FamilyID: 'FAM-A', Name: 'Child B', AadhaarName: 'Child B', Relation: 'Nephew', Gender: 'Male', DOB: '2016-01-01' });
+  const familyB = async () => (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json;
+  // Side by side: both entries, their families and how many applications each has
+  const [x] = (await familyB()).sameElsewhere;
+  assert.deepEqual([x.Person, x.PersonDOB, x.OtherName, x.DOB, x.OtherAadhaar, x.OtherGender, x.OtherRelation, x.OtherFamilyID, x.OtherFamilyStatus, x.OtherApps],
+    ['Child B', '2015-01-01', 'Child B', '2016-01-01', 'Child B', 'Male', 'Nephew', 'FAM-A', 'Accepted', 0]);
+  assert.ok(x.PersonApps > 0);
+  // Not the same person: listed under what was decided, on both families, with who decided
+  assert.equal((await call('POST', '/api/officer/people/20/not-same', { headers: asUser(3), body: { otherId: 804 } })).status, 200);
+  let view = await familyB();
+  assert.deepEqual(view.sameElsewhere, []);
+  assert.deepEqual(view.checked.map((c) => [c.Person, c.OtherFamilyID, c.Same, c.ByName]), [['Child B', 'FAM-A', false, 'Vera Verifier']]);
+  assert.equal((await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) })).json.checked.length, 1);
+  // Only a Verifier undoes it; then the note is back
+  assert.equal((await call('POST', '/api/officer/people/20/undo-check', { headers: asUser(4), body: { otherId: 804 } })).status, 403);
+  assert.equal((await call('POST', '/api/officer/people/20/undo-check', { headers: asUser(3), body: { otherId: 804 } })).status, 200);
+  view = await familyB();
+  assert.equal(view.sameElsewhere.length, 1);
+  assert.deepEqual(view.checked, []);
+  // The same person, kept in Asha's family: undone by mistake, Child B here is held again only as possibly the same
+  assert.equal((await call('POST', '/api/officer/people/20/same', { headers: asUser(3), body: { otherId: 804, keep: 804 } })).status, 200);
+  view = await familyB();
+  assert.deepEqual(view.checked.map((c) => [c.Same, c.KeptHere]), [[true, false]]);
+  assert.deepEqual((await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) })).json.checked.map((c) => [c.Same, c.KeptHere]), [[true, true]]);
+  assert.match((await call('POST', '/api/officer/applications/12/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 40000 } })).json.message, /found by the office/);
+  assert.equal((await call('POST', '/api/officer/people/804/undo-check', { headers: asUser(3), body: { otherId: 20 } })).status, 200);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 20).HeldAsDuplicate, null);
+  assert.deepEqual(familyStore.find((m) => m.FamilyMemberID === 20).SameChecks, []);
+  const r = await call('POST', '/api/officer/applications/12/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 40000 } });
+  assert.equal(r.status, 409);
+  assert.match(r.json.message, /may be the same person/);
+  assert.ok(auditStore.some((e) => e.Action === 'checked: decision undone' && !/Child/.test(JSON.stringify(e))));
+  // Nothing to undo
+  assert.equal((await call('POST', '/api/officer/people/20/undo-check', { headers: asUser(3), body: { otherId: 804 } })).status, 400);
+});
+
+// ── Corrections by the Verifier (spec §4.5; owner, 16 Dec 2026) ──
+const hetelInB = (extra = {}) => {
+  households['FAM-B'] = { FamilyID: 'FAM-B', Status: 'Pending' };
+  const row = { FamilyMemberID: 610, FamilyID: 'FAM-B', Name: 'Hetel Ramesh Mav', NameParts: { First: 'Hetel', Middle: 'Ramesh', Last: 'Mav' }, AadhaarName: 'Hetel Ramesh Mav',
+    Relation: 'Sister', DOB: '1995-04-04', Gender: 'Female', Mobile: '9876500071', MobileOwned: true, EducationLevel: '12th Std', Occupation: 'Homemaker', ...extra };
+  familyStore.push(row);
+  return row;
+};
+const hetalFix = { firstName: 'Hetal', middleName: 'Ramesh', lastName: 'Mav', aadhaarFirst: 'Hetal', aadhaarMiddle: 'Ramesh', aadhaarLast: 'Mav', relation: 'Sister', gender: 'Female', dob: '1995-04-04', mobile: '9876500071' };
+const correct = (user, body, familyId = 'FAM-B', id = 610) => call('PUT', `/api/officer/families/${familyId}/people/${id}/correction`, { headers: asUser(user), body });
+
+test('only a Verifier corrects a person, never in their own family, and only while the family is waiting', async () => {
+  hetelInB();
+  assert.equal((await correct(4, hetalFix)).status, 403); // the committee
+  assert.equal((await correct(2, hetalFix)).status, 403); // the family itself
+  assert.equal((await correct(3, hetalFix, 'FAM-S')).status, 403); // the Verifier's own family
+  households['FAM-B'].Status = 'Accepted'; // an accepted family's changes go through R73
+  assert.equal((await correct(3, hetalFix)).status, 409);
+  households['FAM-B'].Status = 'Draft';
+  assert.equal((await correct(3, hetalFix)).status, 409);
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 610).Name, 'Hetel Ramesh Mav');
+});
+
+test('a spelling fix needs no reason; the family is told with old and new values, and the log keeps no values', async () => {
+  hetelInB();
+  const r = await correct(3, hetalFix);
+  assert.equal(r.status, 200);
+  const hetal = familyStore.find((m) => m.FamilyMemberID === 610);
+  assert.deepEqual([hetal.Name, hetal.AadhaarName, hetal.NameParts.First], ['Hetal Ramesh Mav', 'Hetal Ramesh Mav', 'Hetal']);
+  // Kept with the family, old and new
+  const [kept] = households['FAM-B'].Corrections;
+  assert.deepEqual(kept.Changes.map((c) => [c.What, c.Old, c.New]), [['Name', 'Hetel Ramesh Mav', 'Hetal Ramesh Mav'], ['Name as on Aadhaar', 'Hetel Ramesh Mav', 'Hetal Ramesh Mav']]);
+  assert.equal(kept.ByName, 'Vera Verifier');
+  // The activity log: who, when, which details, never the values
+  const logged = auditStore.find((e) => e.Action === 'family member corrected by Verifier');
+  assert.deepEqual(logged.Detail.fields, ['Name', 'Name as on Aadhaar']);
+  assert.equal(/Hetel/.test(JSON.stringify(logged)), false);
+  // The family: a notice, and the change in Recent changes with what changed
+  assert.ok(noticeStore.some((n) => n.MemberID === 2 && n.Kind === 'details corrected' && n.Detail === 'Hetal Ramesh Mav'));
+  const change = (await call('GET', '/api/family/changes', { headers: asUser(2) })).json.changes.find((c) => c.Action === 'details corrected by the office');
+  assert.equal(change.By, 'Vera Verifier (Mandal office)');
+  assert.match(change.Detail, /Name: Hetel Ramesh Mav → Hetal Ramesh Mav/);
+  // It is in the family's own data download too
+  assert.equal((await call('GET', '/api/family/my-data', { headers: asUser(2) })).json.data.family.CorrectionsByOffice[0].Person, 'Hetal Ramesh Mav');
+  // Another family does not see it
+  assert.equal((await call('GET', '/api/family/changes', { headers: asUser(1) })).json.changes.some((c) => c.Action === 'details corrected by the office'), false);
+});
+
+test('the date of birth, relation and mobile number need a reason, and the reason is shown to the family', async () => {
+  hetelInB();
+  let r = await correct(3, { ...hetalFix, dob: '1995-04-05' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.field, 'reason');
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 610).DOB, '1995-04-04');
+  r = await correct(3, { ...hetalFix, dob: '1995-04-05', reason: 'Something made up' });
+  assert.equal(r.status, 400);
+  r = await correct(3, { ...hetalFix, dob: '1995-04-05', reason: 'Checked on the Aadhaar card' });
+  assert.equal(r.status, 200);
+  const change = (await call('GET', '/api/family/changes', { headers: asUser(2) })).json.changes[0];
+  assert.match(change.Detail, /Date of birth: 4 Apr 1995 → 5 Apr 1995/);
+  assert.match(change.Detail, /\(checked on the Aadhaar card\)/);
+  assert.equal(auditStore.find((e) => e.Action === 'family member corrected by Verifier').Detail.reason, 'Checked on the Aadhaar card');
+});
+
+test('a correction follows the family form: names, Aadhaar name, age, someone already in the family, numbers, child or adult', async () => {
+  hetelInB();
+  const refused = async (body, field) => {
+    const r = await correct(3, { ...hetalFix, reason: 'Confirmed with the family on the call', ...body });
+    assert.ok([400, 409].includes(r.status), JSON.stringify(body));
+    if (field) assert.equal(r.json.field, field, JSON.stringify(body));
+  };
+  await refused({ firstName: 'Het4l' });
+  await refused({ lastName: 'Bhanushali' });
+  await refused({ aadhaarFirst: '', aadhaarMiddle: '', aadhaarLast: '' }, 'aadhaarName'); // cannot be removed
+  await refused({ aadhaarMiddle: '' }); // all three parts
+  await refused({ dob: '2014-01-01' }, 'dob'); // 12th Std is not possible at that age
+  await refused({ firstName: 'Child', middleName: '', lastName: 'B', aadhaarFirst: 'Child', aadhaarMiddle: 'X', aadhaarLast: 'B' }, 'name'); // already in the family
+  familyStore.push({ FamilyMemberID: 611, FamilyID: 'FAM-C', Name: 'Other Person', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500072', MobileOwned: true });
+  await refused({ mobile: '9876500072' }, 'mobile'); // another sent family's number
+  await refused({ relation: 'Daughter', dob: '2012-01-01' }); // would make her a child
+  assert.equal(familyStore.find((m) => m.FamilyMemberID === 610).Name, 'Hetel Ramesh Mav'); // nothing changed
+  assert.equal(households['FAM-B'].Corrections, undefined);
+  // A number already in the family is saved as shared, not owned twice
+  familyStore.push({ FamilyMemberID: 612, FamilyID: 'FAM-B', Name: 'Ramesh K Mav', Relation: 'Father', DOB: '1965-01-01', Mobile: '9876500073', MobileOwned: true });
+  assert.equal((await correct(3, { ...hetalFix, mobile: '9876500073', reason: 'Confirmed with the family on the call' })).status, 200);
+  const hetel = familyStore.find((m) => m.FamilyMemberID === 610);
+  assert.deepEqual([hetel.Mobile, hetel.MobileShared, hetel.MobileOwned], ['9876500073', true, false]);
+});
+
+test('after a name or date of birth is corrected, earlier same-person decisions about that person are cleared', async () => {
+  hetelInB({ NotSameAs: [620], SameAs: [621], HeldAsDuplicate: new Date(), SameChecks: [{ OtherID: 620, Same: false }, { OtherID: 621, Same: true, Kept: false }] });
+  familyStore.push(
+    { FamilyMemberID: 620, FamilyID: 'FAM-C', Name: 'Hetal R Mav', Relation: 'Daughter', DOB: '1995-04-04', NotSameAs: [610], SameChecks: [{ OtherID: 610, Same: false }] },
+    { FamilyMemberID: 621, FamilyID: 'FAM-A', Name: 'Hetal Ramesh Mav', Relation: 'Daughter', DOB: '1995-04-04', SameAs: [610], SameChecks: [{ OtherID: 610, Same: true, Kept: true }] },
+  );
+  assert.equal((await correct(3, hetalFix)).status, 200);
+  const [hetel, c620, c621] = [610, 620, 621].map((id) => familyStore.find((m) => m.FamilyMemberID === id));
+  assert.deepEqual([hetel.NotSameAs, hetel.SameAs, hetel.SameChecks, hetel.HeldAsDuplicate], [[], [], [], null]);
+  assert.deepEqual([c620.NotSameAs, c620.SameChecks], [[], []]);
+  assert.deepEqual([c621.SameAs, c621.SameChecks], [[], []]);
+  // Only gender or blood group corrected: nothing about the same person changes
+  familyStore.find((m) => m.FamilyMemberID === 610).NotSameAs = [620];
+  assert.equal((await correct(3, { ...hetalFix, gender: 'Other' })).status, 200);
+  assert.deepEqual(familyStore.find((m) => m.FamilyMemberID === 610).NotSameAs, [620]);
+});
+
+test('the family page offers the correction form only to a Verifier, only while the family is waiting', async () => {
+  hetelInB();
+  let view = (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json;
+  assert.ok(view.correction.reasons.includes('Checked on the Aadhaar card'));
+  assert.ok(view.correction.relations.includes('Sister'));
+  assert.deepEqual(view.people.find((p) => p.FamilyMemberID === 610).NameParts, { First: 'Hetel', Middle: 'Ramesh', Last: 'Mav' });
+  households['FAM-B'].Status = 'Accepted';
+  view = (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json;
+  assert.equal(view.correction, null);
+  households['FAM-B'].Status = 'Pending';
+  assert.equal((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(6) })).json.correction, null); // an Administrator can look, not correct
+});
+
+test('the household: the address spelling needs no reason; city, PIN, business, ration card and size need one; the family is told', async () => {
+  const home = { House: '12, Shivam Society', Street: 'Station Rd', Area: 'Bharapar', Landmark: 'Near the temple', City: 'Bharapar', State: 'Gujarat', Pincode: '370165' };
+  households['FAM-B'] = { FamilyID: 'FAM-B', Status: 'Pending', Address: { ...home }, RationCard: 'Green (BPL)', BusinessType: '', MemberCount: 3 };
+  const body = { house: home.House, street: home.Street, area: home.Area, landmark: home.Landmark, city: home.City, state: home.State, pincode: home.Pincode, rationCard: 'Green (BPL)', memberCount: 3 };
+  const fix = (user, extra, familyId = 'FAM-B') => call('PUT', `/api/officer/families/${familyId}/household/correction`, { headers: asUser(user), body: { ...body, ...extra } });
+  // Only a Verifier, never their own family, only while waiting
+  assert.equal((await fix(4, { street: 'Station Road' })).status, 403);
+  assert.equal((await fix(3, { street: 'Station Road' }, 'FAM-S')).status, 403);
+  households['FAM-B'].Status = 'Accepted';
+  assert.equal((await fix(3, { street: 'Station Road' })).status, 409);
+  households['FAM-B'].Status = 'Pending';
+  // The family address form's rules
+  assert.equal((await fix(3, { pincode: '3701' })).status, 400);
+  assert.equal((await fix(3, { rationCard: 'Purple' })).status, 400);
+  assert.equal((await fix(3, { memberCount: 40, reason: 'Confirmed with the family on the call' })).status, 400);
+  // A spelling fix in the street: no reason
+  assert.equal((await fix(3, { street: 'Station Road' })).status, 200);
+  assert.equal(households['FAM-B'].Address.Street, 'Station Road');
+  // The number of people and the ration card: a reason is needed
+  let r = await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.field, 'reason');
+  assert.equal(households['FAM-B'].MemberCount, 3);
+  r = await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)', reason: 'Checked on the ration card' });
+  assert.equal(r.status, 200);
+  assert.deepEqual([households['FAM-B'].MemberCount, households['FAM-B'].RationCard], [4, 'Yellow (APL)']);
+  // Kept with the family, old and new; the log has no values; the family is told
+  assert.deepEqual(households['FAM-B'].Corrections.at(-1).Changes.map((c) => [c.What, c.Old, c.New]), [['Ration card', 'Green (BPL)', 'Yellow (APL)'], ['Number of people in the family', '3', '4']]);
+  const logged = auditStore.filter((e) => e.Action === 'household corrected by Verifier');
+  assert.equal(logged.length, 2);
+  assert.equal(/Yellow|Green|Station/.test(JSON.stringify(logged)), false);
+  assert.ok(noticeStore.some((n) => n.MemberID === 2 && n.Kind === 'details corrected' && n.Detail === ''));
+  const changes = (await call('GET', '/api/family/changes', { headers: asUser(2) })).json.changes.filter((c) => c.Action === 'details corrected by the office');
+  assert.equal(changes[0].Person, '');
+  assert.match(changes[0].Detail, /Ration card: Green \(BPL\) → Yellow \(APL\); Number of people in the family: 3 → 4 \(checked on the ration card\)/);
+  assert.match(changes[1].Detail, /Street: Station Rd → Station Road/);
+  // Nothing changed
+  assert.equal((await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)' })).status, 400);
+});
+
+// ── Who is around (spec R74) ──
+test('who is around is said in words, by the day in India', () => {
+  const { presenceOf } = require('../presence');
+  const now = new Date('2026-12-16T10:00:00+05:30');
+  const ago = (ms) => new Date(now.getTime() - ms);
+  assert.deepEqual(presenceOf(null, now), { Online: false, Presence: 'Not active yet' });
+  assert.deepEqual(presenceOf(ago(2 * 60000), now), { Online: true, Presence: 'Online now' });
+  assert.equal(presenceOf(ago(6 * 60000), now).Presence, 'Active today');
+  assert.equal(presenceOf(new Date('2026-12-16T00:30:00+05:30'), now).Presence, 'Active today'); // after midnight in India
+  assert.equal(presenceOf(new Date('2026-12-15T23:30:00+05:30'), now).Presence, 'Active yesterday');
+  assert.equal(presenceOf(new Date('2026-12-13T12:00:00+05:30'), now).Presence, 'Active 3 days ago');
+});
+
+test('only staff are noted as active, at most once a minute, and the Team list never sends the time', async () => {
+  const vera = MEMBERS.find((m) => m.MemberID === 3);
+  const asha = MEMBERS.find((m) => m.MemberID === 1);
+  delete vera.LastActiveAt; delete asha.LastActiveAt;
+  await call('GET', '/api/family/address', { headers: asUser(1) }); // a family member
+  await call('GET', '/api/officer/team', { headers: asUser(3) }); // a Verifier
+  await new Promise((r) => setImmediate(r));
+  assert.equal(asha.LastActiveAt, undefined); // nothing is kept about families
+  const first = vera.LastActiveAt;
+  assert.ok(first instanceof Date);
+  await call('GET', '/api/officer/team', { headers: asUser(3) });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(vera.LastActiveAt, first); // not written again within a minute
+  // Carl was here yesterday; Tara never: only words go out, never the time
+  MEMBERS.find((m) => m.MemberID === 4).LastActiveAt = new Date(Date.now() - 86400000 - 3600000);
+  const r = await call('GET', '/api/officer/team', { headers: asUser(3) });
+  const of = (id) => r.json.team.find((t) => t.MemberID === id);
+  assert.deepEqual([of(3).Online, of(3).Presence], [true, 'Online now']); // yourself
+  assert.match(of(4).Presence, /^Active (yesterday|2 days ago)$/);
+  assert.equal(of(5).Presence, 'Not active yet');
+  assert.equal(/LastActiveAt|T\d{2}:\d{2}/.test(JSON.stringify(r.json)), false);
+  // Families cannot see the Team list
+  assert.equal((await call('GET', '/api/officer/team', { headers: asUser(1) })).status, 403);
+  delete vera.LastActiveAt; delete MEMBERS.find((m) => m.MemberID === 4).LastActiveAt;
 });

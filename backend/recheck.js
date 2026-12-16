@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const { Household, FamilyMember, getNextSequence } = require('./models');
 const { notifyStaff } = require('./notices');
 const signins = require('./signins');
+const numbers = require('./numbers');
 
 const dateText = (d) => {
   if (!d) return '';
@@ -98,6 +99,11 @@ async function applyProposal(household, removalBlock) {
         const reason = await removalBlock(member, familyId);
         if (reason) return { error: `${member.Name} cannot be removed now: ${reason}` };
       }
+    }
+    // A number is checked again now: another family may have been sent with it since (spec §4.1)
+    const set = item.Set || {};
+    if (['add', 'edit'].includes(item.Kind) && set.Mobile && !set.MobileShared && await numbers.ownedElsewhere(set.Mobile, familyId)) {
+      return { error: `The mobile number for ${set.Name || item.Person} is now registered in another family. Please send this change back so the family can fix it.` };
     }
   }
   const done = [];

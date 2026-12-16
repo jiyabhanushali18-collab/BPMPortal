@@ -8,7 +8,7 @@ const { lastChecked } = require('../detailsCheck');
 const { limitOf, overLimit: postsOverLimit } = require('../committee');
 // Everyone who says they hold a committee post, to find posts claimed by too many people
 const committeeOverLimit = async () => postsOverLimit((await FamilyMember.find({ BpmCommittee: true })).filter((p) => p.BpmCommittee === true));
-const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, NumberRefusal, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
+const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor } = require('../workflow');
@@ -22,6 +22,9 @@ const H = require('../holds');
 const { notifyApplicant, notifyFamily } = require('../notices');
 const R = require('../recheck');
 const { looksSame, sameElsewhere } = require('../duplicates');
+const numbers = require('../numbers');
+const { presenceOf } = require('../presence');
+const familyRoutes = require('./family');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 const PAYMENT_METHODS = ['Bank transfer', 'Cheque'];
@@ -151,18 +154,10 @@ async function numbersElsewhere(familyId, people) {
   return new Set(others.map((p) => p.Mobile));
 }
 
-// Numbers this family tried to give that another family already has (spec §4.1), oldest first
-async function refusalsOf(familyId) {
-  return (await NumberRefusal.find({ FamilyID: familyId })).filter((r) => r.FamilyID === familyId)
-    .sort((a, b) => new Date(a.At) - new Date(b.At));
-}
-const spacedMobile = (m) => `${m.slice(0, 5)} ${m.slice(5)}`;
-
 // The things worth checking twice, in plain words
 // `over` is the committee posts claimed by more people than they allow, across every family (committee.js)
-// `refused` is the numbers the family tried to give that another family has; `same` is people who may be in another
-// family too (duplicates.js)
-function concernsOf(h, people, elsewhere, over = {}, refused = [], same = new Map()) {
+// `same` is people who may be in another family too (duplicates.js)
+function concernsOf(h, people, elsewhere, over = {}, same = new Map()) {
   const found = [];
   for (const p of people) {
     const n = over[`${p.BpmPosition}|${p.BpmTerm}`];
@@ -175,8 +170,8 @@ function concernsOf(h, people, elsewhere, over = {}, refused = [], same = new Ma
   const noPhone = people.filter((p) => !p.Mobile && adultAt(p));
   if (noPhone.length > 0) found.push(`No mobile number for ${noPhone.map((p) => p.Name).join(', ')}`);
   if (people.some((p) => p.Mobile && elsewhere.has(p.Mobile))) found.push('A number is also used by another family');
-  for (const r of refused) found.push(`Tried to add ${r.Name || 'someone'} (${spacedMobile(r.Mobile)}), who is already in another family`);
   for (const p of people) if (same.has(p.FamilyMemberID)) found.push(`${p.Name} may be the same person as someone in another family`);
+  for (const p of people) if (p.HeldAsDuplicate) found.push(`${p.Name} is registered in another family (marked by the office): nothing can be approved or paid for them here`);
   return found;
 }
 
@@ -210,7 +205,7 @@ router.get('/families', async (req, res) => {
     const families = [];
     for (const h of shown) {
       const theirs = people.filter((p) => p.FamilyID === h.FamilyID);
-      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, await numbersElsewhere(h.FamilyID, theirs), over, await refusalsOf(h.FamilyID), await sameElsewhere(theirs)) : [];
+      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, await numbersElsewhere(h.FamilyID, theirs), over, await sameElsewhere(theirs)) : [];
       families.push({
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
@@ -235,6 +230,13 @@ router.get('/families/:familyId', async (req, res) => {
     ]);
     const elsewhere = await numbersElsewhere(h.FamilyID, people);
     const same = await sameElsewhere(people);
+    const checked = await checksOf(people);
+    // The other families in the note, and their applications, so the Verifier can compare the two entries
+    const pairs = people.flatMap((p) => (same.get(p.FamilyMemberID) || []).map((o) => ({ p, o })));
+    const otherIds = [...new Set(pairs.map((x) => x.o.FamilyID))];
+    const homes = new Map((await Household.find({ FamilyID: { $in: otherIds } })).filter((x) => otherIds.includes(x.FamilyID)).map((x) => [x.FamilyID, x]));
+    const otherApps = otherIds.length ? (await Application.find({ FamilyID: { $in: otherIds } })).filter((a) => otherIds.includes(a.FamilyID)) : [];
+    const appsFor = (list, id) => list.filter((a) => a.StudentID === id).length;
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'family opened', Target: h.FamilyID, Detail: { role: req.user.role } });
     res.json({
       success: true,
@@ -246,15 +248,24 @@ router.get('/families/:familyId', async (req, res) => {
         RationCard: h.RationCard || '', MemberCount: h.MemberCount || 0,
         Consent: h.Consent ? { ByName: h.Consent.ByName || '', At: h.Consent.At || null, Version: h.Consent.Version || '' } : null,
       },
-      concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere, await committeeOverLimit(), await refusalsOf(h.FamilyID)) : [], // the same person: its own box below
+      concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere, await committeeOverLimit()) : [], // the same person: its own box below
       // Who may be the same person as someone in another family (spec R17): the Verifier checks and clears it
-      sameElsewhere: people.flatMap((p) => (same.get(p.FamilyMemberID) || []).map((o) => ({
-        PersonID: p.FamilyMemberID, Person: p.Name, OtherID: o.FamilyMemberID, OtherName: o.Name, OtherFamilyID: o.FamilyID, DOB: o.DOB,
-      }))),
+      sameElsewhere: pairs.map(({ p, o }) => ({
+        PersonID: p.FamilyMemberID, Person: p.Name, PersonDOB: p.DOB, PersonAadhaar: p.AadhaarName || '', PersonGender: p.Gender || '', PersonRelation: p.Relation || '', PersonApps: appsFor(apps, p.FamilyMemberID),
+        OtherID: o.FamilyMemberID, OtherName: o.Name, DOB: o.DOB, OtherAadhaar: o.AadhaarName, OtherGender: o.Gender, OtherRelation: o.Relation, OtherApps: appsFor(otherApps, o.FamilyMemberID),
+        OtherFamilyID: o.FamilyID, OtherFamilyBy: homes.get(o.FamilyID)?.RegisteredByName || '', OtherFamilyStatus: homes.get(o.FamilyID)?.Status || '', Why: o.Why,
+      })),
+      checked, // already decided, with who and when; a Verifier can undo it
       canClearSame: req.user.role === 'Verifier',
+      // The Verifier may correct a person on the call while the family waits (spec §4.5): the lists the form offers
+      correction: req.user.role === 'Verifier' && h.Status === 'Pending' ? {
+        reasons: CORRECTION_REASONS, relations: familyRoutes.RELATIONS, bloodGroups: familyRoutes.BLOOD_GROUPS, genders: familyRoutes.GENDERS,
+        homeReasons: HOME_REASONS, states: familyRoutes.STATES, rationCards: familyRoutes.RATION_CARDS, businessTypes: familyRoutes.BUSINESS_TYPES,
+      } : null,
       people: people.map((p) => ({
-        FamilyMemberID: p.FamilyMemberID, Name: p.Name, AadhaarName: p.AadhaarName || '', Relation: p.Relation, RelationTo: p.RelationTo ?? null, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
+        FamilyMemberID: p.FamilyMemberID, Name: p.Name, NameParts: p.NameParts || null, AadhaarName: p.AadhaarName || '', AadhaarParts: p.AadhaarParts || null, Relation: p.Relation, RelationTo: p.RelationTo ?? null, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
         Mobile: p.Mobile || '', MobileShared: Boolean(p.MobileShared), MobileInOtherHousehold: Boolean(p.Mobile && elsewhere.has(p.Mobile)), Email: p.Email || '',
+        RegisteredElsewhere: Boolean(p.HeldAsDuplicate),
         EducationLevel: p.EducationLevel || '', Education: p.Education || '', SchoolCollege: p.SchoolCollege || '', CurrentClass: p.CurrentClass || '',
         Board: p.Board || '', Stream: p.Stream || '', ResultStatus: p.ResultStatus || '', LastResultPct: p.LastResultPct ?? null, InHostel: Boolean(p.InHostel),
         Occupation: p.Occupation || '', OccupationOther: p.OccupationOther || '',
@@ -276,9 +287,146 @@ router.get('/families/:familyId', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+// Corrections by the Verifier (spec §4.5; owner, 16 Dec 2026). While a family waits to be accepted, the Verifier may
+// correct a person's details on the call instead of sending the family back. Small mistakes (the spelling of the names,
+// gender, blood group) need no reason; the date of birth, relation and mobile number need one. The same checks as the
+// family's own form. The family is told, with old and new values; email is never changed here (it needs its owner's code).
+const CORRECTION_REASONS = ['Checked on the Aadhaar card', 'Checked on another document', 'Confirmed with the family on the call'];
+const NEEDS_REASON = ['Date of birth', 'Relation', 'Mobile number'];
+const WHO_THEY_ARE = ['Name', 'Name as on Aadhaar', 'Date of birth'];
+router.put('/families/:familyId/people/:personId/correction', async (req, res) => {
+  try {
+    if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier can correct family details.' });
+    const familyId = String(req.params.familyId || '').slice(0, 40);
+    const personId = Number(req.params.personId);
+    if (!familyId || !Number.isInteger(personId)) return res.status(400).json({ success: false, message: 'Invalid family member.' });
+    if (familyId === req.user.familyId) return res.status(403).json({ success: false, message: 'You cannot correct your own family.' });
+    const household = await Household.findOne({ FamilyID: familyId });
+    if (!household || household.Status !== 'Pending') return res.status(409).json({ success: false, message: 'Only a family waiting to be accepted can be corrected here.' });
+    const person = await FamilyMember.findOne({ FamilyID: familyId, FamilyMemberID: personId });
+    if (!person) return res.status(404).json({ success: false, message: 'Family member not found.' });
+
+    // The family form's own rules
+    const body = req.body || {};
+    const who = familyRoutes.cleanIdentity(body, person.Relation);
+    if (who.error) return res.status(400).json({ success: false, message: who.error });
+    const v = who.value;
+    if (person.AadhaarName && !v.aadhaarName) {
+      return res.status(400).json({ success: false, field: 'aadhaarName', message: 'The name as on Aadhaar cannot be removed. Please correct it instead.' });
+    }
+    const tooYoung = familyRoutes.ageProblem(v.dob, person.EducationLevel, person.Occupation);
+    if (tooYoung) return res.status(400).json({ success: false, field: 'dob', message: tooYoung });
+    if (isAdult(person.DOB, person.Relation) !== isAdult(v.dob, v.relation)) {
+      return res.status(409).json({ success: false, field: 'dob', message: 'This would change whether the person is an adult. Please send the family back so they can update the record.' });
+    }
+    const already = await familyRoutes.duplicateOf(familyId, { Name: v.name, DOB: v.dob }, personId);
+    if (already) return res.status(400).json({ success: false, field: 'name', message: already });
+
+    // The mobile number: an unchanged one stays as it was; a new one follows the number rules (spec §4.1)
+    const adult = isAdult(v.dob, v.relation);
+    const mobile = adult ? String(body.mobile ?? person.Mobile ?? '').replace(/\s+/g, '') : '';
+    let phone = { Mobile: mobile, MobileShared: Boolean(person.MobileShared), MobileOwned: Boolean(person.MobileOwned) };
+    if (mobile !== (person.Mobile || '')) {
+      if (adult && !/^[6-9]\d{9}$/.test(mobile)) return res.status(400).json({ success: false, field: 'mobile', message: 'Please enter a valid 10-digit mobile number.' });
+      const inFamily = (await FamilyMember.find({ FamilyID: familyId })).some((p) => p.FamilyID === familyId && p.FamilyMemberID !== personId && p.Mobile === mobile && !p.MobileShared);
+      if (mobile && !inFamily && await numbers.ownedElsewhere(mobile, familyId)) {
+        return res.status(409).json({ success: false, field: 'mobile', message: 'This number is already registered in another family.' });
+      }
+      phone = { Mobile: mobile, MobileShared: Boolean(mobile) && inFamily, MobileOwned: Boolean(mobile) && !inFamily };
+    }
+
+    // Self stays Self while others' relations are recorded from them; only one Self (spec §4.2)
+    if (/^self$/i.test(v.relation) && !/^self$/i.test(person.Relation)
+        && await FamilyMember.findOne({ FamilyID: familyId, Relation: /^self$/i, FamilyMemberID: { $ne: personId } })) {
+      return res.status(409).json({ success: false, field: 'relation', message: 'Someone in this family is already marked as Self.' });
+    }
+    if (/^self$/i.test(person.Relation) && !/^self$/i.test(v.relation)
+        && (await FamilyMember.find({ FamilyID: familyId })).some((p) => p.FamilyID === familyId && p.FamilyMemberID !== personId && p.RelationTo == null)) {
+      return res.status(409).json({ success: false, field: 'relation', message: 'This person is marked Self and the other relations are recorded from them. Please send the family back to correct this.' });
+    }
+
+    const set = {
+      Name: v.name, NameParts: v.nameParts || { First: '', Middle: '', Last: '' }, AadhaarName: v.aadhaarName, AadhaarParts: v.aadhaarParts || { First: '', Middle: '', Last: '' },
+      Relation: v.relation, DOB: v.dob, Gender: v.gender, BloodGroup: v.bloodGroup, ...phone,
+      ...(/^self$/i.test(v.relation) ? { RelationTo: null } : {}),
+    };
+    const changes = R.personChanges(person, set);
+    if ((person.BloodGroup || '') !== (v.bloodGroup || '')) changes.push({ What: 'Blood group', Old: person.BloodGroup || '', New: v.bloodGroup || '' });
+    if (changes.length === 0) return res.status(400).json({ success: false, message: 'No details have changed.' });
+    const reason = CORRECTION_REASONS.includes(body.reason) ? body.reason : '';
+    if (changes.some((c) => NEEDS_REASON.includes(c.What)) && !reason) {
+      return res.status(400).json({ success: false, field: 'reason', message: 'Please choose how you checked the date of birth, relation or mobile number.', reasons: CORRECTION_REASONS });
+    }
+
+    const updated = await FamilyMember.findOneAndUpdate({ FamilyID: familyId, FamilyMemberID: personId }, { $set: set }, { new: true });
+    if (!updated) return res.status(404).json({ success: false, message: 'Family member not found.' });
+    const at = new Date();
+    // The old and new values stay with the family (deleted with its data); the activity log never keeps them
+    await Household.updateOne({ FamilyID: familyId }, { $push: { Corrections: { PersonID: personId, Person: v.name, Changes: changes, Reason: reason, ByMemberID: req.user.memberID, ByName: req.user.name, At: at } } });
+    await AuditLog.create({
+      ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: familyId, Action: 'family member corrected by Verifier', Target: v.name,
+      Detail: { fields: changes.map((c) => c.What), reason },
+    });
+    // Who they are changed: earlier "same person" decisions no longer hold, so the Verifier looks again (spec §4.1)
+    if (changes.some((c) => WHO_THEY_ARE.includes(c.What))) await clearSameChecks(updated);
+    await notifyFamily(familyId, 'details corrected', v.name);
+    res.json({ success: true, message: `${v.name}’s details were corrected. The family is told what changed.`, changes });
+  } catch (e) {
+    if (e?.code === 11000 && e.keyPattern?.Mobile) return res.status(409).json({ success: false, field: 'mobile', message: 'This number was just registered in another family.' });
+    serverError(res, e);
+  }
+});
+
 // The Verifier checked, on the call or with the documents, that two people in different families are not the same
 // person (spec R17). Only a Verifier, never for their own family; recorded in the activity log without names.
+// The two people a Verifier is deciding about, shown as possibly the same person; or why not
+async function pairFor(req) {
+  if (req.user.role !== 'Verifier') return { status: 403, message: 'Only a Verifier can do this.' };
+  const id = parseInt(req.params.id);
+  const otherId = parseInt(req.body.otherId);
+  if (Number.isNaN(id) || Number.isNaN(otherId)) return { status: 400, message: 'Invalid request' };
+  const [person] = (await FamilyMember.find({ FamilyMemberID: id })).filter((p) => p.FamilyMemberID === id);
+  const [other] = (await FamilyMember.find({ FamilyMemberID: otherId })).filter((p) => p.FamilyMemberID === otherId);
+  if (!person || !other || [person.FamilyID, other.FamilyID].includes(req.user.familyId)) return { status: 404, message: 'Person not found' };
+  if (person.FamilyID === other.FamilyID || !looksSame(person, other)) return { status: 400, message: 'These two are not shown as possibly the same person.' };
+  return { person, other };
+}
+
+// Kept on both entries: who decided about the pair, what, and when (spec §4.1)
+const checkBy = (req, otherId, same, kept = null) => ({ OtherID: otherId, Same: same, Kept: kept, ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date() });
+
 router.post('/people/:id/not-same', async (req, res) => {
+  try {
+    const pair = await pairFor(req);
+    if (pair.message) return res.status(pair.status).json({ success: false, message: pair.message });
+    const { person, other } = pair;
+    await FamilyMember.findOneAndUpdate({ FamilyMemberID: person.FamilyMemberID, FamilyID: person.FamilyID }, { $addToSet: { NotSameAs: other.FamilyMemberID }, $push: { SameChecks: checkBy(req, other.FamilyMemberID, false) } }, { new: true });
+    await FamilyMember.findOneAndUpdate({ FamilyMemberID: other.FamilyMemberID, FamilyID: other.FamilyID }, { $addToSet: { NotSameAs: person.FamilyMemberID }, $push: { SameChecks: checkBy(req, person.FamilyMemberID, false) } }, { new: true });
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: person.FamilyID, Action: 'checked: not the same person', Target: `${person.FamilyID} / ${other.FamilyID}` });
+    res.json({ success: true, message: `Marked: ${person.Name} and ${other.Name} are different people. Nothing is held for this.` });
+  } catch(e) { serverError(res, e); }
+});
+
+// The same person (spec §4.1; owner, 15 Dec 2026): the Verifier says which family they belong to (`keep`: the
+// FamilyMemberID of that entry). The entry in the other family is held for good, and that family is told on the person.
+router.post('/people/:id/same', async (req, res) => {
+  try {
+    const pair = await pairFor(req);
+    if (pair.message) return res.status(pair.status).json({ success: false, message: pair.message });
+    const keep = parseInt(req.body.keep);
+    const kept = [pair.person, pair.other].find((p) => p.FamilyMemberID === keep);
+    if (!kept) return res.status(400).json({ success: false, message: 'Please choose the family this person belongs to.' });
+    const held = kept === pair.person ? pair.other : pair.person;
+    await FamilyMember.findOneAndUpdate({ FamilyMemberID: held.FamilyMemberID, FamilyID: held.FamilyID }, { $set: { HeldAsDuplicate: new Date() }, $addToSet: { SameAs: kept.FamilyMemberID }, $push: { SameChecks: checkBy(req, kept.FamilyMemberID, true, false) } }, { new: true });
+    await FamilyMember.findOneAndUpdate({ FamilyMemberID: kept.FamilyMemberID, FamilyID: kept.FamilyID }, { $addToSet: { SameAs: held.FamilyMemberID }, $push: { SameChecks: checkBy(req, held.FamilyMemberID, true, true) } }, { new: true });
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: held.FamilyID, Action: 'checked: the same person', Target: `kept in ${kept.FamilyID}, held in ${held.FamilyID}` });
+    res.json({ success: true, message: `Marked: the same person. They belong to family ${kept.FamilyID}. In family ${held.FamilyID}, nothing can be approved or paid for them, and the family is asked to call the office.` });
+  } catch(e) { serverError(res, e); }
+});
+
+// Undo a decision about a pair, for example after a mistake (spec §4.1): the marks on both entries go, the note comes
+// back, and nothing for the person is approved or paid until it is decided again
+router.post('/people/:id/undo-check', async (req, res) => {
   try {
     if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier can do this.' });
     const id = parseInt(req.params.id);
@@ -286,24 +434,107 @@ router.post('/people/:id/not-same', async (req, res) => {
     if (Number.isNaN(id) || Number.isNaN(otherId)) return res.status(400).json({ success: false, message: 'Invalid request' });
     const [person] = (await FamilyMember.find({ FamilyMemberID: id })).filter((p) => p.FamilyMemberID === id);
     const [other] = (await FamilyMember.find({ FamilyMemberID: otherId })).filter((p) => p.FamilyMemberID === otherId);
-    if (!person || !other || [person.FamilyID, other.FamilyID].includes(req.user.familyId)) {
-      return res.status(404).json({ success: false, message: 'Person not found' });
-    }
-    if (person.FamilyID === other.FamilyID || !looksSame(person, other)) {
-      return res.status(400).json({ success: false, message: 'These two are not shown as possibly the same person.' });
-    }
-    await FamilyMember.findOneAndUpdate({ FamilyMemberID: id, FamilyID: person.FamilyID }, { $addToSet: { NotSameAs: otherId } }, { new: true });
-    await FamilyMember.findOneAndUpdate({ FamilyMemberID: otherId, FamilyID: other.FamilyID }, { $addToSet: { NotSameAs: id } }, { new: true });
-    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: person.FamilyID, Action: 'checked: not the same person', Target: `${person.FamilyID} / ${other.FamilyID}` });
-    res.json({ success: true, message: 'Marked: not the same person.' });
+    if (!person || !other || [person.FamilyID, other.FamilyID].includes(req.user.familyId)) return res.status(404).json({ success: false, message: 'Person not found' });
+    const decided = (a, b) => [...(a.NotSameAs || []), ...(a.SameAs || [])].includes(b.FamilyMemberID);
+    if (!decided(person, other) && !decided(other, person)) return res.status(400).json({ success: false, message: 'Nothing was decided about these two.' });
+    await forgetPair(person, other.FamilyMemberID);
+    await forgetPair(other, person.FamilyMemberID);
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: person.FamilyID, Action: 'checked: decision undone', Target: `${person.FamilyID} / ${other.FamilyID}` });
+    res.json({ success: true, message: 'Undone. The note is back, and nothing for this person can be approved or paid until it is decided again.' });
   } catch(e) { serverError(res, e); }
 });
+
+// The household's own details (spec §4.5; owner, 16 Dec 2026): the house, street, area and landmark need no reason;
+// the city, state, PIN code, business, ration card and the number of people need one. The family address form's rules.
+const HOME_REASONS = ['Checked on the ration card', 'Checked on another document', 'Confirmed with the family on the call'];
+const HOME_FIELDS = [
+  ['Address.House', 'House or flat', false], ['Address.Street', 'Street', false], ['Address.Area', 'Area', false], ['Address.Landmark', 'Landmark', false],
+  ['Address.City', 'City or village', true], ['Address.State', 'State', true], ['Address.Pincode', 'PIN code', true],
+  ['BusinessType', 'Business or work', true], ['BusinessAddress', 'Business address', true], ['RationCard', 'Ration card', true], ['MemberCount', 'Number of people in the family', true],
+];
+const valueAt = (household, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), household);
+router.put('/families/:familyId/household/correction', async (req, res) => {
+  try {
+    if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier can correct family details.' });
+    const familyId = String(req.params.familyId || '').slice(0, 40);
+    if (!familyId) return res.status(400).json({ success: false, message: 'Invalid family.' });
+    if (familyId === req.user.familyId) return res.status(403).json({ success: false, message: 'You cannot correct your own family.' });
+    const household = await Household.findOne({ FamilyID: familyId });
+    if (!household || household.Status !== 'Pending') return res.status(409).json({ success: false, message: 'Only a family waiting to be accepted can be corrected here.' });
+
+    const body = req.body || {};
+    const address = familyRoutes.cleanAddress(body);
+    if (address.error) return res.status(400).json({ success: false, field: 'address', message: address.error });
+    const extra = familyRoutes.cleanFamilyDetails({ businessType: body.businessType ?? '', businessAddress: body.businessAddress ?? '', rationCard: body.rationCard ?? '', memberCount: body.memberCount });
+    if (extra.error) return res.status(400).json({ success: false, field: 'family', message: extra.error });
+    const set = { ...Object.fromEntries(Object.entries(address.value).map(([k, v]) => [`Address.${k}`, v])), ...extra.value };
+
+    const shown = (v) => (v === undefined || v === null ? '' : String(v));
+    const changes = HOME_FIELDS.filter(([path]) => path in set && shown(valueAt(household, path)) !== shown(set[path]))
+      .map(([path, what]) => ({ What: what, Old: shown(valueAt(household, path)), New: shown(set[path]) }));
+    if (changes.length === 0) return res.status(400).json({ success: false, message: 'No details have changed.' });
+    const reason = HOME_REASONS.includes(body.reason) ? body.reason : '';
+    if (changes.some((c) => HOME_FIELDS.find(([, what]) => what === c.What)[2]) && !reason) {
+      return res.status(400).json({ success: false, field: 'reason', message: 'Please choose how you checked the city, PIN code, business, ration card or number of people.', reasons: HOME_REASONS });
+    }
+
+    // The old and new values stay with the family (deleted with its data); the activity log never keeps them
+    await Household.updateOne({ FamilyID: familyId }, {
+      $set: set,
+      $push: { Corrections: { PersonID: null, Person: '', Changes: changes, Reason: reason, ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date() } },
+    });
+    await AuditLog.create({
+      ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: familyId, Action: 'household corrected by Verifier', Target: familyId,
+      Detail: { fields: changes.map((c) => c.What), reason },
+    });
+    await notifyFamily(familyId, 'details corrected', '');
+    res.json({ success: true, message: 'The family’s details were corrected. The family is told what changed.', changes });
+  } catch (e) { serverError(res, e); }
+});
+
+// Remove what was decided about the pair from one side; the entry stays held only if another decision holds it
+async function forgetPair(a, otherId) {
+  const stillHeld = (a.SameChecks || []).some((c) => c.OtherID !== otherId && c.Same && c.Kept === false);
+  await FamilyMember.findOneAndUpdate({ FamilyMemberID: a.FamilyMemberID, FamilyID: a.FamilyID }, {
+    $pull: { NotSameAs: otherId, SameAs: otherId, SameChecks: { OtherID: otherId } },
+    $set: { HeldAsDuplicate: stillHeld ? a.HeldAsDuplicate : null },
+  }, { new: true });
+}
+
+// A person whose name or date of birth was corrected: every earlier "same person" decision about them is cleared on
+// both sides, so the Verifier looks again (spec §4.5)
+async function clearSameChecks(person) {
+  const id = person.FamilyMemberID;
+  const linked = (await FamilyMember.find({ $or: [{ NotSameAs: id }, { SameAs: id }] }))
+    .filter((o) => o.FamilyMemberID !== id && [...(o.NotSameAs || []), ...(o.SameAs || [])].includes(id));
+  for (const other of linked) await forgetPair(other, id);
+  await FamilyMember.findOneAndUpdate({ FamilyMemberID: id, FamilyID: person.FamilyID }, { $set: { NotSameAs: [], SameAs: [], SameChecks: [], HeldAsDuplicate: null } }, { new: true });
+}
+
+// What a Verifier already decided about people here and someone in another family, for "Already checked" and Undo
+async function checksOf(people) {
+  const decidedWith = (p) => [...new Set([...(p.NotSameAs || []), ...(p.SameAs || [])])];
+  const ids = [...new Set(people.flatMap(decidedWith))];
+  if (ids.length === 0) return [];
+  const others = new Map((await FamilyMember.find({ FamilyMemberID: { $in: ids } })).filter((o) => ids.includes(o.FamilyMemberID)).map((o) => [o.FamilyMemberID, o]));
+  return people.flatMap((p) => decidedWith(p).flatMap((otherId) => {
+    const o = others.get(otherId);
+    if (!o) return []; // the other entry was removed since
+    const check = (p.SameChecks || []).find((c) => c.OtherID === otherId) || {};
+    const same = (p.SameAs || []).includes(otherId);
+    return [{
+      PersonID: p.FamilyMemberID, Person: p.Name, OtherID: otherId, OtherName: o.Name, OtherFamilyID: o.FamilyID, Same: same,
+      KeptHere: same ? (typeof check.Kept === 'boolean' ? check.Kept : !p.HeldAsDuplicate) : null, ByName: check.ByName || '', At: check.At || null,
+    }];
+  }));
+}
 
 // Nothing for someone who may be the same person as someone in another family is approved or paid until a Verifier
 // has checked it (spec R17): the reason, or null
 async function heldAsSame(app) {
   const [student] = (await FamilyMember.find({ FamilyMemberID: app.StudentID, FamilyID: app.FamilyID }))
     .filter((p) => p.FamilyMemberID === app.StudentID && p.FamilyID === app.FamilyID);
+  if (student && student.HeldAsDuplicate) return `${app.ApplicantName} was found by the office to be registered in another family, so nothing can be approved or paid for them here.`;
   if (!student || !(await sameElsewhere([student])).has(student.FamilyMemberID)) return null;
   return `${app.ApplicantName} may be the same person as someone in another family. A Verifier must check it on the family's page first.`;
 }
@@ -340,7 +571,8 @@ router.post('/households/:familyId/decision', async (req, res) => {
     // still accepted and `npm run backfill:refs` gives it one.
     if (decision === 'accept') {
       try { await assignReference(household); } catch (e) { console.error('Could not give the family a reference.'); }
-      await NumberRefusal.deleteMany({ FamilyID: household.FamilyID }); // checked on the call; not kept after (spec §4.1)
+    } else {
+      await numbers.releaseNumbers(household.FamilyID); // its numbers are free until it is sent again (spec §4.1)
     }
     await AuditLog.create({
       ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: household.FamilyID, Target: household.FamilyID,
@@ -601,7 +833,9 @@ router.get('/applications/:id', async (req, res) => {
     // The family changed something the Verifier checked, not checked again yet (spec R73)
     extra.HouseholdRecheck = R.isPending(await Household.findOne({ FamilyID: app.FamilyID }));
     if (req.user.role === 'Verifier') extra.SameStudent = await sameStudent(app);
-    extra.SameElsewhere = Boolean(await heldAsSame(app)); // may be the same person as someone in another family (R17)
+    const held = await heldAsSame(app); // may be the same person as someone in another family, or found to be (R17, §4.1)
+    extra.SameElsewhere = Boolean(held);
+    extra.SameHeldWhy = held || '';
     if (req.user.role === 'Trustee' || req.user.role === 'Admin') extra.BudgetLeft = await remainingFor(app);
     res.json({
       success: true,
@@ -632,7 +866,7 @@ async function discussedApplication(req, res) {
 }
 
 // ── Team chat for all staff (spec R62–R65) ─────────────────────
-// The team list shows name, role and designation only: never phone, email, address or photo.
+// The team list shows name, role, designation and whether they are around only: never phone, email, address or photo.
 const CHAT_MAX = 1000;
 const CHAT_SHOWN = 100; // the latest messages when the chat is opened
 const CHAT_MORE = 50; // each time older ones are asked for
@@ -644,7 +878,8 @@ router.get('/team', async (req, res) => {
   try {
     const people = await Member.find({ Role: { $in: STAFF_ROLES } });
     const team = people
-      .map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role, Designation: m.Designation || '' }))
+      // Whether they are around, in words only: never the time itself (spec R74)
+      .map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role, Designation: m.Designation || '', ...presenceOf(m.MemberID === req.user.memberID ? new Date() : m.LastActiveAt) }))
       .sort((a, b) => ROLE_ORDER[a.Role] - ROLE_ORDER[b.Role] || a.Name.localeCompare(b.Name));
     res.json({ success: true, team });
   } catch(e) { serverError(res, e); }

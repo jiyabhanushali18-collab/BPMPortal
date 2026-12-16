@@ -818,8 +818,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
           {/* Possibly the same person as someone in another family (spec R17): held until a Verifier checks it */}
           {app.SameElsewhere && (
             <Alert type="warning">
-              {app.ApplicantName} may be the same person as someone in another family. Nothing can be approved or paid
-              until a Verifier checks it on the family’s page and marks “Not the same person”.
+              {app.SameHeldWhy || `${app.ApplicantName} may be the same person as someone in another family. Nothing can be approved or paid until a Verifier checks it on the family’s page.`}
             </Alert>
           )}
 

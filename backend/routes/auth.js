@@ -71,13 +71,15 @@ router.post('/google', async (req, res) => {
     const name = payload.name || payload.given_name || email.split('@')[0];
     const avatar = payload.picture || '';
 
-    // Find member by GoogleId or Email
-    let member = await Member.findOne({
-      $or: [
-        { GoogleId: googleId },
-        { Email: email }
-      ]
-    });
+    // The account is the Google account itself (spec A1): found by Google's own ID. The email only finds an account made
+    // before its first Google sign-in; one already linked to a different Google account is not taken over.
+    let member = await Member.findOne({ GoogleId: googleId });
+    if (!member) {
+      member = await Member.findOne({ Email: email });
+      if (member && member.GoogleId && member.GoogleId !== googleId) {
+        return res.status(401).json({ success: false, message: 'This email is linked to a different Google account. Please call the Mandal office.' });
+      }
+    }
 
     if (member) {
       let changed = false;
@@ -122,7 +124,7 @@ router.post('/google', async (req, res) => {
 // Lets someone try the portal as each family or staff role without a Google account.
 // It exists only when DEV_LOGIN=true, never when NODE_ENV=production, and only for the test accounts
 // made by `npm run seed:demo`. It gives the same session as Google sign-in, so every permission rule still applies.
-const devLoginEnabled = () => process.env.DEV_LOGIN === 'true' && process.env.NODE_ENV !== 'production';
+const devLoginEnabled = require('../devmode').enabled;
 
 router.get('/dev-accounts', async (req, res) => {
   if (!devLoginEnabled()) return res.status(404).json({ success: false, message: 'Not found' });

@@ -35,6 +35,7 @@ function changePhrase(c) {
     'home address changed': 'changed the home address',
     'family size changed': 'changed the number of people in the family',
     'family sent to the office': 'sent the family to the Mandal',
+    'details corrected by the office': c.Person ? `corrected ${c.Person}’s details` : 'corrected your family’s details',
   }[c.Action] || c.Action;
 }
 
@@ -44,14 +45,18 @@ function RecentChanges({ changes }) {
     <details className="group mt-4 rounded-xl glass-panel">
       <summary className="cursor-pointer list-none px-4 sm:px-5 py-3 flex items-center justify-between gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
         <span className="text-sm font-medium text-white">
-          Recent changes <span className="ml-1 font-normal text-slate-400">by people in your family</span>
+          Recent changes <span className="ml-1 font-normal text-slate-400">by your family and the Mandal office</span>
         </span>
         <ChevronRight className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
       </summary>
       <ul className="px-4 sm:px-5 pb-4 flex flex-col gap-2.5 text-sm">
         {changes.map((c, i) => (
           <li key={`${c.At}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-            <span className="text-slate-200"><span className="font-medium text-white">{c.By}</span> {changePhrase(c)}</span>
+            <span className="text-slate-200 min-w-0">
+              <span className="font-medium text-white">{c.By}</span> {changePhrase(c)}
+              {/* What the office changed, old and new, and how it was checked (spec §4.5) */}
+              {c.Detail && <span className="block text-xs text-slate-400 break-words">{c.Detail}</span>}
+            </span>
             <span className="text-xs text-slate-500 tabular-nums">{formatDate(c.At)}</span>
           </li>
         ))}

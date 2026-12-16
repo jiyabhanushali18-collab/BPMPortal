@@ -23,6 +23,26 @@ export async function markNotSame(personId, otherId) {
   return apiRequest(`/api/officer/people/${personId}/not-same`, { method: 'POST', body: JSON.stringify({ otherId }) });
 }
 
+// The Verifier found they are the same person, and chose the entry (`keep`) in the family they belong to (spec §4.1)
+export async function markSame(personId, otherId, keep) {
+  return apiRequest(`/api/officer/people/${personId}/same`, { method: 'POST', body: JSON.stringify({ otherId, keep }) });
+}
+
+// The Verifier corrects a person's details on the call, while the family waits (spec §4.5)
+export async function correctPerson(familyId, personId, body) {
+  return apiRequest(`/api/officer/families/${encodeURIComponent(familyId)}/people/${personId}/correction`, { method: 'PUT', body: JSON.stringify(body) });
+}
+
+// The Verifier corrects the household's own details (address, business, ration card, number of people; spec §4.5)
+export async function correctHousehold(familyId, body) {
+  return apiRequest(`/api/officer/families/${encodeURIComponent(familyId)}/household/correction`, { method: 'PUT', body: JSON.stringify(body) });
+}
+
+// Undo what a Verifier decided about two people, for example after a mistake (spec §4.1)
+export async function undoSameCheck(personId, otherId) {
+  return apiRequest(`/api/officer/people/${personId}/undo-check`, { method: 'POST', body: JSON.stringify({ otherId }) });
+}
+
 export async function decideHousehold(familyId, decision, reason = '') {
   return apiRequest(`/api/officer/households/${encodeURIComponent(familyId)}/decision`, {
     method: 'POST',

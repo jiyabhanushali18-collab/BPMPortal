@@ -1,6 +1,7 @@
 // middleware/auth.js — session checks shared by every protected route
 const jwt = require('jsonwebtoken');
 const { Member, Household } = require('../models');
+const { noteActive } = require('../presence');
 
 const STAFF_ROLES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
 const isStaff = (role) => STAFF_ROLES.includes(role);
@@ -19,7 +20,7 @@ async function verifyToken(req, res, next) {
   }
 
   try {
-    const member = await Member.findOne({ MemberID: payload.memberID }).select('MemberID Name FamilyID Role TokenVersion');
+    const member = await Member.findOne({ MemberID: payload.memberID }).select('MemberID Name FamilyID Role TokenVersion LastActiveAt');
     if (!member) return res.status(401).json({ success: false, message: 'Please sign in again.' });
     // After "sign out everywhere", sign-ins made before it no longer work (spec P17)
     if ((payload.tv || 0) !== (member.TokenVersion || 0)) {
@@ -31,6 +32,7 @@ async function verifyToken(req, res, next) {
       familyId: member.FamilyID,
       role: member.Role || 'Member',
     };
+    if (isStaff(req.user.role)) noteActive(member); // who is around, staff only (spec R74)
     next();
   } catch (err) {
     next(err);
