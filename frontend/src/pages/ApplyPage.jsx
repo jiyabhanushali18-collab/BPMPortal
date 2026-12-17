@@ -23,6 +23,8 @@ import {
   guessLevel,
   asksAboutHostel,
   asksAboutSpecialCase,
+  asksAboutProperty,
+  asksAboutParentContrib,
   asksWhy,
   totalMonthlyIncome,
   toEligibilityInput,
@@ -44,18 +46,29 @@ const emptyAnswers = {
   institution: '',
   course: '',
   lastResultPct: '',
+  last3Year1: '',
+  last3Year2: '',
+  last3Year3: '',
   pendingSubjects: false,
   totalExpenses: '',
+  eligibleExpenses: '',
   otherScholarship: '',
   parentContrib: '',
   awayFromHome: false,
   hostelMonths: '10',
+  hostelMonthlyCost: '',
+  feesPaid: null,
+  feePaymentDate: '',
+  termAhead: false,
   fatherIncome: '',
   motherIncome: '',
   otherIncome: '',
   fatherOccupation: '',
   motherOccupation: '',
   isMetro: null,
+  ownsFourWheeler: null,
+  ownsHouseProperty: null,
+  bigAgriculture: null,
   ownsProperty: null,
   requestedAmount: '',
   // Brought back from the original form (spec section 5.3)
@@ -69,7 +82,7 @@ const emptyAnswers = {
   studentMobile: '',
   resultStatus: '', // known, awaited or first (year)
   streamDetail: '',
-  bpmYears: '', // only recorded: Mandal membership (Rule 1) is on hold, so nothing checks it
+  bpmYears: '', // parent's years as a Mandal member (Rule 1: at least 2 years)
 };
 
 // Answers are saved on the server as the family goes (not in the browser), so leaving the page or changing device
@@ -96,7 +109,7 @@ function withStudent(base, members, studentId) {
     currentStd: guess.currentStd,
     institution: member.SchoolCollege || '',
     course: member.Education || '',
-    helpType: guess.level === 'pg' ? 'loan' : base.helpType,
+    helpType: base.helpType || 'scholarship',
     board: BOARDS.includes(member.Board) ? member.Board : base.board,
     // What the Family Hub already has for the student
     studentMobile: member.MobileShared ? '' : member.Mobile || '',
@@ -231,6 +244,7 @@ function Summary({ a, student, docs }) {
     ['Board', a.board],
     ['Course length', a.courseYears ? `${a.courseYears} ${Number(a.courseYears) === 1 ? 'year' : 'years'}` : null],
     ['Costs for the year', Number(a.totalExpenses) > 0 ? formatAmount(a.totalExpenses) : null],
+    ['School costs counted', (a.level === 'std1to8' || a.level === 'std9to12') && Number(a.eligibleExpenses) > 0 ? formatAmount(a.eligibleExpenses) : null],
     ['Tuition fees', Number(a.tuitionFees) > 0 ? formatAmount(a.tuitionFees) : null],
     ['Family’s contribution', Number(a.parentContrib) > 0 ? formatAmount(a.parentContrib) : null],
     ['Amount to borrow', (a.helpType === 'loan' || a.level === 'pg') && Number(a.requestedAmount) > 0 ? formatAmount(a.requestedAmount) : null],
@@ -403,7 +417,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
 
   // Live estimate: what the policy allows for the answers so far
   useEffect(() => {
-    if (step < 2 || !input.eduLevel || !(input.totalExpenses > 0)) {
+    if (step < 2 || !input.eduLevel) {
       setPreview(null);
       return undefined;
     }
@@ -422,6 +436,16 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: undefined }));
   };
   const handleChange = (e) => set(e.target.name, e.target.type === 'checkbox' ? e.target.checked : e.target.value);
+  const streamOptions = a.board && !['Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university'].includes(a.board)
+    ? STREAMS.filter((stream) => /^(Science \(|Commerce \(Std 11 to 12|Arts \(Std 11 to 12|Other$)/.test(stream))
+    : STREAMS.filter((stream) => !/^(Science \(|Commerce \(Std 11 to 12|Arts \(Std 11 to 12)/.test(stream));
+  const handleBoardChange = (e) => {
+    const board = e.target.value;
+    const options = board && !['Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university'].includes(board)
+      ? STREAMS.filter((stream) => /^(Science \(|Commerce \(Std 11 to 12|Arts \(Std 11 to 12|Other$)/.test(stream))
+      : STREAMS.filter((stream) => !/^(Science \(|Commerce \(Std 11 to 12|Arts \(Std 11 to 12)/.test(stream));
+    setA((prev) => ({ ...prev, board, streamDetail: options.includes(prev.streamDetail) ? prev.streamDetail : '' }));
+  };
 
   const handleLevel = (e) => {
     const level = e.target.value;
@@ -431,21 +455,28 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
       level,
       stream: level === 'graduation' ? prev.stream || '' : '',
       currentStd: level === 'std1to8' || level === 'std9to12' ? '' : prev.currentStd,
-      helpType: level === 'pg' ? 'loan' : prev.helpType,
+      helpType: level === 'std1to8' || level === 'std9to12' ? 'scholarship' : prev.helpType || 'scholarship',
     }));
     setErrors((prev) => ({ ...prev, level: undefined }));
   };
 
   const college = a.level === 'diploma' || a.level === 'graduation';
   const school = a.level === 'std1to8' || a.level === 'std9to12';
+  const needsParent = asksAboutParentContrib(a);
   const showHostel = asksAboutHostel(a);
   const showSpecial = asksAboutSpecialCase(a);
+  const showProperty = asksAboutProperty(a);
   // What the costs still need once the family's own money and other scholarships are taken off (the server checks this again)
-  const stillNeeded = Math.max(Number(a.totalExpenses || 0) - Number(a.otherScholarship || 0) - (college ? Number(a.parentContrib || 0) : 0), 0);
+  const countedCosts = school
+    ? Math.min(Number(a.totalExpenses || 0), Number(a.eligibleExpenses || 0))
+    : Number(a.totalExpenses || 0);
+  const stillNeeded = Math.max(countedCosts - Number(a.otherScholarship || 0) - (needsParent ? Number(a.parentContrib || 0) : 0), 0);
+  const stillToCover = preview?.stillToCover ?? stillNeeded;
   const hasConcerns = preview && (!preview.eligible || preview.errors.length > 0);
+  const todayISO = new Date().toISOString().slice(0, 10);
   // Only a loan asks for an amount: it is paid back, so the family chooses how much to borrow. For a scholarship the family
   // asks for the costs still to be covered and the committee decides the amount (owner, 23 Nov 2026).
-  const borrowing = a.helpType === 'loan' || a.level === 'pg' || Boolean(preview?.loanOnly);
+  const borrowing = a.helpType === 'loan' || Boolean(preview?.loanOnly);
 
   // An application still going for the same student and kind of support (the Verifier is told too, spec R17)
   const duplicate = applications.some(
@@ -462,21 +493,25 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
       if (!a.studentId) e.studentId = 'Please choose the student.';
       if (!a.level) e.level = 'Please choose the level of study.';
       if (a.level === 'graduation' && !a.stream) e.stream = 'Please choose the type of course.';
+      if (a.helpType === 'loan' && a.level && !a.board) e.board = 'Please choose the education board or university.';
+      if (a.level && a.level !== 'std1to8' && !a.streamDetail) e.streamDetail = 'Please choose a stream or faculty.';
+      if (a.helpType === 'loan' && a.level && !school && !a.courseYears) e.courseYears = 'Please choose the course duration.';
       if (school && !a.currentStd) e.currentStd = 'Please choose the class.';
       if (!a.institution.trim()) e.institution = 'Please enter the school or college name.';
       if (a.lastResultPct !== '' && !between(a.lastResultPct, 0, 100)) e.lastResultPct = 'Please enter a number from 0 to 100.';
+      if (a.helpType === 'scholarship' && a.lastResultPct === '') e.lastResultPct = 'Please enter the student’s marks percentage.';
+      if (a.helpType === 'loan') for (const key of ['last3Year1', 'last3Year2', 'last3Year3']) {
+        if (a[key] !== '' && !between(a[key], 0, 100)) e[key] = 'Please enter a number from 0 to 100.';
+      }
       if (a.studentMobile && !/^[6-9]\d{9}$/.test(a.studentMobile)) e.studentMobile = 'Please enter a 10-digit mobile number, or leave it empty.';
     }
     if (step === 2) {
-      if (a.tuitionFees !== '' && Number(a.tuitionFees) > Number(a.totalExpenses || 0)) e.tuitionFees = 'The tuition fees are part of the total costs, so they cannot be more than the total.';
-      if (asksWhy(a) && !a.reason.trim()) e.reason = 'Please say how this scholarship will help.';
-    }
-    if (step === 2) {
-      if (!(Number(a.totalExpenses) > 0)) e.totalExpenses = 'Please enter the total costs for the year, for example 25000.';
-      if (a.fatherIncome === '') e.fatherIncome = 'Please enter the father’s monthly income. Enter 0 if there is none.';
-      if (showHostel && a.awayFromHome && !between(a.hostelMonths, 1, 12)) e.hostelMonths = 'Please enter 1 to 12 months.';
-      if (showSpecial && a.isMetro === null) e.isMetro = 'Please choose Yes or No.';
-      if (showSpecial && a.ownsProperty === null) e.ownsProperty = 'Please choose Yes or No.';
+      if (a.tuitionFees !== '' && Number(a.totalExpenses || 0) > 0 && Number(a.tuitionFees) > Number(a.totalExpenses || 0)) e.tuitionFees = 'The tuition fees are part of the total costs, so they cannot be more than the total.';
+      if (school && a.eligibleExpenses !== '' && Number(a.totalExpenses || 0) > 0 && Number(a.eligibleExpenses) > Number(a.totalExpenses || 0)) e.eligibleExpenses = 'This cannot be more than the total costs.';
+      if (a.bpmYears === '') e.bpmYears = 'Please enter how many years the parent has been a member of Bharapar Pragati Mandal.';
+      else if (Number(a.bpmYears) < 2) e.bpmYears = 'A parent must have been a member of Bharapar Pragati Mandal for at least 2 years (Rule 1).';
+      if (showHostel && a.awayFromHome && a.hostelMonths !== '' && !between(a.hostelMonths, 1, 12)) e.hostelMonths = 'Please enter 1 to 12 months.';
+      if (a.feesPaid === true && a.feePaymentDate && a.feePaymentDate > todayISO) e.feePaymentDate = 'The date cannot be in the future.';
     }
     if (step === 3) {
       const missing = documentItems.filter((i) => !i.inPerson && !i.handIn && i.files.length === 0);
@@ -488,7 +523,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
     if (step === LAST) {
       if (!preview) e.preview = 'Please wait while we work out your result.';
       if (borrowing && !(Number(a.requestedAmount) > 0)) e.requestedAmount = 'Please enter how much you want to borrow.';
-      else if (borrowing && Number(a.requestedAmount) > stillNeeded + 100000) e.requestedAmount = `This is far more than the costs you still need to cover (${formatAmount(stillNeeded)}). Please check it.`;
+      else if (borrowing && Number(a.requestedAmount) > stillToCover + 100000) e.requestedAmount = `This is far more than the costs you still need to cover (${formatAmount(stillToCover)}). Please check it.`;
       if (!borrowing && preview && !(preview.stillToCover > 0)) e.requestedAmount = 'Your costs are already covered by what your family pays and other scholarships, so there is nothing left to ask for.';
       if (hasConcerns && !understood) e.understood = 'Please tick the box to continue.';
       if (!editing && !allListed) e.allListed = 'Please tick the box to say everyone who lives in your home is listed.';
@@ -624,7 +659,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
     openViewer(found.file.name, async () => found.file);
   };
 
-  const contribution = Math.round(Math.max(Number(a.totalExpenses) - Number(a.otherScholarship || 0), 0) * 0.25);
+  const contribution = Math.ceil(Number(a.totalExpenses || 0) * 0.25);
   return (
     <FormPage
       backLabel={editing ? 'Back to the application' : 'Back to applications'}
@@ -708,8 +743,10 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                   ['scholarship', 'Scholarship', 'Money given to the student. Nothing to pay back.'],
                   ['loan', 'Loan', 'Paid back in monthly instalments over 3 years.'],
                 ].map(([value, title, text]) => {
-                  const locked = a.level === 'pg' && value === 'scholarship';
-                  const selected = (a.level === 'pg' ? 'loan' : a.helpType) === value;
+                  const locked = value === 'loan'
+                    ? school || (!['pg'].includes(a.level) && !preview?.loanOnly)
+                    : Boolean(preview?.loanOnly);
+                  const selected = a.helpType === value;
                   return (
                     <label
                       key={value}
@@ -720,11 +757,11 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                       <input type="radio" name="helpType" value={value} checked={selected} disabled={locked} onChange={handleChange} className="sr-only" />
                       <span className="block text-sm font-medium text-white">{title}</span>
                       <span className="block text-xs text-slate-400 mt-0.5">{text}</span>
+                      {locked && <span className="block text-xs text-amber-300 mt-2">{value === 'loan' ? 'Loan' : 'Scholarship'} is not available for this education level under the current policy.</span>}
                     </label>
                   );
                 })}
               </div>
-              {a.level === 'pg' && <p className="mt-2 text-xs text-slate-400">Post-graduation courses can only get a loan.</p>}
             </fieldset>
           </FormSection>
 
@@ -790,7 +827,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
             </Field>
 
             {a.level && !school && (
-              <Field id="course" label="Course name" optional>
+              <Field id="course" label="Course name" error={errors.course}>
                 <input
                   id="course"
                   name="course"
@@ -803,9 +840,9 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               </Field>
             )}
 
-            {a.level && (
-              <Field id="board" label="Education board" optional>
-                <SelectBox id="board" name="board" value={a.board} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+            {a.helpType === 'loan' && a.level && (
+              <Field id="board" label="Education board" error={errors.board}>
+                <SelectBox id="board" name="board" value={a.board} aria-invalid={Boolean(errors.board)} onChange={handleBoardChange} className={`${fieldCls} cursor-pointer${errors.board ? errorCls : ''}`}>
                   <option value="">Choose one</option>
                   {BOARDS.map((b) => <option key={b} value={b}>{b}</option>)}
                 </SelectBox>
@@ -813,41 +850,39 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
             )}
 
             {a.level && a.level !== 'std1to8' && (
-              <Field id="streamDetail" label="Stream or faculty" optional>
-                <SelectBox id="streamDetail" name="streamDetail" value={a.streamDetail} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+              <Field id="streamDetail" label="Stream or faculty" error={errors.streamDetail}>
+                <SelectBox id="streamDetail" name="streamDetail" value={a.streamDetail} aria-invalid={Boolean(errors.streamDetail)} onChange={handleChange} className={`${fieldCls} cursor-pointer${errors.streamDetail ? errorCls : ''}`}>
                   <option value="">Choose one</option>
-                  {STREAMS.map((st) => <option key={st} value={st}>{st}</option>)}
+                  {streamOptions.map((st) => <option key={st} value={st}>{st}</option>)}
                 </SelectBox>
               </Field>
             )}
 
-            {a.level && !school && (
-              <Field id="courseYears" label="How many years is the course?" optional>
-                <SelectBox id="courseYears" name="courseYears" value={a.courseYears} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+            {a.helpType === 'loan' && a.level && !school && (
+              <Field id="courseYears" label="How many years is the course?" error={errors.courseYears}>
+                <SelectBox id="courseYears" name="courseYears" value={a.courseYears} aria-invalid={Boolean(errors.courseYears)} onChange={handleChange} className={`${fieldCls} cursor-pointer${errors.courseYears ? errorCls : ''}`}>
                   <option value="">Choose one</option>
                   {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} {n === 1 ? 'year' : 'years'}</option>)}
                 </SelectBox>
               </Field>
             )}
 
-            {a.level && a.level !== 'std1to8' && (
+            {false && a.helpType === 'loan' && a.level && a.level !== 'std1to8' && (
               <Field id="resultStatus" label="Last result" optional>
                 <SelectBox id="resultStatus" name="resultStatus" value={a.resultStatus} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
                   <option value="">Choose one</option>
                   <option value="known">Result known</option>
-                  <option value="awaited">Result awaited, not declared yet</option>
                   <option value="first">First year, no earlier result</option>
                 </SelectBox>
               </Field>
             )}
 
-            {a.level && a.level !== 'std1to8' && (
+              {((a.helpType === 'scholarship' && a.level) || (a.helpType === 'loan' && a.level && a.level !== 'std1to8')) && (
               <Field
                 id="lastResultPct"
                 label="Marks in the last exam, in %"
-                optional
                 error={errors.lastResultPct}
-                hint="Leave this blank if the results are not out yet. 80% or more can mean extra support."
+                hint="Enter the marks percentage from the student's last exam."
                 wide={!college}
               >
                 <input
@@ -862,6 +897,14 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                   className={`${fieldCls} tabular-nums sm:max-w-[10rem]${errors.lastResultPct ? errorCls : ''}`}
                 />
               </Field>
+              )}
+            {a.helpType === 'scholarship' && a.lastResultPct !== '' && Number(a.lastResultPct) >= 0 && Number(a.lastResultPct) <= 100 && (
+              <div className="sm:col-span-2 rounded-lg border border-slate-800 bg-slate-900/60 px-4 py-3" aria-live="polite">
+                <p className={`text-sm font-semibold ${Number(a.lastResultPct) > 80 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  {Number(a.lastResultPct) > 80 ? 'Eligible for scholarship' : 'Not eligible for scholarship'}
+                </p>
+                <p className="mt-1 text-sm text-slate-300">Marks entered: {a.lastResultPct}%</p>
+              </div>
             )}
 
             {college && (
@@ -892,11 +935,25 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
       {step === 2 && (
         <>
           <FormSection title="Costs">
-            <Field id="totalExpenses" label="Total costs for the year" error={errors.totalExpenses} hint="Fees, books, transport, uniform, everything for this year.">
+            <Field id="totalExpenses" label="Total costs for the year" optional error={errors.totalExpenses} hint="Fees, books, transport, uniform, everything for this year.">
               <MoneyInput id="totalExpenses" value={a.totalExpenses} onChange={(v) => set('totalExpenses', v)} error={errors.totalExpenses} hasHint placeholder="25000" />
             </Field>
 
-            <Field id="tuitionFees" label="Tuition fees" optional error={errors.tuitionFees} hint="Only the fees part of the total above.">
+            {school && (
+              <Field
+                id="eligibleExpenses"
+                label="School fees, bus and uniform for the year"
+                optional
+                error={errors.eligibleExpenses}
+                hint={a.level === 'std9to12'
+                  ? 'Only these costs and private tuition count for a school scholarship. They cannot be more than the total above.'
+                  : 'Only these costs count for a school scholarship. They cannot be more than the total above.'}
+              >
+                <MoneyInput id="eligibleExpenses" value={a.eligibleExpenses} onChange={(v) => set('eligibleExpenses', v)} error={errors.eligibleExpenses} hasHint />
+              </Field>
+            )}
+
+            <Field id="tuitionFees" label="Tuition fees" optional error={errors.tuitionFees} hint="Enter 0 if there are no tuition fees. This is part of the total above.">
               <MoneyInput id="tuitionFees" value={a.tuitionFees} onChange={(v) => set('tuitionFees', v)} error={errors.tuitionFees} hasHint />
             </Field>
 
@@ -914,15 +971,16 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               <MoneyInput id="otherScholarship" value={a.otherScholarship} onChange={(v) => set('otherScholarship', v)} hasHint />
             </Field>
 
-            {college && (
+            {needsParent && (
               <Field
                 id="parentContrib"
                 label="Family’s own contribution"
                 optional
+                error={errors.parentContrib}
                 hint={
                   contribution > 0
-                    ? `What the family will pay from its own money. The Mandal expects at least a quarter of the costs, about ${formatAmount(contribution)}.`
-                    : 'What the family will pay from its own money. The Mandal expects at least a quarter of the costs.'
+                    ? `What the family will pay from its own money. The Mandal expects at least a quarter of the total costs, about ${formatAmount(contribution)}.`
+                    : 'What the family will pay from its own money. The Mandal expects at least a quarter of the total costs.'
                 }
                 action={
                   contribution > 0 && (
@@ -932,19 +990,19 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                   )
                 }
               >
-                <MoneyInput id="parentContrib" value={a.parentContrib} onChange={(v) => set('parentContrib', v)} hasHint />
+                <MoneyInput id="parentContrib" value={a.parentContrib} onChange={(v) => set('parentContrib', v)} error={errors.parentContrib} hasHint />
               </Field>
             )}
 
             {showHostel && (
               <div className="sm:col-span-2">
-                <p id="away-label" className={labelCls}>Does the student live away from home to study (hostel or paying guest)?</p>
+                <p id="away-label" className={labelCls}>Does the student live away from home to study (hostel or paying guest)? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
                 <div className="sm:max-w-xs">
                   <YesNo name="awayFromHome" value={a.awayFromHome} onChange={(v) => set('awayFromHome', v)} labelledBy="away-label" />
                 </div>
                 {a.awayFromHome && (
-                  <div className="mt-4 sm:max-w-xs">
-                    <Field id="hostelMonths" label="For how many months?" error={errors.hostelMonths} hint="The Mandal adds ₹1,500 for each month.">
+                  <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Field id="hostelMonths" label="For how many months?" optional error={errors.hostelMonths} hint="The Mandal adds up to ₹1,500 for each month, or the actual cost if it is lower.">
                       <input
                         id="hostelMonths"
                         name="hostelMonths"
@@ -956,18 +1014,67 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                         className={`${fieldCls} tabular-nums${errors.hostelMonths ? errorCls : ''}`}
                       />
                     </Field>
+                    <Field id="hostelMonthlyCost" label="Actual hostel or accommodation cost each month" optional error={errors.hostelMonthlyCost}>
+                      <MoneyInput id="hostelMonthlyCost" value={a.hostelMonthlyCost} onChange={(v) => set('hostelMonthlyCost', v)} error={errors.hostelMonthlyCost} />
+                    </Field>
                   </div>
                 )}
               </div>
             )}
+
+            <div className="sm:col-span-2">
+              <p id="feesPaid-label" className={labelCls}>Have the fees for this year or term already been paid? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+              <div className="sm:max-w-xs">
+                <YesNo name="feesPaid" value={a.feesPaid} onChange={(v) => { set('feesPaid', v); if (v !== true) set('feePaymentDate', ''); }} labelledBy="feesPaid-label" />
+              </div>
+              <p className="mt-1.5 text-xs text-slate-400">
+                Please apply before paying the fees if you can. No application can be accepted more than 15 days after the fees are paid (Rule 4).
+              </p>
+              {errors.feesPaid && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.feesPaid}</p>}
+              {a.feesPaid === true && (
+                <div className="mt-4 sm:max-w-xs">
+                  <Field id="feePaymentDate" label="Date the fees were paid" optional error={errors.feePaymentDate}>
+                    <input
+                      id="feePaymentDate"
+                      name="feePaymentDate"
+                      type="date"
+                      max={todayISO}
+                      value={a.feePaymentDate}
+                      aria-invalid={Boolean(errors.feePaymentDate)}
+                      onChange={(e) => set('feePaymentDate', e.target.value)}
+                      className={`${fieldCls} tabular-nums${errors.feePaymentDate ? errorCls : ''}`}
+                    />
+                  </Field>
+                </div>
+              )}
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+                <input
+                  id="termAhead"
+                  name="termAhead"
+                  type="checkbox"
+                  checked={a.termAhead}
+                  aria-invalid={Boolean(errors.termAhead)}
+                  onChange={(e) => set('termAhead', e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer"
+                />
+                <span>
+                  This is for the current or a coming term or semester.
+                  <span className="block text-xs text-slate-400">Applications cannot be made for a term or course that has already finished (Rule 5).</span>
+                </span>
+              </label>
+              {errors.termAhead && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.termAhead}</p>}
+            </div>
           </FormSection>
 
           <FormSection title="Family income" description="This is used to check for extra support for families with lower income. Only the Mandal office sees it.">
-            <Field id="fatherIncome" label="Father’s monthly income" error={errors.fatherIncome} hint="Enter 0 if there is none. An estimate is fine.">
+            <Field id="fatherIncome" label="Father’s monthly income" optional error={errors.fatherIncome} hint="Enter 0 if there is none. An estimate is fine.">
               <MoneyInput id="fatherIncome" value={a.fatherIncome} onChange={(v) => set('fatherIncome', v)} error={errors.fatherIncome} hasHint placeholder="30000" />
             </Field>
-            <Field id="fatherOccupation" label="Father’s occupation" optional>
-              <SelectBox id="fatherOccupation" name="fatherOccupation" value={a.fatherOccupation} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+            <Field id="fatherOccupation" label="Father’s occupation" optional error={errors.fatherOccupation}>
+              <SelectBox id="fatherOccupation" name="fatherOccupation" value={a.fatherOccupation} aria-invalid={Boolean(errors.fatherOccupation)} onChange={handleChange} className={`${fieldCls} cursor-pointer${errors.fatherOccupation ? errorCls : ''}`}>
                 <option value="">Choose one</option>
                 {OCCUPATIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </SelectBox>
@@ -975,8 +1082,8 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
             <Field id="motherIncome" label="Mother’s monthly income" optional>
               <MoneyInput id="motherIncome" value={a.motherIncome} onChange={(v) => set('motherIncome', v)} />
             </Field>
-            <Field id="motherOccupation" label="Mother’s occupation" optional>
-              <SelectBox id="motherOccupation" name="motherOccupation" value={a.motherOccupation} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
+            <Field id="motherOccupation" label="Mother’s occupation" optional error={errors.motherOccupation}>
+              <SelectBox id="motherOccupation" name="motherOccupation" value={a.motherOccupation} aria-invalid={Boolean(errors.motherOccupation)} onChange={handleChange} className={`${fieldCls} cursor-pointer${errors.motherOccupation ? errorCls : ''}`}>
                 <option value="">Choose one</option>
                 {OCCUPATIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </SelectBox>
@@ -984,7 +1091,12 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
             <Field id="otherIncome" label="Other monthly income" optional hint="For example rent, or someone else in the family who earns.">
               <MoneyInput id="otherIncome" value={a.otherIncome} onChange={(v) => set('otherIncome', v)} hasHint />
             </Field>
-            <Field id="bpmYears" label="Years as a Mandal member" optional hint="How many years the parent has been a member of the Mandal.">
+            <Field
+              id="bpmYears"
+              label="Years the parent has been a Mandal member"
+              error={errors.bpmYears}
+              hint="A parent must have been a member of Bharapar Pragati Mandal for at least 2 years. The office checks the membership certificate."
+            >
               <input
                 id="bpmYears"
                 name="bpmYears"
@@ -992,7 +1104,9 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                 inputMode="numeric"
                 value={a.bpmYears}
                 onChange={(e) => set('bpmYears', e.target.value.replace(/\D/g, '').slice(0, 2))}
-                className={`${fieldCls} tabular-nums sm:max-w-[10rem]`}
+                aria-invalid={Boolean(errors.bpmYears)}
+                aria-describedby={errors.bpmYears ? 'bpmYears-error' : undefined}
+                className={`${fieldCls} tabular-nums sm:max-w-[10rem]${errors.bpmYears ? errorCls : ''}`}
               />
             </Field>
 
@@ -1027,19 +1141,42 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               <>
                 <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5 rounded-lg border border-slate-800 p-4">
                   <div>
-                    <p id="isMetro-label" className={labelCls}>Does the family live in a big city (like Mumbai, Surat or Ahmedabad)?</p>
+                    <p id="isMetro-label" className={labelCls}>Does the family live in a big city (like Mumbai, Surat or Ahmedabad)? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
                     <div id="isMetro" tabIndex={-1}>
                       <YesNo name="isMetro" value={a.isMetro} onChange={(v) => set('isMetro', v)} labelledBy="isMetro-label" error={errors.isMetro} />
                     </div>
                     {errors.isMetro && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.isMetro}</p>}
                   </div>
-                  <div>
-                    <p id="ownsProperty-label" className={labelCls}>Does the family own a house or a four-wheeler?</p>
-                    <div id="ownsProperty" tabIndex={-1}>
-                      <YesNo name="ownsProperty" value={a.ownsProperty} onChange={(v) => set('ownsProperty', v)} labelledBy="ownsProperty-label" error={errors.ownsProperty} />
-                    </div>
-                    {errors.ownsProperty && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.ownsProperty}</p>}
-                  </div>
+                  {showProperty && (
+                    <>
+                      <div>
+                        <p id="ownsFourWheeler-label" className={labelCls}>Does the family own a four-wheeler? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+                        <div id="ownsFourWheeler" tabIndex={-1}>
+                          <YesNo name="ownsFourWheeler" value={a.ownsFourWheeler} onChange={(v) => set('ownsFourWheeler', v)} labelledBy="ownsFourWheeler-label" error={errors.ownsFourWheeler} />
+                        </div>
+                        {errors.ownsFourWheeler && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.ownsFourWheeler}</p>}
+                      </div>
+                      <div>
+                        <p id="ownsHouseProperty-label" className={labelCls}>Does the family own a house or immovable property in the city? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+                        <div id="ownsHouseProperty" tabIndex={-1}>
+                          <YesNo name="ownsHouseProperty" value={a.ownsHouseProperty} onChange={(v) => set('ownsHouseProperty', v)} labelledBy="ownsHouseProperty-label" error={errors.ownsHouseProperty} />
+                        </div>
+                        {errors.ownsHouseProperty && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.ownsHouseProperty}</p>}
+                      </div>
+                      <div>
+                        <p id="bigAgriculture-label" className={labelCls}>Does the family carry on large-scale farming? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+                        <div id="bigAgriculture" tabIndex={-1}>
+                          <YesNo name="bigAgriculture" value={a.bigAgriculture} onChange={(v) => set('bigAgriculture', v)} labelledBy="bigAgriculture-label" error={errors.bigAgriculture} />
+                        </div>
+                        {errors.bigAgriculture && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.bigAgriculture}</p>}
+                      </div>
+                    </>
+                  )}
+                  {showProperty && (
+                    <p className="sm:col-span-2 text-xs text-slate-400">
+                      A special case is a lower-income family that does not own a four-wheeler, does not own a house or immovable property in the city, or does not carry on large-scale farming. The higher limits may then apply.
+                    </p>
+                  )}
                 </div>
               </>
             )}
@@ -1047,7 +1184,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
 
           {asksWhy(a) && (
             <FormSection title="Why you need it">
-              <Field id="reason" label="How will this scholarship help?" error={errors.reason} hint="A few lines in your own words are fine." wide>
+              <Field id="reason" label="How will this scholarship help?" optional error={errors.reason} hint="A few lines in your own words are fine." wide>
                 <textarea
                   id="reason"
                   name="reason"
@@ -1138,7 +1275,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                 <p className="sm:col-span-2 text-sm text-slate-300">
                   Loan repayment would be about{' '}
                   <span className="font-medium text-white tabular-nums">{formatAmount(Math.round((Number(a.requestedAmount) / 100000) * preview.emiPerLakh))}</span> a month
-                  for {preview.repayMonths} months, starting after the course or when the student starts earning.
+                  for {preview.repayMonths} months, starting from the first year after completing the course, quitting education, or starting to earn, whichever is earlier.
                 </p>
               )}
 

@@ -186,14 +186,17 @@ beforeEach(() => {
     return { sort: async () => rows(), then: (ok, fail) => Promise.resolve(rows()).then(ok, fail) };
   });
   // A family's application, waiting at some stage. The answers include income, which staff must never see.
-  const mkApp = (over) => ({
-    MemberID: 2, FamilyID: 'FAM-B', StudentID: 20, ApplicantName: 'Child B', Category: 'Scholarship',
-    CurrentStep: 1, Status: 'Submitted', AmountRequested: 1000, ApprovedAmount: 0, History: [],
-    SubmittedDate: new Date(Date.now() - 3 * 86400000),
-    Details: { answers: { totalExpenses: 2000, fatherMonthlyIncome: 123456 }, result: { documents: ['Income Certificate'], eligible: true, eligibleAmount: 1000, isSpecialCase: false } },
-    save: async () => {},
-    ...over,
-  });
+  const mkApp = (over = {}) => {
+    const requested = over.AmountRequested ?? 1000;
+    return {
+      MemberID: 2, FamilyID: 'FAM-B', StudentID: 20, ApplicantName: 'Child B', Category: 'Scholarship',
+      CurrentStep: 1, Status: 'Submitted', AmountRequested: 1000, ApprovedAmount: 0, History: [],
+      SubmittedDate: new Date(Date.now() - 3 * 86400000),
+      Details: { answers: { totalExpenses: 2000, fatherMonthlyIncome: 123456 }, result: { documents: ['Income Certificate'], eligible: true, eligibleAmount: requested, isSpecialCase: false } },
+      save: async () => {},
+      ...over,
+    };
+  };
   const bApp = mkApp({ AppID: 5 });
   const sApp = mkApp({ AppID: 6, FamilyID: 'FAM-S', MemberID: 3 });
   const stage2 = mkApp({ AppID: 12, CurrentStep: 2, Status: 'In Review', AmountRequested: 40000, ApprovedAmount: 0 });
@@ -557,7 +560,12 @@ test('a name cannot be sent as a query operator', async () => {
   assert.equal(r.status, 400);
 });
 
-const answers = { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 40000, fatherMonthlyIncome: 30000, reason: 'To pay the school fees.' };
+const answers = {
+  eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 40000, eligibleExpenses: 40000,
+  fatherMonthlyIncome: 30000, termAhead: true, bpmYears: 3,
+  ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true,
+  reason: 'To pay the school fees.',
+};
 
 // An application is sent in one request, with its documents. `send`: 'all' (a file for each document), 'none', or a list of names.
 async function submitApp(userId, body, { send = 'all', handIn = [], content = PDF } = {}) {
@@ -722,11 +730,11 @@ test('the student\'s mobile, the result status and membership years are kept onl
   assert.equal(JSON.stringify(createdApps[createdApps.length - 1]).includes('123456789012'), false);
   assert.equal(saved.resultStatus, 'awaited');
   assert.equal(saved.bpmYears, 3);
-  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, aadhaarNumber: '12', studentMobile: '123', resultStatus: 'maybe', bpmYears: 0 }, requestedAmount: 20000 })).status, 200);
+  // An invalid mobile or result status is dropped; the application is still accepted with Rule 1 met
+  assert.equal((await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, aadhaarNumber: '12', studentMobile: '123', resultStatus: 'maybe' }, requestedAmount: 20000 })).status, 200);
   saved = createdApps[createdApps.length - 1].Details.answers;
   assert.equal(saved.studentMobile, '');
   assert.equal(saved.resultStatus, '');
-  // Membership years are only recorded; Rule 1 is on hold, so they never decide the result
   assert.equal(createdApps[createdApps.length - 1].Details.result.eligible, true);
 });
 
@@ -753,7 +761,7 @@ test('the server takes the student and the result from its own records; a schola
 });
 
 test('a loan needs the amount to borrow, no more than the costs still to be covered, and a post-graduation loan at most ₹2,00,000', async () => {
-  const pg = { eduLevel: 'pg', totalExpenses: 150000 };
+  const pg = { eduLevel: 'pg', totalExpenses: 200000, parentContrib: 50000, termAhead: true, bpmYears: 3, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true };
   const ask = (requestedAmount, extra = {}) => submitApp(1, { studentId: 10, category: 'Loan', answers: { ...pg, ...extra }, requestedAmount });
   assert.equal((await ask(0)).status, 400);
   assert.match((await ask(undefined)).json.message, /borrow/);
@@ -766,12 +774,12 @@ test('a loan needs the amount to borrow, no more than the costs still to be cove
   assert.equal(createdApps[1].AmountRequested, 120000);
   // other scholarships come off the costs
   assert.equal((await ask(100001, { otherScholarship: 50000 })).status, 400);
-  // Rule 7C: however high the costs, at most ₹2,00,000 a year
-  const overCap = await ask(200001, { totalExpenses: 300000 });
+  // Rule 7C: however high the costs, at most ₹2,00,000 a year (and the parent still contributes 25% of total costs)
+  const overCap = await ask(200001, { totalExpenses: 300000, parentContrib: 75000 });
   assert.equal(overCap.status, 400);
   assert.match(overCap.json.message, /2,00,000/);
   assert.equal(createdApps.length, 2);
-  assert.equal((await ask(200000, { totalExpenses: 300000 })).status, 200);
+  assert.equal((await ask(200000, { totalExpenses: 300000, parentContrib: 75000 })).status, 200);
 });
 
 test('a scholarship whose costs are already covered has nothing to ask for', async () => {
@@ -782,7 +790,7 @@ test('a scholarship whose costs are already covered has nothing to ask for', asy
 });
 
 test('post-graduation is always a loan', async () => {
-  const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { eduLevel: 'pg', totalExpenses: 300000 }, requestedAmount: 150000 });
+  const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { eduLevel: 'pg', totalExpenses: 300000, parentContrib: 75000, termAhead: true, bpmYears: 3, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true }, requestedAmount: 150000 });
   assert.equal(r.status, 200);
   assert.equal(createdApps[0].Category, 'Education Loan');
   assert.equal(createdApps[0].AmountRequested, 150000);
@@ -1151,35 +1159,44 @@ test('the eligibility result lists each document and whether it is handed in at 
   assert.equal(r.json.documentItems.length, r.json.documents.length);
 });
 
-// The Mandal's rulebook (docs/Bharapar_Policy_Rulebook_2023-24.pdf), followed by the owner's decision of 16 Dec 2026
-test('the rulebook: Std 9 can get the higher grant, a diploma has the lower limit, and only the committee waives the parent share', () => {
-  const lowIncome = { fatherMonthlyIncome: 20000, ownsProperty: false };
-  // Rule 7A(iv): any of Std 9 to 12 with 80% or more in a special case
-  const std9 = checkPolicy({ eduLevel: 'std9to12', currentStd: 9, lastResultPct: 85, totalExpenses: 100000, ...lowIncome });
-  assert.equal(std9.effectiveMaxGrant, 75000);
-  // Rule 7B: a diploma is ₹50,000 (₹75,000 at 80%+), even when "science" is sent
-  assert.equal(checkPolicy({ eduLevel: 'diploma', stream: 'science', lastResultPct: 60, totalExpenses: 200000, parentContrib: 60000 }).effectiveMaxGrant, 50000);
-  assert.equal(checkPolicy({ eduLevel: 'diploma', stream: 'science', lastResultPct: 85, totalExpenses: 200000, parentContrib: 60000 }).effectiveMaxGrant, 75000);
-  assert.equal(checkPolicy({ eduLevel: 'graduation', stream: 'science', lastResultPct: 85, totalExpenses: 300000, parentContrib: 80000 }).effectiveMaxGrant, 150000);
-  // Rule 7B(i) and Rule 14: too small a parent share is refused in a big city, even for a special case...
-  const short = { eduLevel: 'graduation', totalExpenses: 100000, parentContrib: 5000, ...lowIncome };
-  const city = checkPolicy({ ...short, isMetroCity: true, fatherMonthlyIncome: 60000 });
-  assert.equal(city.eligible, false);
-  // ...and outside the big cities it is a warning: the committee may let the family off it
-  const town = checkPolicy(short);
-  assert.equal(town.eligible, true);
-  assert.ok(town.warnings.some((w) => /committee may let you off/i.test(w)));
+// The policy document (Bharapar Education Scholarship New Policy 2023-24), which is the primary source of truth
+test('the policy: Std 10-12 only can get the higher grant, the three-year result and special case are needed, and the parent share is 25% of total costs', () => {
+  const special = { fatherMonthlyIncome: 20000, ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true, termAhead: true, bpmYears: 3 };
+  const threeAbove80 = [85, 82, 90];
+  // Rule 7A(iv): Std 10 to 12, last three years above 80% and a special case
+  const std9 = checkPolicy({ eduLevel: 'std9to12', currentStd: 9, lastResultPct: 85, last3YearPcts: threeAbove80, totalExpenses: 100000, eligibleExpenses: 100000, ...special });
+  assert.equal(std9.effectiveMaxGrant, 30000);
+  const std10 = checkPolicy({ eduLevel: 'std9to12', currentStd: 10, lastResultPct: 85, last3YearPcts: threeAbove80, totalExpenses: 100000, eligibleExpenses: 100000, ...special });
+  assert.equal(std10.effectiveMaxGrant, 75000);
+  // One year at 80% is not "above 80%"
+  const at80 = checkPolicy({ eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, last3YearPcts: [85, 80, 90], totalExpenses: 100000, eligibleExpenses: 100000, ...special });
+  assert.equal(at80.effectiveMaxGrant, 30000);
+  // Rule 7B: a diploma is ₹50,000, even when "science" is sent; +50% needs the three years above 80% and a special case
+  const diploma = { eduLevel: 'diploma', stream: 'science', totalExpenses: 200000, parentContrib: 50000, termAhead: true, bpmYears: 3, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true };
+  assert.equal(checkPolicy({ ...diploma, lastResultPct: 60 }).effectiveMaxGrant, 50000);
+  assert.equal(checkPolicy({ ...diploma, lastResultPct: 85, last3YearPcts: threeAbove80, fatherMonthlyIncome: 20000, ownsFourWheeler: false }).effectiveMaxGrant, 75000);
+  assert.equal(checkPolicy({ ...diploma, eduLevel: 'graduation', stream: 'science', parentContrib: 75000, lastResultPct: 85, last3YearPcts: threeAbove80, fatherMonthlyIncome: 20000, ownsFourWheeler: false }).effectiveMaxGrant, 150000);
+  // Rule 7B(i): 25% of total educational expenses, including costs not counted and before other scholarships
+  const short = { eduLevel: 'graduation', totalExpenses: 100000, otherScholarship: 50000, parentContrib: 20000, termAhead: true, bpmYears: 3, fatherMonthlyIncome: 90000, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true };
+  assert.equal(checkPolicy(short).eligible, false); // 20,000 is less than 25% of 1,00,000 (25,000)
+  assert.equal(checkPolicy({ ...short, parentContrib: 25000 }).eligible, true);
+  // Rule 14: in a special case the committee may let the family off the parent's share, in a big city too (policy document)
+  const specialShort = { eduLevel: 'graduation', totalExpenses: 100000, parentContrib: 5000, fatherMonthlyIncome: 20000, isMetroCity: true, ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true, termAhead: true, bpmYears: 3 };
+  const waived = checkPolicy(specialShort);
+  assert.equal(waived.eligible, true);
+  assert.ok(waived.warnings.some((w) => /committee may let you off/i.test(w)));
   // Not a special case: refused anywhere
-  assert.equal(checkPolicy({ ...short, fatherMonthlyIncome: 90000 }).eligible, false);
+  assert.equal(checkPolicy({ ...specialShort, fatherMonthlyIncome: 90000 }).eligible, false);
 });
 
-test('the rulebook checklist: no community certificate, private tuition receipts only in Std 5-8 with tuition, loans need the bank statement', () => {
+test('the policy checklist: no community certificate, private tuition receipts only in Std 9-12 with tuition, loans need the bank statement', () => {
   const docs = (body) => checkPolicy(body).documents;
   assert.ok(!docs({ eduLevel: 'graduation' }).some((d) => /community/i.test(d)));
   assert.ok(docs({ eduLevel: 'graduation' }).includes('College Fees Receipt'));
-  assert.ok(!docs({ eduLevel: 'std1to8', currentStd: 3, tuitionFees: 5000, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
-  assert.ok(docs({ eduLevel: 'std1to8', currentStd: 6, tuitionFees: 5000, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
+  assert.ok(!docs({ eduLevel: 'std1to8', currentStd: 3, tuitionFees: 5000, totalExpenses: 20000, eligibleExpenses: 20000 }).includes('Private Tuition Receipts'));
+  assert.ok(!docs({ eduLevel: 'std1to8', currentStd: 6, tuitionFees: 5000, totalExpenses: 20000, eligibleExpenses: 20000 }).includes('Private Tuition Receipts'));
   assert.ok(!docs({ eduLevel: 'std1to8', currentStd: 6, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
+  assert.ok(docs({ eduLevel: 'std9to12', tuitionFees: 5000, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
   assert.ok(!docs({ eduLevel: 'std9to12' }).some((d) => /tuition/i.test(d)));
   const pg = docs({ eduLevel: 'pg' });
   for (const d of ['Bank Statement (6 months)', 'Parent Contribution Declaration', 'Last 3 Year Marksheets', 'Post-dated Cheques (36)']) assert.ok(pg.includes(d), d);
@@ -1536,7 +1553,11 @@ test('the approval limit is set by an Administrator and checked', async () => {
 
 // ── Correcting the answers while an application is returned ─────
 
-const goodAnswers = { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 30000, fatherMonthlyIncome: 30000, reason: 'To pay the school fees.' };
+const goodAnswers = {
+  eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 30000, eligibleExpenses: 30000,
+  fatherMonthlyIncome: 30000, termAhead: true, bpmYears: 3, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true,
+  reason: 'To pay the school fees.',
+};
 
 test('while returned, the family can correct the answers; the result and the document list are worked out again', async () => {
   const r = await call('PUT', '/api/applications/4/answers', {
@@ -1570,7 +1591,7 @@ test('after a correction, staff see what the family changed, only in what their 
   assert.equal('Previous' in first.json.application, false); // the family's page does not get the old copy
   assert.equal(app.Previous.AmountRequested, 1000); // what was sent in
   // A second change before sending it again keeps comparing with what was sent in
-  await fix({ answers: { ...goodAnswers, fatherMonthlyIncome: 99999, totalExpenses: 35000 }, requestedAmount: 25000, courseName: 'Class 11', institutionName: 'Old School' });
+  await fix({ answers: { ...goodAnswers, fatherMonthlyIncome: 99999, totalExpenses: 35000, eligibleExpenses: 35000 }, requestedAmount: 25000, courseName: 'Class 11', institutionName: 'Old School' });
   assert.equal(app.Previous.AmountRequested, 1000);
 
   // Sent in again, at the Verifier: only what the Verifier sees (the amount), never the answers
@@ -5393,7 +5414,7 @@ test('only staff are noted as active, at most once a minute, and the Team list n
 });
 
 test('Rule 15: a high income rules out only a scholarship with costs up to ₹5 lakh; a loan is still worked out, and above that the committee decides', () => {
-  const rich = { eduLevel: 'graduation', stream: 'science', fatherMonthlyIncome: 200000, parentContrib: 200000, requestedAmount: 100000, ownsProperty: true };
+  const rich = { eduLevel: 'graduation', stream: 'science', fatherMonthlyIncome: 200000, parentContrib: 200000, requestedAmount: 100000, ownsProperty: true, termAhead: true, bpmYears: 3 };
   const run = (appType, totalExpenses) => checkPolicy({ ...rich, appType, totalExpenses });
   const scholarship = run('Scholarship', 300000);
   assert.equal(scholarship.eligible, false);
@@ -5446,4 +5467,369 @@ test('an older person saved without a mailbox key is still marked verified, with
     assert.ok(p.EmailVerifiedAt, String(id));
     assert.equal(p.EmailKey, 'old.entry@example.com');
   }
+});
+
+// ── Policy document alignment: Rules 4, 5, 7A, 7B(i), 7D, 14, 15 and the mandatory policy cap ──
+
+test('Rules 4 and 5: nothing is accepted after 15 days of paying the fees, or for a finished term', async () => {
+  const { feeDeadlineError } = require('../routes/eligibility');
+  const now = new Date('2026-12-17T10:00:00Z');
+  const fee = (date) => feeDeadlineError({ feesPaid: true, feePaymentDate: date }, now);
+  assert.equal(fee('2026-12-02'), ''); // exactly 15 days: allowed
+  assert.match(fee('2026-12-01'), /15 days/); // 16 days: refused
+  assert.match(fee('2026-12-18'), /future/);
+  assert.match(fee(''), /enter the date/);
+  assert.equal(feeDeadlineError({ feesPaid: false }, now), '');
+
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const submit = (extra) => submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...extra } });
+  assert.equal((await submit({ feesPaid: true, feePaymentDate: day(15) })).status, 200);
+  const late = await submit({ feesPaid: true, feePaymentDate: day(16) });
+  assert.equal(late.status, 400);
+  assert.match(late.json.message, /Rule 4/);
+  assert.equal((await submit({ feesPaid: true, feePaymentDate: day(-1) })).status, 400);
+  assert.equal((await submit({ feesPaid: true, feePaymentDate: '' })).status, 400);
+  const pastTerm = await submit({ termAhead: false });
+  assert.equal(pastTerm.status, 400);
+  assert.match(pastTerm.json.message, /Rule 5/);
+  const direct = checkPolicy({ eduLevel: 'std9to12', currentStd: 11, totalExpenses: 40000, eligibleExpenses: 40000, fatherMonthlyIncome: 60000, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true, termAhead: false, bpmYears: 3 });
+  assert.equal(direct.eligible, false);
+  assert.ok(direct.errors.some((e) => /Rule 5/.test(e)));
+});
+
+test('Rule 7A: only school fees, bus, uniform and (Std 9-12) tuition count; costs above the total or missing costs are refused', async () => {
+  const common = { termAhead: true, bpmYears: 3, fatherMonthlyIncome: 60000, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true };
+  const std1 = checkPolicy({ ...common, eduLevel: 'std1to8', currentStd: 6, totalExpenses: 50000, eligibleExpenses: 20000 });
+  assert.equal(std1.eligible, true);
+  assert.equal(std1.netExpenses, 20000);
+  assert.equal(std1.eligibleAmount, 20000);
+  const std11 = checkPolicy({ ...common, eduLevel: 'std9to12', currentStd: 11, totalExpenses: 100000, eligibleExpenses: 25000 });
+  assert.equal(std11.eligible, true);
+  assert.equal(std11.netExpenses, 25000);
+  assert.equal(std11.eligibleAmount, 25000); // non-school costs do not count towards the scholarship
+  const over = checkPolicy({ ...common, eduLevel: 'std1to8', currentStd: 6, totalExpenses: 20000, eligibleExpenses: 30000 });
+  assert.equal(over.eligible, false);
+  assert.ok(over.errors.some((e) => /cannot be more than the total/.test(e)));
+  const missing = checkPolicy({ ...common, eduLevel: 'std1to8', currentStd: 6, totalExpenses: 20000 });
+  assert.equal(missing.eligible, false);
+  assert.ok(missing.errors.some((e) => /Rule 7A/.test(e)));
+
+  const overSchool = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, eduLevel: 'std1to8', currentStd: 6, totalExpenses: 20000, eligibleExpenses: 30000 } });
+  assert.equal(overSchool.status, 400);
+  assert.match(overSchool.json.message, /cannot be more than the total/);
+  const noCosts = { ...answers, eduLevel: 'std1to8', currentStd: 6, totalExpenses: 20000 };
+  delete noCosts.eligibleExpenses;
+  const missingSchool = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: noCosts });
+  assert.equal(missingSchool.status, 400);
+  assert.match(missingSchool.json.message, /Rule 7A/);
+});
+
+test('Rule 7B(i): the family pays at least 25% of total costs, rounded up, and only a special case may be let off', () => {
+  const base = { eduLevel: 'graduation', stream: 'commerce', termAhead: true, bpmYears: 3, fatherMonthlyIncome: 60000, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true };
+  const ok = checkPolicy({ ...base, totalExpenses: 100000, otherScholarship: 10000, parentContrib: 25000 });
+  assert.equal(ok.eligible, true);
+  assert.equal(ok.requiredParentContrib, 25000);
+  assert.equal(ok.netExpenses, 65000); // 1,00,000 - 25,000 family - 10,000 other scholarship
+  const rounded = checkPolicy({ ...base, totalExpenses: 100001, parentContrib: 25000 });
+  assert.equal(rounded.eligible, false); // 25% of 1,00,001 is 25,000.25, so 25,001 is needed
+  assert.equal(rounded.requiredParentContrib, 25001);
+  const roundedOk = checkPolicy({ ...base, totalExpenses: 100001, parentContrib: 25001 });
+  assert.equal(roundedOk.eligible, true);
+  const school = checkPolicy({ eduLevel: 'std9to12', currentStd: 11, totalExpenses: 40000, eligibleExpenses: 40000, parentContrib: 0, termAhead: true, bpmYears: 3, fatherMonthlyIncome: 60000, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true });
+  assert.equal(school.eligible, true); // the 25% minimum is for Diploma, Graduation and PG only
+});
+
+test('Rule 14: special case is strictly below the income limit and any one of the three conditions; missing answers are refused', async () => {
+  const grad = { eduLevel: 'graduation', stream: 'commerce', totalExpenses: 100000, parentContrib: 1000, termAhead: true, bpmYears: 3 };
+  const withProps = (props, extra = {}) => ({ ...grad, ...props, ...extra });
+  const waives = (r) => r.eligible && r.warnings.some((w) => /may let you off/i.test(w));
+  // Non-metro: below ₹50,000 only. Exactly ₹50,000 is not a special case and the short parent share is refused.
+  const otherBelow = checkPolicy(withProps({ ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true }, { fatherMonthlyIncome: 49999 }));
+  assert.equal(otherBelow.isSpecialCase, true);
+  assert.equal(waives(otherBelow), true);
+  const otherAt = checkPolicy(withProps({ ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true }, { fatherMonthlyIncome: 50000 }));
+  assert.equal(otherAt.isSpecialCase, false);
+  assert.equal(otherAt.eligible, false);
+  assert.ok(otherAt.errors.some((e) => /Rule 7B\(i\)/.test(e)));
+  // Metro: below ₹75,000 only.
+  const metroBelow = checkPolicy(withProps({ ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true }, { fatherMonthlyIncome: 74999, isMetroCity: true }));
+  assert.equal(metroBelow.isSpecialCase, true);
+  assert.equal(metroBelow.eligible, true);
+  const metroAt = checkPolicy(withProps({ ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true }, { fatherMonthlyIncome: 75000, isMetroCity: true }));
+  assert.equal(metroAt.isSpecialCase, false);
+  assert.equal(metroAt.eligible, false);
+  // Any one of the three policy conditions is enough.
+  const low = { fatherMonthlyIncome: 20000, parentContrib: 25000 };
+  const cond = (props) => checkPolicy(withProps(props, low)).isSpecialCase;
+  assert.equal(cond({ ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true }), true);
+  assert.equal(cond({ ownsFourWheeler: true, ownsHouseProperty: false, bigAgriculture: true }), true);
+  assert.equal(cond({ ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: false }), true);
+  assert.equal(cond({ ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true }), false);
+  // An older client sending the combined answer still works.
+  assert.equal(cond({ ownsProperty: false }), true);
+  assert.equal(cond({ ownsProperty: true }), false);
+  // Missing or partial answers are refused when the income is within the limit.
+  const noProps = { ...grad, fatherMonthlyIncome: 20000 };
+  const missing = checkPolicy(noProps);
+  assert.equal(missing.isSpecialCase, false);
+  assert.ok(missing.errors.some((e) => /Rule 14/.test(e)));
+  const partial = { ...noProps, ownsFourWheeler: false, ownsHouseProperty: true };
+  assert.ok(checkPolicy(partial).errors.some((e) => /Rule 14/.test(e)));
+  // At the limit, the property answers make no difference, so they are not asked for.
+  const atLimit = checkPolicy({ ...grad, fatherMonthlyIncome: 50000 });
+  assert.equal(atLimit.errors.some((e) => /Rule 14/.test(e)), false);
+
+  // Direct submission skips the form: the server still refuses the missing answers.
+  const direct = { ...answers, fatherMonthlyIncome: 20000 };
+  delete direct.ownsFourWheeler; delete direct.ownsHouseProperty; delete direct.bigAgriculture;
+  const r = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: direct });
+  assert.equal(r.status, 400);
+  assert.match(r.json.message, /Rule 14/);
+});
+
+test('Rule 7A(iii): hostel allowance is the lower of ₹1,500 and the actual monthly cost, and needs that cost', async () => {
+  const base = { eduLevel: 'std9to12', currentStd: 11, totalExpenses: 40000, eligibleExpenses: 40000, termAhead: true, bpmYears: 3, studyingRemote: true, hostelMonths: 10, fatherMonthlyIncome: 60000, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true };
+  const low = checkPolicy({ ...base, hostelMonthlyCost: 1200 });
+  assert.equal(low.eligible, true);
+  assert.equal(low.hostelRate, 1200);
+  assert.equal(low.hostelAmount, 12000);
+  assert.ok(low.documents.includes('Hostel / Accommodation Receipt'));
+  const high = checkPolicy({ ...base, hostelMonthlyCost: 2000 });
+  assert.equal(high.hostelRate, 1500);
+  assert.equal(high.hostelAmount, 15000);
+  const missing = checkPolicy({ ...base });
+  assert.equal(missing.eligible, false);
+  assert.ok(missing.errors.some((e) => /Rule 7A\(iii\)/.test(e)));
+  // Std 1-8 below the 7th Std: no hostel allowance and no receipt.
+  const young = checkPolicy({ ...base, eduLevel: 'std1to8', currentStd: 5, hostelMonthlyCost: 1200 });
+  assert.equal(young.eligible, true);
+  assert.equal(young.hostelAmount, 0);
+  assert.equal(young.documents.includes('Hostel / Accommodation Receipt'), false);
+  const older = checkPolicy({ ...base, eduLevel: 'std1to8', currentStd: 7, hostelMonthlyCost: 1000 });
+  assert.equal(older.hostelRate, 1000);
+  assert.equal(older.hostelAmount, 10000);
+
+  // What the family sees: costs still to be covered including the hostel allowance, never the policy amount.
+  const preview = await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: { ...base, hostelMonthlyCost: 1200 } });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.json.stillToCover, 52000);
+  assert.equal('eligibleAmount' in preview.json, false);
+
+  // Direct submission without the actual cost is refused.
+  const sent = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, studyingRemote: true, hostelMonths: 10, hostelMonthlyCost: 0 } });
+  assert.equal(sent.status, 400);
+  assert.match(sent.json.message, /Rule 7A\(iii\)/);
+});
+
+test('Rules 7A(iv), 7B(iii) and 7D: results must be strictly above 80%, and the enhanced school grant is Std 10-12 only', () => {
+  const special = { fatherMonthlyIncome: 20000, ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true, termAhead: true, bpmYears: 3 };
+  const above = [81, 81, 81];
+  const atEdge = [81, 80, 81];
+  const std = (n, pcts) => checkPolicy({ eduLevel: 'std9to12', currentStd: n, lastResultPct: 85, last3YearPcts: pcts, totalExpenses: 100000, eligibleExpenses: 100000, ...special });
+  assert.equal(std(10, above).effectiveMaxGrant, 75000);
+  assert.equal(std(12, above).effectiveMaxGrant, 75000);
+  assert.equal(std(10, atEdge).effectiveMaxGrant, 30000);
+  assert.equal(std(9, above).effectiveMaxGrant, 30000); // Std 9 stays on the base grant
+  const diploma = { eduLevel: 'diploma', totalExpenses: 200000, parentContrib: 50000, ...special };
+  assert.equal(checkPolicy({ ...diploma, last3YearPcts: above }).effectiveMaxGrant, 75000);
+  assert.equal(checkPolicy({ ...diploma, last3YearPcts: atEdge }).effectiveMaxGrant, 50000);
+  const sci = { eduLevel: 'graduation', stream: 'science', totalExpenses: 400000, parentContrib: 100000, ...special };
+  assert.equal(checkPolicy({ ...sci, last3YearPcts: above }).effectiveMaxGrant, 150000);
+  assert.equal(checkPolicy({ ...sci, last3YearPcts: atEdge }).effectiveMaxGrant, 100000);
+  // Rule 7D: the conversion notice appears only with a last result strictly above 80%.
+  const pg = { eduLevel: 'pg', appType: 'Loan', totalExpenses: 300000, parentContrib: 75000, ...special };
+  assert.equal(checkPolicy({ ...pg, lastResultPct: 80 }).warnings.some((w) => /Rule 7D/.test(w)), false);
+  assert.equal(checkPolicy({ ...pg, lastResultPct: 81 }).warnings.some((w) => /Rule 7D/.test(w)), true);
+});
+
+test('Rule 15 boundaries: strictly above ₹20 lakh a year, and costs of exactly ₹5 lakh still refuse a scholarship', () => {
+  const base = { eduLevel: 'graduation', stream: 'commerce', totalExpenses: 500000, parentContrib: 200000, termAhead: true, bpmYears: 3, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true, appType: 'Scholarship' };
+  const below = checkPolicy({ ...base, fatherMonthlyIncome: 166666 }); // 19,99,992 a year
+  assert.equal(below.errors.some((e) => /Rule 15/.test(e)), false);
+  assert.equal(below.eligible, true);
+  const atCut = checkPolicy({ ...base, fatherMonthlyIncome: 166667 }); // 20,00,004 a year
+  assert.equal(atCut.eligible, false);
+  assert.ok(atCut.errors.some((e) => /Rule 15/.test(e)));
+  const over = checkPolicy({ ...base, totalExpenses: 500001, fatherMonthlyIncome: 166667 });
+  assert.equal(over.eligible, true);
+  assert.ok(over.warnings.some((w) => /Rule 15/.test(w)) && !over.errors.some((e) => /Rule 15/.test(e)));
+});
+
+const addPolicyApp = (id, {
+  step = 2, category = 'Scholarship', requested = 40000, result = {}, answers = {},
+  heldBy = 4, heldByName = 'Carl Committee',
+} = {}) => {
+  const app = {
+    AppID: id, AppUID: `APP-26-${id}`, FamilyID: 'FAM-B', MemberID: 2, StudentID: 20, ApplicantName: 'Child B',
+    Category: category, CurrentStep: step, Status: step === 1 ? 'Submitted' : 'In Review',
+    AmountRequested: requested, ApprovedAmount: 0, History: [],
+    SubmittedDate: new Date(Date.now() - 86400000), HeldBy: heldBy, HeldByName: heldByName, MarksPercent: 85,
+    Details: {
+      answers: { eduLevel: 'std9to12', lastResultPct: 85, termAhead: true, ...answers },
+      result: {
+        documents: [], eligible: true, eligibleAmount: 30000, isSpecialCase: false, loanOnly: false, loanMax: 0,
+        baseGrant: 30000, effectiveMaxGrant: 30000, netExpenses: 40000, totalExpenses: 40000, requestedAmount: requested,
+        info: [], warnings: [], errors: [], ...result,
+      },
+    },
+    save: async () => {},
+  };
+  allApps.push(app);
+  return app;
+};
+
+test('Rule 7D: only the Education Committee at Committee review may convert an eligible PG loan to a scholarship', async () => {
+  settingsStore.approvalThreshold = 500000; // so a Committee approval is final and easy to check
+  settingsStore.budget = {};
+  const pgLoan = (over = {}) => ({
+    category: 'Education Loan', requested: 100000,
+    answers: { eduLevel: 'pg', lastResultPct: 85 },
+    result: { eligibleAmount: 100000, loanOnly: true, loanMax: 200000, isSpecialCase: true, baseGrant: 0, effectiveMaxGrant: 0 },
+    ...over,
+  });
+  addPolicyApp(401, pgLoan());
+  const ok = await review(4, 401, { action: 'approve', approvedAmount: 100000, convertLoan: true });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.application.Category, 'Scholarship');
+  assert.ok(ok.json.application.History.some((h) => h.Action === 'loan converted to scholarship' && h.Stage === 'Committee review'));
+
+  const at80 = addPolicyApp(402, pgLoan({ answers: { eduLevel: 'pg', lastResultPct: 80 } }));
+  const r80 = await review(4, 402, { action: 'approve', approvedAmount: 100000, convertLoan: true });
+  assert.equal(r80.status, 400);
+  assert.match(r80.json.message, /above 80%/);
+  assert.equal(at80.Category, 'Education Loan');
+
+  const notSpecial = addPolicyApp(403, pgLoan({ result: { eligibleAmount: 100000, loanOnly: true, loanMax: 200000, isSpecialCase: false, baseGrant: 0, effectiveMaxGrant: 0 } }));
+  assert.equal((await review(4, 403, { action: 'approve', approvedAmount: 100000, convertLoan: true })).status, 400);
+  assert.equal(notSpecial.Category, 'Education Loan');
+
+  const scholarship = addPolicyApp(404, { category: 'Scholarship', requested: 30000, answers: { eduLevel: 'pg', lastResultPct: 85 }, result: { eligibleAmount: 30000, loanOnly: true, loanMax: 200000, isSpecialCase: true } });
+  const wrongKind = await review(4, 404, { action: 'approve', approvedAmount: 30000, convertLoan: true });
+  assert.equal(wrongKind.status, 400);
+  assert.match(wrongKind.json.message, /Only a post-graduation/);
+  assert.equal(scholarship.Category, 'Scholarship');
+
+  const notPg = addPolicyApp(405, pgLoan({ answers: { eduLevel: 'graduation', lastResultPct: 85 } }));
+  assert.equal((await review(4, 405, { action: 'approve', approvedAmount: 100000, convertLoan: true })).status, 400);
+  assert.equal(notPg.Category, 'Education Loan');
+
+  // The Trustee at Financial approval cannot convert it, even for an otherwise eligible loan.
+  const trustee = addPolicyApp(406, pgLoan({ step: 3, heldBy: 5, heldByName: 'Tara Trustee' }));
+  const byTrustee = await review(5, 406, { action: 'approve', approvedAmount: 100000, convertLoan: true });
+  assert.equal(byTrustee.status, 400);
+  assert.match(byTrustee.json.message, /Only the Education Committee/);
+  assert.equal(trustee.Category, 'Education Loan');
+
+  // Without the checkbox the loan stays a loan.
+  const plain = addPolicyApp(407, pgLoan());
+  assert.equal((await review(4, 407, { action: 'approve', approvedAmount: 100000 })).status, 200);
+  assert.equal(plain.Category, 'Education Loan');
+});
+
+test('the policy amount is a hard cap on approvals for both scholarship and loan, at Committee and Trustee stage', async () => {
+  settingsStore.approvalThreshold = 500000;
+  settingsStore.budget = {};
+  const scholarship = addPolicyApp(411, { requested: 40000, result: { eligibleAmount: 31500, effectiveMaxGrant: 30000, netExpenses: 40000, totalExpenses: 40000, loanOnly: false, loanMax: 0 } });
+  const over = await review(4, 411, { action: 'approve', approvedAmount: 40000, remarks: 'Wanted full costs.' });
+  assert.equal(over.status, 400);
+  assert.match(over.json.message, /policy allows at most ₹31,500/);
+  assert.equal(scholarship.ApprovedAmount, 0);
+  assert.equal(scholarship.Status, 'In Review');
+  assert.equal(scholarship.History.length, 0); // nothing recorded when refused
+  const within = await review(4, 411, { action: 'approve', approvedAmount: 31500, remarks: 'Capped by policy.' });
+  assert.equal(within.status, 200);
+  assert.equal(within.json.application.ApprovedAmount, 31500);
+
+  const none = addPolicyApp(412, { requested: 20000, result: { eligibleAmount: 0, effectiveMaxGrant: 0, netExpenses: 20000, totalExpenses: 20000, loanOnly: false, loanMax: 0 } });
+  const zero = await review(4, 412, { action: 'approve', approvedAmount: 1000, remarks: 'Try.' });
+  assert.equal(zero.status, 400);
+  assert.match(zero.json.message, /does not allow a scholarship/);
+  assert.equal(none.ApprovedAmount, 0);
+
+  const trusteeApp = addPolicyApp(413, { step: 3, heldBy: 5, heldByName: 'Tara Trustee', requested: 40000, result: { eligibleAmount: 25000, effectiveMaxGrant: 30000, netExpenses: 40000, totalExpenses: 40000, loanOnly: false, loanMax: 0 } });
+  const trusteeOver = await review(5, 413, { action: 'approve', approvedAmount: 30000, remarks: 'More.' });
+  assert.equal(trusteeOver.status, 400);
+  assert.match(trusteeOver.json.message, /policy allows at most ₹25,000/);
+  assert.equal(trusteeApp.ApprovedAmount, 0);
+
+  const loan = addPolicyApp(414, { step: 3, heldBy: 5, heldByName: 'Tara Trustee', category: 'Education Loan', requested: 250000, answers: { eduLevel: 'pg', lastResultPct: 70 }, result: { eligibleAmount: 200000, loanOnly: true, loanMax: 200000, netExpenses: 250000, totalExpenses: 250000 } });
+  const loanOver = await review(5, 414, { action: 'approve', approvedAmount: 200001, remarks: 'More than the limit.' });
+  assert.equal(loanOver.status, 400);
+  assert.match(loanOver.json.message, /loan of at most ₹2,00,000/);
+  assert.equal(loan.ApprovedAmount, 0);
+  const loanOk = await review(5, 414, { action: 'approve', approvedAmount: 200000, remarks: 'At the limit.' });
+  assert.equal(loanOk.status, 200);
+  assert.equal(loanOk.json.application.ApprovedAmount, 200000);
+});
+
+test('staff see the new policy answers and how the amount was worked out, without the family income', async () => {
+  addPolicyApp(420, {
+    answers: { eduLevel: 'std9to12', currentStd: 11, lastResultPct: 85, totalExpenses: 40000, eligibleExpenses: 30000, fatherMonthlyIncome: 12345, termAhead: true, feesPaid: true, feePaymentDate: '2026-12-10', studyingRemote: true, hostelMonths: 10, hostelMonthlyCost: 1200, last3YearPcts: [85, 82, 90], promoted_atkt: true, ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true },
+    result: { eligibleAmount: 31500, hostelAmount: 12000, hostelMonths: 10, hostelRate: 1200, eligibleExpenses: 30000, totalExpenses: 40000, netExpenses: 40000, effectiveMaxGrant: 30000, baseGrant: 30000, specialGrant: null, isSpecialCase: false, loanOnly: false, loanMax: 0, requestedAmount: 40000, info: [] },
+  });
+  const r = await call('GET', '/api/officer/applications/420', { headers: asUser(4) });
+  assert.equal(r.status, 200);
+  const view = r.json.application;
+  assert.equal(view.Costs.eligibleExpenses, 30000);
+  assert.equal(view.Costs.feePaymentDate, '2026-12-10');
+  assert.equal(view.Costs.feesPaid, true);
+  assert.equal(view.Costs.hostelMonthlyCost, 1200);
+  assert.deepEqual(view.About.last3YearPcts, [85, 82, 90]);
+  assert.equal(view.About.promoted_atkt, true);
+  assert.equal(view.About.ownsFourWheeler, false);
+  assert.equal(view.Eligibility.Calculation.eligibleExpenses, 30000);
+  assert.equal(view.Eligibility.Calculation.hostelRate, 1200);
+  assert.equal(JSON.stringify(r.json).includes('12345'), false);
+  assert.equal(JSON.stringify(r.json).includes('fatherMonthlyIncome'), false);
+});
+
+test('Rule 1: a parent must have been a Mandal member for at least 2 years; missing or short answers are refused by the server', async () => {
+  const base = { eduLevel: 'std9to12', currentStd: 11, totalExpenses: 40000, eligibleExpenses: 40000, fatherMonthlyIncome: 60000, termAhead: true, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true };
+  for (const bpmYears of [undefined, 0, 1, -1, '', 'abc']) {
+    const r = checkPolicy({ ...base, ...(bpmYears === undefined ? {} : { bpmYears }) });
+    assert.equal(r.eligible, false, String(bpmYears));
+    assert.ok(r.errors.some((e) => /Rule 1/.test(e)), String(bpmYears));
+  }
+  const two = checkPolicy({ ...base, bpmYears: 2 });
+  assert.equal(two.eligible, true);
+  assert.equal(two.bpmYears, 2);
+  assert.equal(two.errors.some((e) => /Rule 1/.test(e)), false);
+  assert.equal(two.eligibleAmount, 30000);
+  const three = checkPolicy({ ...base, bpmYears: '3' });
+  assert.equal(three.eligible, true);
+  assert.equal(three.bpmYears, 3);
+  assert.ok(three.info.some((line) => /Rule 1/.test(line)));
+
+  // Rule 1 applies to every level and to loans too.
+  const loan = checkPolicy({ eduLevel: 'pg', appType: 'Loan', totalExpenses: 200000, parentContrib: 50000, fatherMonthlyIncome: 60000, termAhead: true, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true, bpmYears: 1 });
+  assert.equal(loan.eligible, false);
+  assert.ok(loan.errors.some((e) => /Rule 1/.test(e)));
+
+  // The family's preview rejects a short answer too.
+  const preview = await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: { ...base, bpmYears: 1 } });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.json.eligible, false);
+  assert.ok(preview.json.errors.some((e) => /Rule 1/.test(e)));
+
+  // Direct submission skips the form: the server still refuses missing or short answers and saves nothing.
+  const before = createdApps.length;
+  const missing = { ...answers };
+  delete missing.bpmYears;
+  const missingRes = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: missing });
+  assert.equal(missingRes.status, 400);
+  assert.match(missingRes.json.message, /Rule 1/);
+  const shortRes = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, bpmYears: 1 } });
+  assert.equal(shortRes.status, 400);
+  assert.match(shortRes.json.message, /Rule 1/);
+  const loanRes = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...answers, eduLevel: 'pg', totalExpenses: 300000, parentContrib: 75000, bpmYears: 0 }, requestedAmount: 100000 });
+  assert.equal(loanRes.status, 400);
+  assert.match(loanRes.json.message, /Rule 1/);
+  assert.equal(createdApps.length, before);
+
+  // Exactly 2 years is enough.
+  const ok = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, bpmYears: 2 } });
+  assert.equal(ok.status, 200);
+  assert.equal(createdApps.at(-1).Details.answers.bpmYears, 2);
+  assert.equal(createdApps.at(-1).Details.result.eligible, true);
+  assert.equal(createdApps.at(-1).Details.result.bpmYears, 2);
 });

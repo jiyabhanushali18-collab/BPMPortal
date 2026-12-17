@@ -152,6 +152,10 @@ async function computeApplication(body, familyId) {
 
   // Work out the result on the server, so it never depends on what the browser says it is
   const input = { ...cleanInput(answers), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
+  const loanLevel = input.eduLevel === 'pg' || input.eduLevel === 'professional';
+  if (input.appType === 'Loan' && ['std1to8', 'std9to12'].includes(input.eduLevel)) {
+    return { error: { status: 400, message: 'Loan is not available for Standard 1–12 under the current policy. Please choose Scholarship.' } };
+  }
   if (!(input.totalExpenses > 0)) return { error: { status: 400, message: 'Please enter the total yearly costs.' } };
   if (input.tuitionFees > input.totalExpenses) return { error: { status: 400, message: 'The tuition fees are part of the total costs, so they cannot be more than the total.' } };
   // Post-graduation is loan only, so the reason is asked only for a scholarship (spec §5.3)
@@ -161,9 +165,17 @@ async function computeApplication(body, familyId) {
   // What the family's own costs still need: costs, less what it pays and other scholarships, plus any hostel allowance.
   // The policy amount is the committee's to weigh, so it is not used here.
   const probe = checkPolicy({ ...input, requestedAmount: 0 });
+  if (input.appType === 'Loan' && !loanLevel && !probe.loanOnly) {
+    return { error: { status: 400, message: 'Loan is not available for this education level under the current policy.' } };
+  }
+  // Mandatory policy rules (Rule 4 deadline, Rule 5 term, Rule 7A costs, Rule 7B(i) parent share, Rule 14 answers,
+  // Rule 15 high income) are checked first, so the family is told the real reason and cannot bypass them.
+  if (probe.errors.length > 0) {
+    return { error: { status: 400, message: probe.errors[0] } };
+  }
   const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
-  // Post-graduation is loan only, whatever was chosen
-  const isLoan = probe.loanOnly || input.appType === 'Loan';
+  // Use the category selected by the applicant; the policy probe still enforces the applicable level limits.
+  const isLoan = input.appType === 'Loan';
   let amount;
   if (isLoan) {
     // A loan is paid back, so the family says how much it wants to borrow, up to what its costs still need
@@ -185,6 +197,11 @@ async function computeApplication(body, familyId) {
     amount = stillNeeded;
   }
   const result = checkPolicy({ ...input, requestedAmount: amount });
+  // Mandatory policy rules (Rule 4 deadline, Rule 5 term, Rule 7A costs, Rule 7B(i) parent share, Rule 14 answers,
+  // Rule 15 high income) are checked on the server and cannot be bypassed by sending the request directly.
+  if (result.errors.length > 0) {
+    return { error: { status: 400, message: result.errors[0] } };
+  }
   return { student, input, amount, result, isLoan };
 }
 

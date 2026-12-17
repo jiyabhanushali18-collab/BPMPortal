@@ -355,7 +355,7 @@ function Timeline({ history, title = 'What has happened', bare = false }) {
   );
 }
 
-// How the policy amount was worked out, for the people who decide the amount. It is guidance: they enter the amount
+// How the policy amount was worked out, for the people who decide the amount. The policy amount is a hard cap: they enter the amount
 // themselves. A tight ledger: each line a label and an amount, the total as the last line, the rules folded away.
 function Step({ label, hint, value, sign, strong }) {
   return (
@@ -389,17 +389,19 @@ function Fold({ label, children }) {
 function CalculationCard({ how, asked, loan }) {
   const money = (n) => formatAmount(n) || '₹0';
   const covers = how.netExpenses > 0;
+  const countedPart = how.eligibleExpenses > 0 && how.eligibleExpenses !== how.totalExpenses;
   return (
     <div>
       <h3 className="text-base font-semibold text-white">Policy amount</h3>
       <p className="mt-3 text-3xl font-semibold text-white tabular-nums">{money(how.eligibleAmount)}</p>
-      <p className="mt-1 text-sm text-slate-400">The most the Mandal’s policy allows. It is guidance: the amount you approve is your decision.</p>
+      <p className="mt-1 text-sm text-slate-400">The most the Mandal’s policy allows. An approval cannot be more than this.</p>
 
       <Fold label="How it was worked out">
         <ol className="max-w-md divide-y divide-slate-800">
           {!how.loanOnly && (
             <>
               <Step label="Costs for the year" value={money(how.totalExpenses)} />
+              {countedPart && <Step label="of which school costs counted (Rule 7A)" value={money(how.eligibleExpenses)} />}
               {how.otherScholarship > 0 && <Step label="Other scholarships (Rule 11)" value={money(how.otherScholarship)} sign="− " />}
               {how.parentContrib > 0 && <Step label="The family’s own contribution" value={money(how.parentContrib)} sign="− " />}
               <Step label="Still needs covering" value={covers ? money(how.netExpenses) : '₹0'} strong />
@@ -412,7 +414,12 @@ function CalculationCard({ how, asked, loan }) {
           />
           {loan && <Step label="Asked to borrow" value={money(asked)} />}
           {how.hostelAmount > 0 && (
-            <Step label={`Hostel allowance, ${how.hostelMonths} ${how.hostelMonths === 1 ? 'month' : 'months'} (Rule 7A(iii))`} value={money(how.hostelAmount)} sign="+ " />
+            <Step
+              label={`Hostel allowance, ${how.hostelMonths} ${how.hostelMonths === 1 ? 'month' : 'months'} (Rule 7A(iii))`}
+              hint={how.hostelRate > 0 ? `${money(how.hostelRate)} a month, up to ₹1,500 or the actual cost if lower` : undefined}
+              value={money(how.hostelAmount)}
+              sign="+ "
+            />
           )}
           <Step label={`The lowest of those${how.hostelAmount > 0 ? ', with the hostel allowance' : ''}`} value={money(how.eligibleAmount)} strong />
         </ol>
@@ -441,6 +448,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
   // The server's warning that this approval goes over the year's budget; the person can still approve (spec R34)
   const [budgetWarning, setBudgetWarning] = useState(null);
   const [paidMessage, setPaidMessage] = useState(null);
+  const [convertLoan, setConvertLoan] = useState(false);
   const [mode, setMode] = useState(null); // while a reason is being written: 'return' or 'reject'
 
   const load = useCallback(async () => {
@@ -482,6 +490,12 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const canCheck = ['Verifier', 'Committee', 'Trustee'].includes(role) && withOffice && hold.HeldByMe;
   const decidesAmount = canAct && (app.CurrentStep === 2 || app.CurrentStep === 3);
   const lowerThanAsked = decidesAmount && Number(amount) > 0 && Number(amount) < app.AmountRequested;
+  const policyAllows = !isVerifier && app.Eligibility?.Calculation ? Number(app.Eligibility.Calculation.eligibleAmount) || 0 : null;
+  const overPolicy = decidesAmount && policyAllows !== null && Number(amount) > policyAllows;
+  // Rule 7D: the Education Committee may convert a PG/professional loan to a scholarship for a special case with
+  // a last result above 80%. The server checks the same conditions.
+  const canConvertLoan = role === 'Committee' && app.CurrentStep === 2 && app.Category === 'Education Loan'
+    && app.Eligibility?.Calculation?.loanOnly && app.Eligibility?.specialCase && Number(app.MarksPercent) > 80;
 
   const act = async (action, { anyway = false } = {}) => {
     setActionError(null);
@@ -494,6 +508,10 @@ export function ReviewPage({ appId, onBack, onDone }) {
       setActionError('Please enter the amount you are approving.');
       return;
     }
+    if (decidesAmount && action === 'approve' && policyAllows !== null && Number(amount) > policyAllows) {
+      setActionError(`The policy allows at most ${formatAmount(policyAllows) || '₹0'} for this application.`);
+      return;
+    }
     if (lowerThanAsked && action === 'approve' && !note.trim()) {
       setActionError(isLoanApp(app) ? 'Please give a reason for approving less than was asked.' : 'Please give a reason for approving less than the costs still to cover.');
       return;
@@ -504,6 +522,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
         action,
         remarks: note,
         approvedAmount: decidesAmount && action === 'approve' ? Number(amount) : undefined,
+        ...(convertLoan && action === 'approve' && canConvertLoan ? { convertLoan: true } : {}),
         ...(anyway ? { overBudget: true } : {}),
       });
       onDone(`${app.AppUID}: ${res.message}`);
@@ -521,18 +540,26 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const showDecision = canAct && app.CurrentStep < 4;
   const about = app.About || {};
   const RESULT_WORDS = { known: 'Result known', awaited: 'Result awaited', first: 'First year, no earlier result' };
+  const yesNo = (v) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : null);
   const facts = [
     ['Sent on', formatDate(app.SubmittedDate)],
     app.MarksPercent ? ['Last result', `${app.MarksPercent}%`] : null,
     about.resultStatus ? ['Result', RESULT_WORDS[about.resultStatus] || about.resultStatus] : null,
+    about.promoted_atkt ? ['Promoted with pending subjects (ATKT)', 'Yes'] : null,
     app.CourseName ? ['Course', app.CourseName] : null,
     app.InstitutionName ? ['School or college', app.InstitutionName] : null,
     about.board ? ['Board', about.board] : null,
     about.streamDetail ? ['Stream or faculty', about.streamDetail] : null,
     about.courseYears ? ['Course length', `${about.courseYears} ${about.courseYears === 1 ? 'year' : 'years'}`] : null,
+    Array.isArray(about.last3YearPcts) && about.last3YearPcts.length === 3
+      ? ["Last 3 years' results", about.last3YearPcts.map((v) => `${v}%`).join(', ')]
+      : null,
+    yesNo(about.ownsFourWheeler) ? ['Owns a four-wheeler', yesNo(about.ownsFourWheeler)] : null,
+    yesNo(about.ownsHouseProperty) ? ['Owns a house or property in the city', yesNo(about.ownsHouseProperty)] : null,
+    yesNo(about.bigAgriculture) ? ['Large-scale farming', yesNo(about.bigAgriculture)] : null,
     about.dependents ? ['People depending on the income', String(about.dependents)] : null,
     about.siblingsInCollege ? ['Brothers or sisters in college', String(about.siblingsInCollege)] : null,
-    about.bpmYears ? ['Years as a Mandal member', `${about.bpmYears} (as the family says; not checked)`] : null,
+    about.bpmYears ? ['Years as a Mandal member', `${about.bpmYears} (as the family says; office checks membership)`] : null,
     // Only the Trustee / Treasurer and the Administrator are sent this (spec §7.1.1)
     'BudgetLeft' in app
       ? [`Left in the ${app.AcademicYear} ${app.Category === 'Education Loan' ? 'loan' : 'scholarship'} budget`,
@@ -554,12 +581,15 @@ export function ReviewPage({ appId, onBack, onDone }) {
     about.achievements ? ['Special achievements or awards', about.achievements] : null,
   ].filter(Boolean);
   const costs = app.Costs || {};
-  const toCover = Math.max(0, (costs.totalExpenses || 0) - (costs.otherScholarship || 0) - (costs.parentContrib || 0));
+  // School scholarships count only school fees/bus/uniform (and Std 9-12 tuition); other levels count all costs.
+  const countedCosts = costs.eligibleExpenses > 0 && costs.eligibleExpenses < (costs.totalExpenses || 0)
+    ? costs.eligibleExpenses
+    : (costs.totalExpenses || 0);
+  const toCover = Math.max(0, countedCosts - (costs.otherScholarship || 0) - (costs.parentContrib || 0));
   const policyLines = app.Eligibility ? [...app.Eligibility.errors, ...app.Eligibility.warnings] : [];
   const waiting = app.WaitingDays === 0 ? 'Since today' : `${app.WaitingDays} ${app.WaitingDays === 1 ? 'day' : 'days'} waiting`;
 
   const finalAmount = ['Approved', 'Paid'].includes(app.Status) && Number(app.ApprovedAmount) > 0;
-  const policyAllows = !isVerifier && app.Eligibility?.Calculation ? Number(app.Eligibility.Calculation.eligibleAmount) || 0 : null;
   // What the same student already got this academic year, and what is left under the policy (spec R75)
   const given = app.GivenThisYear?.Amount > 0 ? app.GivenThisYear : null;
   const policyLeft = given && policyAllows !== null ? Math.max(policyAllows - given.Amount, 0) : null;
@@ -640,8 +670,20 @@ export function ReviewPage({ appId, onBack, onDone }) {
           <h4 className="text-xs text-slate-500">Costs for the year</h4>
           <dl className="mt-2 text-sm divide-y divide-slate-800 max-w-md">
             <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Total costs</dt><dd className="text-slate-100 tabular-nums">{formatAmount(costs.totalExpenses)}</dd></div>
+            {costs.eligibleExpenses > 0 && costs.eligibleExpenses !== costs.totalExpenses && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">of which school costs counted</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.eligibleExpenses)}</dd></div>
+            )}
             {costs.tuitionFees > 0 && (
               <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">of which tuition fees</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.tuitionFees)}</dd></div>
+            )}
+            {typeof costs.feesPaid === 'boolean' && (
+              <div className="py-2 flex justify-between gap-4">
+                <dt className="text-slate-300">Fees already paid</dt>
+                <dd className="text-slate-100">{costs.feesPaid ? `Yes${costs.feePaymentDate ? `, on ${formatDate(costs.feePaymentDate)}` : ''}` : 'No'}</dd>
+              </div>
+            )}
+            {costs.termAhead === true && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Current or coming term</dt><dd className="text-slate-100">Yes</dd></div>
             )}
             {costs.otherScholarship > 0 && (
               <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Other scholarships</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.otherScholarship)}</dd></div>
@@ -652,6 +694,15 @@ export function ReviewPage({ appId, onBack, onDone }) {
             <div className="py-2 flex justify-between gap-4"><dt className="font-medium text-white">Left to cover</dt><dd className="font-semibold text-white tabular-nums">{formatAmount(toCover) || '₹0'}</dd></div>
             {costs.hostelMonths > 0 && (
               <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Lives away from home</dt><dd className="text-slate-100">{costs.hostelMonths} {costs.hostelMonths === 1 ? 'month' : 'months'} of hostel</dd></div>
+            )}
+            {costs.hostelMonths > 0 && costs.hostelMonthlyCost > 0 && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">Hostel cost each month</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.hostelMonthlyCost)}</dd></div>
+            )}
+            {app.Eligibility?.Calculation?.hostelAmount > 0 && (
+              <div className="py-2 flex justify-between gap-4">
+                <dt className="text-slate-300">Hostel allowance (Rule 7A(iii))</dt>
+                <dd className="text-slate-100 tabular-nums">+ {formatAmount(app.Eligibility.Calculation.hostelAmount)}</dd>
+              </div>
             )}
           </dl>
         </div>
@@ -699,7 +750,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
           {given && (
             <Alert type="warning" className="mt-2">
               Already given to {app.ApplicantName} this year: {formatAmount(given.Amount)} ({given.Applications.map((a) => a.AppUID).join(', ')}).
-              {policyLeft !== null && <> Left under the policy: {formatAmount(policyLeft) || '₹0'}.</>} The rulebook’s limits are for the whole year.
+              {policyLeft !== null && <> Left under the policy: {formatAmount(policyLeft) || '₹0'}.</>} The policy's limits are for the whole year.
             </Alert>
           )}
           <p id="amount-help" className="mt-1.5 text-xs text-slate-400">
@@ -721,6 +772,28 @@ export function ReviewPage({ appId, onBack, onDone }) {
               </button>
             ))}
           </p>
+          {overPolicy && (
+            <p role="alert" className="mt-1.5 text-sm text-danger-400">
+              The policy allows at most {formatAmount(policyAllows) || '₹0'} for this application. Please enter that amount or less.
+            </p>
+          )}
+          {canConvertLoan && (
+            <label className="mt-4 flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+              <input
+                id="convertLoan"
+                type="checkbox"
+                checked={convertLoan}
+                onChange={(e) => setConvertLoan(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer"
+              />
+              <span>
+                Convert this loan to a scholarship (Rule 7D)
+                <span className="block text-xs text-slate-400">
+                  Allowed for a special case with a last result above 80%. The conversion is recorded in the history. Enter the amount to approve above.
+                </span>
+              </span>
+            </label>
+          )}
         </div>
       )}
 
@@ -764,7 +837,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
       {!mode ? (
         <div className="mt-4 flex flex-col gap-2">
-          <Button variant="primary" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={busy !== null || outstanding > 0 || (decidesAmount && !(Number(amount) > 0))}>
+          <Button variant="primary" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={busy !== null || outstanding > 0 || (decidesAmount && !(Number(amount) > 0)) || overPolicy}>
             {approveLabel}
           </Button>
           <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">

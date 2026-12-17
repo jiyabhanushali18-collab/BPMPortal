@@ -488,7 +488,7 @@ const NumberRefusal = mongoose.model('NumberRefusal', new mongoose.Schema({
 }));
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
-const NOTICE_VERSION = '2026-12-08';
+const NOTICE_VERSION = '2026-12-17';
 
 // The family an email belongs to: the one it was verified in (spec §4.1; owner, 15 Dec 2026). One per mailbox, kept by
 // the database, so two families verifying the same email at the same moment cannot both have it (emailcodes.js)

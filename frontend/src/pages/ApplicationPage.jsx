@@ -114,7 +114,12 @@ function answerRows(x) {
   if (!x) return [];
   const money = (v) => (Number(v) > 0 ? formatAmount(v) : '');
   const yes = (v) => (v ? 'Yes' : 'No');
+  const yesNo = (v) => (typeof v === 'boolean' ? yes(v) : '');
   const school = x.eduLevel === 'std1to8' || x.eduLevel === 'std9to12';
+  const threeYears = Array.isArray(x.last3YearPcts) && x.last3YearPcts.length === 3
+    ? x.last3YearPcts.map((v) => `${v}%`).join(', ')
+    : '';
+  const splitProperty = typeof x.ownsFourWheeler === 'boolean' || typeof x.ownsHouseProperty === 'boolean' || typeof x.bigAgriculture === 'boolean';
   return [
     ['Studying', LEVELS.find((l) => l.value === x.eduLevel)?.label || ''],
     ['Class', school && x.currentStd ? `Std ${x.currentStd}` : ''],
@@ -123,24 +128,32 @@ function answerRows(x) {
     ['Education board', x.board],
     ['Course length', x.courseYears ? `${x.courseYears} ${x.courseYears === 1 ? 'year' : 'years'}` : ''],
     ['Last result', [RESULT_WORDS[x.resultStatus], Number(x.lastResultPct) > 0 && `${x.lastResultPct}%`].filter(Boolean).join(', ')],
+    ["Last 3 years' results", threeYears],
     ['Promoted with pending subjects (ATKT)', x.promoted_atkt ? 'Yes' : ''],
     ['Special achievements or awards', x.achievements],
     ['Total costs for the year', money(x.totalExpenses)],
+    ['School costs counted', school ? money(x.eligibleExpenses) : ''],
     ['Tuition fees', money(x.tuitionFees)],
     ['Other scholarships', money(x.otherScholarship)],
     ['Family’s own contribution', money(x.parentContrib)],
     ['Lives away from home', x.studyingRemote ? `Yes, ${x.hostelMonths} ${x.hostelMonths === 1 ? 'month' : 'months'}` : ''],
+    ['Hostel cost each month', x.studyingRemote ? money(x.hostelMonthlyCost) : ''],
+    ['Fees already paid', x.feesPaid === true ? `Yes${x.feePaymentDate ? `, on ${formatDate(x.feePaymentDate)}` : ''}` : x.feesPaid === false ? 'No' : ''],
+    ['Current or coming term', typeof x.termAhead === 'boolean' ? yes(x.termAhead) : ''],
     ['Father’s monthly income', x.fatherMonthlyIncome !== undefined ? formatAmount(x.fatherMonthlyIncome) || '₹0' : ''],
     ['Father’s occupation', x.fatherOccupation],
     ['Mother’s monthly income', money(x.motherMonthlyIncome)],
     ['Mother’s occupation', x.motherOccupation],
     ['Other monthly income', money(x.otherMonthlyIncome)],
     ['Lives in a big city', x.isMetroCity ? 'Yes' : ''],
-    ['Owns a house or a four-wheeler', x.ownsProperty ? yes(x.ownsProperty) : ''],
+    ['Owns a four-wheeler', splitProperty ? yesNo(x.ownsFourWheeler) : ''],
+    ['Owns a house or property in the city', splitProperty ? yesNo(x.ownsHouseProperty) : ''],
+    ['Large-scale farming', splitProperty ? yesNo(x.bigAgriculture) : ''],
+    ['Owns a house or a four-wheeler', !splitProperty && typeof x.ownsProperty === 'boolean' ? yes(x.ownsProperty) : ''],
     ['People depending on the income', x.dependents ? String(x.dependents) : ''],
     ['Brothers or sisters in college', x.siblingsInCollege ? String(x.siblingsInCollege) : ''],
     ['Student’s mobile number', x.studentMobile],
-    ['Years as a Mandal member', x.bpmYears ? String(x.bpmYears) : ''],
+    ['Years the parent has been a Mandal member', x.bpmYears ? String(x.bpmYears) : ''],
   ].filter(([, value]) => value);
 }
 

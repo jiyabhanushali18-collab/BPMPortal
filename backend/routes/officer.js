@@ -10,7 +10,7 @@ const { limitOf, overLimit: postsOverLimit } = require('../committee');
 const committeeOverLimit = async () => postsOverLimit((await FamilyMember.find({ BpmCommittee: true })).filter((p) => p.BpmCommittee === true));
 const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
-const { isInPerson } = require('./eligibility');
+const { isInPerson, POLICY } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD, STAGE_DAYS } = require('../settings');
 const { remainingFor, budgetSummary } = require('../budget');
@@ -1196,7 +1196,45 @@ router.post('/applications/:id/review', async (req, res) => {
         if (amount < app.AmountRequested && !remarks) {
           return res.status(400).json({ success: false, message: `Please give a reason for approving less than ${needed}.` });
         }
+        // The policy limit is mandatory: even the committee cannot approve more than the rules allow. The exception
+        // path (recorded reason plus trustee approval, spec §8) is not built, so no exception can be made here.
+        const result = app.Details?.result || {};
+        const capValue = result.loanOnly ? result.loanMax : result.eligibleAmount;
+        if (capValue !== undefined && capValue !== null) {
+          const policyCap = Number(capValue);
+          if (Number.isFinite(policyCap) && amount > policyCap) {
+            const message = result.loanOnly
+              ? `The policy allows a loan of at most ₹${policyCap.toLocaleString('en-IN')} a year for this course.`
+              : policyCap > 0
+                ? `The policy allows at most ₹${policyCap.toLocaleString('en-IN')} for this application.`
+                : 'The policy does not allow a scholarship for this application.';
+            return res.status(400).json({ success: false, message });
+          }
+        }
         app.ApprovedAmount = amount;
+      }
+      // Rule 7D: the Education Committee may convert a PG/professional loan, in whole or part, to a scholarship
+      // for a special case with a last result above 80%. The amount approved is still entered by the committee.
+      if (req.body.convertLoan === true) {
+        if (req.user.role !== 'Committee' || step !== 2) {
+          return res.status(400).json({ success: false, message: 'Only the Education Committee at Committee review can convert a loan to a scholarship.' });
+        }
+        const result = app.Details?.result || {};
+        const answers = app.Details?.answers || {};
+        const lastPct = Number(answers.lastResultPct ?? app.MarksPercent) || 0;
+        if (app.Category !== 'Education Loan' || !result.loanOnly || answers.eduLevel !== 'pg') {
+          return res.status(400).json({ success: false, message: 'Only a post-graduation or professional loan can be converted to a scholarship.' });
+        }
+        if (!result.isSpecialCase || !(lastPct > POLICY.specialResultThreshold)) {
+          return res.status(400).json({ success: false, message: 'A loan can be converted only for a special case with a last result above 80% (Rule 7D).' });
+        }
+        app.Category = 'Scholarship';
+        app.History = [
+          ...(app.History || []),
+          { At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: req.user.role, Stage: stepName,
+            Action: 'loan converted to scholarship', From: 'Education Loan', To: 'Scholarship',
+            Comment: 'Rule 7D: converted by the Education Committee.' },
+        ];
       }
       const threshold = await getSetting(APPROVAL_THRESHOLD, null);
       const next = afterApproval(app, amount, threshold);
