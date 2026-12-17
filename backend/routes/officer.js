@@ -90,6 +90,19 @@ async function sameStudent(app) {
     .map((a) => ({ AppID: a.AppID, AppUID: a.AppUID, Status: a.Status, CurrentStep: a.CurrentStep, SubmittedDate: a.SubmittedDate }));
 }
 
+// What the same student was already given this academic year for the same kind of support: approved or paid, never this
+// application (spec R75). The rulebook's limits are per year, so staff deciding the amount see it.
+async function givenThisYear(app) {
+  if (!app.StudentID) return { Amount: 0, Applications: [] };
+  const others = (await Application.find({ FamilyID: app.FamilyID, StudentID: app.StudentID, Category: app.Category, Status: { $in: ['Approved', 'Paid'] } }))
+    .filter((a) => a.AppID !== app.AppID && a.FamilyID === app.FamilyID && a.StudentID === app.StudentID && a.Category === app.Category
+      && ['Approved', 'Paid'].includes(a.Status) && (a.AcademicYear || null) === (app.AcademicYear || null));
+  return {
+    Amount: others.reduce((sum, a) => sum + (Number(a.ApprovedAmount) || 0), 0),
+    Applications: others.map((a) => ({ AppID: a.AppID, AppUID: a.AppUID, Status: a.Status, Amount: Number(a.ApprovedAmount) || 0 })),
+  };
+}
+
 // When the application reached the stage it waits at: the last time it was sent in, sent in again, or approved on to it.
 // Taking it, handing it back and part payments do not restart the count.
 function stageSince(app) {
@@ -141,7 +154,7 @@ router.get('/summary', async (req, res) => {
 const canSeeHouseholds = (role) => role === 'Verifier' || role === 'Admin';
 const addressParts = (a) => (a ? { House: a.House || '', Street: a.Street || '', Area: a.Area || '', Landmark: a.Landmark || '', City: a.City || '', State: a.State || '', Pincode: a.Pincode || '' } : null);
 // Every part given, as the family form asks (the same rule the screens use)
-const addressComplete = (a) => Boolean(a && ['House', 'Street', 'Area', 'Landmark', 'City', 'State', 'Pincode'].every((k) => String(a[k] || '').trim() !== ''));
+const addressComplete = (a) => Boolean(a && ['House', 'Street', 'Area', 'City', 'State', 'Pincode'].every((k) => String(a[k] || '').trim() !== ''));
 const FAMILY_STATUSES = ['Pending', 'Accepted', 'Not accepted'];
 const FAMILY_SIZES = [10, 25];
 const adultAt = (p) => isAdult(p.DOB, p.Relation);
@@ -833,6 +846,7 @@ router.get('/applications/:id', async (req, res) => {
     // The family changed something the Verifier checked, not checked again yet (spec R73)
     extra.HouseholdRecheck = R.isPending(await Household.findOne({ FamilyID: app.FamilyID }));
     if (req.user.role === 'Verifier') extra.SameStudent = await sameStudent(app);
+    else extra.GivenThisYear = await givenThisYear(app); // the yearly limit (R75); the Verifier does not see amounts
     const held = await heldAsSame(app); // may be the same person as someone in another family, or found to be (R17, §4.1)
     extra.SameElsewhere = Boolean(held);
     extra.SameHeldWhy = held || '';

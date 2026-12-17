@@ -47,7 +47,7 @@ export function DateInput({ id, value, onChange, error, describedBy, compact = f
   const cls = `${fieldCls}${invalid ? errorCls : ''}`;
 
   return (
-    <div role="group" aria-label="Date" className="grid grid-cols-[6rem_minmax(0,1fr)_5.5rem] gap-2">
+    <div role="group" aria-label="Date" className="grid grid-cols-[4.75rem_minmax(0,1fr)_4.75rem] sm:grid-cols-[6rem_minmax(0,1fr)_5.5rem] gap-2">
       <SelectBox id={id} aria-label="Day" aria-invalid={invalid} aria-describedby={describedBy} value={parts.d ? String(+parts.d) : ''} onChange={(e) => update({ ...parts, d: e.target.value ? pad(e.target.value) : '' })} className={cls}>
         <option value="">Day</option>
         {Array.from({ length: 31 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}

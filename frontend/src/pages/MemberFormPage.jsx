@@ -247,6 +247,7 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
   const [verifyFirst, setVerifyFirst] = useState(null);
   const [resave, setResave] = useState(false);
   const formRef = useRef(null);
+  const saveEarly = useRef(false); // "Save changes" pressed on an earlier step, while editing
   const [errors, setErrors] = useState({}); // a message under the box that needs fixing
   // Only one person in a family is "Self", so once someone else is, it is not offered again
   const [selfTaken, setSelfTaken] = useState(false);
@@ -610,8 +611,9 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
-    // Enter on an early step goes to the next step; only the last one saves
-    if (step < LAST_STEP) { goNext(); return; }
+    // Enter on an early step goes to the next step; the last one saves, and so does "Save changes" while editing
+    if (step < LAST_STEP && !saveEarly.current) { goNext(); return; }
+    saveEarly.current = false;
 
     // A typed surname is tidied, and one that is really a listed surname (in other capitals) becomes that one
     const typed = tidySurname(formData.lastName);
@@ -728,9 +730,12 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
             <Button variant="ghost" onClick={onCancel} disabled={isLoading}>Close and finish later</Button>
             <div className="flex items-center gap-2">
               {step > 1 && <Button variant="secondary" onClick={() => goTo(step - 1)} disabled={isLoading}>Back</Button>}
-              {step < LAST_STEP
+              {step < LAST_STEP && isEdit && (
+                <Button variant="secondary" onClick={goNext} disabled={isLoading}>Next</Button>
+              )}
+              {step < LAST_STEP && !isEdit
                 ? <Button variant="primary" onClick={goNext}>Next</Button>
-                : <Button variant="primary" type="submit" isLoading={isLoading}>{isEdit ? 'Save changes' : 'Add member'}</Button>}
+                : <Button variant="primary" type="submit" isLoading={isLoading} onClick={() => { saveEarly.current = true; }}>{isEdit ? 'Save changes' : 'Add member'}</Button>}
             </div>
           </>
         }

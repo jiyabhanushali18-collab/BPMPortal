@@ -752,21 +752,26 @@ test('the server takes the student and the result from its own records; a schola
   assert.equal(createdApps[1].AmountRequested, 35000);
 });
 
-test('a loan needs the amount to borrow, no more than the costs still to be covered', async () => {
-  const pg = { eduLevel: 'pg', totalExpenses: 300000 };
+test('a loan needs the amount to borrow, no more than the costs still to be covered, and a post-graduation loan at most ₹2,00,000', async () => {
+  const pg = { eduLevel: 'pg', totalExpenses: 150000 };
   const ask = (requestedAmount, extra = {}) => submitApp(1, { studentId: 10, category: 'Loan', answers: { ...pg, ...extra }, requestedAmount });
   assert.equal((await ask(0)).status, 400);
   assert.match((await ask(undefined)).json.message, /borrow/);
   assert.equal((await ask(-5)).status, 400);
-  const tooMuch = await ask(300001);
+  const tooMuch = await ask(150001);
   assert.equal(tooMuch.status, 400);
-  assert.match(tooMuch.json.message, /3,00,000/);
-  assert.equal((await ask(300000)).status, 200); // exactly what is needed is fine
+  assert.match(tooMuch.json.message, /1,50,000/);
+  assert.equal((await ask(150000)).status, 200); // exactly what is needed is fine
   assert.equal((await ask(120000)).status, 200); // less is fine: the family chooses how much to borrow
   assert.equal(createdApps[1].AmountRequested, 120000);
   // other scholarships come off the costs
-  assert.equal((await ask(250001, { otherScholarship: 50000 })).status, 400);
+  assert.equal((await ask(100001, { otherScholarship: 50000 })).status, 400);
+  // Rule 7C: however high the costs, at most ₹2,00,000 a year
+  const overCap = await ask(200001, { totalExpenses: 300000 });
+  assert.equal(overCap.status, 400);
+  assert.match(overCap.json.message, /2,00,000/);
   assert.equal(createdApps.length, 2);
+  assert.equal((await ask(200000, { totalExpenses: 300000 })).status, 200);
 });
 
 test('a scholarship whose costs are already covered has nothing to ask for', async () => {
@@ -1141,9 +1146,43 @@ test('the eligibility result lists each document and whether it is handed in at 
   assert.equal(r.status, 200);
   const byName = Object.fromEntries(r.json.documentItems.map((d) => [d.name, d.inPerson]));
   assert.equal(byName['Passport Photos x4'], true);
-  assert.equal(byName['Post-dated Cheques (all EMIs)'], true);
+  assert.equal(byName['Post-dated Cheques (36)'], true);
   assert.equal(byName['Income Certificate'], false);
   assert.equal(r.json.documentItems.length, r.json.documents.length);
+});
+
+// The Mandal's rulebook (docs/Bharapar_Policy_Rulebook_2023-24.pdf), followed by the owner's decision of 16 Dec 2026
+test('the rulebook: Std 9 can get the higher grant, a diploma has the lower limit, and only the committee waives the parent share', () => {
+  const lowIncome = { fatherMonthlyIncome: 20000, ownsProperty: false };
+  // Rule 7A(iv): any of Std 9 to 12 with 80% or more in a special case
+  const std9 = checkPolicy({ eduLevel: 'std9to12', currentStd: 9, lastResultPct: 85, totalExpenses: 100000, ...lowIncome });
+  assert.equal(std9.effectiveMaxGrant, 75000);
+  // Rule 7B: a diploma is ₹50,000 (₹75,000 at 80%+), even when "science" is sent
+  assert.equal(checkPolicy({ eduLevel: 'diploma', stream: 'science', lastResultPct: 60, totalExpenses: 200000, parentContrib: 60000 }).effectiveMaxGrant, 50000);
+  assert.equal(checkPolicy({ eduLevel: 'diploma', stream: 'science', lastResultPct: 85, totalExpenses: 200000, parentContrib: 60000 }).effectiveMaxGrant, 75000);
+  assert.equal(checkPolicy({ eduLevel: 'graduation', stream: 'science', lastResultPct: 85, totalExpenses: 300000, parentContrib: 80000 }).effectiveMaxGrant, 150000);
+  // Rule 7B(i) and Rule 14: too small a parent share is refused in a big city, even for a special case...
+  const short = { eduLevel: 'graduation', totalExpenses: 100000, parentContrib: 5000, ...lowIncome };
+  const city = checkPolicy({ ...short, isMetroCity: true, fatherMonthlyIncome: 60000 });
+  assert.equal(city.eligible, false);
+  // ...and outside the big cities it is a warning: the committee may let the family off it
+  const town = checkPolicy(short);
+  assert.equal(town.eligible, true);
+  assert.ok(town.warnings.some((w) => /committee may let you off/i.test(w)));
+  // Not a special case: refused anywhere
+  assert.equal(checkPolicy({ ...short, fatherMonthlyIncome: 90000 }).eligible, false);
+});
+
+test('the rulebook checklist: no community certificate, private tuition receipts only in Std 5-8 with tuition, loans need the bank statement', () => {
+  const docs = (body) => checkPolicy(body).documents;
+  assert.ok(!docs({ eduLevel: 'graduation' }).some((d) => /community/i.test(d)));
+  assert.ok(docs({ eduLevel: 'graduation' }).includes('College Fees Receipt'));
+  assert.ok(!docs({ eduLevel: 'std1to8', currentStd: 3, tuitionFees: 5000, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
+  assert.ok(docs({ eduLevel: 'std1to8', currentStd: 6, tuitionFees: 5000, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
+  assert.ok(!docs({ eduLevel: 'std1to8', currentStd: 6, totalExpenses: 20000 }).includes('Private Tuition Receipts'));
+  assert.ok(!docs({ eduLevel: 'std9to12' }).some((d) => /tuition/i.test(d)));
+  const pg = docs({ eduLevel: 'pg' });
+  for (const d of ['Bank Statement (6 months)', 'Parent Contribution Declaration', 'Last 3 Year Marksheets', 'Post-dated Cheques (36)']) assert.ok(pg.includes(d), d);
 });
 
 // ── The staff side ──────────────────────────────────────────────
@@ -1509,7 +1548,7 @@ test('while returned, the family can correct the answers; the result and the doc
   assert.equal(saved.AmountRequested, 30000); // a scholarship asks for the costs still to be covered
   assert.equal(saved.InstitutionName, 'New School');
   assert.equal(saved.StudentID, 10); // the student cannot be changed
-  assert.equal(saved.Details.result.documents.length, 9); // the document list for Std 9-12, with the bank account details
+  assert.equal(saved.Details.result.documents.length, 8); // the rulebook's list for Std 9-12, with the bank account details
   assert.equal(saved.Details.answers.totalExpenses, 30000);
 });
 
@@ -2028,7 +2067,7 @@ test('a family cannot accept itself again after it was decided', async () => {
 test('the household address is one for the whole family, needs every part, and is private to it', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const put = (user, body) => call('PUT', '/api/family/address', { headers: asUser(user), body });
-  for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
+  for (const missing of ['house', 'street', 'area', 'pincode']) {
     assert.equal((await put(1, { ...HOME, [missing]: '  ' })).status, 400, missing);
   }
   assert.equal((await put(1, { ...HOME, pincode: '12345' })).status, 400); // 6 digits
@@ -2344,7 +2383,7 @@ test('a person lives at the household address unless the family gives another, a
   assert.equal(familyStore.find((m) => m.Name === 'Away A').Address.Street, '');
 
   assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false })).status, 400); // No needs an address
-  for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
+  for (const missing of ['house', 'street', 'area', 'pincode']) {
     assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false, address: { ...away, [missing]: ' ' } })).status, 400, missing);
   }
   assert.equal((await addMember(1, { ...base, name: 'Away B', sameAddress: false, address: { ...away, pincode: '12' } })).status, 400);
@@ -2471,7 +2510,7 @@ test('a temporary or correspondence address is optional, but needs every part wh
   assert.equal(familyStore.find((m) => m.Name === 'Temp A').HasTempAddress, false);
 
   assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true })).status, 400); // Yes needs an address
-  for (const missing of ['house', 'street', 'area', 'landmark', 'pincode']) {
+  for (const missing of ['house', 'street', 'area', 'pincode']) {
     assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true, tempAddress: { ...temp, [missing]: ' ' } })).status, 400, missing);
   }
   assert.equal((await addMember(1, { ...base, name: 'Temp B', hasTempAddress: true, tempAddress: { ...temp, pincode: '12' } })).status, 400);
@@ -5327,4 +5366,60 @@ test('only staff are noted as active, at most once a minute, and the Team list n
   // Families cannot see the Team list
   assert.equal((await call('GET', '/api/officer/team', { headers: asUser(1) })).status, 403);
   delete vera.LastActiveAt; delete MEMBERS.find((m) => m.MemberID === 4).LastActiveAt;
+});
+
+test('Rule 15: a high income rules out only a scholarship with costs up to ₹5 lakh; a loan is still worked out, and above that the committee decides', () => {
+  const rich = { eduLevel: 'graduation', stream: 'science', fatherMonthlyIncome: 200000, parentContrib: 200000, requestedAmount: 100000, ownsProperty: true };
+  const run = (appType, totalExpenses) => checkPolicy({ ...rich, appType, totalExpenses });
+  const scholarship = run('Scholarship', 300000);
+  assert.equal(scholarship.eligible, false);
+  assert.equal(scholarship.eligibleAmount, 0);
+  const loan = run('Loan', 300000);
+  assert.deepEqual([loan.eligible, loan.eligibleAmount, loan.emi.emi], [true, 100000, 3000]);
+  const costly = run('Scholarship', 600000);
+  assert.deepEqual([costly.eligible, costly.eligibleAmount], [true, 100000]);
+  assert.ok(costly.warnings.some((w) => /Education Committee decides/.test(w)));
+});
+
+test('every loan asks for post-dated cheques, whatever the level (Rule 16(iii))', () => {
+  for (const eduLevel of ['std9to12', 'diploma', 'graduation', 'pg']) {
+    const loan = checkPolicy({ eduLevel, appType: 'Loan', totalExpenses: 100000 });
+    assert.equal(loan.documents.filter((d) => /post-dated/i.test(d)).length, 1, eduLevel);
+  }
+  assert.equal(checkPolicy({ eduLevel: 'graduation', appType: 'Scholarship', totalExpenses: 100000 }).documents.some((d) => /post-dated/i.test(d)), false);
+});
+
+test('a landmark is optional and any state or union territory is accepted', async () => {
+  const r = await call('PUT', '/api/family/address', { headers: asUser(1), body: { house: '4', street: 'MG Road', area: 'Indiranagar', landmark: '', city: 'Kochi', state: 'Kerala', pincode: '682001' } });
+  assert.equal(r.status, 200);
+  assert.equal((await call('PUT', '/api/family/address', { headers: asUser(1), body: { house: '4', street: 'MG Road', area: 'A', city: 'C', state: 'Narnia', pincode: '682001' } })).status, 400);
+});
+
+test('staff deciding the amount see what the same student was already given this year; the Verifier does not (R75)', async () => {
+  const year = appById(12).AcademicYear;
+  allApps.push(
+    { AppID: 90, AppUID: 'APP-26-0090', FamilyID: appById(12).FamilyID, StudentID: appById(12).StudentID, Category: appById(12).Category, AcademicYear: year, Status: 'Paid', ApprovedAmount: 30000, History: [] },
+    { AppID: 91, AppUID: 'APP-26-0091', FamilyID: appById(12).FamilyID, StudentID: appById(12).StudentID, Category: appById(12).Category, AcademicYear: '1999-00', Status: 'Paid', ApprovedAmount: 50000, History: [] },
+    { AppID: 92, AppUID: 'APP-26-0092', FamilyID: appById(12).FamilyID, StudentID: appById(12).StudentID, Category: appById(12).Category, AcademicYear: year, Status: 'Rejected', ApprovedAmount: 0, History: [] },
+  );
+  const given = (await call('GET', '/api/officer/applications/12', { headers: asUser(4) })).json.application.GivenThisYear;
+  // The paid one this year and the one already approved (APP 14), not another year's and not a refused one
+  assert.equal(given.Amount, 30000 + appById(14).ApprovedAmount);
+  assert.deepEqual(given.Applications.map((a) => a.AppID).sort(), [14, 90]);
+  assert.equal((await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).json.application.GivenThisYear, undefined);
+});
+
+test('an older person saved without a mailbox key is still marked verified, with everyone sharing the email', async () => {
+  registering();
+  familyStore.push(
+    { FamilyMemberID: 1201, FamilyID: 'FAM-A', Name: 'Old Entry Mange', Relation: 'Brother', DOB: '1980-01-01', Email: 'Old.Entry@Example.com' },
+    { FamilyMemberID: 1202, FamilyID: 'FAM-A', Name: 'Old Wife Mange', Relation: 'Sister-in-law', DOB: '1982-01-01', Email: 'old.entry@example.com' },
+  );
+  assert.equal((await sendCode(1, 1201)).status, 200);
+  assert.equal((await typeCode(1, 1201, codeIn(sentMail.at(-1)))).status, 200);
+  for (const id of [1201, 1202]) {
+    const p = familyStore.find((m) => m.FamilyMemberID === id);
+    assert.ok(p.EmailVerifiedAt, String(id));
+    assert.equal(p.EmailKey, 'old.entry@example.com');
+  }
 });

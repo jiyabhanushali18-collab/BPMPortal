@@ -560,6 +560,9 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
   const finalAmount = ['Approved', 'Paid'].includes(app.Status) && Number(app.ApprovedAmount) > 0;
   const policyAllows = !isVerifier && app.Eligibility?.Calculation ? Number(app.Eligibility.Calculation.eligibleAmount) || 0 : null;
+  // What the same student already got this academic year, and what is left under the policy (spec R75)
+  const given = app.GivenThisYear?.Amount > 0 ? app.GivenThisYear : null;
+  const policyLeft = given && policyAllows !== null ? Math.max(policyAllows - given.Amount, 0) : null;
   const cancelMode = () => { setMode(null); setNote(''); setActionError(null); };
   const reasonLabel = mode === 'return' ? 'What does the family need to fix?' : 'Why is it not approved?';
 
@@ -693,6 +696,12 @@ export function ReviewPage({ appId, onBack, onDone }) {
               className={`${fieldCls} h-10 pl-7 tabular-nums`}
             />
           </div>
+          {given && (
+            <Alert type="warning" className="mt-2">
+              Already given to {app.ApplicantName} this year: {formatAmount(given.Amount)} ({given.Applications.map((a) => a.AppUID).join(', ')}).
+              {policyLeft !== null && <> Left under the policy: {formatAmount(policyLeft) || '₹0'}.</>} The rulebook’s limits are for the whole year.
+            </Alert>
+          )}
           <p id="amount-help" className="mt-1.5 text-xs text-slate-400">
             {Number(amount) > 0 && <span className="text-slate-200 tabular-nums">{formatAmount(amount)}. </span>}
             {neededLabel(app)} {formatAmount(app.AmountRequested)}
