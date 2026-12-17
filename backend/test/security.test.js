@@ -4541,6 +4541,30 @@ test('the code is also shown on screen only on a development setup, never in pro
   }
 });
 
+test('when the email service fails, a development setup still shows the code; a real server says it could not send', async () => {
+  registering();
+  familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }));
+  const failing = mock.method(mailer, 'sendMail', async () => { const e = new Error('connect timed out'); e.code = 'ETIMEDOUT'; throw e; });
+  const quiet = mock.method(console, 'error', () => {});
+  try {
+    codeStore.length = 0;
+    let r = await sendCode(1, 501);
+    assert.equal(r.status, 502);
+    assert.equal('debugCode' in r.json, false);
+    process.env.DEV_LOGIN = 'true';
+    codeStore.length = 0;
+    r = await sendCode(1, 501);
+    assert.equal(r.status, 200);
+    assert.match(r.json.debugCode, /^\d{6}$/);
+    assert.equal((await typeCode(1, 501, r.json.debugCode)).status, 200);
+    assert.ok(quiet.mock.calls.every((c) => !String(c.arguments[0]).includes(r.json.debugCode) && !String(c.arguments[0]).includes('@')));
+  } finally {
+    process.env.DEV_LOGIN = 'false';
+    failing.mock.restore();
+    quiet.mock.restore();
+  }
+});
+
 test('a code lasts 10 minutes and 5 tries, at most 5 a day to one email; one code covers a shared email; the saver\'s own email needs none', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }), hetal('FAM-A', { FamilyMemberID: 502, Name: 'Kamla Bharat Mange', Relation: 'Mother', DOB: '1960-01-01' }));

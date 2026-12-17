@@ -170,6 +170,10 @@ async function sendTo(familyId, key, email) {
         + `It works for ${CODE_MINUTES} minutes.</p><p>If you do not know why you got this, ignore this email.</p>`,
     });
   } catch (e) {
+    // Only the kind of failure (for example ETIMEDOUT, or EAUTH for a wrong password), never the address or the code
+    console.error(`📧 Email code not sent: ${e.code || e.responseCode || 'error'}`);
+    // On a development setup the code still works and is shown on screen, so testing is not stopped by the email service
+    if (devmode.enabled()) return { message: 'Test mode: the email could not be sent, so use the code shown here.', debugCode: code };
     await EmailCode.updateOne({ FamilyID: familyId, Email: key }, { $set: { CodeHash: '', ExpiresAt: null, SentAt: null } });
     return { status: 502, error: 'We could not send the email just now. Please try again in a few minutes.' };
   }
