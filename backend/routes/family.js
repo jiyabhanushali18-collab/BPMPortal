@@ -50,7 +50,8 @@ const BUSINESS_TYPES = [
   'Retail shop or kirana', 'Wholesale trading', 'IT or software services', 'Doctor', 'Chartered accountant or finance', 'Farming',
   'Hotel, restaurant or catering', 'Government service', 'Private job', 'Self-employed', 'Retired or pensioner', 'Homemaker', 'Student', 'Other',
 ];
-const STATES = ['Gujarat', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Rajasthan', 'Madhya Pradesh', 'Delhi', 'Goa', 'Other'];
+// All states and union territories (spec §4.2). Keep in step with frontend/src/utils/education.js.
+const STATES = ['Gujarat', 'Maharashtra', 'Rajasthan', 'Madhya Pradesh', 'Karnataka', 'Tamil Nadu', 'Goa', 'Delhi', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Kerala', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Sikkim', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands', 'Chandigarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry', 'Other'];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GENDERS = ['Male', 'Female', 'Other'];
 // Keep these lists in step with frontend/src/utils/education.js (spec section 4.2)
@@ -586,15 +587,15 @@ const addressOf = (household) => {
   const a = (household && household.Address) || {};
   return { house: a.House || '', street: a.Street || '', area: a.Area || '', landmark: a.Landmark || '', city: a.City || '', state: a.State || '', pincode: a.Pincode || '' };
 };
-const addressComplete = (a) => Object.values(a).every(Boolean);
+const addressComplete = (a) => Object.entries(a).every(([key, v]) => key === 'landmark' || Boolean(v)); // a landmark is optional
 
-// Check an address sent by the browser: every part is needed and the PIN code is 6 digits
+// Check an address sent by the browser: every part but the landmark is needed, and the PIN code is 6 digits
 function cleanAddress(raw) {
   const body = raw && typeof raw === 'object' ? raw : {};
   const value = {};
   for (const [key, field, label, max] of ADDRESS_PARTS) {
     const part = text(body[key], max);
-    if (!part) return { error: `Please enter the ${label}.` };
+    if (!part && key !== 'landmark') return { error: `Please enter the ${label}.` };
     value[field] = part;
   }
   if (!STATES.includes(body.state)) return { error: 'Please choose the state.' };

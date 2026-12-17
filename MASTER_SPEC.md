@@ -199,7 +199,7 @@ Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), whic
 | Membership | **Asked of everyone 18 and over, Yes or No** [owner, 6 Dec 2026; the age is PROPOSED] | At the end of the form: "Is {name} a member of Bharapar Pragati Mandal?". It is the person's own answer; the **Verifier** sees it on the family's page and checks them (R15). A change to it in an accepted family waits for a Verifier. Anyone who answers **Yes to Bharapar Pragati Mandal** is also asked **which department** (required), from the Mandal's departments in the original portal: Accounts, Agricultural Development, Collections, Documentation, Education, Governance, Kutch Work / Development, Medical, Technology, Festival / Sports / Events [owner, 6 Dec 2026]. A member is then asked **"Does {name} hold a position on the Mandal committee?"** (Yes or No), and if Yes the **position** and **term** [owner, 7 Dec 2026]. Positions, from the original portal, with how many may hold each at once: Trustee (6), VP (1), AVP (1), Minister (1), Co-op Team Member (4), Committee Member (no limit). Terms last 3 years; the list is the current term and the three before it, then "Earlier". The **Administrator sets the year the current term started** (Settings, How work moves; 2025 to start, so 2025 to 2028), and the list moves on with it. The limits never stop anyone saving, because each family answers for itself: instead the **Verifier is told** when more people claim a post for a term than it allows. A department or position never gives anyone a role or permission (§2). Every adult is also asked **"Does {name} have a BPM Lifetime membership?"** (Yes or No, required, never pre-chosen) [owner, 7 Dec 2026]: their own answer, shown to the family and the Verifier, and a change to it in an accepted family waits for a Verifier. It does not affect eligibility: Rule 1 stays on hold. The Bhanu Samaj lifetime member question was **removed by the owner on 7 Dec 2026**; earlier answers are no longer shown and are cleared when the person is next saved |
 | Mobile number | **Required for everyone 18 and over; not asked for anyone under 18** [CONFIRMED] | 10 digits. A child's contact is the household's number. If an adult has no phone, they can use **another family member's number** from a pick-list (R56). The same number inside one household is fine; the same number in two households is flagged to the Verifier |
 
-**Home address [CONFIRMED]:** the household's address is entered once, by the person marked Self, together with their own details; that person can change it later by editing themselves. For everyone else the form asks **"Does this person live at the same address?"**, already answered Yes and showing the household's address. If the answer is No, the family gives that person's own address (for example a student away at a hostel). Required parts, for either: house or flat number, street, area, landmark, city or village, state (from a list) and a 6-digit PIN code. City and state came back from the original form [CONFIRMED]; an address saved before them is asked again, once, the next time it is edited.
+**Home address [CONFIRMED]:** the household's address is entered once, by the person marked Self, together with their own details; that person can change it later by editing themselves. For everyone else the form asks **"Does this person live at the same address?"**, already answered Yes and showing the household's address. If the answer is No, the family gives that person's own address (for example a student away at a hostel). Required parts, for either: house or flat number, street, area, city or village, state (from a list of all states and union territories) and a 6-digit PIN code. The landmark is optional [owner, 17 Dec 2026]. City and state came back from the original form [CONFIRMED]; an address saved before them is asked again, once, the next time it is edited.
 
 **Temporary address [REMOVED by the owner, 6 Dec 2026]:** the form no longer asks for a separate temporary address. Someone who lives somewhere else, even for a while, answers No to "Does this person live at the same address?" and gives that address. Temporary addresses saved earlier are kept and still shown to the Verifier, but cannot be added or edited, and saving a person clears them.
 
@@ -313,6 +313,7 @@ Once a household is verified, it stays verified, and **its verified details stay
 - **R4 [RETIRED]** One active application per student per category per year. Replaced by R18 and R17.
 - **R17 [PROPOSED; the household part CONFIRMED by the owner, 10 Dec 2026]** If the same student already has an active application in the same category and year, show a **warning** and tell the Verifier. It does **not** block submission. A student who may be the same person as someone in another household is held: no approval or payment until the Verifier marks them not the same person (§4.1). *(Built 23 Nov 2026: "still going" means submitted, in review, returned for corrections, or approved and not yet paid. The family sees the warning when applying; the Verifier sees the other application numbers on the review page.)*
 - **R18 [CONFIRMED]** **Applications can be submitted at any time of year, with no limit on how many.**
+- **R75 [CONFIRMED by the owner, 17 Dec 2026]** **Already given this year.** The rulebook's limits are per academic year, but each application is worked out on its own. So the committee, the Trustee / Treasurer and the Administrator see, on each application, what the same student has already been given in the same academic year for the same kind of support (approved or paid), and how much is left under the policy: "Already given to Riya this year: ₹30,000 (APP-26-0004). Left under the policy: ₹0." It is a warning; they still decide (R18, R41). The Verifier does not see amounts, as now.
 
 ### 5.2 Categories
 
@@ -517,7 +518,7 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 |---|---|---|
 | Rule 1 | Parent must be a Mandal member for ≥ 2 years | Not eligible if not met. Uses the verified membership (R15) |
 | Rule 14 | Special case: monthly income ≤ ₹75,000 (metro) or ≤ ₹50,000 (other), and no house or four-wheeler | Enhanced limits. Outside the big cities only, the Education Committee **may** let the family off the parent's 25% share: the form warns instead of refusing, and the committee decides [owner, 16 Dec 2026: follow the rulebook] |
-| Rule 15 | Annual income > ₹20 lakh and expenses ≤ ₹5 lakh | Not eligible for scholarship (loan only) |
+| Rule 15 | Annual income > ₹20 lakh | Expenses ≤ ₹5 lakh: not eligible for a scholarship; a loan is allowed and worked out as usual. Expenses > ₹5 lakh: may still apply for a scholarship, the committee decides; the amount is worked out as usual with a note saying so [fixed 17 Dec 2026 to follow the rulebook] |
 
 ### 9.3 Grant limits per academic year
 
@@ -540,7 +541,8 @@ The rules below come from the **Bharapar Policy 2023-24** as currently encoded i
 
 ### 9.5 Loans
 - **Rule 16:** repayment of ₹3,000 per month per ₹1 lakh, over 3 years (36 instalments). Repayment starts after the course is completed or the student starts earning.
-- **Rule 16(iii):** post-dated cheques for every instalment must be submitted before disbursement.
+- **Rule 16(iii):** post-dated cheques for every instalment must be submitted before disbursement. They are on the document list of **every** loan, at any level.
+- **Rule 7C:** a post-graduation or professional loan of more than ₹2,00,000 a year is refused when the application is sent.
 - The applicant accepts or declines the offer before any payment (R26).
 - **Interest: none for Mandal members** (rulebook Rule 16) [owner, 16 Dec 2026: follow the rulebook]. The portal adds no interest.
 
@@ -865,6 +867,7 @@ These block any use with real families' data:
 | Q27 | How many quiet days before a held application goes back to the shared list? | R72 | Open (setting, starts at 3) |
 | Q28 | How many applications may one person hold at once? | R72 | Open (setting, starts at 5) |
 | Q29 | Does the Committee decide as one member, or must more than one agree? | §7.1.2 | Open (one member decides for now) |
+| Q30 | How do adults get into a family with less effort? Today every adult's email needs a code before sending. Options: keep it; a **reverse code** (only people who sign in: their screen shows a code they give to the family, who types it in; recommended); or a WhatsApp invite link (not recommended: a wrong or forwarded link shows the family's data at once) | §4.1 | Open (parked by the owner, 17 Dec 2026; codes for every adult stay meanwhile) |
 
 ---
 
@@ -890,6 +893,9 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-12-17:**
+- Owner decided: staff deciding the amount see what the same student was already given this academic year and what is left under the policy (R75).
 
 **2026-12-16:**
 - Owner decided: the Team list shows whether each staff member is online now or when they were last active, in days, never the exact time; staff only (R74).

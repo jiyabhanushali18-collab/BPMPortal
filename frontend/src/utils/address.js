@@ -2,7 +2,8 @@
 
 export const EMPTY_ADDRESS = { house: '', street: '', area: '', landmark: '', city: '', state: '', pincode: '' };
 
-export const addressComplete = (a) => Object.values({ ...EMPTY_ADDRESS, ...a }).every((v) => String(v).trim() !== '');
+/** Every part but the landmark, which is optional (spec §4.2) */
+export const addressComplete = (a) => Object.entries({ ...EMPTY_ADDRESS, ...a }).every(([key, v]) => key === 'landmark' || String(v).trim() !== '');
 
 /** What is wrong with the address, by field, in plain words. An empty object means it is fine. */
 export function addressProblems(a) {
@@ -10,7 +11,6 @@ export function addressProblems(a) {
   if (!a.house.trim()) found.house = 'Please enter the house or flat number.';
   if (!a.street.trim()) found.street = 'Please enter the street.';
   if (!a.area.trim()) found.area = 'Please enter the area.';
-  if (!a.landmark.trim()) found.landmark = 'Please enter a landmark, for example “Near the temple”.';
   if (!a.city.trim()) found.city = 'Please enter the city or village.';
   if (!a.state) found.state = 'Please choose the state.';
   if (!/^\d{6}$/.test(a.pincode)) found.pincode = 'Please enter the 6-digit PIN code.';

@@ -322,6 +322,9 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
+  // A family has added this person: only "Join my family" shows, unless they say it is not their family
+  const [joinOffered, setJoinOffered] = useState(false);
+  const [startOwn, setStartOwn] = useState(false);
   const [allListed, setAllListed] = useState(false);
   const [agreeNotice, setAgreeNotice] = useState(false); // the privacy notice (spec P22)
   const [registering, setRegistering] = useState(false);
@@ -438,11 +441,11 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
             )}
           </span>
         )}
-        actions={
+        actions={members.length === 0 && joinOffered && !startOwn ? null : (
           <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} disabled={!familyId}>
             Add family member
           </Button>
-        }
+        )}
       />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-8">
@@ -465,7 +468,13 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
 
         {/* A family that added this person: they join it with their own mobile number (spec §4.1) */}
         {familyId && !isLoading && members.length === 0 && (
-          <JoinFamily key={familyId} onJoined={() => { setMessage('You have joined your family.'); onRegistrationChange?.(); }} />
+          <JoinFamily key={familyId} onOffer={setJoinOffered} onJoined={() => { setJoinOffered(false); setMessage('You have joined your family.'); onRegistrationChange?.(); }} />
+        )}
+        {familyId && !isLoading && members.length === 0 && joinOffered && !startOwn && (
+          <p className="text-sm text-slate-400">
+            Not your family?{' '}
+            <button type="button" onClick={() => setStartOwn(true)} className="text-brand-300 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">Start your own family instead</button>
+          </p>
         )}
         {/* Every email entered is verified with a one-time code before the family is sent to the office (spec §4.1) */}
         {familyId && !isLoading && members.length > 0 && (
@@ -494,7 +503,7 @@ export function FamilyHubPage({ registration, onRegistrationChange, onOpenVerifi
             <Spinner size="lg" className="text-brand-400" />
             <p className="text-sm text-slate-400">Loading your family…</p>
           </div>
-        ) : (
+        ) : members.length === 0 && joinOffered && !startOwn ? null : (
           <div className={registered ? 'flex flex-col gap-4' : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_21rem] gap-6 items-start'}>
             {/* While waiting, one slim line above the list */}
             {status === 'Pending' && (

@@ -169,6 +169,9 @@ async function computeApplication(body, familyId) {
     // A loan is paid back, so the family says how much it wants to borrow, up to what its costs still need
     const asked = Math.round(Math.max(parseFloat(requestedAmount) || 0, 0));
     if (!(asked > 0)) return { error: { status: 400, message: 'Please enter how much you want to borrow.' } };
+    if (probe.loanOnly && asked > probe.loanMax) { // Rule 7C
+      return { error: { status: 400, message: `Post-graduation and professional loans are at most ₹${probe.loanMax.toLocaleString('en-IN')} a year.` } };
+    }
     if (asked > stillNeeded) {
       return { error: { status: 400, message: `The amount cannot be more than the costs still to be covered (₹${stillNeeded.toLocaleString('en-IN')}).` } };
     }

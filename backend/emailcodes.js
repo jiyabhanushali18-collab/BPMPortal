@@ -192,9 +192,12 @@ async function verifyCode(req, personId, typed) {
   const taken = await takeEmail(req, keyOf(person), person.Email);
   if (taken.error) return taken;
   const at = new Date();
+  // Everyone in the family with this mailbox, found by the email itself too, so a record saved without a key is not missed
+  const key = keyOf(person);
+  const sharing = (await FamilyMember.find({ FamilyID: person.FamilyID })).filter((p) => p.FamilyID === person.FamilyID && keyOf(p) === key);
   await FamilyMember.updateMany(
-    { FamilyID: person.FamilyID, EmailKey: keyOf(person) },
-    { $set: { EmailVerifiedAt: at, EmailVerifiedBy: req.user.memberID, EmailVerifiedByName: req.user.name } }
+    { FamilyID: person.FamilyID, FamilyMemberID: { $in: sharing.map((p) => p.FamilyMemberID) } },
+    { $set: { EmailKey: key, EmailVerifiedAt: at, EmailVerifiedBy: req.user.memberID, EmailVerifiedByName: req.user.name } }
   );
   await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: person.FamilyID, Action: 'email verified', Target: person.Name });
   return { message: 'The email is verified.' };

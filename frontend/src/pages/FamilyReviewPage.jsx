@@ -37,6 +37,8 @@ const HISTORY_WORDS = {
   'family accepted': 'Accepted the family',
   'family sent back': 'Sent the family back',
   'family opened': 'Opened this family',
+  'family member corrected by Verifier': 'Corrected a person’s details',
+  'household corrected by Verifier': 'Corrected the family’s details',
   'joined the family': 'Signed in and joined the family',
 };
 // 9876543210 → 98765 43210, the way people read a number out on the phone

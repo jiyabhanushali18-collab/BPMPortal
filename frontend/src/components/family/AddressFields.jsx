@@ -13,15 +13,19 @@ const FIELDS = [
 ];
 
 export function AddressFields({ value, errors = {}, onChange, idPrefix = 'address' }) {
-  const box = (name, label, autoComplete, placeholder, extra = {}) => (
+  const box = (name, label, autoComplete, placeholder, extra = {}) => {
+    const optional = name === 'landmark';
+    return (
     <div key={name}>
-      <label htmlFor={`${idPrefix}-${name}`} className={labelCls}>{label}</label>
+      <label htmlFor={`${idPrefix}-${name}`} className={labelCls}>
+        {label}{optional && <span className="ml-1 font-normal text-slate-400">(optional)</span>}
+      </label>
       <input
         id={`${idPrefix}-${name}`}
         type="text"
         name={name}
-        required
-        aria-required="true"
+        required={!optional}
+        aria-required={!optional}
         aria-invalid={Boolean(errors[name])}
         aria-describedby={errors[name] ? `${idPrefix}-${name}-error` : undefined}
         autoComplete={autoComplete}
@@ -34,7 +38,8 @@ export function AddressFields({ value, errors = {}, onChange, idPrefix = 'addres
       />
       {errors[name] && <p id={`${idPrefix}-${name}-error`} role="alert" className="mt-1.5 text-sm text-danger-400">{errors[name]}</p>}
     </div>
-  );
+    );
+  };
 
   return (
     <>

@@ -413,6 +413,7 @@ async function createDemo() {
   await mongoose.connect(URI);
   await describeHosted();
   await numbers.moveToSentOnly();
+  await require('../emailKeys').fillMissingEmailKeys();
   const removed = await removeDemo();
   console.log(`Removed prior demo data (${removed.applications} applications, ${removed.documents} documents).`);
   if (REMOVE_ONLY) console.log('Demo data removed. Nothing else was touched.');
