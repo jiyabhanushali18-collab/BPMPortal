@@ -196,6 +196,9 @@
   /* Depth in dark mode comes from surface steps and hairlines, not shadows */
   --shadow-card:   none;
   --shadow-raised: 0 8px 24px rgba(0, 0, 0, 0.40);
+
+  /* The one colour of chart marks (bars, meters): the teal, checked for colour and contrast on the card */
+  --chart-mark: 63, 176, 171;  /* #3fb0ab, brand-400 */
 }
 
 /* ── NEUTRAL · LIGHT MODE (stone & white) ────────────────────────────────── */
@@ -216,6 +219,9 @@
 
   --shadow-card:   0 1px 2px rgba(28, 27, 26, 0.04);
   --shadow-raised: 0 8px 24px rgba(28, 27, 26, 0.08);
+
+  /* Chart marks on white: a brighter teal than brand-600, which reads as grey at chart sizes */
+  --chart-mark: 20, 163, 157;  /* #14a39d */
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -268,6 +274,19 @@
   .surface-card-hover:hover,
   .glass-card:hover {
     border-color: rgb(var(--color-slate-700));
+  }
+
+  /* Charts: the mark, and a meter's unfilled track (a light step of the same teal, so the whole bar reads as one) */
+  .chart-mark {
+    background-color: rgb(var(--chart-mark));
+  }
+  .chart-track {
+    background-color: rgba(var(--chart-mark), 0.18);
+  }
+  /* High-contrast mode drops background colours: draw the marks in the text colour and outline the track */
+  @media (forced-colors: active) {
+    .chart-mark { background-color: CanvasText; }
+    .chart-track { background-color: Canvas; outline: 1px solid CanvasText; }
   }
 
 }

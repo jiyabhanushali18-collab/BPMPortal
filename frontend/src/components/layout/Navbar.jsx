@@ -90,7 +90,6 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
     ...(isStaffRole(user?.Role) ? [{ id: 'review', label: 'Review' }] : []),
     ...(user?.Role === 'Verifier' || user?.Role === 'Admin' ? [{ id: 'families', label: 'Families' }] : []),
     ...(isStaffRole(user?.Role) ? [{ id: 'team', label: 'Team' }] : []),
-    ...(['Admin', 'Trustee', 'Committee'].includes(user?.Role) ? [{ id: 'entries', label: 'All Entries' }] : []),
     ...(user?.Role === 'Trustee' || user?.Role === 'Admin' ? [{ id: 'overview', label: 'Overview' }] : []),
     ...(user?.Role === 'Admin' ? [{ id: 'admin', label: 'Admin' }] : []),
   ];

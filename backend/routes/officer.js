@@ -1538,11 +1538,20 @@ router.get('/payments', async (req, res) => {
     if (req.user.role !== 'Trustee' && req.user.role !== 'Admin') {
       return res.status(403).json({ success: false, message: 'You do not have access to this.' });
     }
-    const payments = await Payment.find({}).sort({ PaymentID: -1 });
+    // A page at a time when the page asks for one (the Overview shows 10)
+    const paged = req.query.page !== undefined;
+    const limit = [10, 25].includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    const total = paged ? await Payment.countDocuments({}) : null;
+    const pages = paged ? Math.max(1, Math.ceil(total / limit)) : 1;
+    const page = paged ? Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), pages) : 1;
+    const payments = paged
+      ? await Payment.find({}).sort({ PaymentID: -1 }).skip((page - 1) * limit).limit(limit)
+      : await Payment.find({}).sort({ PaymentID: -1 });
     const apps = await Application.find({ AppID: { $in: payments.map((p) => p.AppID) } });
     const byId = new Map(apps.map((a) => [a.AppID, a]));
     res.json({
       success: true,
+      ...(paged ? { total, page, pages, limit } : {}),
       payments: payments.map((p) => ({
         PaymentID: p.PaymentID, AppID: p.AppID, AppUID: byId.get(p.AppID)?.AppUID, ApplicantName: byId.get(p.AppID)?.ApplicantName,
         Category: byId.get(p.AppID)?.Category, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo,
@@ -1571,10 +1580,39 @@ router.get('/overview', async (req, res) => {
     const byStatus = {};
     let committed = 0;
     let paid = 0;
+    // Each kind of support: how many, what was asked for, approved and paid, and what is approved but not paid yet
+    const blank = () => ({ count: 0, requested: 0, approved: 0, paid: 0, stillToPay: 0 });
+    const kinds = { scholarship: blank(), loan: blank() };
+    // The last 12 months: applications sent, and the money paid out (by the day it was paid)
+    const months = [];
+    const now = new Date(Date.now() + 5.5 * 60 * 60 * 1000); // India's calendar
+    for (let i = 11; i >= 0; i -= 1) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      months.push({ month: d.toISOString().slice(0, 7), sent: 0, paid: 0 });
+    }
+    const monthOf = (date) => (date ? months.find((m) => m.month === new Date(new Date(date).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 7)) : null);
     for (const a of applications) {
       byStatus[a.Status] = (byStatus[a.Status] || 0) + 1;
       paid += a.PaidAmount || 0;
       if (a.Status === 'Approved') committed += Math.max(0, (a.ApprovedAmount || 0) - (a.PaidAmount || 0));
+      const k = a.Category === 'Education Loan' ? kinds.loan : a.Category === 'Scholarship' ? kinds.scholarship : null;
+      if (k) {
+        const approved = ['Approved', 'Paid'].includes(a.Status) ? a.ApprovedAmount || 0 : 0;
+        k.count += 1;
+        k.requested += a.AmountRequested || 0;
+        k.approved += approved;
+        k.paid += a.PaidAmount || 0;
+        k.stillToPay += Math.max(0, approved - (a.PaidAmount || 0));
+      }
+      const m = monthOf(a.SubmittedDate);
+      if (m) m.sent += 1;
+    }
+    // Only payments whose application still exists, so the months agree with the money above
+    const known = new Set(applications.map((a) => a.AppID));
+    for (const p of await Payment.find({})) {
+      if (!known.has(p.AppID)) continue;
+      const m = monthOf(p.PaidOn);
+      if (m) m.paid += p.Amount || 0;
     }
 
     res.json({
@@ -1591,6 +1629,8 @@ router.get('/overview', async (req, res) => {
       // This academic year's budget for each kind of support: set, committed, paid and left (R33)
       budget: await budgetSummary(),
       money: { committed, paid },
+      kinds,
+      months,
     });
   } catch(e) { serverError(res, e); }
 });

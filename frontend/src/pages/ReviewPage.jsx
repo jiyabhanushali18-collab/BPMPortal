@@ -436,7 +436,7 @@ function CalculationCard({ how, asked, loan }) {
   );
 }
 
-export function ReviewPage({ appId, onBack, onDone }) {
+export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the queue' }) {
   const { user } = useAuth();
   const [detail, setDetail] = useState(null);
   const [docs, setDocs] = useState({ checklist: [], documents: [] });
@@ -470,7 +470,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
   if (error || !detail) {
     return (
-      <FormPage backLabel="Back to the queue" onBack={onBack} title="Application">
+      <FormPage backLabel={backLabel} onBack={onBack} title="Application">
         {error ? (
           <Alert type="error">{error}</Alert>
         ) : (
@@ -980,7 +980,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
   return (
     <FormPage
       wide
-      backLabel="Back to the queue"
+      backLabel={backLabel}
       onBack={onBack}
       title={`${app.Category} for ${app.ApplicantName}`}
       headerExtra={

@@ -2818,6 +2818,12 @@ test('the overview gives totals only: people from accepted households, applicati
   assert.equal(r.json.people.waiting, 1);
   assert.equal(r.json.money.paid, 10000);
   assert.equal(r.json.money.committed, 30000); // 40,000 approved, 10,000 paid
+  // By kind, and month by month: this month has the payment just made
+  const both = r.json.kinds.scholarship.paid + r.json.kinds.loan.paid;
+  assert.equal(both, 10000);
+  assert.equal(r.json.kinds.scholarship.stillToPay + r.json.kinds.loan.stillToPay, 30000);
+  assert.equal(r.json.months.length, 12);
+  assert.equal(r.json.months.at(-1).paid, 10000);
   assert.equal(JSON.stringify(r.json).includes('999111'), false); // totals only, never a family's details
   assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(6) })).status, 200);
   for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(user) })).status, 403);
@@ -5996,35 +6002,49 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.ok(noticeStore.some((n) => n.MemberID === 1 && n.Kind === 'not approved' && n.Detail === 'Trustee' && n.AppID === truRejApp.AppID));
 });
 
-test('All Entries endpoint authorizes its three roles and aggregates isolated application and payment records by FamilyID', async () => {
+test('the Overview lists every application a page at a time, with family totals, for the Trustee and the Administrator only, and no contact details or income', async () => {
   const rows = [
-    { AppID: 801, AppUID: 'T-801', MemberID: 1, StudentID: 10, FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Paid', AmountRequested: 1000, ApprovedAmount: 800, SubmittedDate: new Date('2026-01-10') },
-    { AppID: 802, AppUID: 'T-802', MemberID: 2, StudentID: 20, FamilyID: 'FAM-B', ApplicantName: 'Bharat B', Category: 'Education Loan', Status: 'Approved', AmountRequested: 2000, ApprovedAmount: 1500, SubmittedDate: new Date('2026-01-11') },
-    { AppID: 803, AppUID: 'T-803', MemberID: 1, StudentID: 10, FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Rejected', AmountRequested: 3000, ApprovedAmount: 2500, SubmittedDate: new Date('2026-01-12') },
+    { AppID: 801, AppUID: 'T-801', FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Paid', AmountRequested: 1000, ApprovedAmount: 800, PaidAmount: 800, SubmittedDate: new Date('2026-01-10'), Details: { answers: { eduLevel: 'graduation', fatherMonthlyIncome: 50000 } } },
+    { AppID: 802, AppUID: 'T-802', FamilyID: 'FAM-B', ApplicantName: 'Bharat B', Category: 'Education Loan', Status: 'Approved', AmountRequested: 2000, ApprovedAmount: 1500, PaidAmount: 400, SubmittedDate: new Date('2026-01-11'), Details: { answers: { eduLevel: 'pg' } } },
+    { AppID: 803, AppUID: 'T-803', FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Rejected', AmountRequested: 3000, ApprovedAmount: 2500, PaidAmount: 0, SubmittedDate: new Date('2026-01-12'), Details: { answers: { eduLevel: 'graduation' } } },
   ];
-  const chain = (value) => ({ sort: () => ({ lean: async () => value }), select: () => ({ lean: async () => value }), lean: async () => value });
-  mock.method(Application, 'find', () => chain(rows));
-  mock.method(Payment, 'find', () => chain([{ AppID: 801, Amount: 200 }, { AppID: 801, Amount: 300 }, { AppID: 802, Amount: 400 }, { AppID: 803, Amount: 100 }]));
-  mock.method(FamilyMember, 'find', () => chain([{ FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Asha Student' }, { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Bharat Student' }]));
-  mock.method(Household, 'find', () => chain([{ FamilyID: 'FAM-A', FamilyName: 'Same Surname' }, { FamilyID: 'FAM-B', FamilyName: 'Same Surname' }]));
-  mock.method(Member, 'find', () => chain([{ MemberID: 1, Name: 'Asha Same', Email: 'a@example.test', Mobile: '9000000001' }, { MemberID: 2, Name: 'Bharat Same', Email: 'b@example.test', Mobile: '9000000002' }]));
+  // Like the database: kind, status and level are filtered there
+  const fits = (a, q) => (!q.Category || (q.Category.$in ? q.Category.$in.includes(a.Category) : a.Category === q.Category))
+    && (!q.Status || q.Status.$in.includes(a.Status))
+    && (!q['Details.answers.eduLevel'] || a.Details.answers.eduLevel === q['Details.answers.eduLevel']);
+  const chain = (value) => ({ select: () => chain(value), sort: () => chain(value), lean: async () => value });
+  mock.method(Application, 'find', (q) => chain(rows.filter((a) => fits(a, q))));
+  mock.method(Household, 'find', () => chain([{ FamilyID: 'FAM-A', FamilyRef: 'BPM-AAA-0001', RegisteredByName: 'Asha A' }, { FamilyID: 'FAM-B', FamilyRef: 'BPM-BBB-0001', RegisteredByName: 'Bharat B' }]));
   const result = await call('GET', '/api/entries', { headers: asUser(6) });
   assert.equal(result.status, 200);
   assert.equal((await call('GET', '/api/entries', { headers: asUser(5) })).status, 200);
-  assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 200);
-  assert.equal((await call('GET', '/api/entries', { headers: asUser(3) })).status, 403);
-  assert.equal((await call('GET', '/api/entries', { headers: asUser(1) })).status, 403);
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/entries', { headers: asUser(user) })).status, 403);
   assert.equal((await call('GET', '/api/entries')).status, 401);
-  assert.equal(result.json.stats.requested, 6000);
-  assert.equal(result.json.stats.sanctioned, 2300); // rejected application's requested sanction is excluded
-  assert.equal(result.json.stats.disbursed, 1000); // 200 + 300 + 400 + 100, each record once
-  assert.equal(result.json.applications.find((a) => a.AppID === 801).AmountDisbursed, 500);
-  assert.equal(result.json.applications.find((a) => a.AppID === 803).ApprovedAmount, 0);
-  assert.equal(result.json.families.length, 2); // same surname does not merge distinct FamilyIDs
-  assert.equal(result.json.families.find((f) => f.FamilyID === 'FAM-A').AmountDisbursed, 600);
-  const filtered = await call('GET', '/api/entries?category=loan', { headers: asUser(5) });
-  assert.equal(filtered.json.stats.total, 1);
-  assert.equal(filtered.json.comparison.loan.disbursed, 400);
-  assert.equal(filtered.json.families.length, 1);
-  assert.equal(filtered.json.applications[0].FamilyID, 'FAM-B');
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/entries/export', { headers: asUser(user) })).status, 403);
+  assert.equal(result.json.total, 3);
+  assert.deepEqual(result.json.totals, { requested: 6000, approved: 2300, paid: 1200, stillToPay: 1100 }); // not approved counts nothing
+  const asha = result.json.applications.find((a) => a.AppID === 801);
+  assert.equal(asha.Payment, 'paid');
+  assert.equal(asha.FamilyRef, 'BPM-AAA-0001');
+  assert.equal(result.json.applications.find((a) => a.AppID === 802).Payment, 'part');
+  assert.equal(result.json.applications.find((a) => a.AppID === 803).Approved, 0);
+  // Never the income, contact details, remarks or history
+  const text = JSON.stringify(result.json);
+  for (const word of ['fatherMonthlyIncome', '50000', 'Email', 'Mobile', 'History', 'Remarks']) assert.ok(!text.includes(word), word);
+  assert.equal(result.json.families.total, 2);
+  assert.equal(result.json.families.rows.find((f) => f.FamilyID === 'FAM-A').Paid, 800);
+  // Filters, search and pages
+  const loans = await call('GET', '/api/entries?kind=loan', { headers: asUser(5) });
+  assert.equal(loans.json.total, 1);
+  assert.equal(loans.json.applications[0].FamilyID, 'FAM-B');
+  assert.equal((await call('GET', '/api/entries?q=bpm-aaa', { headers: asUser(5) })).json.total, 2);
+  assert.equal((await call('GET', '/api/entries?payment=part', { headers: asUser(5) })).json.total, 1);
+  assert.equal((await call('GET', '/api/entries?q=.*', { headers: asUser(5) })).json.total, 0); // plain text, never a pattern
+  const paged = await call('GET', '/api/entries?limit=10&page=9', { headers: asUser(5) });
+  assert.equal(paged.json.page, 1); // past the end lands on the last page
+  assert.equal(paged.json.applications.length, 3);
+  // The download holds what the list shows, and is recorded
+  const file = await call('GET', '/api/entries/export', { headers: asUser(5) });
+  assert.equal(file.status, 200);
+  assert.ok(auditStore.some((e) => e.Action === 'applications downloaded' && e.Detail.rows === 3));
 });
