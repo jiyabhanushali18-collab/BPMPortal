@@ -78,8 +78,18 @@ function viewFor(role, app) {
     AmountRequested: app.AmountRequested,
     SubmittedDate: app.SubmittedDate,
     Status: app.Status,
+    SubStatus: app.SubStatus || '',
     CurrentStep: app.CurrentStep,
+    ReturnToStep: app.ReturnToStep ?? null,
     Remarks: app.Remarks,
+    CommitteeRemarks: app.CommitteeRemarks || '',
+    TrusteeRemarks: app.TrusteeRemarks || '',
+    RejectedByRole: app.RejectedByRole || '',
+    MissingDocs: Array.isArray(app.MissingDocs) ? app.MissingDocs : [],
+    Discrepancy: app.Discrepancy || null,
+    RevisedAmount: app.RevisedAmount ?? null,
+    RevisionReason: app.RevisionReason || '',
+    RevisionConsentStatus: app.RevisionConsentStatus || '',
     AcademicYear: app.AcademicYear,
   };
   if (role === 'Verifier') return view;
