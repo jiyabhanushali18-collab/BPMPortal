@@ -6048,3 +6048,23 @@ test('the Overview lists every application a page at a time, with family totals,
   assert.equal(file.status, 200);
   assert.ok(auditStore.some((e) => e.Action === 'applications downloaded' && e.Detail.rows === 3));
 });
+
+// The database keeps only the kinds of notice it knows: a kind the server sends but the list lacks is refused, and the
+// notice is lost without a word (notices.js only logs it). The other tests stand in for the database, so check the real list.
+test('every kind of notice the server sends is one the database accepts', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const root = path.join(__dirname, '..');
+  const files = ['routes', '.'].flatMap((d) => fs.readdirSync(path.join(root, d)).filter((f) => f.endsWith('.js')).map((f) => path.join(root, d, f)));
+  const kinds = new Set();
+  for (const file of files) {
+    const source = fs.readFileSync(file, 'utf8');
+    for (const m of source.matchAll(/notify(?:Applicant|Family)\([^,]+,\s*'([^']+)'|notifyStaff\([\s\S]{0,160}?kind:\s*'([^']+)'/g)) kinds.add(m[1] || m[2]);
+  }
+  for (const k of ['amount_revision', 'revision consent', 'returned_to_committee', 'returned', 'approved']) assert.ok(kinds.has(k), `found ${k}`);
+  for (const kind of kinds) {
+    let problem = null;
+    try { await new Notice({ MemberID: 1, FamilyID: 'FAM-A', Kind: kind }).validate(); } catch (e) { problem = e.message; }
+    assert.equal(problem, null, `the database refuses the notice kind "${kind}"`);
+  }
+});

@@ -440,7 +440,9 @@ const NoticeSchema = new mongoose.Schema({
       // for Administrators: one internet connection reached its daily limit of contact checks (spec §4.1)
       'many checks',
       // the Verifier corrected a person's details on the call (spec §4.5)
-      'details corrected'],
+      'details corrected',
+      // the Trustee proposed a different amount, the family answered it, or the Trustee sent it back to the Committee
+      'amount_revision', 'revision consent', 'returned_to_committee'],
   },
   Detail: { type: String, default: '' }, // for a data request, its kind (correction, erasure, complaint)
   At: { type: Date, default: Date.now },
