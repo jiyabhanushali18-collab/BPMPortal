@@ -147,6 +147,34 @@ function forFamily(app) {
 
 const text = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
+// What the family still has to do before sending it in again, by what the office asked for (owner, 19 Dec 2026). Counted
+// from when it was sent back, so documents uploaded the first time do not count: asked-for documents are each uploaded
+// again; a problem with a document needs a new upload or a short explanation; a question needs an answer. '' when ready.
+// The family's page works out the same (frontend/src/utils/applications.js, resendNeeds).
+const MIN_EXPLANATION = 10;
+function sentBackAt(app) {
+  const entry = [...(app.History || [])].reverse().find((h) => h.To === 'Returned for corrections' && h.ByRole !== 'Family');
+  return entry?.At ? new Date(entry.At).getTime() : 0;
+}
+function stillToDo(app, uploaded, explanation) {
+  const since = sentBackAt(app);
+  const fresh = uploaded.filter((d) => d.UploadedAt && new Date(d.UploadedAt).getTime() > since);
+  const explained = explanation.length >= MIN_EXPLANATION;
+  if (app.SubStatus === 'Missing Documents') {
+    // Only what can be uploaded: a document handed in at the office is checked there
+    const uploadable = new Set(requiredDocuments(app));
+    const waiting = (app.MissingDocs || []).filter((name) => uploadable.has(name) && !fresh.some((d) => d.DocType === name));
+    if (waiting.length > 0) return `Please upload ${waiting.join(', ')} again before sending it in. The office asked for ${waiting.length === 1 ? 'it' : 'them'}.`;
+  }
+  if (app.SubStatus === 'Document Discrepancy' && fresh.length === 0 && !explained) {
+    return 'Please upload a corrected document, or explain the problem in a few words, before sending it in again.';
+  }
+  if (app.SubStatus === 'Clarification Requested' && !explained) {
+    return 'Please answer the office’s question in a few words before sending it in again.';
+  }
+  return '';
+}
+
 const STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 
 // Checks the student and works out the result and the amount, on the server, from the answers given.
@@ -361,7 +389,7 @@ router.post('/:id/resubmit', async (req, res) => {
     if (app.Status !== 'Returned for corrections') {
       return res.status(409).json({ success: false, message: 'This application has not been sent back to you.' });
     }
-    const uploaded = await ApplicationDocument.find({ AppID: appId }).select('AppID DocType');
+    const uploaded = await ApplicationDocument.find({ AppID: appId }).select('AppID DocType UploadedAt');
     const have = new Set(uploaded.map((d) => d.DocType));
     const missing = requiredDocuments(app).filter((name) => !have.has(name));
     if (missing.length > 0) {
@@ -369,9 +397,8 @@ router.post('/:id/resubmit', async (req, res) => {
     }
 
     const clarification = text(req.body?.clarification, 1000);
-    if (app.SubStatus === 'Document Discrepancy' && !clarification && uploaded.length === 0) {
-      return res.status(400).json({ success: false, message: 'Please provide a clarification or upload corrected documents.' });
-    }
+    const notReady = stillToDo(app, uploaded, clarification);
+    if (notReady) return res.status(400).json({ success: false, message: notReady });
 
     const { STAGE_ROLE } = require('../workflow');
     const targetStep = [2, 3].includes(app.ReturnToStep) ? app.ReturnToStep : 1;

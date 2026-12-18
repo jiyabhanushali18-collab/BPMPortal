@@ -237,6 +237,10 @@ function staffPhrase(h) {
     case 'sent in again': return 'sent the application in again';
     case 'withdrawn': return 'withdrew the application';
     case 'sent back': return 'sent it back to the family';
+    case 'documents requested': return `sent it back for documents${Array.isArray(h.RequestedDocuments) && h.RequestedDocuments.length ? ` (${h.RequestedDocuments.join(', ')})` : ''}`;
+    case 'discrepancy found': return 'sent it back to fix a problem with a document';
+    case 'clarification requested': return 'sent it back with a question';
+    case 'returned to committee': return 'sent it back to the Committee';
     case 'not approved': return 'did not approve it';
     case 'paid': return `paid${amount}, which completes the payment`;
     case 'part paid': return `paid${amount}, part of the amount`;

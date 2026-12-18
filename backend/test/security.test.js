@@ -5917,14 +5917,20 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   // 2. Committee requests missing documents -> Student resubmits -> returns directly to Committee (Step 2)
   const docApp = await makeApp('Scholarship');
   await takeAndReview(3, docApp.AppID, { action: 'approve' });
-  const reqDocs = await takeAndReview(4, docApp.AppID, { action: 'request_docs', missingDocs: ['Father Income Certificate'], remarks: 'Upload latest income certificate.' });
+  const reqDocs = await takeAndReview(4, docApp.AppID, { action: 'request_docs', missingDocs: ['Income Certificate'], remarks: 'Upload latest income certificate.' });
   assert.equal(reqDocs.status, 200);
   assert.equal(docApp.Status, 'Returned for corrections');
   assert.equal(docApp.SubStatus, 'Missing Documents');
-  assert.deepEqual(docApp.MissingDocs, ['Father Income Certificate']);
+  assert.deepEqual(docApp.MissingDocs, ['Income Certificate']);
   assert.equal(docApp.ReturnToStep, 2);
   assert.ok(noticeStore.some((n) => n.MemberID === 1 && n.Kind === 'returned' && n.Detail === 'Missing Documents'));
 
+  // The income certificate sent the first time does not count: it has to be uploaded again, whatever the family writes
+  const tooSoon = await call('POST', `/api/applications/${docApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Uploaded certificate.' } });
+  assert.equal(tooSoon.status, 400);
+  assert.match(tooSoon.json.message, /Income Certificate/);
+  assert.equal(docApp.Status, 'Returned for corrections');
+  docStore.push({ DocID: 99001, AppID: docApp.AppID, FamilyID: 'FAM-A', DocType: 'Income Certificate', FileName: 'new.pdf', Status: 'Uploaded', UploadedAt: new Date(Date.now() + 1000) });
   const resubDoc = await call('POST', `/api/applications/${docApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Uploaded certificate.' } });
   assert.equal(resubDoc.status, 200);
   assert.equal(docApp.CurrentStep, 2);
@@ -5938,6 +5944,9 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.equal(discRes.status, 200);
   assert.equal(discApp.SubStatus, 'Document Discrepancy');
   assert.equal(discApp.Discrepancy.Type, 'Income certificate mismatch');
+  // Nothing fixed, or a word or two, is not enough: a corrected document or a short explanation is
+  assert.equal((await call('POST', `/api/applications/${discApp.AppID}/resubmit`, { headers: asUser(1), body: {} })).status, 400);
+  assert.equal((await call('POST', `/api/applications/${discApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'ok' } })).status, 400);
   assert.equal((await call('POST', `/api/applications/${discApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Confirmed annual vs monthly figure.' } })).status, 200);
   assert.equal(discApp.CurrentStep, 2);
   assert.ok(discApp.History.some((h) => h.Action === 'discrepancy found' && h.Comment === 'Income figure differs.'));
@@ -5962,6 +5971,9 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   const clarRes = await takeAndReview(5, loanApp.AppID, { action: 'request_clarification', remarks: 'Confirm hostel fee breakdown.' });
   assert.equal(clarRes.status, 200);
   assert.equal(loanApp.ReturnToStep, 3);
+  // A question needs an answer; a new upload alone does not answer it
+  docStore.push({ DocID: 99002, AppID: loanApp.AppID, FamilyID: 'FAM-A', DocType: 'Income Certificate', FileName: 'again.pdf', Status: 'Uploaded', UploadedAt: new Date(Date.now() + 1000) });
+  assert.equal((await call('POST', `/api/applications/${loanApp.AppID}/resubmit`, { headers: asUser(1), body: {} })).status, 400);
   assert.equal((await call('POST', `/api/applications/${loanApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Hostel is 4000/month.' } })).status, 200);
   assert.equal(loanApp.CurrentStep, 3);
 

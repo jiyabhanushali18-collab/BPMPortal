@@ -124,6 +124,31 @@ export const neededLabel = (app) => (isLoanApp(app) ? 'To borrow' : 'Costs still
 /** Can the family still withdraw it? Only before a decision. */
 export const canWithdraw = (app) => ['submitted', 'review', 'returned'].includes(normalizeStatus(app.Status));
 
+// What the family still has to do before sending a sent-back application in again, by what the office asked for, counted
+// from when it was sent back (the server checks the same: backend/routes/applications.js, stillToDo; owner, 19 Dec 2026).
+// Returns { message: '' when ready, waitingDocs: the asked-for documents not uploaded again yet, explain: 'required' or '' }.
+export const MIN_EXPLANATION = 10;
+export function resendNeeds(app, docs, explanation) {
+  const entry = [...(app.History || [])].reverse().find((h) => h.To === 'Returned for corrections' && h.ByRole !== 'Family');
+  const since = entry?.At ? new Date(entry.At).getTime() : 0;
+  const fresh = (docs.documents || []).filter((d) => d.UploadedAt && new Date(d.UploadedAt).getTime() > since);
+  const explained = explanation.trim().length >= MIN_EXPLANATION;
+  const uploadable = new Set((docs.checklist || []).filter((c) => !c.inPerson && !c.handIn).map((c) => c.name));
+  const waitingDocs = app.SubStatus === 'Missing Documents'
+    ? (app.MissingDocs || []).filter((name) => uploadable.has(name) && !fresh.some((d) => d.DocType === name))
+    : [];
+  if (waitingDocs.length > 0) {
+    return { message: `Upload ${waitingDocs.join(', ')} again first.`, waitingDocs, explain: '' };
+  }
+  if (app.SubStatus === 'Document Discrepancy') {
+    return { message: fresh.length === 0 && !explained ? 'Upload a corrected document, or explain the problem in a few words, first.' : '', waitingDocs, explain: fresh.length === 0 ? 'required' : '' };
+  }
+  if (app.SubStatus === 'Clarification Requested') {
+    return { message: explained ? '' : 'Answer the office’s question in a few words first.', waitingDocs, explain: 'required' };
+  }
+  return { message: '', waitingDocs, explain: '' };
+}
+
 /** What was done, in plain words, without saying who did it (the page puts the name in front). */
 export function eventPhrase(h) {
   const amount = h.Amount ? ` for ${formatAmount(h.Amount)}` : '';
@@ -132,9 +157,9 @@ export function eventPhrase(h) {
     case 'sent in again': return 'sent the application in again';
     case 'withdrawn': return 'withdrew the application';
     case 'sent back': return 'sent it back to you';
-    case 'documents requested': return 'requested additional documents';
-    case 'discrepancy found': return 'reported a document discrepancy';
-    case 'clarification requested': return 'requested clarification';
+    case 'documents requested': return 'asked you for more documents';
+    case 'discrepancy found': return 'found a problem with a document';
+    case 'clarification requested': return 'asked you a question';
     case 'returned to committee': return 'sent it back to the Committee';
     case 'amount revised': return `proposed a revised amount${h.NewAmount ? ` (${formatAmount(h.NewAmount)})` : ''}`;
     case 'revision accepted': return 'accepted the revised amount';

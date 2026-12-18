@@ -28,10 +28,11 @@ import {
   amountOf,
   canWithdraw,
   eventPhrase,
+  resendNeeds,
 } from '../utils/applications';
 import { LEVELS } from '../utils/apply';
 import { prepareFile } from '../utils/files';
-import { Trash2, Lock } from 'lucide-react';
+import { Trash2, Lock, CheckCircle2, Circle } from 'lucide-react';
 
 // The documents of an application, kept on the server.
 // They can be changed only while the office has sent the application back (canChange).
@@ -106,6 +107,14 @@ function ServerDocuments({ appId, checklist, documents, canChange, onChanged }) 
     </>
   );
 }
+
+// The kind of document problem the office chose, in the family's words (the same choices as on the review page)
+const PROBLEM_WORDS = {
+  'Name mismatch between documents': 'The name is different between the documents.',
+  'Income certificate mismatch': 'The income certificate does not match your answers.',
+  'Bank details mismatch': 'The bank details do not match.',
+  'Inconsistent academic information': 'The study details do not match.',
+};
 
 // A staff member's name, which opens their profile. The family's own steps just say "You".
 // Everything the family answered, in plain words. It is the family's own data, so the income is shown to them.
@@ -222,6 +231,8 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
   const docsComplete = docs.checklist.every(
     (c) => c.inPerson || c.handIn || docs.documents.some((d) => d.DocType === c.name)
   );
+  // What the office's request still needs before it can go back (a new upload, or an explanation)
+  const needs = returned ? resendNeeds(app, docs, clarification) : { message: '', waitingDocs: [], explain: '' };
 
   const handleResubmit = async () => {
     setResending(true);
@@ -329,23 +340,39 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">“{app.Remarks}”</p>}
               {Array.isArray(app.MissingDocs) && app.MissingDocs.length > 0 && (
                 <div className="mt-3">
-                  <p className="text-xs font-medium text-warning-300">Requested documents:</p>
-                  <ul className="mt-1 list-disc pl-5 text-sm text-slate-200">
-                    {app.MissingDocs.map((d) => <li key={d}>{d}</li>)}
+                  <p className="text-xs font-medium text-warning-300">Documents to upload again:</p>
+                  <ul className="mt-1 flex flex-col gap-1 text-sm text-slate-200">
+                    {app.MissingDocs.map((d) => {
+                      const done = !needs.waitingDocs.includes(d);
+                      return (
+                        <li key={d} className="flex items-center gap-2">
+                          {done
+                            ? <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-success-400" aria-hidden="true" />
+                            : <Circle className="w-4 h-4 flex-shrink-0 text-slate-500" aria-hidden="true" />}
+                          <span>{d}</span>
+                          <span className="text-xs text-slate-500">{done ? 'uploaded' : 'not yet'}</span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}
-              {app.Discrepancy?.Details && (
-                <p className="mt-2 text-sm text-warning-200">
-                  <span className="font-medium">{app.Discrepancy.Type || 'Discrepancy'}:</span> {app.Discrepancy.Details}
-                </p>
+              {/* The kind of problem, in plain words; the office's note is already shown above */}
+              {app.SubStatus === 'Document Discrepancy' && PROBLEM_WORDS[app.Discrepancy?.Type] && (
+                <p className="mt-2 text-sm font-medium text-warning-200">{PROBLEM_WORDS[app.Discrepancy.Type]}</p>
               )}
               <p className="mt-2 text-sm text-slate-400">
                 Fix what is asked, in your answers or in the documents below, then send the application in again.
               </p>
               <div className="mt-3">
                 <label htmlFor="clarification" className="block text-xs font-medium text-slate-300 mb-1">
-                  Clarification or note for the reviewer <span className="text-slate-500">(optional)</span>
+                  {app.SubStatus === 'Clarification Requested' ? 'Your answer to the office' : 'Your explanation, or a note for the office'}
+                  {' '}
+                  <span className="text-slate-500">
+                    {needs.explain === 'required'
+                      ? (app.SubStatus === 'Clarification Requested' ? '(needed)' : '(needed unless you upload a corrected document)')
+                      : '(optional)'}
+                  </span>
                 </label>
                 <textarea
                   id="clarification"
@@ -353,19 +380,21 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
                   maxLength={1000}
                   value={clarification}
                   onChange={(e) => setClarification(e.target.value)}
-                  placeholder="Add any explanation or clarification..."
+                  placeholder={app.SubStatus === 'Clarification Requested' ? 'Write your answer here' : app.SubStatus === 'Document Discrepancy' ? 'For example: the certificate shows the yearly income, the form asked for the monthly income' : 'Anything the office should know (optional)'}
                   className="w-full rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-400"
                 />
               </div>
               {resendError && <p role="alert" className="mt-3 text-sm text-danger-400">{resendError}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                <Button variant="primary" onClick={handleResubmit} isLoading={resending} disabled={!docsComplete}>
+                <Button variant="primary" onClick={handleResubmit} isLoading={resending} disabled={!docsComplete || Boolean(needs.message)}>
                   Send the application in again
                 </Button>
                 <Button variant="secondary" onClick={() => onEditAnswers?.(app)}>
                   Change my answers
                 </Button>
-                {!docsComplete && <span className="text-sm text-slate-400">Add every document first.</span>}
+                {!docsComplete
+                  ? <span className="text-sm text-slate-400">Add every document first.</span>
+                  : needs.message && <span className="text-sm text-slate-400">{needs.message}</span>}
               </div>
             </section>
           )}
