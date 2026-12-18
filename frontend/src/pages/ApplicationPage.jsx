@@ -16,6 +16,7 @@ import {
   deleteDocument,
   fetchDocumentFile,
   resubmitApplication,
+  respondToRevision,
   withdrawApplication,
 } from '../services/applicationService';
 import {
@@ -180,6 +181,9 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
   const [resending, setResending] = useState(false);
   const [resendError, setResendError] = useState(null);
   const [resent, setResent] = useState(false);
+  const [clarification, setClarification] = useState('');
+  const [revisionBusy, setRevisionBusy] = useState(false);
+  const [revisionError, setRevisionError] = useState(null);
   const [confirmingWithdraw, setConfirmingWithdraw] = useState(false);
   const [withdrawReason, setWithdrawReason] = useState('');
   const [withdrawing, setWithdrawing] = useState(false);
@@ -226,13 +230,27 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
     setResending(true);
     setResendError(null);
     try {
-      await resubmitApplication(app.AppID);
+      await resubmitApplication(app.AppID, clarification.trim() ? { clarification: clarification.trim() } : {});
+      setClarification('');
       setResent(true);
       await load();
     } catch (err) {
       setResendError(err.message || 'We could not send the application in again.');
     } finally {
       setResending(false);
+    }
+  };
+
+  const handleRevisionConsent = async (decision) => {
+    setRevisionBusy(true);
+    setRevisionError(null);
+    try {
+      await respondToRevision(app.AppID, decision);
+      await load();
+    } catch (err) {
+      setRevisionError(err.message || 'We could not save your response.');
+    } finally {
+      setRevisionBusy(false);
     }
   };
 
@@ -315,11 +333,46 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
 
           {returned && (
             <section className="rounded-xl border border-warning-700/60 bg-warning-950/30 p-5">
-              <h3 className="text-base font-semibold text-white">The office sent this back to you</h3>
+              <h3 className="text-base font-semibold text-white">
+                {app.SubStatus === 'Missing Documents'
+                  ? 'Additional documents required'
+                  : app.SubStatus === 'Document Discrepancy'
+                    ? 'Document discrepancy identified'
+                    : app.SubStatus === 'Clarification Requested'
+                      ? 'Clarification requested'
+                      : 'The office sent this back to you'}
+              </h3>
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">“{app.Remarks}”</p>}
+              {Array.isArray(app.MissingDocs) && app.MissingDocs.length > 0 && (
+                <div className="mt-3">
+                  <p className="text-xs font-medium text-warning-300">Requested documents:</p>
+                  <ul className="mt-1 list-disc pl-5 text-sm text-slate-200">
+                    {app.MissingDocs.map((d) => <li key={d}>{d}</li>)}
+                  </ul>
+                </div>
+              )}
+              {app.Discrepancy?.Details && (
+                <p className="mt-2 text-sm text-warning-200">
+                  <span className="font-medium">{app.Discrepancy.Type || 'Discrepancy'}:</span> {app.Discrepancy.Details}
+                </p>
+              )}
               <p className="mt-2 text-sm text-slate-400">
                 Fix what is asked, in your answers or in the documents below, then send the application in again.
               </p>
+              <div className="mt-3">
+                <label htmlFor="clarification" className="block text-xs font-medium text-slate-300 mb-1">
+                  Clarification or note for the reviewer <span className="text-slate-500">(optional)</span>
+                </label>
+                <textarea
+                  id="clarification"
+                  rows={2}
+                  maxLength={1000}
+                  value={clarification}
+                  onChange={(e) => setClarification(e.target.value)}
+                  placeholder="Add any explanation or clarification..."
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-400"
+                />
+              </div>
               {resendError && <p role="alert" className="mt-3 text-sm text-danger-400">{resendError}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Button variant="primary" onClick={handleResubmit} isLoading={resending} disabled={!docsComplete}>
@@ -333,6 +386,39 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
             </section>
           )}
 
+          {app.RevisionConsentStatus === 'Pending' && Number(app.RevisedAmount) > 0 && (
+            <section className="rounded-xl border border-brand-700/60 bg-brand-950/30 p-5">
+              <h3 className="text-base font-semibold text-white">Trustee proposed a revised amount</h3>
+              <p className="mt-2 text-sm text-slate-200">
+                Original requested amount: <span className="font-semibold tabular-nums">{formatAmount(app.AmountRequested)}</span>
+                {' · '}
+                Revised amount: <span className="font-semibold text-white tabular-nums">{formatAmount(app.RevisedAmount)}</span>
+              </p>
+              {app.RevisionReason && <p className="mt-2 text-sm text-slate-300">Reason: “{app.RevisionReason}”</p>}
+              {revisionError && <p role="alert" className="mt-3 text-sm text-danger-400">{revisionError}</p>}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button variant="primary" size="sm" isLoading={revisionBusy} onClick={() => handleRevisionConsent('accept')}>
+                  Accept revised amount
+                </Button>
+                <Button variant="secondary" size="sm" disabled={revisionBusy} onClick={() => handleRevisionConsent('decline')}>
+                  Decline
+                </Button>
+              </div>
+            </section>
+          )}
+
+          {(app.CommitteeRemarks || app.TrusteeRemarks) && status !== 'rejected' && (
+            <section className="rounded-xl glass-panel p-5 flex flex-col gap-2">
+              <h3 className="text-sm font-semibold text-white">Reviewer remarks</h3>
+              {app.CommitteeRemarks && (
+                <p className="text-sm text-slate-300"><span className="font-medium text-slate-200">Committee Member:</span> {app.CommitteeRemarks}</p>
+              )}
+              {app.TrusteeRemarks && (
+                <p className="text-sm text-slate-300"><span className="font-medium text-slate-200">Trustee:</span> {app.TrusteeRemarks}</p>
+              )}
+            </section>
+          )}
+
           {withOffice && (
             <p className="flex items-start gap-2 rounded-lg border border-slate-800 px-4 py-3 text-sm text-slate-400">
               <Lock className="w-4 h-4 mt-0.5 flex-shrink-0 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
@@ -342,8 +428,17 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
 
           {status === 'rejected' && (
             <section className="rounded-xl border border-danger-800/50 bg-danger-950/30 p-5">
-              <h3 className="text-base font-semibold text-white">Not approved</h3>
+              <h3 className="text-base font-semibold text-white">
+                {app.RejectedByRole === 'Committee'
+                  ? 'Not approved by the Committee Member'
+                  : app.RejectedByRole === 'Trustee'
+                    ? 'Not approved by the Trustee'
+                    : 'Not approved'}
+              </h3>
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">Reason: “{app.Remarks}”</p>}
+              {app.CommitteeRemarks && app.RejectedByRole === 'Trustee' && (
+                <p className="mt-2 text-xs text-slate-400">Committee Member remarks: “{app.CommitteeRemarks}”</p>
+              )}
               <p className="mt-2 text-sm text-slate-400">If your situation changes, you can start a new application.</p>
             </section>
           )}
