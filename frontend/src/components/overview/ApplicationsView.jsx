@@ -18,7 +18,7 @@ import { formatAmount, formatDate, statusLabel, statusVariant } from '../../util
 import { reviewPath } from '../../utils/routes';
 import { FILTER_KEYS } from '../../utils/overview';
 
-const PAGE_SIZES = [10, 25, 50];
+const PAGE_SIZES = [10, 25];
 const LEVEL_WORDS = { std1to8: 'Std 1 to 8', std9to12: 'Std 9 to 12', diploma: 'Diploma or ITI', graduation: 'Graduation', pg: 'Post-graduation' };
 const STATUSES = [
   ['waiting', 'Sent or sent back'], ['review', 'In review'], ['approved', 'Approved'], ['paid', 'Paid'],

@@ -15,7 +15,7 @@ const STATUSES = {
 };
 const LEVELS = ['std1to8', 'std9to12', 'diploma', 'graduation', 'pg'];
 const PAYMENTS = ['unpaid', 'part', 'paid', 'none'];
-const SIZES = [10, 25, 50];
+const SIZES = [10, 25];
 const FAMILY_SIZE = 10;
 const FIELDS = 'AppID AppUID FamilyID ApplicantName Category Status CurrentStep AmountRequested ApprovedAmount PaidAmount SubmittedDate AcademicYear Details.answers.eduLevel';
 const own = (map, key) => (typeof key === 'string' && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined);
