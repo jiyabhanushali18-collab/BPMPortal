@@ -11,7 +11,7 @@ import { fetchPrivacyRequests } from '../services/familyService';
 import { formatDate } from '../utils/applications';
 import { PageHeader } from '../components/layout/PageHeader';
 
-export const NOTICE_VERSION = '2026-12-08';
+export const NOTICE_VERSION = '2026-12-17';
 export const NOTICE_PATH = '/privacy/notice';
 
 function Part({ title, children }) {
@@ -68,7 +68,7 @@ export function PrivacyNoticePage() {
             <><span className="text-slate-100">When you sign in:</span> your name, email address and picture from your Google account.</>,
             <><span className="text-slate-100">About each person in your family:</span> name, relation, gender, date of birth, mobile number and email (for adults), level of education and faculty, occupation, marital status and insurance details. For adults: whether they are a member of Bharapar Pragati Mandal (and if so the department, and any committee position and term), and whether they have a BPM Lifetime membership. Blood group only if you choose to give it. For students: school or college and results.</>,
             <><span className="text-slate-100">About your family:</span> your home address, how many people are in the family, the nature of business and the colour of your ration card.</>,
-            <><span className="text-slate-100">When you apply:</span> the course and its costs, the family’s income, the parents’ occupations, the bank account for the payment, and the documents you upload, such as marksheets, fee receipts and the Aadhaar card.</>,
+            <><span className="text-slate-100">When you apply:</span> the course and its costs (including the school fees, bus, uniform and tuition that count, and the family’s own contribution), other scholarships, hostel or accommodation costs, whether the fees are already paid and when, how many years the parent has been a member of Bharapar Pragati Mandal, the results of the last three years, whether the family lives in a big city, owns a four-wheeler, owns a house or immovable property in the city, or carries on large-scale farming, the family’s income, the parents’ occupations, the bank account for the payment, and the documents you upload, such as marksheets, fee receipts, hostel or accommodation receipts and the Aadhaar card.</>,
             <><span className="text-slate-100">What staff do:</span> who opened which application or document, and when.</>,
             <><span className="text-slate-100">If you are on the Mandal’s staff:</span> the last time you used the portal, so the team list can show who is online now or was active today. Other staff see only those words, never the time.</>,
             <><span className="text-slate-100">Numbers already registered:</span> if a mobile number or email you type is already registered in another family, we keep it, with your internet address in a scrambled form, for one day, only to limit how many can be tried.</>,

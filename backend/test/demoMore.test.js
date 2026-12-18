@@ -60,7 +60,9 @@ function harness(many) {
   const createFamily = async (account, status = 'Accepted', { count } = {}) => S.Household.create({ FamilyID: account.FamilyID, RegisteredBy: account.MemberID, Status: status, MemberCount: count ?? 0 });
   const setPaid = async (app, amount) => { app.PaidAmount = amount; if (amount >= app.ApprovedAmount) app.Status = 'Paid'; await app.save?.call(app); };
   const addApplication = async ({ account, student, category = 'Scholarship', level = 'std9to12', expenses, parent, status = 'Submitted', step = 1, approved = 0, days = 4, remarks = '', history = [], requested }) => {
-    const input = { ...cleanInput({ eduLevel: level, lastResultPct: 75, totalExpenses: expenses, parentContrib: parent, fatherMonthlyIncome: 25000, motherMonthlyIncome: 10000, resultStatus: 'known',
+    const school = level === 'std1to8' || level === 'std9to12';
+    const input = { ...cleanInput({ eduLevel: level, lastResultPct: 75, totalExpenses: expenses, eligibleExpenses: school ? expenses : 0, parentContrib: parent,
+      fatherMonthlyIncome: 25000, motherMonthlyIncome: 10000, resultStatus: 'known', termAhead: true, bpmYears: 3, ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true,
       tuitionFees: Math.min(expenses, expenses * 0.7), reason: 'x', currentStd: 8, stream: 'commerce', streamDetail: 'Commerce', courseYears: 2, dependents: 3, siblingsInCollege: 1 }), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
     const probe = checkPolicy({ ...input, requestedAmount: 0 });
     const needed = (probe.netExpenses || 0) + (probe.hostelAmount || 0);

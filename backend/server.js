@@ -62,6 +62,7 @@ app.use('/api/applications', verifyToken, perUser, requireAcceptedHousehold, req
 app.use('/api/applications', verifyToken, perUser, requireAcceptedHousehold, require('./routes/documents'));
 app.use('/api/eligibility',  verifyToken, perUser, requireAcceptedHousehold, require('./routes/eligibility'));
 app.use('/api/officer',      verifyToken, perUser, requireStaff, require('./routes/officer'));
+app.use('/api/entries',      verifyToken, perUser, require('./routes/entries'));
 app.use('/api/admin',        verifyToken, perUser, requireAdmin, require('./routes/admin'));
 
 app.get('/api/health', (req, res) => res.json({

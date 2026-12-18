@@ -28,10 +28,11 @@ import {
   amountOf,
   canWithdraw,
   eventPhrase,
+  resendNeeds,
 } from '../utils/applications';
 import { LEVELS } from '../utils/apply';
 import { prepareFile } from '../utils/files';
-import { Trash2, Lock } from 'lucide-react';
+import { Trash2, Lock, CheckCircle2, Circle } from 'lucide-react';
 
 // The documents of an application, kept on the server.
 // They can be changed only while the office has sent the application back (canChange).
@@ -107,6 +108,14 @@ function ServerDocuments({ appId, checklist, documents, canChange, onChanged }) 
   );
 }
 
+// The kind of document problem the office chose, in the family's words (the same choices as on the review page)
+const PROBLEM_WORDS = {
+  'Name mismatch between documents': 'The name is different between the documents.',
+  'Income certificate mismatch': 'The income certificate does not match your answers.',
+  'Bank details mismatch': 'The bank details do not match.',
+  'Inconsistent academic information': 'The study details do not match.',
+};
+
 // A staff member's name, which opens their profile. The family's own steps just say "You".
 // Everything the family answered, in plain words. It is the family's own data, so the income is shown to them.
 const RESULT_WORDS = { known: 'Result known', awaited: 'Result awaited', first: 'First year, no earlier result' };
@@ -114,7 +123,12 @@ function answerRows(x) {
   if (!x) return [];
   const money = (v) => (Number(v) > 0 ? formatAmount(v) : '');
   const yes = (v) => (v ? 'Yes' : 'No');
+  const yesNo = (v) => (typeof v === 'boolean' ? yes(v) : '');
   const school = x.eduLevel === 'std1to8' || x.eduLevel === 'std9to12';
+  const threeYears = Array.isArray(x.last3YearPcts) && x.last3YearPcts.length === 3
+    ? x.last3YearPcts.map((v) => `${v}%`).join(', ')
+    : '';
+  const splitProperty = typeof x.ownsFourWheeler === 'boolean' || typeof x.ownsHouseProperty === 'boolean' || typeof x.bigAgriculture === 'boolean';
   return [
     ['Studying', LEVELS.find((l) => l.value === x.eduLevel)?.label || ''],
     ['Class', school && x.currentStd ? `Std ${x.currentStd}` : ''],
@@ -123,24 +137,32 @@ function answerRows(x) {
     ['Education board', x.board],
     ['Course length', x.courseYears ? `${x.courseYears} ${x.courseYears === 1 ? 'year' : 'years'}` : ''],
     ['Last result', [RESULT_WORDS[x.resultStatus], Number(x.lastResultPct) > 0 && `${x.lastResultPct}%`].filter(Boolean).join(', ')],
+    ["Last 3 years' results", threeYears],
     ['Promoted with pending subjects (ATKT)', x.promoted_atkt ? 'Yes' : ''],
     ['Special achievements or awards', x.achievements],
     ['Total costs for the year', money(x.totalExpenses)],
+    ['School costs counted', school ? money(x.eligibleExpenses) : ''],
     ['Tuition fees', money(x.tuitionFees)],
     ['Other scholarships', money(x.otherScholarship)],
     ['Family’s own contribution', money(x.parentContrib)],
     ['Lives away from home', x.studyingRemote ? `Yes, ${x.hostelMonths} ${x.hostelMonths === 1 ? 'month' : 'months'}` : ''],
+    ['Hostel cost each month', x.studyingRemote ? money(x.hostelMonthlyCost) : ''],
+    ['Fees already paid', x.feesPaid === true ? `Yes${x.feePaymentDate ? `, on ${formatDate(x.feePaymentDate)}` : ''}` : x.feesPaid === false ? 'No' : ''],
+    ['Current or coming term', typeof x.termAhead === 'boolean' ? yes(x.termAhead) : ''],
     ['Father’s monthly income', x.fatherMonthlyIncome !== undefined ? formatAmount(x.fatherMonthlyIncome) || '₹0' : ''],
     ['Father’s occupation', x.fatherOccupation],
     ['Mother’s monthly income', money(x.motherMonthlyIncome)],
     ['Mother’s occupation', x.motherOccupation],
     ['Other monthly income', money(x.otherMonthlyIncome)],
     ['Lives in a big city', x.isMetroCity ? 'Yes' : ''],
-    ['Owns a house or a four-wheeler', x.ownsProperty ? yes(x.ownsProperty) : ''],
+    ['Owns a four-wheeler', splitProperty ? yesNo(x.ownsFourWheeler) : ''],
+    ['Owns a house or property in the city', splitProperty ? yesNo(x.ownsHouseProperty) : ''],
+    ['Large-scale farming', splitProperty ? yesNo(x.bigAgriculture) : ''],
+    ['Owns a house or a four-wheeler', !splitProperty && typeof x.ownsProperty === 'boolean' ? yes(x.ownsProperty) : ''],
     ['People depending on the income', x.dependents ? String(x.dependents) : ''],
     ['Brothers or sisters in college', x.siblingsInCollege ? String(x.siblingsInCollege) : ''],
     ['Student’s mobile number', x.studentMobile],
-    ['Years as a Mandal member', x.bpmYears ? String(x.bpmYears) : ''],
+    ['Years the parent has been a Mandal member', x.bpmYears ? String(x.bpmYears) : ''],
   ].filter(([, value]) => value);
 }
 
@@ -167,6 +189,7 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
   const [resending, setResending] = useState(false);
   const [resendError, setResendError] = useState(null);
   const [resent, setResent] = useState(false);
+  const [clarification, setClarification] = useState('');
   const [confirmingWithdraw, setConfirmingWithdraw] = useState(false);
   const [withdrawReason, setWithdrawReason] = useState('');
   const [withdrawing, setWithdrawing] = useState(false);
@@ -208,12 +231,15 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
   const docsComplete = docs.checklist.every(
     (c) => c.inPerson || c.handIn || docs.documents.some((d) => d.DocType === c.name)
   );
+  // What the office's request still needs before it can go back (a new upload, or an explanation)
+  const needs = returned ? resendNeeds(app, docs, clarification) : { message: '', waitingDocs: [], explain: '' };
 
   const handleResubmit = async () => {
     setResending(true);
     setResendError(null);
     try {
-      await resubmitApplication(app.AppID);
+      await resubmitApplication(app.AppID, clarification.trim() ? { clarification: clarification.trim() } : {});
+      setClarification('');
       setResent(true);
       await load();
     } catch (err) {
@@ -302,21 +328,86 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
 
           {returned && (
             <section className="rounded-xl border border-warning-700/60 bg-warning-950/30 p-5">
-              <h3 className="text-base font-semibold text-white">The office sent this back to you</h3>
+              <h3 className="text-base font-semibold text-white">
+                {app.SubStatus === 'Missing Documents'
+                  ? 'Please add some documents'
+                  : app.SubStatus === 'Document Discrepancy'
+                    ? 'There is a problem with a document'
+                    : app.SubStatus === 'Clarification Requested'
+                      ? 'The office has a question'
+                      : 'The office sent this back to you'}
+              </h3>
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">“{app.Remarks}”</p>}
+              {Array.isArray(app.MissingDocs) && app.MissingDocs.length > 0 && (
+                <div className="mt-3">
+                  <p className="text-xs font-medium text-warning-300">Documents to upload again:</p>
+                  <ul className="mt-1 flex flex-col gap-1 text-sm text-slate-200">
+                    {app.MissingDocs.map((d) => {
+                      const done = !needs.waitingDocs.includes(d);
+                      return (
+                        <li key={d} className="flex items-center gap-2">
+                          {done
+                            ? <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-success-400" aria-hidden="true" />
+                            : <Circle className="w-4 h-4 flex-shrink-0 text-slate-500" aria-hidden="true" />}
+                          <span>{d}</span>
+                          <span className="text-xs text-slate-500">{done ? 'uploaded' : 'not yet'}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+              {/* The kind of problem, in plain words; the office's note is already shown above */}
+              {app.SubStatus === 'Document Discrepancy' && PROBLEM_WORDS[app.Discrepancy?.Type] && (
+                <p className="mt-2 text-sm font-medium text-warning-200">{PROBLEM_WORDS[app.Discrepancy.Type]}</p>
+              )}
               <p className="mt-2 text-sm text-slate-400">
                 Fix what is asked, in your answers or in the documents below, then send the application in again.
               </p>
+              <div className="mt-3">
+                <label htmlFor="clarification" className="block text-xs font-medium text-slate-300 mb-1">
+                  {app.SubStatus === 'Clarification Requested' ? 'Your answer to the office' : 'Your explanation, or a note for the office'}
+                  {' '}
+                  <span className="text-slate-500">
+                    {needs.explain === 'required'
+                      ? (app.SubStatus === 'Clarification Requested' ? '(needed)' : '(needed unless you upload a corrected document)')
+                      : '(optional)'}
+                  </span>
+                </label>
+                <textarea
+                  id="clarification"
+                  rows={2}
+                  maxLength={1000}
+                  value={clarification}
+                  onChange={(e) => setClarification(e.target.value)}
+                  placeholder={app.SubStatus === 'Clarification Requested' ? 'Write your answer here' : app.SubStatus === 'Document Discrepancy' ? 'For example: the certificate shows the yearly income, the form asked for the monthly income' : 'Anything the office should know (optional)'}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-400"
+                />
+              </div>
               {resendError && <p role="alert" className="mt-3 text-sm text-danger-400">{resendError}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                <Button variant="primary" onClick={handleResubmit} isLoading={resending} disabled={!docsComplete}>
+                <Button variant="primary" onClick={handleResubmit} isLoading={resending} disabled={!docsComplete || Boolean(needs.message)}>
                   Send the application in again
                 </Button>
                 <Button variant="secondary" onClick={() => onEditAnswers?.(app)}>
                   Change my answers
                 </Button>
-                {!docsComplete && <span className="text-sm text-slate-400">Add every document first.</span>}
+                {!docsComplete
+                  ? <span className="text-sm text-slate-400">Add every document first.</span>
+                  : needs.message && <span className="text-sm text-slate-400">{needs.message}</span>}
               </div>
+            </section>
+          )}
+
+          {(app.CommitteeRemarks || app.TrusteeRemarks) && status !== 'rejected' && (
+            <section className="rounded-xl glass-panel p-5 flex flex-col gap-2">
+              <h3 className="text-sm font-semibold text-white">Reviewer remarks</h3>
+              {app.CommitteeRemarks && (
+                <p className="text-sm text-slate-300"><span className="font-medium text-slate-200">Committee:</span> {app.CommitteeRemarks}</p>
+              )}
+              {app.TrusteeRemarks && (
+                <p className="text-sm text-slate-300"><span className="font-medium text-slate-200">Trustee:</span> {app.TrusteeRemarks}</p>
+              )}
             </section>
           )}
 
@@ -329,8 +420,17 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
 
           {status === 'rejected' && (
             <section className="rounded-xl border border-danger-800/50 bg-danger-950/30 p-5">
-              <h3 className="text-base font-semibold text-white">Not approved</h3>
+              <h3 className="text-base font-semibold text-white">
+                {app.RejectedByRole === 'Committee'
+                  ? 'Not approved by the Committee'
+                  : app.RejectedByRole === 'Trustee'
+                    ? 'Not approved by the Trustee'
+                    : 'Not approved'}
+              </h3>
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">Reason: “{app.Remarks}”</p>}
+              {app.CommitteeRemarks && app.RejectedByRole === 'Trustee' && (
+                <p className="mt-2 text-xs text-slate-400">The Committee&apos;s note: “{app.CommitteeRemarks}”</p>
+              )}
               <p className="mt-2 text-sm text-slate-400">If your situation changes, you can start a new application.</p>
             </section>
           )}

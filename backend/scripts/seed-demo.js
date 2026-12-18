@@ -7,7 +7,7 @@ const mongoose = require('mongoose');
 const {
   Member, FamilyMember, Household, Application, ApplicationDocument, WorkflowStep, Payment,
   Setting, PrivacyRequest, Notice, ApplicationDraft, MemberDraft, EmailCode, EmailOwner,
-  NumberRefusal, TeamMessage, StaffNote, NoteRead, getNextSequence,
+  NumberRefusal, TeamMessage, StaffNote, NoteRead, getNextSequence, NOTICE_VERSION,
 } = require('../models');
 const storage = require('../storage');
 const numbers = require('../numbers');
@@ -134,7 +134,7 @@ async function addPerson(familyId, { name, relation, dob, gender = 'Male', occup
     MobileOwned: false, Email, EmailKey: Email ? emailKey(Email) : '',
     EmailVerifiedAt: verifiedAt, EmailVerifiedBy: verifiedAt ? (account?.MemberID || familyAccounts.get(familyId)?.MemberID) : null,
     EmailVerifiedByName: verifiedAt ? (account?.Name || familyAccounts.get(familyId)?.Name || '') : '',
-    UID: `DEMO-UID-${FamilyMemberID}`, GuardianConsent: adult ? null : { ByMemberID: account?.MemberID || 0, ByName: account?.Name || 'Demo family', At: daysAgo(30), Version: '2026-12-08' },
+    UID: `DEMO-UID-${FamilyMemberID}`, GuardianConsent: adult ? null : { ByMemberID: account?.MemberID || 0, ByName: account?.Name || 'Demo family', At: daysAgo(30), Version: NOTICE_VERSION },
     ...addressFields, ...set,
   };
   const person = await FamilyMember.create(data);
@@ -161,8 +161,10 @@ async function makeStudent(familyId, account, name, dob, { gender = 'Female', co
 }
 
 function answers(level = 'std9to12', expenses = 50000, parent = 10000, pct = 75) {
-  const common = { eduLevel: level, lastResultPct: pct, totalExpenses: expenses, parentContrib: parent,
-    fatherMonthlyIncome: 25000, motherMonthlyIncome: 10000, resultStatus: 'known', tuitionFees: Math.min(expenses, expenses * 0.7),
+  const school = level === 'std1to8' || level === 'std9to12';
+  const common = { eduLevel: level, lastResultPct: pct, totalExpenses: expenses, eligibleExpenses: school ? expenses : 0, parentContrib: parent,
+    fatherMonthlyIncome: 25000, motherMonthlyIncome: 10000, resultStatus: 'known', termAhead: true, bpmYears: 3,
+    ownsFourWheeler: false, ownsHouseProperty: true, bigAgriculture: true, tuitionFees: Math.min(expenses, expenses * 0.7),
     reason: 'Made-up example for testing the education support workflow.' };
   if (level === 'pg') return { ...common, streamDetail: 'MBA or PGDM', courseYears: 2, dependents: 3, siblingsInCollege: 1 };
   if (level === 'std1to8') return { ...common, currentStd: 8 };
@@ -187,7 +189,7 @@ async function addApplication({ account, student, category = 'Scholarship', leve
     Category: category === 'Loan' ? 'Education Loan' : 'Scholarship', AcademicYear: '2026-27', CourseName: level === 'pg' ? 'MBA' : 'Class 11',
     InstitutionName: 'Bharapar Test College', MarksPercent: input.lastResultPct, AmountRequested: amount, ApprovedAmount: approved,
     PaidAmount: 0, Status: status, CurrentStep: step, Remarks: remarks, SubmittedDate: daysAgo(days),
-    Consent: { ByMemberID: account.MemberID, ByName: account.Name, At: daysAgo(days), Version: '2026-12-08' },
+    Consent: { ByMemberID: account.MemberID, ByName: account.Name, At: daysAgo(days), Version: NOTICE_VERSION },
     Details: { answers: input, result, handIn: inHand },
     History: [{ At: daysAgo(days), By: account.Name, ByMemberID: account.MemberID, ByRole: 'Family', Stage: 'Submitted', Action: 'submitted', To: 'Submitted' }, ...history],
   });

@@ -95,18 +95,25 @@ function withDocumentCounts(app, uploaded) {
 // family can open their profile). The reason is shown when it was sent back, not approved or withdrawn; the notes
 // staff make when approving stay inside the office.
 const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
-const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn'];
+const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn', 'documents requested', 'discrepancy found', 'clarification requested', 'amount revised'];
 // The figure is the family's only once the application is approved. Until then they are not shown what has been approved
 // at any stage, or what the policy allows or how it was worked out (those are for the committee and the Trustee).
 const FIGURE_SHOWN = ['Approved', 'Paid'];
+// The reviewers' notes, once it is decided (when it is sent back, the reason is shown on its own, as the Remarks)
+const NOTES_SHOWN = ['Approved', 'Paid', 'Rejected'];
 function forFamily(app) {
   const plain = typeof app.toObject === 'function' ? app.toObject() : app;
   const decided = FIGURE_SHOWN.includes(plain.Status);
   const result = plain.Details?.result || {};
   // Which staff member is working on it stays inside the office
   const { HeldBy, HeldByName, HeldSince, HeldActiveAt, ReleaseWarnedAt, Previous, ...rest } = plain;
+  // The reviewers' notes reach the family once it is decided, never while it still moves between stages or is sent
+  // back: a Committee note can name an amount the Trustee has not decided yet (owner, 19 Dec 2026)
+  const notesShown = NOTES_SHOWN.includes(plain.Status);
   return {
     ...rest,
+    CommitteeRemarks: notesShown ? plain.CommitteeRemarks || '' : '',
+    TrusteeRemarks: notesShown ? plain.TrusteeRemarks || '' : '',
     ApprovedAmount: decided ? plain.ApprovedAmount : 0,
     // The answers (to correct them) and the document list stay; the policy result is cut down to what the family may know
     Details: plain.Details && {
@@ -126,7 +133,12 @@ function forFamily(app) {
         Action: h.Action,
         From: h.From,
         To: h.To,
+        PreviousStatus: h.PreviousStatus,
+        NewStatus: h.NewStatus,
         Amount: decided ? h.Amount : undefined,
+        PreviousAmount: decided ? h.PreviousAmount : undefined,
+        NewAmount: decided ? h.NewAmount : undefined,
+        RequestedDocuments: Array.isArray(h.RequestedDocuments) ? h.RequestedDocuments : undefined,
         Comment: REASON_ACTIONS.includes(h.Action) ? h.Comment : '',
       };
     }),
@@ -134,6 +146,34 @@ function forFamily(app) {
 }
 
 const text = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+// What the family still has to do before sending it in again, by what the office asked for (owner, 19 Dec 2026). Counted
+// from when it was sent back, so documents uploaded the first time do not count: asked-for documents are each uploaded
+// again; a problem with a document needs a new upload or a short explanation; a question needs an answer. '' when ready.
+// The family's page works out the same (frontend/src/utils/applications.js, resendNeeds).
+const MIN_EXPLANATION = 10;
+function sentBackAt(app) {
+  const entry = [...(app.History || [])].reverse().find((h) => h.To === 'Returned for corrections' && h.ByRole !== 'Family');
+  return entry?.At ? new Date(entry.At).getTime() : 0;
+}
+function stillToDo(app, uploaded, explanation) {
+  const since = sentBackAt(app);
+  const fresh = uploaded.filter((d) => d.UploadedAt && new Date(d.UploadedAt).getTime() > since);
+  const explained = explanation.length >= MIN_EXPLANATION;
+  if (app.SubStatus === 'Missing Documents') {
+    // Only what can be uploaded: a document handed in at the office is checked there
+    const uploadable = new Set(requiredDocuments(app));
+    const waiting = (app.MissingDocs || []).filter((name) => uploadable.has(name) && !fresh.some((d) => d.DocType === name));
+    if (waiting.length > 0) return `Please upload ${waiting.join(', ')} again before sending it in. The office asked for ${waiting.length === 1 ? 'it' : 'them'}.`;
+  }
+  if (app.SubStatus === 'Document Discrepancy' && fresh.length === 0 && !explained) {
+    return 'Please upload a corrected document, or explain the problem in a few words, before sending it in again.';
+  }
+  if (app.SubStatus === 'Clarification Requested' && !explained) {
+    return 'Please answer the office’s question in a few words before sending it in again.';
+  }
+  return '';
+}
 
 const STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 
@@ -152,6 +192,7 @@ async function computeApplication(body, familyId) {
 
   // Work out the result on the server, so it never depends on what the browser says it is
   const input = { ...cleanInput(answers), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
+  const loanLevel = input.eduLevel === 'pg' || input.eduLevel === 'professional';
   if (!(input.totalExpenses > 0)) return { error: { status: 400, message: 'Please enter the total yearly costs.' } };
   if (input.tuitionFees > input.totalExpenses) return { error: { status: 400, message: 'The tuition fees are part of the total costs, so they cannot be more than the total.' } };
   // Post-graduation is loan only, so the reason is asked only for a scholarship (spec §5.3)
@@ -161,8 +202,19 @@ async function computeApplication(body, familyId) {
   // What the family's own costs still need: costs, less what it pays and other scholarships, plus any hostel allowance.
   // The policy amount is the committee's to weigh, so it is not used here.
   const probe = checkPolicy({ ...input, requestedAmount: 0 });
+  // A loan is for PG/professional courses, or at any level when Rule 15 applies (income above ₹20 lakh a year and
+  // costs up to ₹5 lakh). Other levels are refused on the server.
+  if (input.appType === 'Loan' && !loanLevel && !probe.loanOnly && !probe.rule15LoanOnly) {
+    return { error: { status: 400, message: 'Loan is not available for this education level under the current policy.' } };
+  }
+  // Mandatory policy rules (Rule 4 deadline, Rule 5 term, Rule 7A costs, Rule 7B(i) parent share, Rule 14 answers,
+  // Rule 15 high income) are checked first, so the family is told the real reason and cannot bypass them.
+  if (probe.errors.length > 0) {
+    return { error: { status: 400, message: probe.errors[0] } };
+  }
   const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
-  // Post-graduation is loan only, whatever was chosen
+  // If the policy probe identifies the application as loan-only, treat it as a loan.
+  // Otherwise, follow the category selected by the applicant.
   const isLoan = probe.loanOnly || input.appType === 'Loan';
   let amount;
   if (isLoan) {
@@ -185,6 +237,11 @@ async function computeApplication(body, familyId) {
     amount = stillNeeded;
   }
   const result = checkPolicy({ ...input, requestedAmount: amount });
+  // Mandatory policy rules (Rule 4 deadline, Rule 5 term, Rule 7A costs, Rule 7B(i) parent share, Rule 14 answers,
+  // Rule 15 high income) are checked on the server and cannot be bypassed by sending the request directly.
+  if (result.errors.length > 0) {
+    return { error: { status: 400, message: result.errors[0] } };
+  }
   return { student, input, amount, result, isLoan };
 }
 
@@ -332,26 +389,98 @@ router.post('/:id/resubmit', async (req, res) => {
     if (app.Status !== 'Returned for corrections') {
       return res.status(409).json({ success: false, message: 'This application has not been sent back to you.' });
     }
-    const uploaded = await ApplicationDocument.find({ AppID: appId }).select('AppID DocType');
+    const uploaded = await ApplicationDocument.find({ AppID: appId }).select('AppID DocType UploadedAt');
     const have = new Set(uploaded.map((d) => d.DocType));
     const missing = requiredDocuments(app).filter((name) => !have.has(name));
     if (missing.length > 0) {
       return res.status(400).json({ success: false, message: `Please add every document first. Still missing: ${missing.join(', ')}.` });
     }
 
-    // It goes back to the start, to Document check
+    const clarification = text(req.body?.clarification, 1000);
+    const notReady = stillToDo(app, uploaded, clarification);
+    if (notReady) return res.status(400).json({ success: false, message: notReady });
+
+    const { STAGE_ROLE } = require('../workflow');
+    const targetStep = [2, 3].includes(app.ReturnToStep) ? app.ReturnToStep : 1;
+    const nextStatus = targetStep === 1 ? 'Submitted' : 'In Review';
+    const nextRole = STAGE_ROLE[targetStep] || 'Verifier';
+
     const from = app.Status;
-    app.Status = 'Submitted';
-    app.CurrentStep = 1;
-    app.History = [...(app.History || []), { At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Submitted', Action: 'sent in again', From: from, To: 'Submitted' }];
+    app.Status = nextStatus;
+    app.SubStatus = 'Resubmitted after corrections';
+    app.CurrentStep = targetStep;
+    app.ReturnToStep = null;
+    app.MissingDocs = [];
+    app.History = [
+      ...(app.History || []),
+      {
+        At: new Date(),
+        By: req.user.name,
+        ByMemberID: req.user.memberID,
+        ByRole: 'Family',
+        Stage: STEPS[targetStep - 1] || 'Submitted',
+        Action: 'sent in again',
+        From: from,
+        To: nextStatus,
+        PreviousStatus: from,
+        NewStatus: nextStatus,
+        ...(clarification ? { Comment: clarification } : {}),
+      },
+    ];
     app.UpdatedAt = new Date();
     await app.save();
-    await WorkflowStep.updateMany({ AppID: appId, StepNumber: { $gt: 1 } }, { Status: 'Pending' });
-    await WorkflowStep.updateOne({ AppID: appId, StepNumber: 1 }, { Status: 'In Progress', Comments: '' });
-    await notifyStaff(['Verifier'], { familyId: app.FamilyID, kind: 'sent in again', app });
+    await WorkflowStep.updateMany({ AppID: appId, StepNumber: { $gt: targetStep } }, { Status: 'Pending' });
+    await WorkflowStep.updateOne({ AppID: appId, StepNumber: targetStep }, { Status: 'In Progress', Comments: '' });
+    await notifyStaff([nextRole], { familyId: app.FamilyID, kind: 'sent in again', app });
 
     res.json({ success: true, application: forFamily(app), message: 'Application sent in again.' });
   } catch(e) { serverError(res, e); }
+});
+
+// Student/family responds to a Trustee's proposed amount revision (spec: consent required before final approval)
+router.post('/:id/revision-consent', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id);
+    if (Number.isNaN(appId)) return res.status(400).json({ success: false, message: 'Invalid application' });
+    const decision = req.body?.decision;
+    if (!['accept', 'decline'].includes(decision)) {
+      return res.status(400).json({ success: false, message: 'Please choose whether to accept or decline the revised amount.' });
+    }
+    const app = await Application.findOne({ AppID: appId });
+    if (!app || app.FamilyID !== req.user.familyId) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+    if (app.RevisionConsentStatus !== 'Pending' || !(app.RevisedAmount > 0)) {
+      return res.status(409).json({ success: false, message: 'There is no pending amount revision on this application.' });
+    }
+    const comment = text(req.body?.remarks, 500);
+    app.RevisionConsentStatus = decision === 'accept' ? 'Accepted' : 'Declined';
+    app.SubStatus = decision === 'accept' ? 'Revised amount accepted by student' : 'Revised amount declined by student';
+    app.History = [
+      ...(app.History || []),
+      {
+        At: new Date(),
+        By: req.user.name,
+        ByMemberID: req.user.memberID,
+        ByRole: 'Family',
+        Stage: 'Financial approval',
+        Action: decision === 'accept' ? 'revision accepted' : 'revision declined',
+        From: app.Status,
+        To: app.Status,
+        PreviousAmount: app.AmountRequested,
+        NewAmount: app.RevisedAmount,
+        Comment: comment || (decision === 'accept' ? `Accepted revised amount ₹${app.RevisedAmount}` : `Declined revised amount ₹${app.RevisedAmount}`),
+      },
+    ];
+    app.UpdatedAt = new Date();
+    await app.save();
+    await notifyStaff(['Trustee'], { familyId: app.FamilyID, kind: 'revision consent', app, detail: decision });
+    res.json({
+      success: true,
+      application: forFamily(app),
+      message: decision === 'accept' ? 'Revised amount accepted. The Trustee can now complete final approval.' : 'Revised amount declined. The Trustee has been notified.',
+    });
+  } catch (e) { serverError(res, e); }
 });
 
 // The family can withdraw an application that has not been decided yet. It cannot be reopened; a new one is made instead.

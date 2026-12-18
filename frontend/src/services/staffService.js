@@ -202,9 +202,9 @@ export async function fetchAdminPayments(params = {}) {
 }
 
 // Administrator: a file Excel opens, of everything that matches the filters (each download is recorded in the activity log)
-async function saveCsv(what, params = {}) {
-  const q = paymentQuery({ ...params, page: '', limit: '' });
-  const blob = await apiBlob(`/api/admin/${what}/export${q ? `?${q}` : ''}`);
+async function saveCsv(what, params = {}, path = `/api/admin/${what}/export`) {
+  const q = paymentQuery({ ...params, page: '', limit: '', familyPage: '' });
+  const blob = await apiBlob(`${path}${q ? `?${q}` : ''}`);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -218,6 +218,21 @@ export const downloadPayments = (params) => saveCsv('payments', params); // from
 export const downloadApplications = (params) => saveCsv('applications', params); // year, kind
 export const downloadFamilies = (params) => saveCsv('families', params); // status
 export const downloadActivity = (params) => saveCsv('activity', params); // action, by, from, to
+
+// Overview (Trustee / Treasurer and Administrator): every application, a page at a time, with totals by family.
+// params: q, kind, status, level, payment, from, to, page, limit, familyPage
+export async function fetchEntries(params = {}) {
+  const q = paymentQuery(params);
+  return apiRequest(`/api/entries${q ? `?${q}` : ''}`);
+}
+// The same filters, as a file: every matching application, or each family's totals
+export const downloadEntries = (params) => saveCsv('applications', params, '/api/entries/export');
+export const downloadFamilyTotals = (params) => saveCsv('family-totals', params, '/api/entries/families/export');
+
+// Overview: payments made, 10 a page
+export async function fetchPaymentsPage(page = 1) {
+  return apiRequest(`/api/officer/payments?page=${encodeURIComponent(page)}&limit=10`);
+}
 
 // Administrator: everyone with an account, 10 or 25 a page. params: q, role, status, sort, page, limit
 export async function fetchUsers(params = {}) {

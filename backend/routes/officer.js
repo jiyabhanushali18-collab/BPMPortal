@@ -10,7 +10,7 @@ const { limitOf, overLimit: postsOverLimit } = require('../committee');
 const committeeOverLimit = async () => postsOverLimit((await FamilyMember.find({ BpmCommittee: true })).filter((p) => p.BpmCommittee === true));
 const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
-const { isInPerson } = require('./eligibility');
+const { isInPerson, POLICY } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD, STAGE_DAYS } = require('../settings');
 const { remainingFor, budgetSummary } = require('../budget');
@@ -19,7 +19,7 @@ const mailer = require('../mailer');
 const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
 const H = require('../holds');
-const { notifyApplicant, notifyFamily } = require('../notices');
+const { notifyApplicant, notifyFamily, notifyStaff } = require('../notices');
 const R = require('../recheck');
 const { looksSame, sameElsewhere } = require('../duplicates');
 const numbers = require('../numbers');
@@ -1132,11 +1132,18 @@ router.post('/applications/:id/review', async (req, res) => {
     const appId = parseInt(req.params.id);
     const { action, approvedAmount } = req.body;
     const remarks = typeof req.body.remarks === 'string' ? req.body.remarks.trim() : '';
-    if (Number.isNaN(appId) || !['approve', 'reject', 'return'].includes(action)) {
+    // 'revise_amount' (the Trustee proposes an amount and the family accepts or declines) is switched off: it is the
+    // offer step that is on hold (spec R26, Q19; owner, 19 Dec 2026). Its code below stays for when it is decided.
+    const VALID_ACTIONS = ['approve', 'reject', 'return', 'request_docs', 'discrepancy', 'request_clarification', 'return_to_committee'];
+    if (Number.isNaN(appId) || !VALID_ACTIONS.includes(action)) {
       return res.status(400).json({ success: false, message: 'Invalid request' });
     }
+    const missingDocs = Array.isArray(req.body.missingDocs)
+      ? [...new Set(req.body.missingDocs.map((d) => String(d || '').trim()).filter(Boolean))].slice(0, 20)
+      : [];
+    const discrepancyType = typeof req.body.discrepancyType === 'string' ? req.body.discrepancyType.trim().slice(0, 120) : '';
     // Not approving, or sending back, always needs a reason the family can read
-    if (action !== 'approve' && !remarks) {
+    if (action !== 'approve' && !remarks && !(action === 'request_docs' && missingDocs.length > 0)) {
       return res.status(400).json({ success: false, message: 'Please give a reason.' });
     }
 
@@ -1162,9 +1169,23 @@ router.post('/applications/:id/review', async (req, res) => {
     const from = app.Status;
     let outcome;
     let overBudget = false;
+    let extraHistory = {};
     const steps = []; // the stage trail to update, written only once the application itself is saved
 
+    if (['request_docs', 'discrepancy'].includes(action) && ![1, 2].includes(step)) {
+      return res.status(403).json({ success: false, message: 'This action is only available during Document check or Committee review.' });
+    }
+    if (action === 'request_clarification' && ![2, 3].includes(step)) {
+      return res.status(403).json({ success: false, message: 'Clarification can only be requested during Committee or Trustee review.' });
+    }
+    if (['return_to_committee', 'revise_amount'].includes(action) && step !== 3) {
+      return res.status(403).json({ success: false, message: 'Only the Trustee can perform this action at Financial approval.' });
+    }
+
     if (action === 'approve') {
+      if (step === 3 && app.RevisionConsentStatus === 'Pending') {
+        return res.status(409).json({ success: false, message: 'Waiting for the student to accept or decline the revised amount before final approval.' });
+      }
       const held = await heldAsSame(app);
       if (held) return res.status(409).json({ success: false, message: held });
       if (step === 4) {
@@ -1196,7 +1217,45 @@ router.post('/applications/:id/review', async (req, res) => {
         if (amount < app.AmountRequested && !remarks) {
           return res.status(400).json({ success: false, message: `Please give a reason for approving less than ${needed}.` });
         }
+        // The policy limit is mandatory: even the committee cannot approve more than the rules allow. The exception
+        // path (recorded reason plus trustee approval, spec §8) is not built, so no exception can be made here.
+        const result = app.Details?.result || {};
+        const capValue = result.loanOnly ? result.loanMax : result.eligibleAmount;
+        if (capValue !== undefined && capValue !== null) {
+          const policyCap = Number(capValue);
+          if (Number.isFinite(policyCap) && amount > policyCap) {
+            const message = result.loanOnly
+              ? `The policy allows a loan of at most ₹${policyCap.toLocaleString('en-IN')} a year for this course.`
+              : policyCap > 0
+                ? `The policy allows at most ₹${policyCap.toLocaleString('en-IN')} for this application.`
+                : 'The policy does not allow a scholarship for this application.';
+            return res.status(400).json({ success: false, message });
+          }
+        }
         app.ApprovedAmount = amount;
+      }
+      // Rule 7D: the Education Committee may convert a PG/professional loan, in whole or part, to a scholarship
+      // for a special case with a last result above 80%. The amount approved is still entered by the committee.
+      if (req.body.convertLoan === true) {
+        if (req.user.role !== 'Committee' || step !== 2) {
+          return res.status(400).json({ success: false, message: 'Only the Education Committee at Committee review can convert a loan to a scholarship.' });
+        }
+        const result = app.Details?.result || {};
+        const answers = app.Details?.answers || {};
+        const lastPct = Number(answers.lastResultPct ?? app.MarksPercent) || 0;
+        if (app.Category !== 'Education Loan' || !result.loanOnly || answers.eduLevel !== 'pg') {
+          return res.status(400).json({ success: false, message: 'Only a post-graduation or professional loan can be converted to a scholarship.' });
+        }
+        if (!result.isSpecialCase || !(lastPct > POLICY.specialResultThreshold)) {
+          return res.status(400).json({ success: false, message: 'A loan can be converted only for a special case with a last result above 80% (Rule 7D).' });
+        }
+        app.Category = 'Scholarship';
+        app.History = [
+          ...(app.History || []),
+          { At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: req.user.role, Stage: stepName,
+            Action: 'loan converted to scholarship', From: 'Education Loan', To: 'Scholarship',
+            Comment: 'Rule 7D: converted by the Education Committee.' },
+        ];
       }
       const threshold = await getSetting(APPROVAL_THRESHOLD, null);
       const next = afterApproval(app, amount, threshold);
@@ -1215,6 +1274,9 @@ router.post('/applications/:id/review', async (req, res) => {
       }
       app.CurrentStep = next.CurrentStep;
       app.Status = next.Status;
+      app.SubStatus = next.Status === 'Approved' ? 'Approved' : next.CurrentStep === 3 ? 'Forwarded to Trustee' : 'Under Committee Review';
+      if (step === 2 && remarks) app.CommitteeRemarks = remarks;
+      if (step === 3 && remarks) app.TrusteeRemarks = remarks;
       outcome = 'approved';
 
       steps.push([step, { Status: 'Approved', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
@@ -1223,19 +1285,99 @@ router.post('/applications/:id/review', async (req, res) => {
         steps.push([step + 1, { Status: 'Skipped' }]);
       }
       steps.push([next.CurrentStep, { Status: 'In Progress' }]);
+    } else if (action === 'request_docs') {
+      if (missingDocs.length === 0) {
+        return res.status(400).json({ success: false, message: 'Please specify which documents are missing.' });
+      }
+      const noteText = remarks || `Missing documents: ${missingDocs.join(', ')}.`;
+      app.Status = RETURNED;
+      app.SubStatus = 'Missing Documents';
+      app.ReturnToStep = step;
+      app.MissingDocs = missingDocs;
+      app.Previous = null;
+      if (step === 2) app.CommitteeRemarks = noteText;
+      outcome = 'documents requested';
+      extraHistory = { RequestedDocuments: missingDocs, Comment: noteText };
+      steps.push([step, { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: noteText }]);
+    } else if (action === 'discrepancy') {
+      app.Status = RETURNED;
+      app.SubStatus = 'Document Discrepancy';
+      app.ReturnToStep = step;
+      app.Discrepancy = {
+        Type: discrepancyType || 'Document Discrepancy',
+        Details: remarks,
+        ReportedBy: req.user.name,
+        ReportedAt: new Date(),
+      };
+      app.Previous = null;
+      if (step === 2) app.CommitteeRemarks = remarks;
+      outcome = 'discrepancy found';
+      extraHistory = { DiscrepancyType: discrepancyType || 'Document Discrepancy' };
+      steps.push([step, { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
+    } else if (action === 'request_clarification') {
+      app.Status = RETURNED;
+      app.SubStatus = 'Clarification Requested';
+      app.ReturnToStep = step;
+      app.Previous = null;
+      if (step === 2) app.CommitteeRemarks = remarks;
+      if (step === 3) app.TrusteeRemarks = remarks;
+      outcome = 'clarification requested';
+      steps.push([step, { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
+    } else if (action === 'return_to_committee') {
+      app.Status = 'In Review';
+      app.SubStatus = 'Returned to Committee';
+      app.CurrentStep = 2;
+      app.TrusteeRemarks = remarks;
+      outcome = 'returned to committee';
+      steps.push([3, { Status: 'Pending', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
+      steps.push([2, { Status: 'In Progress' }]);
+    } else if (action === 'revise_amount') {
+      const revised = Number(req.body.revisedAmount ?? approvedAmount);
+      const neededLabel = app.Category === 'Education Loan' ? 'what was asked' : 'the costs still to cover';
+      if (!(revised > 0) || revised > app.AmountRequested) {
+        return res.status(400).json({ success: false, message: `The revised amount must be more than 0 and no more than ${neededLabel}.` });
+      }
+      if (revised === app.AmountRequested) {
+        return res.status(400).json({ success: false, message: 'Please enter a different amount to propose a revision.' });
+      }
+      const result = app.Details?.result || {};
+      const capValue = result.loanOnly ? result.loanMax : result.eligibleAmount;
+      if (capValue !== undefined && capValue !== null) {
+        const policyCap = Number(capValue);
+        if (Number.isFinite(policyCap) && revised > policyCap) {
+          return res.status(400).json({ success: false, message: `The policy allows at most ₹${policyCap.toLocaleString('en-IN')} for this application.` });
+        }
+      }
+      app.RevisedAmount = revised;
+      app.RevisionReason = remarks;
+      app.RevisionConsentStatus = 'Pending';
+      app.SubStatus = 'Amount Revision Pending';
+      app.TrusteeRemarks = remarks;
+      outcome = 'amount revised';
+      extraHistory = { PreviousAmount: app.AmountRequested, NewAmount: revised };
+      steps.push([3, { Status: 'In Progress', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     } else if (action === 'return') {
       app.Status = RETURNED;
+      app.SubStatus = 'Returned for corrections';
+      app.ReturnToStep = step === 1 ? 1 : step;
       app.Previous = null; // the family's next corrections are compared with what was sent in this time
+      if (step === 2) app.CommitteeRemarks = remarks;
+      if (step === 3) app.TrusteeRemarks = remarks;
       outcome = 'sent back';
       steps.push([step, { Status: 'Returned', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     } else {
       app.Status = 'Rejected';
+      app.RejectedByRole = req.user.role;
+      app.SubStatus = step === 2 ? 'Rejected by Committee' : step === 3 ? 'Rejected by Trustee' : 'Rejected by Verifier';
+      if (step === 2) app.CommitteeRemarks = remarks;
+      if (step === 3) app.TrusteeRemarks = remarks;
       outcome = 'not approved';
       steps.push([step, { Status: 'Rejected', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     }
 
     // Always the reason the family sees, whether the application was sent back or not approved
-    if (remarks) app.Remarks = remarks;
+    const effectiveRemarks = extraHistory.Comment || remarks;
+    if (effectiveRemarks) app.Remarks = effectiveRemarks;
     app.History = [
       ...(app.History || []),
       {
@@ -1247,8 +1389,11 @@ router.post('/applications/:id/review', async (req, res) => {
         Action: outcome,
         From: from,
         To: app.Status,
+        PreviousStatus: from,
+        NewStatus: app.Status,
         Amount: app.ApprovedAmount || undefined,
-        Comment: remarks,
+        Comment: effectiveRemarks,
+        ...extraHistory,
         ...(overBudget ? { OverBudget: true } : {}),
       },
     ];
@@ -1259,14 +1404,29 @@ router.post('/applications/:id/review', async (req, res) => {
     // Refused if someone else saved this application since it was read; then nothing below happens
     await app.save();
     for (const [number, update] of steps) await WorkflowStep.updateOne({ AppID: appId, StepNumber: number }, update);
-    // The applicant is told when it is sent back, decided, or approved in the end; not when it only moves on a stage
-    if (action === 'return') await notifyApplicant(app, 'returned');
-    else if (action === 'reject') await notifyApplicant(app, 'not approved');
-    else if (app.Status === 'Approved') await notifyApplicant(app, 'approved');
+    // The applicant is told when it is sent back, decided, or approved in the end; and staff when forwarded/returned
+    if (['return', 'request_docs', 'discrepancy', 'request_clarification'].includes(action)) {
+      await notifyApplicant(app, 'returned', app.SubStatus || '');
+    } else if (action === 'revise_amount') {
+      await notifyApplicant(app, 'amount_revision', String(app.RevisedAmount));
+    } else if (action === 'return_to_committee') {
+      // Told to the Committee member who approved it, not the whole Committee; it waits on the shared list as before
+      const handled = [...(app.History || [])].reverse().find((h) => h.Stage === 'Committee review' && h.Action === 'approved' && h.ByMemberID);
+      await notifyStaff(['Committee'], { familyId: app.FamilyID, kind: 'returned_to_committee', app, only: handled ? [handled.ByMemberID] : null });
+    } else if (action === 'reject') {
+      await notifyApplicant(app, 'not approved', req.user.role);
+    } else if (app.Status === 'Approved') {
+      await notifyApplicant(app, 'approved');
+    }
 
     // Say where it went next
     let message;
-    if (action === 'return') message = 'Sent back to the family.';
+    if (action === 'request_docs') message = 'Sent back to the family to add documents.';
+    else if (action === 'discrepancy') message = 'Sent back to the family to fix a document.';
+    else if (action === 'request_clarification') message = 'Sent back to the family with your question.';
+    else if (action === 'return_to_committee') message = 'Sent back to the Committee.';
+    else if (action === 'revise_amount') message = 'Amount revision proposed to the student.';
+    else if (action === 'return') message = 'Sent back to the family.';
     else if (action === 'reject') message = 'Not approved.';
     else if (step === 1) message = 'Passed to the committee.';
     else if (app.Status === 'Approved') message = 'Approved. It is now waiting for payment.';
@@ -1382,11 +1542,20 @@ router.get('/payments', async (req, res) => {
     if (req.user.role !== 'Trustee' && req.user.role !== 'Admin') {
       return res.status(403).json({ success: false, message: 'You do not have access to this.' });
     }
-    const payments = await Payment.find({}).sort({ PaymentID: -1 });
+    // A page at a time when the page asks for one (the Overview shows 10)
+    const paged = req.query.page !== undefined;
+    const limit = [10, 25].includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    const total = paged ? await Payment.countDocuments({}) : null;
+    const pages = paged ? Math.max(1, Math.ceil(total / limit)) : 1;
+    const page = paged ? Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), pages) : 1;
+    const payments = paged
+      ? await Payment.find({}).sort({ PaymentID: -1 }).skip((page - 1) * limit).limit(limit)
+      : await Payment.find({}).sort({ PaymentID: -1 });
     const apps = await Application.find({ AppID: { $in: payments.map((p) => p.AppID) } });
     const byId = new Map(apps.map((a) => [a.AppID, a]));
     res.json({
       success: true,
+      ...(paged ? { total, page, pages, limit } : {}),
       payments: payments.map((p) => ({
         PaymentID: p.PaymentID, AppID: p.AppID, AppUID: byId.get(p.AppID)?.AppUID, ApplicantName: byId.get(p.AppID)?.ApplicantName,
         Category: byId.get(p.AppID)?.Category, Amount: p.Amount, PaidOn: p.PaidOn, Method: p.Method, Reference: p.Reference, PaidTo: p.PaidTo,
@@ -1415,10 +1584,39 @@ router.get('/overview', async (req, res) => {
     const byStatus = {};
     let committed = 0;
     let paid = 0;
+    // Each kind of support: how many, what was asked for, approved and paid, and what is approved but not paid yet
+    const blank = () => ({ count: 0, requested: 0, approved: 0, paid: 0, stillToPay: 0 });
+    const kinds = { scholarship: blank(), loan: blank() };
+    // The last 12 months: applications sent, and the money paid out (by the day it was paid)
+    const months = [];
+    const now = new Date(Date.now() + 5.5 * 60 * 60 * 1000); // India's calendar
+    for (let i = 11; i >= 0; i -= 1) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      months.push({ month: d.toISOString().slice(0, 7), sent: 0, paid: 0 });
+    }
+    const monthOf = (date) => (date ? months.find((m) => m.month === new Date(new Date(date).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 7)) : null);
     for (const a of applications) {
       byStatus[a.Status] = (byStatus[a.Status] || 0) + 1;
       paid += a.PaidAmount || 0;
       if (a.Status === 'Approved') committed += Math.max(0, (a.ApprovedAmount || 0) - (a.PaidAmount || 0));
+      const k = a.Category === 'Education Loan' ? kinds.loan : a.Category === 'Scholarship' ? kinds.scholarship : null;
+      if (k) {
+        const approved = ['Approved', 'Paid'].includes(a.Status) ? a.ApprovedAmount || 0 : 0;
+        k.count += 1;
+        k.requested += a.AmountRequested || 0;
+        k.approved += approved;
+        k.paid += a.PaidAmount || 0;
+        k.stillToPay += Math.max(0, approved - (a.PaidAmount || 0));
+      }
+      const m = monthOf(a.SubmittedDate);
+      if (m) m.sent += 1;
+    }
+    // Only payments whose application still exists, so the months agree with the money above
+    const known = new Set(applications.map((a) => a.AppID));
+    for (const p of await Payment.find({})) {
+      if (!known.has(p.AppID)) continue;
+      const m = monthOf(p.PaidOn);
+      if (m) m.paid += p.Amount || 0;
     }
 
     res.json({
@@ -1435,6 +1633,8 @@ router.get('/overview', async (req, res) => {
       // This academic year's budget for each kind of support: set, committed, paid and left (R33)
       budget: await budgetSummary(),
       money: { committed, paid },
+      kinds,
+      months,
     });
   } catch(e) { serverError(res, e); }
 });

@@ -5,9 +5,9 @@ const { Notice, Member } = require('./models');
 const { logError } = require('./serverError');
 
 // A notice never stops the decision or the payment it is about: if it cannot be saved, that is logged and the work goes on
-async function notifyApplicant(app, kind) {
+async function notifyApplicant(app, kind, detail = '') {
   try {
-    await Notice.create({ MemberID: app.MemberID, FamilyID: app.FamilyID, AppID: app.AppID, AppUID: app.AppUID || '', StudentName: app.ApplicantName || '', Kind: kind });
+    await Notice.create({ MemberID: app.MemberID, FamilyID: app.FamilyID, AppID: app.AppID, AppUID: app.AppUID || '', StudentName: app.ApplicantName || '', Kind: kind, Detail: detail });
   } catch (e) {
     logError(e);
   }
@@ -24,10 +24,13 @@ async function notifyFamily(familyId, kind, detail = '') {
 }
 
 // Each staff member with one of `roles`. Never someone from the family it is about: staff do not act on their own
-// household, so they are not told about it either.
-async function notifyStaff(roles, { familyId, kind, app = null, detail = '' }) {
+// household, so they are not told about it either. `only` narrows it to these MemberIDs, when they still have the role
+// (for example the Committee member who handled an application); when none of them does, everyone with the role is told.
+async function notifyStaff(roles, { familyId, kind, app = null, detail = '', only = null }) {
   try {
-    const staff = (await Member.find({ Role: { $in: roles } })).filter((m) => m.FamilyID !== familyId);
+    const all = (await Member.find({ Role: { $in: roles } })).filter((m) => m.FamilyID !== familyId);
+    const chosen = Array.isArray(only) ? all.filter((m) => only.includes(m.MemberID)) : [];
+    const staff = chosen.length > 0 ? chosen : all;
     if (staff.length === 0) return;
     await Notice.insertMany(staff.map((m) => ({
       MemberID: m.MemberID, FamilyID: familyId, Kind: kind, Detail: detail,
