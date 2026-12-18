@@ -181,8 +181,21 @@ const ApplicationSchema = new mongoose.Schema({
   ExtraGrantAmt: { type: Number, default: 0 },
   ExtraGrantReason: { type: String, default: '' },
   Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'] },
+  SubStatus: { type: String, default: '' }, // e.g. 'Forwarded to Trustee', 'Missing Documents', 'Document Discrepancy', 'Clarification Requested', 'Returned to Committee', 'Amount Revision Pending', 'Rejected by Committee', 'Rejected by Trustee'
   CurrentStep: { type: Number, default: 1 },
+  ReturnToStep: { type: Number, default: null }, // step to resume on after family resubmits
   Remarks: { type: String, default: '' },
+  CommitteeRemarks: { type: String, default: '' },
+  TrusteeRemarks: { type: String, default: '' },
+  RejectedByRole: { type: String, default: '' },
+  MissingDocs: { type: [String], default: [] },
+  Discrepancy: {
+    type: { Type: String, Details: String, ReportedBy: String, ReportedAt: Date },
+    default: null,
+  },
+  RevisedAmount: { type: Number, default: null },
+  RevisionReason: { type: String, default: '' },
+  RevisionConsentStatus: { type: String, default: '', enum: ['', 'Pending', 'Accepted', 'Declined'] },
   // Who agreed, when sending it, to the Mandal using these details as the privacy notice says, and which version (spec P22)
   Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
   Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers, the eligibility result and the documents to hand in, as submitted
