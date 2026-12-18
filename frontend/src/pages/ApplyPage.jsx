@@ -867,16 +867,6 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               </Field>
             )}
 
-            {false && a.helpType === 'loan' && a.level && a.level !== 'std1to8' && (
-              <Field id="resultStatus" label="Last result" optional>
-                <SelectBox id="resultStatus" name="resultStatus" value={a.resultStatus} onChange={handleChange} className={`${fieldCls} cursor-pointer`}>
-                  <option value="">Choose one</option>
-                  <option value="known">Result known</option>
-                  <option value="first">First year, no earlier result</option>
-                </SelectBox>
-              </Field>
-            )}
-
               {((a.helpType === 'scholarship' && a.level) || (a.helpType === 'loan' && a.level && a.level !== 'std1to8')) && (
               <Field
                 id="lastResultPct"
