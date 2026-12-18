@@ -178,15 +178,9 @@ async function computeApplication(body, familyId) {
     return { error: { status: 400, message: probe.errors[0] } };
   }
   const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
-<<<<<<< HEAD
-  // Post-graduation and professional courses are loan only, so a scholarship request for one is handled as a loan.
-  // The chosen category decides the rest; the policy probe still enforces the applicable level limits.
-  const isLoan = input.appType === 'Loan' || probe.loanOnly;
-=======
-  // Post-graduation is loan only, whatever the browser sent (Rule 7C). Only the Education Committee can turn it into a
-  // scholarship, at Committee review (Rule 7D). For other levels the family's choice stands, within the checks above.
+  // If the policy probe identifies the application as loan-only, treat it as a loan.
+  // Otherwise, follow the category selected by the applicant.
   const isLoan = probe.loanOnly || input.appType === 'Loan';
->>>>>>> origin/dev-jiya
   let amount;
   if (isLoan) {
     // A loan is paid back, so the family says how much it wants to borrow, up to what its costs still need

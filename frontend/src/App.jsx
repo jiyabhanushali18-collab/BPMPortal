@@ -34,6 +34,7 @@ import { FamiliesPage } from './pages/FamiliesPage';
 import { FamilyReviewPage } from './pages/FamilyReviewPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { TeamChatPage } from './pages/TeamChatPage';
+import { AllEntriesPage } from './pages/AllEntriesPage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
 import { fetchApplication } from './services/applicationService';
 import { markNoticesRead } from './services/noticeService';
@@ -360,6 +361,7 @@ export default function App() {
             <Route path="/families" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamiliesPage />)} />
             <Route path="/families/:familyId" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamilyReviewPage key={location.pathname} />)} />
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
+            <Route path="/entries" element={onlyStaff(['Admin', 'Trustee', 'Committee'].includes(user?.Role), <AllEntriesPage />)} />
             <Route path="/overview" element={onlyStaff(user?.Role === 'Trustee' || user?.Role === 'Admin', <OverviewPage />)} />
             <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
             <Route path="/admin/:section" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />

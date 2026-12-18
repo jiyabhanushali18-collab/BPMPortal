@@ -5995,3 +5995,36 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.equal(truRejApp.TrusteeRemarks, 'Trustee policy check failed.');
   assert.ok(noticeStore.some((n) => n.MemberID === 1 && n.Kind === 'not approved' && n.Detail === 'Trustee' && n.AppID === truRejApp.AppID));
 });
+
+test('All Entries endpoint authorizes its three roles and aggregates isolated application and payment records by FamilyID', async () => {
+  const rows = [
+    { AppID: 801, AppUID: 'T-801', MemberID: 1, StudentID: 10, FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Paid', AmountRequested: 1000, ApprovedAmount: 800, SubmittedDate: new Date('2026-01-10') },
+    { AppID: 802, AppUID: 'T-802', MemberID: 2, StudentID: 20, FamilyID: 'FAM-B', ApplicantName: 'Bharat B', Category: 'Education Loan', Status: 'Approved', AmountRequested: 2000, ApprovedAmount: 1500, SubmittedDate: new Date('2026-01-11') },
+    { AppID: 803, AppUID: 'T-803', MemberID: 1, StudentID: 10, FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Rejected', AmountRequested: 3000, ApprovedAmount: 2500, SubmittedDate: new Date('2026-01-12') },
+  ];
+  const chain = (value) => ({ sort: () => ({ lean: async () => value }), select: () => ({ lean: async () => value }), lean: async () => value });
+  mock.method(Application, 'find', () => chain(rows));
+  mock.method(Payment, 'find', () => chain([{ AppID: 801, Amount: 200 }, { AppID: 801, Amount: 300 }, { AppID: 802, Amount: 400 }, { AppID: 803, Amount: 100 }]));
+  mock.method(FamilyMember, 'find', () => chain([{ FamilyMemberID: 10, FamilyID: 'FAM-A', Name: 'Asha Student' }, { FamilyMemberID: 20, FamilyID: 'FAM-B', Name: 'Bharat Student' }]));
+  mock.method(Household, 'find', () => chain([{ FamilyID: 'FAM-A', FamilyName: 'Same Surname' }, { FamilyID: 'FAM-B', FamilyName: 'Same Surname' }]));
+  mock.method(Member, 'find', () => chain([{ MemberID: 1, Name: 'Asha Same', Email: 'a@example.test', Mobile: '9000000001' }, { MemberID: 2, Name: 'Bharat Same', Email: 'b@example.test', Mobile: '9000000002' }]));
+  const result = await call('GET', '/api/entries', { headers: asUser(6) });
+  assert.equal(result.status, 200);
+  assert.equal((await call('GET', '/api/entries', { headers: asUser(5) })).status, 200);
+  assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 200);
+  assert.equal((await call('GET', '/api/entries', { headers: asUser(3) })).status, 403);
+  assert.equal((await call('GET', '/api/entries', { headers: asUser(1) })).status, 403);
+  assert.equal((await call('GET', '/api/entries')).status, 401);
+  assert.equal(result.json.stats.requested, 6000);
+  assert.equal(result.json.stats.sanctioned, 2300); // rejected application's requested sanction is excluded
+  assert.equal(result.json.stats.disbursed, 1000); // 200 + 300 + 400 + 100, each record once
+  assert.equal(result.json.applications.find((a) => a.AppID === 801).AmountDisbursed, 500);
+  assert.equal(result.json.applications.find((a) => a.AppID === 803).ApprovedAmount, 0);
+  assert.equal(result.json.families.length, 2); // same surname does not merge distinct FamilyIDs
+  assert.equal(result.json.families.find((f) => f.FamilyID === 'FAM-A').AmountDisbursed, 600);
+  const filtered = await call('GET', '/api/entries?category=loan', { headers: asUser(5) });
+  assert.equal(filtered.json.stats.total, 1);
+  assert.equal(filtered.json.comparison.loan.disbursed, 400);
+  assert.equal(filtered.json.families.length, 1);
+  assert.equal(filtered.json.applications[0].FamilyID, 'FAM-B');
+});

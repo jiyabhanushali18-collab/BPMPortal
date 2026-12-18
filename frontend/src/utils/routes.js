@@ -7,6 +7,7 @@ export const TAB_PATHS = {
   review: '/review',
   families: '/families',
   team: '/team',
+  entries: '/entries',
   overview: '/overview',
   admin: '/admin',
   privacy: '/account/privacy', // Settings, Privacy; '/privacy' still leads there
@@ -26,6 +27,7 @@ const TITLES = {
   review: 'Review',
   families: 'Families',
   team: 'Team',
+  entries: 'All Entries',
   overview: 'Overview',
   admin: 'Admin',
   privacy: 'Your data',
