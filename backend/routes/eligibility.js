@@ -216,13 +216,17 @@ function checkPolicy(raw) {
     }
 
     // Rule 15: a high income means no scholarship when the costs are up to ₹5 lakh (a loan is still possible); above
-    // that the committee decides
+    // that the committee decides. The loan choice is open to every level in this case (Rule 15; owner, 17 Dec 2026).
     const isHighIncome = totalAnnualIncome > POLICY.loanOnlyMinIncomePA;
-    const noScholarship = isHighIncome && totalExp <= POLICY.loanOnlyExpenseThreshold && appType !== 'Loan';
+    const rule15LoanOnly = isHighIncome && totalExp <= POLICY.loanOnlyExpenseThreshold;
+    const noScholarship = rule15LoanOnly && appType !== 'Loan';
     if (noScholarship) {
       errors.push(`Rule 15: Your family’s yearly income (₹${totalAnnualIncome.toLocaleString('en-IN')}) is more than ₹20 lakh, so a scholarship is not possible under the rules. A loan may be.`);
     } else if (isHighIncome && appType !== 'Loan') {
       warnings.push(`Rule 15: Your family’s yearly income (₹${totalAnnualIncome.toLocaleString('en-IN')}) is more than ₹20 lakh. You can still apply for a scholarship, and the Education Committee decides.`);
+    }
+    if (rule15LoanOnly && appType === 'Loan') {
+      info.push('Rule 15: Family income is above ₹20 lakh and the yearly costs are up to ₹5 lakh, so a loan may be granted at any study level.');
     }
 
     // ══════════════════════════════════════════════════════════
@@ -390,17 +394,18 @@ function checkPolicy(raw) {
     // A hostel receipt is needed whenever the hostel allowance applies (spec §9.6). Private tuition is an
     // eligible cost only in Std 9 to 12 under the policy document, and needs its receipts when paid.
     const tuitionReceipt = eduLevel === 'std9to12' && (+tuitionFees || 0) > 0;
-    // Rule 16(iii): every loan needs post-dated cheques, whatever the level
-    const scholarshipDocs = ['Aadhaar Card (Student)', 'Aadhaar Card (Father & Mother)', 'Last 3 Year Marksheets', 'College Fees Receipt'];
-    const list = appType === 'Scholarship' ? scholarshipDocs : (POLICY.docs[docCategory] || POLICY.docs.pg);
-    const cheques = (loanOnly || appType === 'Loan') && !list.some((d) => /post-dated/i.test(d)) ? POLICY.docs.pg.filter((d) => /post-dated/i.test(d)) : [];
-    const documents = appType === 'Scholarship' ? list : [...list, ...cheques, ...(tuitionReceipt ? [TUITION_RECEIPT] : []), ...(hostelAmt > 0 ? [HOSTEL_RECEIPT] : [])];
+    // Rule 16(iii): every loan needs post-dated cheques, whatever the level. A post-graduation or professional
+    // course is always a loan, even when the family opened it from the scholarship choice.
+    const isLoan = appType === 'Loan' || loanOnly;
+    const list = POLICY.docs[docCategory] || POLICY.docs.pg;
+    const cheques = isLoan && !list.some((d) => /post-dated/i.test(d)) ? POLICY.docs.pg.filter((d) => /post-dated/i.test(d)) : [];
+    const documents = [...list, ...cheques, ...(tuitionReceipt ? [TUITION_RECEIPT] : []), ...(hostelAmt > 0 ? [HOSTEL_RECEIPT] : [])];
 
     const effectiveGrantFinal = specialGrant > 0 ? specialGrant : baseGrant;
     return {
       success: true,
       eligible: errors.length === 0,
-      loanOnly, loanMax, isSpecialCase, isAtkt,
+      loanOnly, loanMax, rule15LoanOnly, isSpecialCase, isAtkt,
       baseGrant,
       specialGrant: specialGrant > 0 ? specialGrant : null,
       eligibleAmount,
@@ -462,6 +467,7 @@ function familyPreview(result) {
     success: result.success,
     eligible: result.eligible,
     loanOnly: result.loanOnly,
+    rule15LoanOnly: result.rule15LoanOnly,
     isAtkt: result.isAtkt,
     eduLevel: result.eduLevel,
     stream: result.stream,
