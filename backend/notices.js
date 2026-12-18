@@ -5,9 +5,9 @@ const { Notice, Member } = require('./models');
 const { logError } = require('./serverError');
 
 // A notice never stops the decision or the payment it is about: if it cannot be saved, that is logged and the work goes on
-async function notifyApplicant(app, kind) {
+async function notifyApplicant(app, kind, detail = '') {
   try {
-    await Notice.create({ MemberID: app.MemberID, FamilyID: app.FamilyID, AppID: app.AppID, AppUID: app.AppUID || '', StudentName: app.ApplicantName || '', Kind: kind });
+    await Notice.create({ MemberID: app.MemberID, FamilyID: app.FamilyID, AppID: app.AppID, AppUID: app.AppUID || '', StudentName: app.ApplicantName || '', Kind: kind, Detail: detail });
   } catch (e) {
     logError(e);
   }
