@@ -174,8 +174,9 @@ async function computeApplication(body, familyId) {
     return { error: { status: 400, message: probe.errors[0] } };
   }
   const stillNeeded = (probe.netExpenses || 0) + (probe.hostelAmount || 0);
-  // Use the category selected by the applicant; the policy probe still enforces the applicable level limits.
-  const isLoan = input.appType === 'Loan';
+  // Post-graduation is loan only, whatever the browser sent (Rule 7C). Only the Education Committee can turn it into a
+  // scholarship, at Committee review (Rule 7D). For other levels the family's choice stands, within the checks above.
+  const isLoan = probe.loanOnly || input.appType === 'Loan';
   let amount;
   if (isLoan) {
     // A loan is paid back, so the family says how much it wants to borrow, up to what its costs still need
