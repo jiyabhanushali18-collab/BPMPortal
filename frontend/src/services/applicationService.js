@@ -54,8 +54,16 @@ export async function updateApplicationAnswers(appId, data) {
 }
 
 // After the office sends an application back, the family sends it in again
-export async function resubmitApplication(appId) {
-  return apiRequest(`/api/applications/${appId}/resubmit`, { method: 'POST' });
+export async function resubmitApplication(appId, body = {}) {
+  return apiRequest(`/api/applications/${appId}/resubmit`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+// Student/family responds to a Trustee's proposed amount revision
+export async function respondToRevision(appId, decision, remarks = '') {
+  return apiRequest(`/api/applications/${appId}/revision-consent`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, remarks }),
+  });
 }
 
 export async function fetchApplication(appId) {
