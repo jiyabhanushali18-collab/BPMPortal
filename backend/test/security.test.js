@@ -711,15 +711,23 @@ test('the original form\'s questions: a scholarship says how it will help, tuiti
   assert.equal(JSON.stringify(createdApps[createdApps.length - 1].Details.result).includes('Farming'), false);
 });
 
-test('a loan does not need the reason, and made-up list answers are dropped', async () => {
+test('a loan is refused for school levels when Rule 15 does not apply', async () => {
+  const r = await submitApp(1, { studentId: 10, category: 'Loan', answers, requestedAmount: 20000 });
+  assert.equal(r.status, 400);
+  assert.match(r.json.message, /Loan is not available for this education level/);
+  assert.equal(createdApps.length, 0);
+});
+
+test('a Rule 15 loan does not need the reason, and made-up list answers are dropped', async () => {
   const { reason, ...noReason } = answers;
   assert.ok(reason);
-  const r = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...noReason, board: 'Made up', fatherOccupation: 'Pirate', dependents: 4, siblingsInCollege: 1 }, requestedAmount: 20000 });
+  const r = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...noReason, fatherMonthlyIncome: 200000, board: 'Made up', fatherOccupation: 'Pirate', dependents: 4, siblingsInCollege: 1 }, requestedAmount: 20000 });
   assert.equal(r.status, 200);
-  const saved = createdApps[createdApps.length - 1].Details.answers;
-  assert.equal(saved.board, '');
-  assert.equal(saved.fatherOccupation, '');
-  assert.equal(saved.dependents, 4);
+  const saved = createdApps[createdApps.length - 1];
+  assert.equal(saved.Category, 'Education Loan');
+  assert.equal(saved.Details.answers.board, '');
+  assert.equal(saved.Details.answers.fatherOccupation, '');
+  assert.equal(saved.Details.answers.dependents, 4);
 });
 
 test('the student\'s mobile, the result status and membership years are kept only when right, and an Aadhaar number never is', async () => {
@@ -5832,4 +5840,158 @@ test('Rule 1: a parent must have been a Mandal member for at least 2 years; miss
   assert.equal(createdApps.at(-1).Details.answers.bpmYears, 2);
   assert.equal(createdApps.at(-1).Details.result.eligible, true);
   assert.equal(createdApps.at(-1).Details.result.bpmYears, 2);
+});
+
+test('multi-level review workflow: Committee options, Trustee options, amount revision consent, Loan & Scholarship, and authorization', async () => {
+  // Helper to advance an app from Step 1 (Verifier) to Step 2 (Committee)
+  const makeApp = async (category = 'Scholarship') => {
+    const isLoan = category === 'Loan';
+    const r = await submitApp(1, {
+      studentId: 10,
+      category,
+      requestedAmount: isLoan ? 100000 : 15000,
+      answers: {
+        eduLevel: isLoan ? 'pg' : 'graduation',
+        board: 'Mumbai University',
+        streamDetail: isLoan ? 'Engineering / Tech (B.E./B.Tech/M.E./M.Tech)' : 'Commerce (Std 11 to 12, B.Com)',
+        courseYears: 2,
+        resultStatus: 'known',
+        lastResultPct: 82,
+        bpmYears: 5,
+        totalExpenses: isLoan ? 150000 : 120000,
+        tuitionFees: 80000,
+        parentContrib: isLoan ? 37500 : 30000,
+        otherScholarship: 0,
+        fatherMonthlyIncome: 20000,
+        fatherOccupation: 'Business',
+        motherOccupation: 'Homemaker',
+        isMetro: false,
+        ownsFourWheeler: false,
+        ownsHouseProperty: false,
+        bigAgriculture: false,
+        feesPaid: false,
+        termAhead: true,
+        reason: 'Need support for higher education.',
+        requestedAmount: isLoan ? 100000 : 15000,
+      },
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const app = createdApps.at(-1);
+    app.save = async () => app;
+    app.toObject = () => ({ ...app });
+    return app;
+  };
+  const takeAndReview = async (userId, appId, body) => {
+    if (userId === 3 && body.action === 'approve') {
+      docStore.filter((d) => d.AppID === appId).forEach((d) => { d.Status = 'Accepted'; });
+    }
+    await call('POST', `/api/officer/applications/${appId}/take`, { headers: asUser(userId) });
+    return call('POST', `/api/officer/applications/${appId}/review`, { headers: asUser(userId), body });
+  };
+  // Use in-memory createdApps for findOne during this test
+  mock.method(Application, 'findOne', async (q) => createdApps.find((a) => a.AppID === q.AppID) || null);
+
+  // 1 & 13. Scholarship: Verifier (3) -> Committee (4) (Approve & Forward) -> Trustee (5) (Final Approval)
+  const sch = await makeApp('Scholarship');
+  assert.equal((await takeAndReview(4, sch.AppID, { action: 'approve', approvedAmount: 10000 })).status, 403); // Wrong stage
+  assert.equal((await takeAndReview(1, sch.AppID, { action: 'approve' })).status, 403); // Unauthorized student
+  assert.equal((await takeAndReview(4, sch.AppID, { action: 'return_to_committee', remarks: 'nope' })).status, 403); // Trustee-only action
+
+  assert.equal((await takeAndReview(3, sch.AppID, { action: 'approve' })).status, 200);
+  assert.equal(sch.CurrentStep, 2);
+  // Student cannot modify submitted application
+  assert.equal((await call('PUT', `/api/applications/${sch.AppID}/answers`, { headers: asUser(1), body: { totalExpenses: 50000 } })).status, 409);
+
+  const comFwd = await takeAndReview(4, sch.AppID, { action: 'approve', approvedAmount: 12000, remarks: 'Verified by committee' });
+  assert.equal(comFwd.status, 200);
+  assert.equal(sch.CurrentStep, 3);
+  assert.equal(sch.SubStatus, 'Forwarded to Trustee');
+  assert.equal(sch.CommitteeRemarks, 'Verified by committee');
+
+  // 2. Committee requests missing documents -> Student resubmits -> returns directly to Committee (Step 2)
+  const docApp = await makeApp('Scholarship');
+  await takeAndReview(3, docApp.AppID, { action: 'approve' });
+  const reqDocs = await takeAndReview(4, docApp.AppID, { action: 'request_docs', missingDocs: ['Father Income Certificate'], remarks: 'Upload latest income certificate.' });
+  assert.equal(reqDocs.status, 200);
+  assert.equal(docApp.Status, 'Returned for corrections');
+  assert.equal(docApp.SubStatus, 'Missing Documents');
+  assert.deepEqual(docApp.MissingDocs, ['Father Income Certificate']);
+  assert.equal(docApp.ReturnToStep, 2);
+  assert.ok(noticeStore.some((n) => n.MemberID === 1 && n.Kind === 'returned' && n.Detail === 'Missing Documents'));
+
+  const resubDoc = await call('POST', `/api/applications/${docApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Uploaded certificate.' } });
+  assert.equal(resubDoc.status, 200);
+  assert.equal(docApp.CurrentStep, 2);
+  assert.equal(docApp.Status, 'In Review');
+  assert.ok(noticeStore.some((n) => n.MemberID === 4 && n.Kind === 'sent in again'));
+
+  // 3. Committee identifies document discrepancy -> Student clarifies -> returns to Committee
+  const discApp = await makeApp('Scholarship');
+  await takeAndReview(3, discApp.AppID, { action: 'approve' });
+  const discRes = await takeAndReview(4, discApp.AppID, { action: 'discrepancy', discrepancyType: 'Income certificate mismatch', remarks: 'Income figure differs.' });
+  assert.equal(discRes.status, 200);
+  assert.equal(discApp.SubStatus, 'Document Discrepancy');
+  assert.equal(discApp.Discrepancy.Type, 'Income certificate mismatch');
+  assert.equal((await call('POST', `/api/applications/${discApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Confirmed annual vs monthly figure.' } })).status, 200);
+  assert.equal(discApp.CurrentStep, 2);
+  assert.ok(discApp.History.some((h) => h.Action === 'discrepancy found' && h.Comment === 'Income figure differs.'));
+  assert.ok(discApp.History.some((h) => h.Action === 'sent in again' && h.Comment === 'Confirmed annual vs monthly figure.'));
+
+  // 4. Committee rejects -> status Rejected by Committee, never reaches Trustee
+  const rejCom = await makeApp('Loan');
+  await takeAndReview(3, rejCom.AppID, { action: 'approve' });
+  const r4 = await takeAndReview(4, rejCom.AppID, { action: 'reject', remarks: 'Not eligible under policy.' });
+  assert.equal(r4.status, 200);
+  assert.equal(rejCom.Status, 'Rejected');
+  assert.equal(rejCom.RejectedByRole, 'Committee');
+  assert.equal(rejCom.SubStatus, 'Rejected by Committee');
+  assert.equal((await takeAndReview(5, rejCom.AppID, { action: 'approve', approvedAmount: 50000 })).status, 409);
+
+  // 5, 6, 7, 8, 9. Trustee actions on Loan application (Clarification, Return to Committee, Amount Revision + Consent, Final Approval, Reject)
+  const loanApp = await makeApp('Loan');
+  await takeAndReview(3, loanApp.AppID, { action: 'approve' });
+  await takeAndReview(4, loanApp.AppID, { action: 'approve', approvedAmount: 90000, remarks: 'Committee recommends 90k' });
+
+  // 5. Trustee requests clarification -> Student clarifies -> returns to Trustee (Step 3)
+  const clarRes = await takeAndReview(5, loanApp.AppID, { action: 'request_clarification', remarks: 'Confirm hostel fee breakdown.' });
+  assert.equal(clarRes.status, 200);
+  assert.equal(loanApp.ReturnToStep, 3);
+  assert.equal((await call('POST', `/api/applications/${loanApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Hostel is 4000/month.' } })).status, 200);
+  assert.equal(loanApp.CurrentStep, 3);
+
+  // 6. Trustee returns to Committee -> Committee re-approves -> back to Trustee
+  const retCom = await takeAndReview(5, loanApp.AppID, { action: 'return_to_committee', remarks: 'Re-verify admission letter.' });
+  assert.equal(retCom.status, 200);
+  assert.equal(loanApp.CurrentStep, 2);
+  assert.equal(loanApp.SubStatus, 'Returned to Committee');
+  assert.equal((await takeAndReview(4, loanApp.AppID, { action: 'approve', approvedAmount: 90000, remarks: 'Re-verified' })).status, 200);
+  assert.equal(loanApp.CurrentStep, 3);
+
+  // 7. Trustee proposes Amount Revision -> cannot final-approve while consent is Pending -> Student accepts -> Final Approval
+  const revRes = await takeAndReview(5, loanApp.AppID, { action: 'revise_amount', revisedAmount: 75000, remarks: 'Budget limit adjustment' });
+  assert.equal(revRes.status, 200);
+  assert.equal(loanApp.AmountRequested, 100000); // Original requested amount preserved
+  assert.equal(loanApp.RevisedAmount, 75000);
+  assert.equal(loanApp.RevisionConsentStatus, 'Pending');
+  assert.equal((await takeAndReview(5, loanApp.AppID, { action: 'approve', approvedAmount: 75000 })).status, 409);
+
+  const consentRes = await call('POST', `/api/applications/${loanApp.AppID}/revision-consent`, { headers: asUser(1), body: { decision: 'accept' } });
+  assert.equal(consentRes.status, 200);
+  assert.equal(loanApp.RevisionConsentStatus, 'Accepted');
+
+  const finalApp = await takeAndReview(5, loanApp.AppID, { action: 'approve', approvedAmount: 75000, remarks: 'Approved after student consent' });
+  assert.equal(finalApp.status, 200);
+  assert.equal(loanApp.Status, 'Approved');
+
+  // 8. Trustee Rejects while preserving Committee recommendation
+  const truRejApp = await makeApp('Scholarship');
+  await takeAndReview(3, truRejApp.AppID, { action: 'approve' });
+  await takeAndReview(4, truRejApp.AppID, { action: 'approve', approvedAmount: 15000, remarks: 'Committee recommends 15k' });
+  const r8 = await takeAndReview(5, truRejApp.AppID, { action: 'reject', remarks: 'Trustee policy check failed.' });
+  assert.equal(r8.status, 200);
+  assert.equal(truRejApp.Status, 'Rejected');
+  assert.equal(truRejApp.RejectedByRole, 'Trustee');
+  assert.equal(truRejApp.CommitteeRemarks, 'Committee recommends 15k');
+  assert.equal(truRejApp.TrusteeRemarks, 'Trustee policy check failed.');
+  assert.ok(noticeStore.some((n) => n.MemberID === 1 && n.Kind === 'not approved' && n.Detail === 'Trustee' && n.AppID === truRejApp.AppID));
 });
