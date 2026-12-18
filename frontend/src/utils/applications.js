@@ -40,16 +40,33 @@ export function currentStepOf(app) {
 
 export function progressMessage(app) {
   const status = normalizeStatus(app.Status);
+  const sub = app.SubStatus || '';
   if (status === 'paid') return 'Paid in full.';
   if (status === 'approved') {
-    return Number(app.PaidAmount) > 0
-      ? `Approved. ${formatAmount(app.PaidAmount)} of ${formatAmount(app.ApprovedAmount)} has been paid so far.`
-      : 'Approved. Payment is being arranged.';
+    if (Number(app.PaidAmount) > 0) {
+      return `Approved. ${formatAmount(app.PaidAmount)} of ${formatAmount(app.ApprovedAmount)} has been paid so far.`;
+    }
+    return `Congratulations! Your ${isLoanApp(app) ? 'loan' : 'scholarship'} application has been approved.`;
   }
-  if (status === 'rejected') return 'Not approved. If you have questions, please contact the office.';
+  if (status === 'rejected') {
+    if (app.RejectedByRole === 'Committee') return 'Your application has not been approved by the Committee Member. Please review the rejection remarks for further details.';
+    if (app.RejectedByRole === 'Trustee') return 'Your application has not been approved by the Trustee. Please review the rejection remarks for further details.';
+    return 'Not approved. If you have questions, please contact the office.';
+  }
   if (status === 'withdrawn') return 'You withdrew this application.';
-  if (status === 'returned') return 'Sent back by the office. Please fix what it asks.';
-  return STEP_MESSAGES[currentStepOf(app) - 1];
+  if (status === 'returned') {
+    if (sub === 'Missing Documents') return 'Your application is incomplete. Please upload the missing documents.';
+    if (sub === 'Document Discrepancy') return 'A discrepancy was identified in your submitted documents. Please review the remarks and provide clarification.';
+    if (sub === 'Clarification Requested') return 'Your application requires additional information before it can be reconsidered.';
+    return 'Sent back by the office. Please fix what it asks.';
+  }
+  const step = currentStepOf(app);
+  if (step === 2) return 'Your application is currently under review by the Committee Member.';
+  if (step === 3) {
+    if (app.RevisionConsentStatus === 'Pending') return 'The Trustee has proposed a revised amount. Please review and respond below.';
+    return 'Your application has been forwarded to the Trustee for final review.';
+  }
+  return STEP_MESSAGES[step - 1];
 }
 
 export function formatAmount(amount) {
@@ -116,6 +133,13 @@ export function eventPhrase(h) {
     case 'sent in again': return 'sent the application in again';
     case 'withdrawn': return 'withdrew the application';
     case 'sent back': return 'sent it back to you';
+    case 'documents requested': return 'requested additional documents';
+    case 'discrepancy found': return 'reported a document discrepancy';
+    case 'clarification requested': return 'requested clarification';
+    case 'returned to committee': return 'returned it to the Committee Member';
+    case 'amount revised': return `proposed a revised amount${h.NewAmount ? ` (${formatAmount(h.NewAmount)})` : ''}`;
+    case 'revision accepted': return 'accepted the revised amount';
+    case 'revision declined': return 'declined the revised amount';
     case 'not approved': return 'did not approve it';
     case 'approved':
       if (h.Stage === 'Document check') return 'checked the documents and passed it to the committee';
