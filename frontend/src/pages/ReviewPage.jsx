@@ -449,7 +449,10 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const [budgetWarning, setBudgetWarning] = useState(null);
   const [paidMessage, setPaidMessage] = useState(null);
   const [convertLoan, setConvertLoan] = useState(false);
-  const [mode, setMode] = useState(null); // while a reason is being written: 'return' or 'reject'
+  const [mode, setMode] = useState(null); // 'return' | 'reject' | 'request_docs' | 'discrepancy' | 'request_clarification' | 'return_to_committee' | 'revise_amount'
+  const [missingDocs, setMissingDocs] = useState([]);
+  const [discrepancyType, setDiscrepancyType] = useState('Name mismatch between documents');
+  const [revisedAmount, setRevisedAmount] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -500,8 +503,16 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const act = async (action, { anyway = false } = {}) => {
     setActionError(null);
     setBudgetWarning(null);
-    if (action !== 'approve' && !note.trim()) {
+    if (action !== 'approve' && !note.trim() && !(action === 'request_docs' && missingDocs.length > 0)) {
       setActionError(action === 'return' ? 'Please say what the family needs to fix.' : 'Please give the reason. The family will read it.');
+      return;
+    }
+    if (action === 'request_docs' && missingDocs.length === 0) {
+      setActionError('Please select at least one missing document.');
+      return;
+    }
+    if (action === 'revise_amount' && (!(Number(revisedAmount) > 0) || Number(revisedAmount) === Number(app.AmountRequested))) {
+      setActionError('Please enter a revised amount different from the requested amount.');
       return;
     }
     if (decidesAmount && action === 'approve' && !(Number(amount) > 0)) {
@@ -521,6 +532,9 @@ export function ReviewPage({ appId, onBack, onDone }) {
       const res = await reviewApplication(appId, {
         action,
         remarks: note,
+        ...(action === 'request_docs' ? { missingDocs } : {}),
+        ...(action === 'discrepancy' ? { discrepancyType } : {}),
+        ...(action === 'revise_amount' ? { revisedAmount: Number(revisedAmount) } : {}),
         approvedAmount: decidesAmount && action === 'approve' ? Number(amount) : undefined,
         ...(convertLoan && action === 'approve' && canConvertLoan ? { convertLoan: true } : {}),
         ...(anyway ? { overBudget: true } : {}),
@@ -593,8 +607,15 @@ export function ReviewPage({ appId, onBack, onDone }) {
   // What the same student already got this academic year, and what is left under the policy (spec R75)
   const given = app.GivenThisYear?.Amount > 0 ? app.GivenThisYear : null;
   const policyLeft = given && policyAllows !== null ? Math.max(policyAllows - given.Amount, 0) : null;
-  const cancelMode = () => { setMode(null); setNote(''); setActionError(null); };
-  const reasonLabel = mode === 'return' ? 'What does the family need to fix?' : 'Why is it not approved?';
+  const cancelMode = () => { setMode(null); setNote(''); setActionError(null); setMissingDocs([]); setRevisedAmount(''); };
+  const reasonLabel =
+    mode === 'return' ? 'What does the family need to fix?'
+      : mode === 'request_docs' ? 'Additional instructions for the student (optional if documents selected)'
+        : mode === 'discrepancy' ? 'Describe the discrepancy'
+          : mode === 'request_clarification' ? 'What clarification is needed?'
+            : mode === 'return_to_committee' ? 'Why are you returning this to the Committee Member?'
+              : mode === 'revise_amount' ? 'Reason for amount revision'
+                : 'Why is it not approved?';
 
   // What the committee decided, for the Trustee's final approval
   const committeeDecision = [...history].reverse().find((h) => h.Action === 'approved' && h.Stage === 'Committee review');
@@ -729,6 +750,14 @@ export function ReviewPage({ appId, onBack, onDone }) {
           {Number(committeeDecision.Amount) < Number(app.AmountRequested) && <span className="text-slate-400"> ({neededLabel(app).toLowerCase()} {formatAmount(app.AmountRequested)})</span>}.
         </p>
       )}
+      {role === 'Trustee' && app.CommitteeRemarks && (
+        <p className="mt-2 text-xs text-slate-400">Committee remarks: “{app.CommitteeRemarks}”</p>
+      )}
+      {app.RevisionConsentStatus && (
+        <p className="mt-2 text-xs text-slate-300">
+          Amount revision ({formatAmount(app.RevisedAmount)}): <span className="font-medium text-white">{app.RevisionConsentStatus}</span>
+        </p>
+      )}
 
       {decidesAmount && !mode && (
         <div className="mt-3">
@@ -797,6 +826,56 @@ export function ReviewPage({ appId, onBack, onDone }) {
         </div>
       )}
 
+      {mode === 'request_docs' && (
+        <div className="mt-3 flex flex-col gap-1.5">
+          <p className="text-xs font-medium text-slate-300">Select missing documents</p>
+          {docs.checklist.map((item) => (
+            <label key={item.name} className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={missingDocs.includes(item.name)}
+                onChange={(e) => setMissingDocs((prev) => (e.target.checked ? [...prev, item.name] : prev.filter((d) => d !== item.name)))}
+                className="w-3.5 h-3.5 rounded accent-brand-600"
+              />
+              <span>{item.name}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {mode === 'discrepancy' && (
+        <div className="mt-3">
+          <label htmlFor="discrepancyType" className="block text-xs font-medium text-slate-300 mb-1">Discrepancy type</label>
+          <select
+            id="discrepancyType"
+            value={discrepancyType}
+            onChange={(e) => setDiscrepancyType(e.target.value)}
+            className={`${fieldCls} h-9 text-sm`}
+          >
+            <option value="Name mismatch between documents">Name mismatch between documents</option>
+            <option value="Income certificate mismatch">Income certificate mismatch</option>
+            <option value="Bank details mismatch">Bank details mismatch</option>
+            <option value="Inconsistent academic information">Inconsistent academic information</option>
+            <option value="Other discrepancy">Other discrepancy</option>
+          </select>
+        </div>
+      )}
+      {mode === 'revise_amount' && (
+        <div className="mt-3">
+          <label htmlFor="revisedAmount" className="block text-xs font-medium text-slate-300 mb-1">
+            Proposed revised amount (Requested: {formatAmount(app.AmountRequested)})
+          </label>
+          <input
+            id="revisedAmount"
+            type="text"
+            inputMode="numeric"
+            value={revisedAmount}
+            onChange={(e) => setRevisedAmount(e.target.value.replace(/\D/g, '').slice(0, 9))}
+            placeholder="Enter revised amount"
+            className={`${fieldCls} h-9 tabular-nums`}
+          />
+        </div>
+      )}
+
       {(mode || lowerThanAsked) && (
         <div className="mt-3">
           <label htmlFor="note" className="block text-sm text-slate-200 mb-1.5">
@@ -837,7 +916,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
       {!mode ? (
         <div className="mt-4 flex flex-col gap-2">
-          <Button variant="primary" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={busy !== null || outstanding > 0 || (decidesAmount && !(Number(amount) > 0)) || overPolicy}>
+          <Button variant="primary" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={busy !== null || outstanding > 0 || (decidesAmount && !(Number(amount) > 0)) || overPolicy || (role === 'Trustee' && app.RevisionConsentStatus === 'Pending')}>
             {approveLabel}
           </Button>
           <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
@@ -848,11 +927,42 @@ export function ReviewPage({ appId, onBack, onDone }) {
               Do not approve…
             </Button>
           </div>
+          {role === 'Committee' && app.CurrentStep === 2 && (
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
+              <Button size="sm" variant="secondary" onClick={() => { setMode('request_docs'); setActionError(null); }} disabled={busy !== null}>
+                Request docs…
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => { setMode('discrepancy'); setActionError(null); }} disabled={busy !== null}>
+                Discrepancy…
+              </Button>
+            </div>
+          )}
+          {role === 'Trustee' && app.CurrentStep === 3 && (
+            <div className="flex flex-col gap-2">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
+                <Button size="sm" variant="secondary" onClick={() => { setMode('request_clarification'); setActionError(null); }} disabled={busy !== null}>
+                  Clarification…
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => { setMode('return_to_committee'); setActionError(null); }} disabled={busy !== null}>
+                  To Committee…
+                </Button>
+              </div>
+              <Button size="sm" variant="secondary" onClick={() => { setMode('revise_amount'); setActionError(null); }} disabled={busy !== null}>
+                Revise amount…
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="mt-3 flex flex-col gap-2">
           <Button variant={mode === 'reject' ? 'danger' : 'primary'} onClick={() => act(mode)} isLoading={busy === mode} disabled={busy !== null}>
-            {mode === 'return' ? 'Send back to the family' : 'Do not approve'}
+            {mode === 'return' ? 'Send back to the family'
+              : mode === 'request_docs' ? 'Request missing documents'
+                : mode === 'discrepancy' ? 'Report discrepancy'
+                  : mode === 'request_clarification' ? 'Request clarification'
+                    : mode === 'return_to_committee' ? 'Return to Committee'
+                      : mode === 'revise_amount' ? 'Propose revised amount'
+                        : 'Do not approve'}
           </Button>
           <Button size="sm" variant="ghost" onClick={cancelMode} disabled={busy !== null}>Cancel</Button>
         </div>
