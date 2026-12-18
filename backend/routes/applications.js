@@ -99,14 +99,21 @@ const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn', 'documents req
 // The figure is the family's only once the application is approved. Until then they are not shown what has been approved
 // at any stage, or what the policy allows or how it was worked out (those are for the committee and the Trustee).
 const FIGURE_SHOWN = ['Approved', 'Paid'];
+// The reviewers' notes, once it is decided (when it is sent back, the reason is shown on its own, as the Remarks)
+const NOTES_SHOWN = ['Approved', 'Paid', 'Rejected'];
 function forFamily(app) {
   const plain = typeof app.toObject === 'function' ? app.toObject() : app;
   const decided = FIGURE_SHOWN.includes(plain.Status);
   const result = plain.Details?.result || {};
   // Which staff member is working on it stays inside the office
   const { HeldBy, HeldByName, HeldSince, HeldActiveAt, ReleaseWarnedAt, Previous, ...rest } = plain;
+  // The reviewers' notes reach the family once it is decided, never while it still moves between stages or is sent
+  // back: a Committee note can name an amount the Trustee has not decided yet (owner, 19 Dec 2026)
+  const notesShown = NOTES_SHOWN.includes(plain.Status);
   return {
     ...rest,
+    CommitteeRemarks: notesShown ? plain.CommitteeRemarks || '' : '',
+    TrusteeRemarks: notesShown ? plain.TrusteeRemarks || '' : '',
     ApprovedAmount: decided ? plain.ApprovedAmount : 0,
     // The answers (to correct them) and the document list stay; the policy result is cut down to what the family may know
     Details: plain.Details && {

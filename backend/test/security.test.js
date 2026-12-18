@@ -5970,22 +5970,23 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.equal(retCom.status, 200);
   assert.equal(loanApp.CurrentStep, 2);
   assert.equal(loanApp.SubStatus, 'Returned to Committee');
+  // Only the Committee member who approved it is told it came back
+  assert.ok(noticeStore.some((n) => n.MemberID === 4 && n.Kind === 'returned_to_committee' && n.AppID === loanApp.AppID));
   assert.equal((await takeAndReview(4, loanApp.AppID, { action: 'approve', approvedAmount: 90000, remarks: 'Re-verified' })).status, 200);
   assert.equal(loanApp.CurrentStep, 3);
+  // While it waits for the Trustee, the family does not see the Committee's note (it names an amount not yet decided)
+  const waitingView = await call('GET', `/api/applications/${loanApp.AppID}`, { headers: asUser(1) });
+  assert.equal(waitingView.status, 200);
+  assert.equal(loanApp.CommitteeRemarks, 'Re-verified'); // it is saved for the office...
+  assert.equal(waitingView.json.application.CommitteeRemarks, ''); // ...but not sent to the family yet
 
-  // 7. Trustee proposes Amount Revision -> cannot final-approve while consent is Pending -> Student accepts -> Final Approval
-  const revRes = await takeAndReview(5, loanApp.AppID, { action: 'revise_amount', revisedAmount: 75000, remarks: 'Budget limit adjustment' });
-  assert.equal(revRes.status, 200);
-  assert.equal(loanApp.AmountRequested, 100000); // Original requested amount preserved
-  assert.equal(loanApp.RevisedAmount, 75000);
-  assert.equal(loanApp.RevisionConsentStatus, 'Pending');
-  assert.equal((await takeAndReview(5, loanApp.AppID, { action: 'approve', approvedAmount: 75000 })).status, 409);
+  // 7. The Trustee proposing an amount for the family to accept or decline is switched off (on hold, spec R26, Q19):
+  // the Trustee approves less, with a reason the family reads, as before
+  assert.equal((await takeAndReview(5, loanApp.AppID, { action: 'revise_amount', revisedAmount: 75000, remarks: 'Budget limit adjustment' })).status, 400);
+  assert.equal(loanApp.RevisionConsentStatus || '', '');
+  assert.equal((await call('POST', `/api/applications/${loanApp.AppID}/revision-consent`, { headers: asUser(1), body: { decision: 'accept' } })).status, 409);
 
-  const consentRes = await call('POST', `/api/applications/${loanApp.AppID}/revision-consent`, { headers: asUser(1), body: { decision: 'accept' } });
-  assert.equal(consentRes.status, 200);
-  assert.equal(loanApp.RevisionConsentStatus, 'Accepted');
-
-  const finalApp = await takeAndReview(5, loanApp.AppID, { action: 'approve', approvedAmount: 75000, remarks: 'Approved after student consent' });
+  const finalApp = await takeAndReview(5, loanApp.AppID, { action: 'approve', approvedAmount: 75000, remarks: 'Within this year’s budget' });
   assert.equal(finalApp.status, 200);
   assert.equal(loanApp.Status, 'Approved');
 
@@ -6000,6 +6001,9 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.equal(truRejApp.CommitteeRemarks, 'Committee recommends 15k');
   assert.equal(truRejApp.TrusteeRemarks, 'Trustee policy check failed.');
   assert.ok(noticeStore.some((n) => n.MemberID === 1 && n.Kind === 'not approved' && n.Detail === 'Trustee' && n.AppID === truRejApp.AppID));
+  // Once decided, the family sees the reviewers' notes
+  const decidedView = await call('GET', `/api/applications/${truRejApp.AppID}`, { headers: asUser(1) });
+  assert.equal(decidedView.json.application.CommitteeRemarks, 'Committee recommends 15k');
 });
 
 test('the Overview lists every application a page at a time, with family totals, for the Trustee and the Administrator only, and no contact details or income', async () => {

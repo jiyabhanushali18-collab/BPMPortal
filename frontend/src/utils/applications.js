@@ -46,25 +46,24 @@ export function progressMessage(app) {
     if (Number(app.PaidAmount) > 0) {
       return `Approved. ${formatAmount(app.PaidAmount)} of ${formatAmount(app.ApprovedAmount)} has been paid so far.`;
     }
-    return `Congratulations! Your ${isLoanApp(app) ? 'loan' : 'scholarship'} application has been approved.`;
+    return 'Approved. Payment is being arranged.';
   }
   if (status === 'rejected') {
-    if (app.RejectedByRole === 'Committee') return 'Your application has not been approved by the Committee Member. Please review the rejection remarks for further details.';
-    if (app.RejectedByRole === 'Trustee') return 'Your application has not been approved by the Trustee. Please review the rejection remarks for further details.';
+    if (app.RejectedByRole === 'Committee') return 'Not approved by the Committee. The reason is below.';
+    if (app.RejectedByRole === 'Trustee') return 'Not approved by the Trustee. The reason is below.';
     return 'Not approved. If you have questions, please contact the office.';
   }
   if (status === 'withdrawn') return 'You withdrew this application.';
   if (status === 'returned') {
-    if (sub === 'Missing Documents') return 'Your application is incomplete. Please upload the missing documents.';
-    if (sub === 'Document Discrepancy') return 'A discrepancy was identified in your submitted documents. Please review the remarks and provide clarification.';
-    if (sub === 'Clarification Requested') return 'Your application requires additional information before it can be reconsidered.';
+    if (sub === 'Missing Documents') return 'Sent back by the office. Please add the documents listed below, then send it in again.';
+    if (sub === 'Document Discrepancy') return 'Sent back by the office. There is a problem with a document: please read the note below.';
+    if (sub === 'Clarification Requested') return 'Sent back by the office with a question. Please answer it below, then send it in again.';
     return 'Sent back by the office. Please fix what it asks.';
   }
   const step = currentStepOf(app);
-  if (step === 2) return 'Your application is currently under review by the Committee Member.';
+  if (step === 2) return 'The Committee is looking at it.';
   if (step === 3) {
-    if (app.RevisionConsentStatus === 'Pending') return 'The Trustee has proposed a revised amount. Please review and respond below.';
-    return 'Your application has been forwarded to the Trustee for final review.';
+    return 'With the Trustee for the final decision.';
   }
   return STEP_MESSAGES[step - 1];
 }
@@ -136,7 +135,7 @@ export function eventPhrase(h) {
     case 'documents requested': return 'requested additional documents';
     case 'discrepancy found': return 'reported a document discrepancy';
     case 'clarification requested': return 'requested clarification';
-    case 'returned to committee': return 'returned it to the Committee Member';
+    case 'returned to committee': return 'sent it back to the Committee';
     case 'amount revised': return `proposed a revised amount${h.NewAmount ? ` (${formatAmount(h.NewAmount)})` : ''}`;
     case 'revision accepted': return 'accepted the revised amount';
     case 'revision declined': return 'declined the revised amount';

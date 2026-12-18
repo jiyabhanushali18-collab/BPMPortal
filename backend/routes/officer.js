@@ -1132,7 +1132,9 @@ router.post('/applications/:id/review', async (req, res) => {
     const appId = parseInt(req.params.id);
     const { action, approvedAmount } = req.body;
     const remarks = typeof req.body.remarks === 'string' ? req.body.remarks.trim() : '';
-    const VALID_ACTIONS = ['approve', 'reject', 'return', 'request_docs', 'discrepancy', 'request_clarification', 'return_to_committee', 'revise_amount'];
+    // 'revise_amount' (the Trustee proposes an amount and the family accepts or declines) is switched off: it is the
+    // offer step that is on hold (spec R26, Q19; owner, 19 Dec 2026). Its code below stays for when it is decided.
+    const VALID_ACTIONS = ['approve', 'reject', 'return', 'request_docs', 'discrepancy', 'request_clarification', 'return_to_committee'];
     if (Number.isNaN(appId) || !VALID_ACTIONS.includes(action)) {
       return res.status(400).json({ success: false, message: 'Invalid request' });
     }
@@ -1408,7 +1410,9 @@ router.post('/applications/:id/review', async (req, res) => {
     } else if (action === 'revise_amount') {
       await notifyApplicant(app, 'amount_revision', String(app.RevisedAmount));
     } else if (action === 'return_to_committee') {
-      await notifyStaff(['Committee'], { familyId: app.FamilyID, kind: 'returned_to_committee', app });
+      // Told to the Committee member who approved it, not the whole Committee; it waits on the shared list as before
+      const handled = [...(app.History || [])].reverse().find((h) => h.Stage === 'Committee review' && h.Action === 'approved' && h.ByMemberID);
+      await notifyStaff(['Committee'], { familyId: app.FamilyID, kind: 'returned_to_committee', app, only: handled ? [handled.ByMemberID] : null });
     } else if (action === 'reject') {
       await notifyApplicant(app, 'not approved', req.user.role);
     } else if (app.Status === 'Approved') {
@@ -1417,10 +1421,10 @@ router.post('/applications/:id/review', async (req, res) => {
 
     // Say where it went next
     let message;
-    if (action === 'request_docs') message = 'Requested additional documents from the family.';
-    else if (action === 'discrepancy') message = 'Document discrepancy reported to the family.';
-    else if (action === 'request_clarification') message = 'Clarification requested from the family.';
-    else if (action === 'return_to_committee') message = 'Returned to the Committee for additional verification.';
+    if (action === 'request_docs') message = 'Sent back to the family to add documents.';
+    else if (action === 'discrepancy') message = 'Sent back to the family to fix a document.';
+    else if (action === 'request_clarification') message = 'Sent back to the family with your question.';
+    else if (action === 'return_to_committee') message = 'Sent back to the Committee.';
     else if (action === 'revise_amount') message = 'Amount revision proposed to the student.';
     else if (action === 'return') message = 'Sent back to the family.';
     else if (action === 'reject') message = 'Not approved.';

@@ -16,7 +16,6 @@ import {
   deleteDocument,
   fetchDocumentFile,
   resubmitApplication,
-  respondToRevision,
   withdrawApplication,
 } from '../services/applicationService';
 import {
@@ -182,8 +181,6 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
   const [resendError, setResendError] = useState(null);
   const [resent, setResent] = useState(false);
   const [clarification, setClarification] = useState('');
-  const [revisionBusy, setRevisionBusy] = useState(false);
-  const [revisionError, setRevisionError] = useState(null);
   const [confirmingWithdraw, setConfirmingWithdraw] = useState(false);
   const [withdrawReason, setWithdrawReason] = useState('');
   const [withdrawing, setWithdrawing] = useState(false);
@@ -238,19 +235,6 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
       setResendError(err.message || 'We could not send the application in again.');
     } finally {
       setResending(false);
-    }
-  };
-
-  const handleRevisionConsent = async (decision) => {
-    setRevisionBusy(true);
-    setRevisionError(null);
-    try {
-      await respondToRevision(app.AppID, decision);
-      await load();
-    } catch (err) {
-      setRevisionError(err.message || 'We could not save your response.');
-    } finally {
-      setRevisionBusy(false);
     }
   };
 
@@ -335,11 +319,11 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
             <section className="rounded-xl border border-warning-700/60 bg-warning-950/30 p-5">
               <h3 className="text-base font-semibold text-white">
                 {app.SubStatus === 'Missing Documents'
-                  ? 'Additional documents required'
+                  ? 'Please add some documents'
                   : app.SubStatus === 'Document Discrepancy'
-                    ? 'Document discrepancy identified'
+                    ? 'There is a problem with a document'
                     : app.SubStatus === 'Clarification Requested'
-                      ? 'Clarification requested'
+                      ? 'The office has a question'
                       : 'The office sent this back to you'}
               </h3>
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">“{app.Remarks}”</p>}
@@ -386,32 +370,11 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
             </section>
           )}
 
-          {app.RevisionConsentStatus === 'Pending' && Number(app.RevisedAmount) > 0 && (
-            <section className="rounded-xl border border-brand-700/60 bg-brand-950/30 p-5">
-              <h3 className="text-base font-semibold text-white">Trustee proposed a revised amount</h3>
-              <p className="mt-2 text-sm text-slate-200">
-                Original requested amount: <span className="font-semibold tabular-nums">{formatAmount(app.AmountRequested)}</span>
-                {' · '}
-                Revised amount: <span className="font-semibold text-white tabular-nums">{formatAmount(app.RevisedAmount)}</span>
-              </p>
-              {app.RevisionReason && <p className="mt-2 text-sm text-slate-300">Reason: “{app.RevisionReason}”</p>}
-              {revisionError && <p role="alert" className="mt-3 text-sm text-danger-400">{revisionError}</p>}
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Button variant="primary" size="sm" isLoading={revisionBusy} onClick={() => handleRevisionConsent('accept')}>
-                  Accept revised amount
-                </Button>
-                <Button variant="secondary" size="sm" disabled={revisionBusy} onClick={() => handleRevisionConsent('decline')}>
-                  Decline
-                </Button>
-              </div>
-            </section>
-          )}
-
           {(app.CommitteeRemarks || app.TrusteeRemarks) && status !== 'rejected' && (
             <section className="rounded-xl glass-panel p-5 flex flex-col gap-2">
               <h3 className="text-sm font-semibold text-white">Reviewer remarks</h3>
               {app.CommitteeRemarks && (
-                <p className="text-sm text-slate-300"><span className="font-medium text-slate-200">Committee Member:</span> {app.CommitteeRemarks}</p>
+                <p className="text-sm text-slate-300"><span className="font-medium text-slate-200">Committee:</span> {app.CommitteeRemarks}</p>
               )}
               {app.TrusteeRemarks && (
                 <p className="text-sm text-slate-300"><span className="font-medium text-slate-200">Trustee:</span> {app.TrusteeRemarks}</p>
@@ -430,14 +393,14 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
             <section className="rounded-xl border border-danger-800/50 bg-danger-950/30 p-5">
               <h3 className="text-base font-semibold text-white">
                 {app.RejectedByRole === 'Committee'
-                  ? 'Not approved by the Committee Member'
+                  ? 'Not approved by the Committee'
                   : app.RejectedByRole === 'Trustee'
                     ? 'Not approved by the Trustee'
                     : 'Not approved'}
               </h3>
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">Reason: “{app.Remarks}”</p>}
               {app.CommitteeRemarks && app.RejectedByRole === 'Trustee' && (
-                <p className="mt-2 text-xs text-slate-400">Committee Member remarks: “{app.CommitteeRemarks}”</p>
+                <p className="mt-2 text-xs text-slate-400">The Committee&apos;s note: “{app.CommitteeRemarks}”</p>
               )}
               <p className="mt-2 text-sm text-slate-400">If your situation changes, you can start a new application.</p>
             </section>

@@ -903,6 +903,13 @@ These block any use with real families' data:
 
 ## 21. Change log
 
+**2026-12-19:**
+- Owner decided, on the review actions added on 18 Dec: sending back is **one "Send back" choice with a reason**: add missing documents (ticked from the list; at Document check and Committee review), fix a problem with a document (at the same stages), explain something (at Committee review and Financial approval), or fix something else (any stage). The family sees which it is, the documents asked for, and the note.
+- Owner decided: the Trustee can **send an application back to the Committee** without involving the family; the note stays inside the office, and only the Committee member who approved it is told (everyone in the Committee if that person no longer has the role). It waits on the shared list.
+- Owner decided: the Trustee proposing a different amount for the family to **accept or decline is switched off** until loan offers are decided (R26, Q19 stay on hold). The Trustee approves less, with a reason the family reads, as before.
+- Owner decided: the Committee's and Trustee's notes are shown to the family **only once the application is decided** (approved, paid or not approved), never while it moves between stages or is sent back, as a note can name an amount the Trustee has not decided.
+- Still open: whether an application sent back and sent in again returns to the stage that sent it back or starts again at Document check (Q15; the code returns it to the stage that sent it back), and loans at school levels under Rule 15.
+
 **2026-12-18:**
 - Owner decided: the "All Entries" page is merged into the Overview, with page-by-page lists (§14.3). Only the Trustee / Treasurer and the Administrator see it, as for the Overview; the list leaves out contact details, income, remarks and history.
 
