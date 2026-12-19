@@ -61,4 +61,4 @@ Every requirement is tagged **CONFIRMED**, **PROPOSED**, **UNDECIDED** or **ON H
 - Explain results to the owner in plain, non-technical language.
 
 ## On hold, do not build
-Mandal membership verification (R15, Rule 1 enforcement), loan offer accept/decline (R26), and the approval-authority policy beyond a configurable threshold (§8). See `MASTER_SPEC.md` §0.1. Remind the owner about the first two when finishing a phase.
+The full Mandal membership verification register (R15 "Verified" mark / "member since" flow; Rule 1 itself is enforced from the parent membership years answer since 17 Dec 2026), loan offer accept/decline (R26), and the approval-authority policy beyond a configurable threshold (§8). See `MASTER_SPEC.md` §0.1. Remind the owner about loan offers and the membership register when finishing a phase.

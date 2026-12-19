@@ -200,13 +200,14 @@ function ReviewRoute({ ctx }) {
   const appId = asId(useParams().appId);
   // Opening it marks this person's notices about it as read
   useEffect(() => { if (appId) markNoticesRead(appId).catch(() => {}); }, [appId]);
-  // Back to the queue as it was left: the same search, filter and page (only ever a queue address)
+  // Back to the queue, or the Overview's list, as it was left: the same search, filter and page (only ever those addresses)
   const from = useLocation().state?.from;
-  const queue = typeof from === 'string' && /^\/review(\?|$)/.test(from) ? from : TAB_PATHS.review;
+  const queue = typeof from === 'string' && /^\/(review|overview)(\?|$)/.test(from) ? from : TAB_PATHS.review;
   return (
     <ReviewPage
       key={appId}
       appId={appId}
+      backLabel={queue.startsWith('/overview') ? 'Back to the Overview' : 'Back to the queue'}
       onBack={() => navigate(queue)}
       onDone={(message) => { ctx.setNotice(message); navigate(queue); }}
     />
@@ -360,6 +361,7 @@ export default function App() {
             <Route path="/families" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamiliesPage />)} />
             <Route path="/families/:familyId" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamilyReviewPage key={location.pathname} />)} />
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
+            <Route path="/entries" element={<Navigate to={`${TAB_PATHS.overview}?view=applications`} replace />} />
             <Route path="/overview" element={onlyStaff(user?.Role === 'Trustee' || user?.Role === 'Admin', <OverviewPage />)} />
             <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
             <Route path="/admin/:section" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />

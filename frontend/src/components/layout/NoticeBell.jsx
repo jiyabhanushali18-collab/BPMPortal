@@ -21,9 +21,21 @@ const REQUEST_WORDS = { erasure: 'to delete its data', correction: 'to correct i
 function describe(n) {
   const which = `${n.AppUID}${n.StudentName ? ` for ${n.StudentName}` : ''}`;
   switch (n.Kind) {
-    case 'returned': return { text: `${which} was sent back to you. Please open it to see what to fix.`, to: applicationPath(n.AppID) };
-    case 'approved': return { text: `${which} was approved.`, to: applicationPath(n.AppID) };
-    case 'not approved': return { text: `${which} was not approved. Open it to see the reason.`, to: applicationPath(n.AppID) };
+    case 'returned': {
+      if (n.Detail === 'Missing Documents') return { text: `${which} was sent back: please add the documents it lists.`, to: applicationPath(n.AppID) };
+      if (n.Detail === 'Document Discrepancy') return { text: `${which} was sent back: there is a problem with a document.`, to: applicationPath(n.AppID) };
+      if (n.Detail === 'Clarification Requested') return { text: `${which} was sent back with a question for you.`, to: applicationPath(n.AppID) };
+      return { text: `${which} was sent back to you. Please open it to see what to fix.`, to: applicationPath(n.AppID) };
+    }
+    case 'approved': return { text: `Congratulations! ${which} was approved.`, to: applicationPath(n.AppID) };
+    case 'forwarded_to_trustee': return { text: `${which} was forwarded to the Trustee for final review.`, to: applicationPath(n.AppID) };
+    case 'amount_revision': return { text: `${which}: the Trustee proposed a revised amount. Open it to respond.`, to: applicationPath(n.AppID) };
+    case 'returned_to_committee': return { text: `The Trustee sent ${which} back to the Committee.`, to: reviewPath(n.AppID) };
+    case 'revision consent': return { text: `${which}: student responded to the revised amount.`, to: reviewPath(n.AppID) };
+    case 'not approved': {
+      const by = n.Detail === 'Committee' ? ' by the Committee' : n.Detail === 'Trustee' ? ' by the Trustee' : '';
+      return { text: `${which} was not approved${by}. Open it to see the reason.`, to: applicationPath(n.AppID) };
+    }
     case 'paid': return { text: `${which} has been paid in full.`, to: applicationPath(n.AppID) };
     case 'family accepted': return { text: 'Your family was accepted by the Mandal. You can now use the whole portal.', to: '/family' };
     case 'family not accepted': return { text: 'Your family was sent back by the Mandal. Open the Family Hub to see why.', to: '/family' };

@@ -181,8 +181,21 @@ const ApplicationSchema = new mongoose.Schema({
   ExtraGrantAmt: { type: Number, default: 0 },
   ExtraGrantReason: { type: String, default: '' },
   Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'] },
+  SubStatus: { type: String, default: '' }, // e.g. 'Forwarded to Trustee', 'Missing Documents', 'Document Discrepancy', 'Clarification Requested', 'Returned to Committee', 'Amount Revision Pending', 'Rejected by Committee', 'Rejected by Trustee'
   CurrentStep: { type: Number, default: 1 },
+  ReturnToStep: { type: Number, default: null }, // step to resume on after family resubmits
   Remarks: { type: String, default: '' },
+  CommitteeRemarks: { type: String, default: '' },
+  TrusteeRemarks: { type: String, default: '' },
+  RejectedByRole: { type: String, default: '' },
+  MissingDocs: { type: [String], default: [] },
+  Discrepancy: {
+    type: { Type: String, Details: String, ReportedBy: String, ReportedAt: Date },
+    default: null,
+  },
+  RevisedAmount: { type: Number, default: null },
+  RevisionReason: { type: String, default: '' },
+  RevisionConsentStatus: { type: String, default: '', enum: ['', 'Pending', 'Accepted', 'Declined'] },
   // Who agreed, when sending it, to the Mandal using these details as the privacy notice says, and which version (spec P22)
   Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
   Details: { type: mongoose.Schema.Types.Mixed, default: {} }, // the answers, the eligibility result and the documents to hand in, as submitted
@@ -427,12 +440,23 @@ const NoticeSchema = new mongoose.Schema({
       // for Administrators: one internet connection reached its daily limit of contact checks (spec §4.1)
       'many checks',
       // the Verifier corrected a person's details on the call (spec §4.5)
-      'details corrected'],
+      'details corrected',
+      // the Trustee proposed a different amount, the family answered it, or the Trustee sent it back to the Committee
+      'amount_revision', 'revision consent', 'returned_to_committee'],
   },
   Detail: { type: String, default: '' }, // for a data request, its kind (correction, erasure, complaint)
   At: { type: Date, default: Date.now },
   ReadAt: { type: Date, default: null },
 });
+
+// Indexes for the searches made on almost every page, so the database goes straight to the rows instead of reading
+// every one (19 Dec 2026): a family's applications, the staff queues and counts, families by status, the activity log
+// newest first, and a person's notices newest first. They change no result, only how fast it comes.
+ApplicationSchema.index({ FamilyID: 1, AppID: -1 });
+ApplicationSchema.index({ Status: 1, CurrentStep: 1, SubmittedDate: 1 });
+HouseholdSchema.index({ Status: 1 });
+AuditLogSchema.index({ At: -1 });
+NoticeSchema.index({ MemberID: 1, At: -1 });
 
 const Member = mongoose.model('Member', MemberSchema);
 const Household = mongoose.model('Household', HouseholdSchema);
@@ -488,7 +512,7 @@ const NumberRefusal = mongoose.model('NumberRefusal', new mongoose.Schema({
 }));
 
 // The privacy notice in force. Change it together with NOTICE_VERSION in frontend/src/pages/PrivacyNoticePage.jsx.
-const NOTICE_VERSION = '2026-12-08';
+const NOTICE_VERSION = '2026-12-17';
 
 // The family an email belongs to: the one it was verified in (spec §4.1; owner, 15 Dec 2026). One per mailbox, kept by
 // the database, so two families verifying the same email at the same moment cannot both have it (emailcodes.js)

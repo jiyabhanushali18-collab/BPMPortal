@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "frontend/src/pages/OverviewPage.jsx"
+        ],
+        "createdAt": "2026-12-18T17:34:03.241Z",
+        "reason": "Claude: tab underline (border-b-2 with rounded-t only on the top corners), the same tab pattern as FamiliesPage.jsx; the bottom border never meets a rounded corner"
+      }
+    ]
+  }
+}

@@ -10,6 +10,7 @@ import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
+import { SelectBox } from '../components/common/FormControls';
 import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { fetchDocuments, fetchDocumentFile } from '../services/applicationService';
 import { fetchStaffApplication, reviewApplication, checkDocument } from '../services/staffService';
@@ -236,6 +237,10 @@ function staffPhrase(h) {
     case 'sent in again': return 'sent the application in again';
     case 'withdrawn': return 'withdrew the application';
     case 'sent back': return 'sent it back to the family';
+    case 'documents requested': return `sent it back for documents${Array.isArray(h.RequestedDocuments) && h.RequestedDocuments.length ? ` (${h.RequestedDocuments.join(', ')})` : ''}`;
+    case 'discrepancy found': return 'sent it back to fix a problem with a document';
+    case 'clarification requested': return 'sent it back with a question';
+    case 'returned to committee': return 'sent it back to the Committee';
     case 'not approved': return 'did not approve it';
     case 'paid': return `paid${amount}, which completes the payment`;
     case 'part paid': return `paid${amount}, part of the amount`;
@@ -355,7 +360,7 @@ function Timeline({ history, title = 'What has happened', bare = false }) {
   );
 }
 
-// How the policy amount was worked out, for the people who decide the amount. It is guidance: they enter the amount
+// How the policy amount was worked out, for the people who decide the amount. The policy amount is a hard cap: they enter the amount
 // themselves. A tight ledger: each line a label and an amount, the total as the last line, the rules folded away.
 function Step({ label, hint, value, sign, strong }) {
   return (
@@ -389,17 +394,19 @@ function Fold({ label, children }) {
 function CalculationCard({ how, asked, loan }) {
   const money = (n) => formatAmount(n) || '₹0';
   const covers = how.netExpenses > 0;
+  const countedPart = how.eligibleExpenses > 0 && how.eligibleExpenses !== how.totalExpenses;
   return (
     <div>
       <h3 className="text-base font-semibold text-white">Policy amount</h3>
       <p className="mt-3 text-3xl font-semibold text-white tabular-nums">{money(how.eligibleAmount)}</p>
-      <p className="mt-1 text-sm text-slate-400">The most the Mandal’s policy allows. It is guidance: the amount you approve is your decision.</p>
+      <p className="mt-1 text-sm text-slate-400">The most the Mandal’s policy allows. An approval cannot be more than this.</p>
 
       <Fold label="How it was worked out">
         <ol className="max-w-md divide-y divide-slate-800">
           {!how.loanOnly && (
             <>
               <Step label="Costs for the year" value={money(how.totalExpenses)} />
+              {countedPart && <Step label="of which school costs counted (Rule 7A)" value={money(how.eligibleExpenses)} />}
               {how.otherScholarship > 0 && <Step label="Other scholarships (Rule 11)" value={money(how.otherScholarship)} sign="− " />}
               {how.parentContrib > 0 && <Step label="The family’s own contribution" value={money(how.parentContrib)} sign="− " />}
               <Step label="Still needs covering" value={covers ? money(how.netExpenses) : '₹0'} strong />
@@ -412,7 +419,12 @@ function CalculationCard({ how, asked, loan }) {
           />
           {loan && <Step label="Asked to borrow" value={money(asked)} />}
           {how.hostelAmount > 0 && (
-            <Step label={`Hostel allowance, ${how.hostelMonths} ${how.hostelMonths === 1 ? 'month' : 'months'} (Rule 7A(iii))`} value={money(how.hostelAmount)} sign="+ " />
+            <Step
+              label={`Hostel allowance, ${how.hostelMonths} ${how.hostelMonths === 1 ? 'month' : 'months'} (Rule 7A(iii))`}
+              hint={how.hostelRate > 0 ? `${money(how.hostelRate)} a month, up to ₹1,500 or the actual cost if lower` : undefined}
+              value={money(how.hostelAmount)}
+              sign="+ "
+            />
           )}
           <Step label={`The lowest of those${how.hostelAmount > 0 ? ', with the hostel allowance' : ''}`} value={money(how.eligibleAmount)} strong />
         </ol>
@@ -429,7 +441,7 @@ function CalculationCard({ how, asked, loan }) {
   );
 }
 
-export function ReviewPage({ appId, onBack, onDone }) {
+export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the queue' }) {
   const { user } = useAuth();
   const [detail, setDetail] = useState(null);
   const [docs, setDocs] = useState({ checklist: [], documents: [] });
@@ -441,7 +453,12 @@ export function ReviewPage({ appId, onBack, onDone }) {
   // The server's warning that this approval goes over the year's budget; the person can still approve (spec R34)
   const [budgetWarning, setBudgetWarning] = useState(null);
   const [paidMessage, setPaidMessage] = useState(null);
-  const [mode, setMode] = useState(null); // while a reason is being written: 'return' or 'reject'
+  const [convertLoan, setConvertLoan] = useState(false);
+  const [mode, setMode] = useState(null); // while a reason is being written: 'return', 'reject' or 'return_to_committee'
+  // Sending back is one choice with a reason: what the family needs to do (owner, 19 Dec 2026)
+  const [sendKind, setSendKind] = useState('return'); // 'return' | 'request_docs' | 'discrepancy' | 'request_clarification'
+  const [missingDocs, setMissingDocs] = useState([]);
+  const [discrepancyType, setDiscrepancyType] = useState('Name mismatch between documents');
 
   const load = useCallback(async () => {
     try {
@@ -459,7 +476,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
   if (error || !detail) {
     return (
-      <FormPage backLabel="Back to the queue" onBack={onBack} title="Application">
+      <FormPage backLabel={backLabel} onBack={onBack} title="Application">
         {error ? (
           <Alert type="error">{error}</Alert>
         ) : (
@@ -482,28 +499,49 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const canCheck = ['Verifier', 'Committee', 'Trustee'].includes(role) && withOffice && hold.HeldByMe;
   const decidesAmount = canAct && (app.CurrentStep === 2 || app.CurrentStep === 3);
   const lowerThanAsked = decidesAmount && Number(amount) > 0 && Number(amount) < app.AmountRequested;
+  const policyAllows = !isVerifier && app.Eligibility?.Calculation ? Number(app.Eligibility.Calculation.eligibleAmount) || 0 : null;
+  const overPolicy = decidesAmount && policyAllows !== null && Number(amount) > policyAllows;
+  // Rule 7D: the Education Committee may convert a PG/professional loan to a scholarship for a special case with
+  // a last result above 80%. The server checks the same conditions.
+  const canConvertLoan = role === 'Committee' && app.CurrentStep === 2 && app.Category === 'Education Loan'
+    && app.Eligibility?.Calculation?.loanOnly && app.Eligibility?.specialCase && Number(app.MarksPercent) > 80;
 
-  const act = async (action, { anyway = false } = {}) => {
+  const act = async (chosen, { anyway = false } = {}) => {
+    // "Send back" goes as the kind of sending back chosen, so the family is told exactly what is needed
+    const action = chosen === 'return' ? sendKind : chosen;
     setActionError(null);
     setBudgetWarning(null);
-    if (action !== 'approve' && !note.trim()) {
-      setActionError(action === 'return' ? 'Please say what the family needs to fix.' : 'Please give the reason. The family will read it.');
+    if (action === 'request_docs' && missingDocs.length === 0) {
+      setActionError('Please tick at least one document the family needs to add.');
+      return;
+    }
+    if (action !== 'approve' && !note.trim() && action !== 'request_docs') {
+      setActionError(chosen === 'return' ? 'Please say what the family needs to do.'
+        : action === 'return_to_committee' ? 'Please say what the Committee should look at again.'
+          : 'Please give the reason. The family will read it.');
       return;
     }
     if (decidesAmount && action === 'approve' && !(Number(amount) > 0)) {
       setActionError('Please enter the amount you are approving.');
       return;
     }
+    if (decidesAmount && action === 'approve' && policyAllows !== null && Number(amount) > policyAllows) {
+      setActionError(`The policy allows at most ${formatAmount(policyAllows) || '₹0'} for this application.`);
+      return;
+    }
     if (lowerThanAsked && action === 'approve' && !note.trim()) {
       setActionError(isLoanApp(app) ? 'Please give a reason for approving less than was asked.' : 'Please give a reason for approving less than the costs still to cover.');
       return;
     }
-    setBusy(action);
+    setBusy(chosen);
     try {
       const res = await reviewApplication(appId, {
         action,
         remarks: note,
+        ...(action === 'request_docs' ? { missingDocs } : {}),
+        ...(action === 'discrepancy' ? { discrepancyType } : {}),
         approvedAmount: decidesAmount && action === 'approve' ? Number(amount) : undefined,
+        ...(convertLoan && action === 'approve' && canConvertLoan ? { convertLoan: true } : {}),
         ...(anyway ? { overBudget: true } : {}),
       });
       onDone(`${app.AppUID}: ${res.message}`);
@@ -521,18 +559,26 @@ export function ReviewPage({ appId, onBack, onDone }) {
   const showDecision = canAct && app.CurrentStep < 4;
   const about = app.About || {};
   const RESULT_WORDS = { known: 'Result known', awaited: 'Result awaited', first: 'First year, no earlier result' };
+  const yesNo = (v) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : null);
   const facts = [
     ['Sent on', formatDate(app.SubmittedDate)],
     app.MarksPercent ? ['Last result', `${app.MarksPercent}%`] : null,
     about.resultStatus ? ['Result', RESULT_WORDS[about.resultStatus] || about.resultStatus] : null,
+    about.promoted_atkt ? ['Promoted with pending subjects (ATKT)', 'Yes'] : null,
     app.CourseName ? ['Course', app.CourseName] : null,
     app.InstitutionName ? ['School or college', app.InstitutionName] : null,
     about.board ? ['Board', about.board] : null,
     about.streamDetail ? ['Stream or faculty', about.streamDetail] : null,
     about.courseYears ? ['Course length', `${about.courseYears} ${about.courseYears === 1 ? 'year' : 'years'}`] : null,
+    Array.isArray(about.last3YearPcts) && about.last3YearPcts.length === 3
+      ? ["Last 3 years' results", about.last3YearPcts.map((v) => `${v}%`).join(', ')]
+      : null,
+    yesNo(about.ownsFourWheeler) ? ['Owns a four-wheeler', yesNo(about.ownsFourWheeler)] : null,
+    yesNo(about.ownsHouseProperty) ? ['Owns a house or property in the city', yesNo(about.ownsHouseProperty)] : null,
+    yesNo(about.bigAgriculture) ? ['Large-scale farming', yesNo(about.bigAgriculture)] : null,
     about.dependents ? ['People depending on the income', String(about.dependents)] : null,
     about.siblingsInCollege ? ['Brothers or sisters in college', String(about.siblingsInCollege)] : null,
-    about.bpmYears ? ['Years as a Mandal member', `${about.bpmYears} (as the family says; not checked)`] : null,
+    about.bpmYears ? ['Years as a Mandal member', `${about.bpmYears} (as the family says; office checks membership)`] : null,
     // Only the Trustee / Treasurer and the Administrator are sent this (spec §7.1.1)
     'BudgetLeft' in app
       ? [`Left in the ${app.AcademicYear} ${app.Category === 'Education Loan' ? 'loan' : 'scholarship'} budget`,
@@ -554,17 +600,36 @@ export function ReviewPage({ appId, onBack, onDone }) {
     about.achievements ? ['Special achievements or awards', about.achievements] : null,
   ].filter(Boolean);
   const costs = app.Costs || {};
-  const toCover = Math.max(0, (costs.totalExpenses || 0) - (costs.otherScholarship || 0) - (costs.parentContrib || 0));
+  // School scholarships count only school fees/bus/uniform (and Std 9-12 tuition); other levels count all costs.
+  const countedCosts = costs.eligibleExpenses > 0 && costs.eligibleExpenses < (costs.totalExpenses || 0)
+    ? costs.eligibleExpenses
+    : (costs.totalExpenses || 0);
+  const toCover = Math.max(0, countedCosts - (costs.otherScholarship || 0) - (costs.parentContrib || 0));
   const policyLines = app.Eligibility ? [...app.Eligibility.errors, ...app.Eligibility.warnings] : [];
   const waiting = app.WaitingDays === 0 ? 'Since today' : `${app.WaitingDays} ${app.WaitingDays === 1 ? 'day' : 'days'} waiting`;
 
   const finalAmount = ['Approved', 'Paid'].includes(app.Status) && Number(app.ApprovedAmount) > 0;
-  const policyAllows = !isVerifier && app.Eligibility?.Calculation ? Number(app.Eligibility.Calculation.eligibleAmount) || 0 : null;
   // What the same student already got this academic year, and what is left under the policy (spec R75)
   const given = app.GivenThisYear?.Amount > 0 ? app.GivenThisYear : null;
   const policyLeft = given && policyAllows !== null ? Math.max(policyAllows - given.Amount, 0) : null;
-  const cancelMode = () => { setMode(null); setNote(''); setActionError(null); };
-  const reasonLabel = mode === 'return' ? 'What does the family need to fix?' : 'Why is it not approved?';
+  const cancelMode = () => { setMode(null); setNote(''); setActionError(null); setMissingDocs([]); setSendKind('return'); };
+  // What sending back can ask for at this stage (the server checks the same): documents at Document check and Committee
+  // review, an explanation at Committee review and Financial approval, and anything else at any stage
+  const sendKinds = [
+    ...([1, 2].includes(app.CurrentStep) ? [['request_docs', 'Add missing documents'], ['discrepancy', 'Fix a problem with a document']] : []),
+    ...([2, 3].includes(app.CurrentStep) ? [['request_clarification', 'Explain something']] : []),
+    ['return', 'Fix something else'],
+  ];
+  const reasonLabel =
+    mode === 'return'
+      ? (sendKind === 'request_docs' ? 'Anything to add? (optional)'
+        : sendKind === 'discrepancy' ? 'What is wrong with the document?'
+          : sendKind === 'request_clarification' ? 'What should the family explain?'
+            : 'What does the family need to fix?')
+      : mode === 'return_to_committee' ? 'What should the Committee look at again?'
+        : 'Why is it not approved?';
+  // Who reads the note: the family, except when the Trustee sends it back to the Committee
+  const noteReader = mode === 'return_to_committee' ? 'Only the office will read this.' : 'The family will read this.';
 
   // What the committee decided, for the Trustee's final approval
   const committeeDecision = [...history].reverse().find((h) => h.Action === 'approved' && h.Stage === 'Committee review');
@@ -640,8 +705,20 @@ export function ReviewPage({ appId, onBack, onDone }) {
           <h4 className="text-xs text-slate-500">Costs for the year</h4>
           <dl className="mt-2 text-sm divide-y divide-slate-800 max-w-md">
             <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Total costs</dt><dd className="text-slate-100 tabular-nums">{formatAmount(costs.totalExpenses)}</dd></div>
+            {costs.eligibleExpenses > 0 && costs.eligibleExpenses !== costs.totalExpenses && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">of which school costs counted</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.eligibleExpenses)}</dd></div>
+            )}
             {costs.tuitionFees > 0 && (
               <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">of which tuition fees</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.tuitionFees)}</dd></div>
+            )}
+            {typeof costs.feesPaid === 'boolean' && (
+              <div className="py-2 flex justify-between gap-4">
+                <dt className="text-slate-300">Fees already paid</dt>
+                <dd className="text-slate-100">{costs.feesPaid ? `Yes${costs.feePaymentDate ? `, on ${formatDate(costs.feePaymentDate)}` : ''}` : 'No'}</dd>
+              </div>
+            )}
+            {costs.termAhead === true && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Current or coming term</dt><dd className="text-slate-100">Yes</dd></div>
             )}
             {costs.otherScholarship > 0 && (
               <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Other scholarships</dt><dd className="text-slate-100 tabular-nums">− {formatAmount(costs.otherScholarship)}</dd></div>
@@ -652,6 +729,15 @@ export function ReviewPage({ appId, onBack, onDone }) {
             <div className="py-2 flex justify-between gap-4"><dt className="font-medium text-white">Left to cover</dt><dd className="font-semibold text-white tabular-nums">{formatAmount(toCover) || '₹0'}</dd></div>
             {costs.hostelMonths > 0 && (
               <div className="py-2 flex justify-between gap-4"><dt className="text-slate-300">Lives away from home</dt><dd className="text-slate-100">{costs.hostelMonths} {costs.hostelMonths === 1 ? 'month' : 'months'} of hostel</dd></div>
+            )}
+            {costs.hostelMonths > 0 && costs.hostelMonthlyCost > 0 && (
+              <div className="py-2 flex justify-between gap-4"><dt className="text-slate-400 pl-3">Hostel cost each month</dt><dd className="text-slate-300 tabular-nums">{formatAmount(costs.hostelMonthlyCost)}</dd></div>
+            )}
+            {app.Eligibility?.Calculation?.hostelAmount > 0 && (
+              <div className="py-2 flex justify-between gap-4">
+                <dt className="text-slate-300">Hostel allowance (Rule 7A(iii))</dt>
+                <dd className="text-slate-100 tabular-nums">+ {formatAmount(app.Eligibility.Calculation.hostelAmount)}</dd>
+              </div>
             )}
           </dl>
         </div>
@@ -678,6 +764,9 @@ export function ReviewPage({ appId, onBack, onDone }) {
           {Number(committeeDecision.Amount) < Number(app.AmountRequested) && <span className="text-slate-400"> ({neededLabel(app).toLowerCase()} {formatAmount(app.AmountRequested)})</span>}.
         </p>
       )}
+      {role === 'Trustee' && app.CommitteeRemarks && (
+        <p className="mt-2 text-xs text-slate-400">Committee remarks: “{app.CommitteeRemarks}”</p>
+      )}
 
       {decidesAmount && !mode && (
         <div className="mt-3">
@@ -699,7 +788,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
           {given && (
             <Alert type="warning" className="mt-2">
               Already given to {app.ApplicantName} this year: {formatAmount(given.Amount)} ({given.Applications.map((a) => a.AppUID).join(', ')}).
-              {policyLeft !== null && <> Left under the policy: {formatAmount(policyLeft) || '₹0'}.</>} The rulebook’s limits are for the whole year.
+              {policyLeft !== null && <> Left under the policy: {formatAmount(policyLeft) || '₹0'}.</>} The policy's limits are for the whole year.
             </Alert>
           )}
           <p id="amount-help" className="mt-1.5 text-xs text-slate-400">
@@ -721,13 +810,87 @@ export function ReviewPage({ appId, onBack, onDone }) {
               </button>
             ))}
           </p>
+          {overPolicy && (
+            <p role="alert" className="mt-1.5 text-sm text-danger-400">
+              The policy allows at most {formatAmount(policyAllows) || '₹0'} for this application. Please enter that amount or less.
+            </p>
+          )}
+          {canConvertLoan && (
+            <label className="mt-4 flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+              <input
+                id="convertLoan"
+                type="checkbox"
+                checked={convertLoan}
+                onChange={(e) => setConvertLoan(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer"
+              />
+              <span>
+                Convert this loan to a scholarship (Rule 7D)
+                <span className="block text-xs text-slate-400">
+                  Allowed for a special case with a last result above 80%. The conversion is recorded in the history. Enter the amount to approve above.
+                </span>
+              </span>
+            </label>
+          )}
+        </div>
+      )}
+
+      {/* Sending back: one choice of what the family needs to do, then the details for that choice */}
+      {mode === 'return' && sendKinds.length > 1 && (
+        <fieldset className="mt-3">
+          <legend className="block text-sm text-slate-200 mb-1.5">What does the family need to do?</legend>
+          <div className="flex flex-col gap-1">
+            {sendKinds.map(([value, label]) => (
+              <label key={value} className="flex items-center gap-2.5 min-h-9 px-2 rounded-md text-sm text-slate-200 cursor-pointer hover:bg-slate-800/60">
+                <input
+                  type="radio"
+                  name="sendKind"
+                  value={value}
+                  checked={sendKind === value}
+                  onChange={() => { setSendKind(value); setActionError(null); }}
+                  className="w-4 h-4 accent-brand-600 cursor-pointer"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {mode === 'return' && sendKind === 'request_docs' && (
+        <fieldset className="mt-3">
+          <legend className="block text-sm text-slate-200 mb-1.5">Which documents?</legend>
+          <div className="flex flex-col gap-1">
+            {docs.checklist.map((item) => (
+              <label key={item.name} className="flex items-center gap-2.5 min-h-8 px-2 rounded-md text-sm text-slate-200 cursor-pointer hover:bg-slate-800/60">
+                <input
+                  type="checkbox"
+                  checked={missingDocs.includes(item.name)}
+                  onChange={(e) => setMissingDocs((prev) => (e.target.checked ? [...prev, item.name] : prev.filter((d) => d !== item.name)))}
+                  className="w-4 h-4 rounded accent-brand-600 cursor-pointer"
+                />
+                {item.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {mode === 'return' && sendKind === 'discrepancy' && (
+        <div className="mt-3">
+          <label htmlFor="discrepancyType" className="block text-sm text-slate-200 mb-1.5">What kind of problem?</label>
+          <SelectBox id="discrepancyType" value={discrepancyType} onChange={(e) => setDiscrepancyType(e.target.value)} className={`${fieldCls} !h-10 text-sm`}>
+            <option value="Name mismatch between documents">The name differs between documents</option>
+            <option value="Income certificate mismatch">The income certificate does not match</option>
+            <option value="Bank details mismatch">The bank details do not match</option>
+            <option value="Inconsistent academic information">The study details do not match</option>
+            <option value="Other discrepancy">Something else</option>
+          </SelectBox>
         </div>
       )}
 
       {(mode || lowerThanAsked) && (
         <div className="mt-3">
           <label htmlFor="note" className="block text-sm text-slate-200 mb-1.5">
-            {mode ? reasonLabel : isLoanApp(app) ? 'Why less than was asked?' : 'Why less than the costs still to cover?'} <span className="text-xs text-slate-500">The family will read this.</span>
+            {mode ? reasonLabel : isLoanApp(app) ? 'Why less than was asked?' : 'Why less than the costs still to cover?'} <span className="text-xs text-slate-500">{noteReader}</span>
           </label>
           <textarea
             id="note"
@@ -764,7 +927,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
 
       {!mode ? (
         <div className="mt-4 flex flex-col gap-2">
-          <Button variant="primary" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={busy !== null || outstanding > 0 || (decidesAmount && !(Number(amount) > 0))}>
+          <Button variant="primary" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={busy !== null || outstanding > 0 || (decidesAmount && !(Number(amount) > 0)) || overPolicy}>
             {approveLabel}
           </Button>
           <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
@@ -775,11 +938,19 @@ export function ReviewPage({ appId, onBack, onDone }) {
               Do not approve…
             </Button>
           </div>
+          {/* The Trustee can ask the Committee to look again, without troubling the family */}
+          {role === 'Trustee' && app.CurrentStep === 3 && (
+            <Button size="sm" variant="ghost" onClick={() => { setMode('return_to_committee'); setActionError(null); }} disabled={busy !== null}>
+              Send back to the Committee…
+            </Button>
+          )}
         </div>
       ) : (
         <div className="mt-3 flex flex-col gap-2">
           <Button variant={mode === 'reject' ? 'danger' : 'primary'} onClick={() => act(mode)} isLoading={busy === mode} disabled={busy !== null}>
-            {mode === 'return' ? 'Send back to the family' : 'Do not approve'}
+            {mode === 'return' ? 'Send back to the family'
+              : mode === 'return_to_committee' ? 'Send back to the Committee'
+                : 'Do not approve'}
           </Button>
           <Button size="sm" variant="ghost" onClick={cancelMode} disabled={busy !== null}>Cancel</Button>
         </div>
@@ -797,7 +968,7 @@ export function ReviewPage({ appId, onBack, onDone }) {
   return (
     <FormPage
       wide
-      backLabel="Back to the queue"
+      backLabel={backLabel}
       onBack={onBack}
       title={`${app.Category} for ${app.ApplicantName}`}
       headerExtra={

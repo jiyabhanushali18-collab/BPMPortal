@@ -1,14 +1,30 @@
-// src/pages/OverviewPage.jsx — Totals for the Trustee / Treasurer and the Administrator: households, people, applications and money.
-// Totals only. Nothing here shows one family's details.
+// src/pages/OverviewPage.jsx — The Overview for the Trustee / Treasurer and the Administrator (spec §14.3), in four views:
+// Summary (the community, the money by kind, the budget, applications by status and month by month), every Application
+// to look up, each Family's totals, and the Payments made. The view, search, choices and page live in the page address,
+// so Back, Refresh and coming back from an application land on the same place. No income or contact details are shown.
 
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { fetchOverview, fetchPayments } from '../services/staffService';
+import { fetchOverview } from '../services/staffService';
 import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
-import { formatAmount, formatDate, statusLabel } from '../utils/applications';
+import { ApplicationsView } from '../components/overview/ApplicationsView';
+import { FILTER_KEYS } from '../utils/overview';
+import { FamiliesView } from '../components/overview/FamiliesView';
+import { PaymentsView } from '../components/overview/PaymentsView';
+import { MoneyMeters, MonthCharts, StatusBars } from '../components/overview/SummaryCharts';
+import { formatAmount } from '../utils/applications';
 import { ROLE_LABELS } from '../utils/roles';
 import { PageHeader } from '../components/layout/PageHeader';
+
+const VIEWS = [
+  { id: 'summary', label: 'Summary' },
+  { id: 'applications', label: 'Applications' },
+  { id: 'families', label: 'Families' },
+  { id: 'payments', label: 'Payments' },
+];
+const rupees = (n) => formatAmount(n) || '₹0';
 
 // One figure: the number, what it counts and a short note. Figures sit side by side in a Stats panel, divided by hairlines.
 function Stat({ value, label, note }) {
@@ -38,14 +54,14 @@ function BudgetRow({ label, b }) {
     <div>
       <h4 className="text-sm font-medium text-slate-200">{label}</h4>
       <Stats className="mt-2">
-        <Stat value={b.budget === null ? 'Not set' : formatAmount(b.budget) || '₹0'} label="budget" />
-        <Stat value={formatAmount(b.committed) || '₹0'} label="approved, not yet paid" />
-        <Stat value={formatAmount(b.paid) || '₹0'} label="paid" />
+        <Stat value={b.budget === null ? 'Not set' : rupees(b.budget)} label="budget" />
+        <Stat value={rupees(b.committed)} label="approved, not yet paid" />
+        <Stat value={rupees(b.paid)} label="paid" />
         {left === null
           ? <Stat value="—" label="left" note="set a budget on the Admin page" />
           : left < 0
             ? <Stat value={formatAmount(-left)} label="over the budget" note="approved or paid above it" />
-            : <Stat value={formatAmount(left) || '₹0'} label="left" />}
+            : <Stat value={rupees(left)} label="left" />}
       </Stats>
     </div>
   );
@@ -53,115 +69,162 @@ function BudgetRow({ label, b }) {
 
 const STATUS_ORDER = ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'];
 
+function Summary({ data, onSeeList }) {
+  // From the first month with anything in it, so a new portal does not show a column of empty months
+  const all = data.months || [];
+  const start = all.findIndex((m) => m.sent > 0 || m.paid > 0);
+  const months = start === -1 ? [] : all.slice(start);
+  const anyMonth = months.length > 0;
+  return (
+    <>
+      <section className="rounded-xl glass-panel p-5 sm:p-6">
+        <h3 className="text-base font-semibold text-white">Community</h3>
+        <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+          Counted only from families the Mandal has accepted. This is <strong className="text-slate-200">at least</strong> this many
+          people, not the whole village: families who have not registered yet are not in it.
+        </p>
+        <Stats className="mt-4">
+          <Stat value={data.households.accepted} label={data.households.accepted === 1 ? 'verified family' : 'verified families'} />
+          <Stat value={data.people.confirmed} label="people in them" note="at least" />
+          <Stat value={data.people.adults} label={data.people.adults === 1 ? 'adult' : 'adults'} note="18 and over" />
+          <Stat value={data.people.children} label={data.people.children === 1 ? 'child' : 'children'} note="under 18" />
+          <Stat value={data.people.students} label={data.people.students === 1 ? 'student' : 'students'} />
+          <Stat value={data.households.waiting} label="waiting to be verified" note={`${data.people.waiting} ${data.people.waiting === 1 ? 'person' : 'people'}`} />
+          <Stat value={data.households.notAccepted} label="not accepted yet" />
+          <Stat value={data.households.notSent} label="started, not sent" />
+        </Stats>
+      </section>
+
+      {data.kinds && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Money</h3>
+          <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+            Every application so far. "Asked for" is a scholarship's costs still to cover, or the amount a loan asks to borrow.
+          </p>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <MoneyMeters label="Scholarships" k={data.kinds.scholarship} />
+            <MoneyMeters label="Loans" k={data.kinds.loan} />
+          </div>
+        </section>
+      )}
+
+      {data.budget && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Budget for {data.budget.year}</h3>
+          <p className="mt-1 text-sm text-slate-400 max-w-2xl">
+            Applications count in the academic year they were sent in. An Administrator sets the amounts on the Admin page.
+          </p>
+          <div className="mt-4 flex flex-col gap-5">
+            <BudgetRow label="Scholarships" b={data.budget.scholarship} />
+            <BudgetRow label="Loans" b={data.budget.loan} />
+          </div>
+        </section>
+      )}
+
+      <section className="rounded-xl glass-panel p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h3 className="text-base font-semibold text-white">Applications <span className="ml-1 text-sm font-normal text-slate-500 tabular-nums">{data.applications.total}</span></h3>
+          {data.applications.total > 0 && (
+            <button type="button" onClick={onSeeList} className="text-sm text-brand-300 hover:text-brand-200 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+              See every application
+            </button>
+          )}
+        </div>
+        {data.applications.overdue > 0 && (
+          <p className="mt-1 text-sm font-medium text-danger-300">
+            {data.applications.overdue} {data.applications.overdue === 1 ? 'is' : 'are'} overdue: waiting longer than the Mandal allows at their stage.
+          </p>
+        )}
+        {data.applications.total === 0 ? (
+          <p className="mt-2 text-sm text-slate-400">No applications yet.</p>
+        ) : (
+          <div className="mt-4 max-w-3xl">
+            <StatusBars byStatus={data.applications.byStatus} order={STATUS_ORDER} />
+          </div>
+        )}
+      </section>
+
+      {anyMonth && (
+        <section className="rounded-xl glass-panel p-5 sm:p-6">
+          <h3 className="text-base font-semibold text-white">Month by month</h3>
+          <p className="mt-1 text-sm text-slate-400">Up to the last 12 months: applications sent, and money paid out in each month. Point at a month to see its number.</p>
+          <MonthCharts months={months} />
+        </section>
+      )}
+    </>
+  );
+}
+
 export function OverviewPage() {
   const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const view = VIEWS.some((v) => v.id === params.get('view')) ? params.get('view') : 'summary';
   const [data, setData] = useState(null);
-  const [payments, setPayments] = useState([]);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let ignore = false;
-    Promise.all([fetchOverview(), fetchPayments()])
-      .then(([overview, list]) => { if (!ignore) { setData(overview); setPayments(list); } })
+    fetchOverview()
+      .then((overview) => { if (!ignore) setData(overview); })
       .catch((err) => { if (!ignore) setError(err.message || 'We could not load the overview.'); });
     return () => { ignore = true; };
   }, []);
+
+  // Change some of what the address holds; an empty value is taken out
+  const update = useCallback((changes, { replace = false } = {}) => {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, String(v)) : next.delete(k)));
+      if (next.get('view') === 'summary') next.delete('view');
+      return next;
+    }, { replace });
+  }, [setParams]);
+
+  // A family's applications, in the Applications list
+  const openFamily = (f) => update({
+    view: 'applications', ...Object.fromEntries(FILTER_KEYS.map((k) => [k, ''])), q: f.FamilyRef || f.FamilyID, page: '',
+  });
 
   return (
     <div className="w-full animate-fade-in">
       <PageHeader
         context={ROLE_LABELS[user?.Role]}
         title="Overview"
-        description="Totals for the community, the applications and the money."
+        description="Totals for the community, the applications and the money, and every application to look up."
       />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
-        {error && <Alert type="error">{error}</Alert>}
-        {!data && !error && (
-          <div className="py-16 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>
-        )}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-6">
+        <div role="tablist" aria-label="Overview" className="flex gap-1 border-b border-slate-800 overflow-x-auto overflow-y-hidden">
+          {VIEWS.map((v) => {
+            const selected = v.id === view;
+            const count = v.id === 'applications' ? data?.applications?.total : null;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => update({ view: v.id })}
+                className={`-mb-px shrink-0 px-2.5 sm:px-4 h-10 border-b-2 text-sm whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 rounded-t ${
+                  selected ? 'border-brand-400 text-white font-medium' : 'border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {v.label}{count != null && <span className="ml-1 tabular-nums text-slate-500">{count}</span>}
+              </button>
+            );
+          })}
+        </div>
 
-        {data && (
+        {view === 'summary' && (
           <>
-            <section className="rounded-xl glass-panel p-5 sm:p-6">
-              <h3 className="text-base font-semibold text-white">Community</h3>
-              <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-                Counted only from families the Mandal has accepted. This is <strong className="text-slate-200">at least</strong> this many
-                people, not the whole village: families who have not registered yet are not in it.
-              </p>
-              <Stats className="mt-4">
-                <Stat value={data.households.accepted} label={data.households.accepted === 1 ? 'verified family' : 'verified families'} />
-                <Stat value={data.people.confirmed} label="people in them" note="at least" />
-                <Stat value={data.people.adults} label={data.people.adults === 1 ? 'adult' : 'adults'} note="18 and over" />
-                <Stat value={data.people.children} label={data.people.children === 1 ? 'child' : 'children'} note="under 18" />
-                <Stat value={data.people.students} label={data.people.students === 1 ? 'student' : 'students'} />
-                <Stat value={data.households.waiting} label="waiting to be verified" note={`${data.people.waiting} ${data.people.waiting === 1 ? 'person' : 'people'}`} />
-                <Stat value={data.households.notAccepted} label="not accepted yet" />
-                <Stat value={data.households.notSent} label="started, not sent" />
-              </Stats>
-            </section>
-
-            <section className="rounded-xl glass-panel p-5 sm:p-6">
-              <h3 className="text-base font-semibold text-white">Money</h3>
-              <Stats cols="sm:grid-cols-2" className="mt-4">
-                <Stat value={formatAmount(data.money.committed) || '₹0'} label="approved, not yet paid" />
-                <Stat value={formatAmount(data.money.paid) || '₹0'} label="paid" />
-              </Stats>
-            </section>
-
-            {data.budget && (
-              <section className="rounded-xl glass-panel p-5 sm:p-6">
-                <h3 className="text-base font-semibold text-white">Budget for {data.budget.year}</h3>
-                <p className="mt-1 text-sm text-slate-400 max-w-2xl">
-                  Applications count in the academic year they were sent in. An Administrator sets the amounts on the Admin page.
-                </p>
-                <div className="mt-4 flex flex-col gap-5">
-                  <BudgetRow label="Scholarships" b={data.budget.scholarship} />
-                  <BudgetRow label="Loans" b={data.budget.loan} />
-                </div>
-              </section>
-            )}
-
-            <section className="rounded-xl glass-panel p-5 sm:p-6">
-              <h3 className="text-base font-semibold text-white">Applications <span className="ml-1 text-sm font-normal text-slate-500 tabular-nums">{data.applications.total}</span></h3>
-              {data.applications.overdue > 0 && (
-                <p className="mt-1 text-sm font-medium text-danger-300">
-                  {data.applications.overdue} {data.applications.overdue === 1 ? 'is' : 'are'} overdue: waiting longer than the Mandal allows at their stage.
-                </p>
-              )}
-              {data.applications.total === 0 ? (
-                <p className="mt-2 text-sm text-slate-400">No applications yet.</p>
-              ) : (
-                <Stats className="mt-4">
-                  {STATUS_ORDER.filter((s) => data.applications.byStatus[s]).map((s) => (
-                    <Stat key={s} value={data.applications.byStatus[s]} label={statusLabel(s)} />
-                  ))}
-                </Stats>
-              )}
-            </section>
-
-            <section className="rounded-xl glass-panel p-5 sm:p-6">
-              <h3 className="text-base font-semibold text-white">Payments made</h3>
-              {payments.length === 0 ? (
-                <p className="mt-2 text-sm text-slate-400">No payment has been recorded yet.</p>
-              ) : (
-                <ul className="mt-4 divide-y divide-slate-800">
-                  {payments.map((p) => (
-                    <li key={p.PaymentID} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm">
-                      <span className="font-medium text-white tabular-nums">{formatAmount(p.Amount)}</span>
-                      {(p.ApplicantName || p.AppUID) && (
-                        <span className="text-slate-300">{p.ApplicantName}{p.ApplicantName && p.AppUID && ' · '}{p.AppUID && <span className="font-mono text-xs text-slate-500">{p.AppUID}</span>}</span>
-                      )}
-                      <span className="basis-full text-xs text-slate-500">
-                        {formatDate(p.PaidOn)} · {p.Method} · paid to {p.PaidTo} · reference {p.Reference} · recorded by {p.RecordedByName}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            {error && <Alert type="error">{error}</Alert>}
+            {!data && !error && <div className="py-16 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+            {data && <Summary data={data} onSeeList={() => update({ view: 'applications' })} />}
           </>
         )}
+        {view === 'applications' && <ApplicationsView params={params} update={update} />}
+        {view === 'families' && <FamiliesView params={params} update={update} onOpenFamily={openFamily} />}
+        {view === 'payments' && <PaymentsView params={params} update={update} />}
       </div>
     </div>
   );

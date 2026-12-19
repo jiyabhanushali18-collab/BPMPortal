@@ -31,7 +31,7 @@ function afterApproval(app, amount, threshold) {
 // The policy's own wording can contain the family's income (Rule 14 and Rule 15). Those who decide the amount are told the
 // rule that applied, never the figure (spec section 7.1.1).
 function withoutIncome(line) {
-  if (/^Rule 14/.test(line)) return 'Rule 14: Special case. A lower-income family with no property, so higher limits may apply.';
+  if (/^Rule 14/.test(line)) return 'Rule 14: Special case. A lower-income family that does not own a four-wheeler, does not own a house or immovable property in the city, or does not carry on large-scale farming, so higher limits may apply.';
   if (/^Rule 15/.test(line)) return 'Rule 15: The family’s annual income is above ₹20 lakh, so it is not eligible for a scholarship.';
   return /income\s*₹/i.test(line) ? '' : line;
 }
@@ -48,6 +48,7 @@ function explainAmount(result, asked) {
   const lowest = candidates.filter((v) => v > 0).length > 0 ? Math.min(...candidates.filter((v) => v > 0)) : 0;
   return {
     totalExpenses: Number(result.totalExpenses) || 0,
+    eligibleExpenses: Number(result.eligibleExpenses) || 0,
     otherScholarship: Number(result.otherScholarship) || 0,
     parentContrib: Number(result.parentContrib) || 0,
     netExpenses: net,
@@ -56,6 +57,7 @@ function explainAmount(result, asked) {
     loanOnly: !!result.loanOnly,
     hostelAmount: Number(result.hostelAmount) || 0,
     hostelMonths: Number(result.hostelMonths) || 0,
+    hostelRate: Number(result.hostelRate) || 0,
     requested,
     lowest,
     eligibleAmount: Number(result.eligibleAmount) || 0,
@@ -76,8 +78,18 @@ function viewFor(role, app) {
     AmountRequested: app.AmountRequested,
     SubmittedDate: app.SubmittedDate,
     Status: app.Status,
+    SubStatus: app.SubStatus || '',
     CurrentStep: app.CurrentStep,
+    ReturnToStep: app.ReturnToStep ?? null,
     Remarks: app.Remarks,
+    CommitteeRemarks: app.CommitteeRemarks || '',
+    TrusteeRemarks: app.TrusteeRemarks || '',
+    RejectedByRole: app.RejectedByRole || '',
+    MissingDocs: Array.isArray(app.MissingDocs) ? app.MissingDocs : [],
+    Discrepancy: app.Discrepancy || null,
+    RevisedAmount: app.RevisedAmount ?? null,
+    RevisionReason: app.RevisionReason || '',
+    RevisionConsentStatus: app.RevisionConsentStatus || '',
     AcademicYear: app.AcademicYear,
   };
   if (role === 'Verifier') return view;
@@ -100,23 +112,33 @@ function viewFor(role, app) {
     },
     Costs: {
       totalExpenses: answers.totalExpenses,
+      eligibleExpenses: answers.eligibleExpenses || 0,
       otherScholarship: answers.otherScholarship,
       parentContrib: answers.parentContrib,
       hostelMonths: answers.studyingRemote ? answers.hostelMonths : 0,
+      hostelMonthlyCost: answers.studyingRemote ? answers.hostelMonthlyCost || 0 : 0,
       tuitionFees: answers.tuitionFees || 0,
+      feesPaid: !!answers.feesPaid,
+      feePaymentDate: answers.feePaymentDate || '',
+      termAhead: !!answers.termAhead,
     },
     // The other answers from the original form (spec §5.3). The income, the parents' occupations and the student's
-    // mobile number are never sent to staff.
+    // mobile number are never sent to staff. Rule 14's property/farming answers are shown without the income.
     About: {
       board: answers.board || '',
       streamDetail: answers.streamDetail || '',
       courseYears: answers.courseYears || 0,
       resultStatus: answers.resultStatus || '',
+      last3YearPcts: Array.isArray(answers.last3YearPcts) ? answers.last3YearPcts : [],
+      promoted_atkt: !!answers.promoted_atkt,
       achievements: answers.achievements || '',
       reason: answers.reason || '',
       dependents: answers.dependents || 0,
       siblingsInCollege: answers.siblingsInCollege || 0,
       bpmYears: answers.bpmYears || 0,
+      ownsFourWheeler: typeof answers.ownsFourWheeler === 'boolean' ? answers.ownsFourWheeler : null,
+      ownsHouseProperty: typeof answers.ownsHouseProperty === 'boolean' ? answers.ownsHouseProperty : null,
+      bigAgriculture: typeof answers.bigAgriculture === 'boolean' ? answers.bigAgriculture : null,
     },
   };
 }
@@ -131,19 +153,29 @@ const CHANGE_FIELDS = [
   ['InstitutionName', 'School or college'],
   ['MarksPercent', 'Last result', 'percent'],
   ['Costs.totalExpenses', 'Total costs', 'money'],
+  ['Costs.eligibleExpenses', 'School costs counted', 'money'],
   ['Costs.tuitionFees', 'Tuition fees', 'money'],
   ['Costs.otherScholarship', 'Other scholarships', 'money'],
   ['Costs.parentContrib', 'Family’s own contribution', 'money'],
   ['Costs.hostelMonths', 'Months of hostel'],
+  ['Costs.hostelMonthlyCost', 'Hostel cost each month', 'money'],
+  ['Costs.feesPaid', 'Fees paid'],
+  ['Costs.feePaymentDate', 'Date fees paid'],
+  ['Costs.termAhead', 'Current or coming term'],
   ['About.board', 'Board'],
   ['About.streamDetail', 'Stream or faculty'],
   ['About.courseYears', 'Course length in years'],
   ['About.resultStatus', 'Result'],
+  ['About.last3YearPcts', "Last three years' results"],
+  ['About.promoted_atkt', 'Promoted with pending subjects (ATKT)'],
   ['About.achievements', 'Special achievements or awards'],
   ['About.reason', 'How this scholarship will help'],
   ['About.dependents', 'People depending on the income'],
   ['About.siblingsInCollege', 'Brothers or sisters in college'],
-  ['About.bpmYears', 'Years as a Mandal member'],
+  ['About.bpmYears', 'Years the parent has been a Mandal member'],
+  ['About.ownsFourWheeler', 'Owns a four-wheeler'],
+  ['About.ownsHouseProperty', 'Owns a house or property in the city'],
+  ['About.bigAgriculture', 'Large-scale farming'],
 ];
 const pick = (obj, path) => path.split('.').reduce((v, key) => (v == null ? undefined : v[key]), obj);
 const blank = (v) => v === undefined || v === null || v === '' || v === 0;
