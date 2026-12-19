@@ -5079,6 +5079,31 @@ test('the Families list checks a whole page of waiting families in one go, and s
   assert.equal(three.searches, one.searches);
 });
 
+test("the family's own pages never carry the office's same-person checks, only the note it is meant to see", async () => {
+  // A Verifier compared Child A with someone in another family (person 20, Bharat's), decided, and held this entry
+  Object.assign(childA(), {
+    NotSameAs: [20], SameAs: [], HeldAsDuplicate: new Date('2026-12-15'),
+    SameChecks: [{ OtherID: 20, Same: true, Kept: false, ByMemberID: 3, ByName: 'Vera Verifier', At: new Date('2026-12-15') }],
+  });
+  const officeOnly = (json) => /NotSameAs|"SameAs"|SameChecks|Vera Verifier/.test(JSON.stringify(json));
+  const list = await call('GET', '/api/family/FAM-A', { headers: asUser(1) });
+  assert.equal(list.status, 200);
+  assert.equal(officeOnly(list.json), false);
+  const person = await call('GET', '/api/family/member/10', { headers: asUser(1) });
+  assert.equal(officeOnly(person.json), false);
+  assert.ok(person.json.member.HeldAsDuplicate); // "registered in another family" still shows on the person
+  const mine = await call('GET', '/api/family/my-data', { headers: asUser(1) });
+  assert.equal(mine.status, 200);
+  assert.equal(officeOnly(mine.json), false);
+  // Nor the answer after saving a change
+  registering();
+  const saved = await editChild(1, { education: 'Class 7' });
+  assert.equal(saved.status, 200);
+  assert.equal(officeOnly(saved.json), false);
+  // The checks themselves are kept for the office
+  assert.deepEqual(childA().NotSameAs, [20]);
+});
+
 test('nothing for a possible duplicate is approved or paid until a Verifier marks them not the same person', async () => {
   // Child B (FAM-B) has applications; someone in FAM-A has the same name and birthday
   familyStore.push({ FamilyMemberID: 802, FamilyID: 'FAM-A', Name: 'Child B', Relation: 'Nephew', DOB: '2015-01-01' });
