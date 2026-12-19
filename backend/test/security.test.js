@@ -577,6 +577,22 @@ test('only a Verifier accepts or sends back changes, never for their own family;
   assert.equal((await decide(3, 'FAM-S', { decision: 'accept', version: households['FAM-S'].Proposal.At.getTime() })).status, 404);
 });
 
+test('the changed families list shows each family with only its own people, read in one search', async () => {
+  const proposal = () => ({ At: new Date(), ByName: 'Someone', Items: [{ Kind: 'home', Set: { MemberCount: 3 }, Changes: [{ What: 'Number of people in the family', Old: '2', New: '3' }] }] });
+  households['FAM-A'].Proposal = proposal();
+  households['FAM-B'].Proposal = proposal();
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', Mobile: '9876500001' });
+  const before = FamilyMember.find.mock.callCount();
+  const r = await call('GET', '/api/officer/household-changes', { headers: asUser(3) });
+  assert.equal(r.status, 200);
+  assert.equal(FamilyMember.find.mock.callCount() - before, 1);
+  const peopleOf = (id) => r.json.families.find((f) => f.FamilyID === id).People.map((p) => p.Name);
+  assert.deepEqual(peopleOf('FAM-A'), ['Child A', 'Asha A']);
+  assert.deepEqual(peopleOf('FAM-B'), ['Child B']);
+  // Only the name, relation and number go to the screen
+  assert.deepEqual(Object.keys(r.json.families[0].People[0]).sort(), ['MobileShared', 'Mobile', 'Name', 'Relation'].sort());
+});
+
 test('household changes are recorded and shown only to that household, under "Recent changes"', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   // Like the database: the family's entries of the household kinds, newest first
@@ -5016,6 +5032,35 @@ test('a child already in another family is saved without telling the family; the
   // The other family shows it too
   households['FAM-B'] = { ...households['FAM-B'], Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Bharat B' };
   assert.equal((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json.sameElsewhere.length, 3);
+});
+
+test('the Families list checks a whole page of waiting families in one go, and still finds what to check', async () => {
+  const waiting = (id, name) => ({ FamilyID: id, Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: name });
+  const listed = async () => {
+    const before = FamilyMember.find.mock.callCount();
+    const r = await call('GET', '/api/officer/families', { headers: asUser(3) });
+    assert.equal(r.status, 200);
+    return { searches: FamilyMember.find.mock.callCount() - before, concerns: Object.fromEntries(r.json.families.map((f) => [f.FamilyID, f.Concerns])) };
+  };
+  // One waiting family on its own
+  familyStore = [{ FamilyMemberID: 901, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500001' }];
+  households = { 'FAM-A': waiting('FAM-A', 'Asha A') };
+  const one = await listed();
+  assert.equal(one.concerns['FAM-A'], 1); // only the address is missing
+  // Three waiting families: Asha's and Bharat's share a number and list the same child; Carl's shares nothing
+  familyStore.push(
+    { FamilyMemberID: 902, FamilyID: 'FAM-A', Name: 'Rohan Suraj Mange', Relation: 'Son', DOB: '2012-06-30' },
+    { FamilyMemberID: 903, FamilyID: 'FAM-B', Name: 'Bharat B', Relation: 'Self', DOB: '1978-01-01', Mobile: '9876500001' },
+    { FamilyMemberID: 904, FamilyID: 'FAM-B', Name: 'Rohan Suraj Mange', Relation: 'Nephew', DOB: '2012-06-30' },
+    { FamilyMemberID: 905, FamilyID: 'FAM-C', Name: 'Carl C', Relation: 'Self', DOB: '1975-01-01', Mobile: '9876500003' },
+  );
+  households['FAM-B'] = waiting('FAM-B', 'Bharat B');
+  households['FAM-C'] = waiting('FAM-C', 'Carl C');
+  const three = await listed();
+  // The address, the shared number and the same child, for each of the two; only the address for Carl's
+  assert.deepEqual(three.concerns, { 'FAM-A': 3, 'FAM-B': 3, 'FAM-C': 1 });
+  // As many searches of the people for three families as for one
+  assert.equal(three.searches, one.searches);
 });
 
 test('nothing for a possible duplicate is approved or paid until a Verifier marks them not the same person', async () => {

@@ -2,7 +2,7 @@
 
 **Keep the current structure.** Do not redesign it. Add a field only when a step needs it. The schemas are in `backend/models/index.js`; the rules for each field are in `MASTER_SPEC.md` (§4.2 for people, §5.3 for applications, §13 for privacy).
 
-**Indexes for speed (19 Dec 2026):** besides the unique ones, the database keeps indexes for the searches made on almost every page: an Application by `FamilyID` (newest first) and by `Status` + `CurrentStep` + `SubmittedDate` (the staff queues and counts), a Household by `Status`, the AuditLog by `At` (newest first) and a Notice by `MemberID` + `At`. They change no result, only how fast it comes.
+**Indexes for speed (19 Dec 2026):** besides the unique ones, the database keeps indexes for the searches made on almost every page: an Application by `FamilyID` (newest first) and by `Status` + `CurrentStep` + `SubmittedDate` (the staff queues and counts), a Household by `Status`, the AuditLog by `At` (newest first), a Notice by `MemberID` + `At`, and a FamilyMember by `Mobile` + `FamilyID` and by `DOB` (the Verifier's checks for a shared number and the same person in two families). They change no result, only how fast it comes.
 
 ## What exists today
 - **Member:** a person who signs in (Google), with a role and a family ID. `TokenVersion` goes up by one on "sign out everywhere", which ends every older sign-in (spec P17).

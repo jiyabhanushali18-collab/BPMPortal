@@ -178,13 +178,21 @@ const FAMILY_STATUSES = ['Pending', 'Accepted', 'Not accepted'];
 const FAMILY_SIZES = [10, 25];
 const adultAt = (p) => isAdult(p.DOB, p.Relation);
 
-// Numbers in this family that another family also lists: worth a second look
-async function numbersElsewhere(familyId, people) {
-  const numbers = people.map((p) => p.Mobile).filter(Boolean);
-  if (numbers.length === 0) return new Set();
-  const others = await FamilyMember.find({ Mobile: { $in: numbers }, FamilyID: { $ne: familyId } });
-  return new Set(others.map((p) => p.Mobile));
+// Which families list each of these people's mobile numbers: one search however many families they come from
+async function familiesByNumber(people) {
+  const numbers = [...new Set(people.map((p) => p.Mobile).filter(Boolean))];
+  const byNumber = new Map();
+  if (numbers.length === 0) return byNumber;
+  for (const p of await FamilyMember.find({ Mobile: { $in: numbers } }).select('FamilyID Mobile')) {
+    if (!byNumber.has(p.Mobile)) byNumber.set(p.Mobile, new Set());
+    byNumber.get(p.Mobile).add(p.FamilyID);
+  }
+  return byNumber;
 }
+// Numbers in this family that another family also lists: worth a second look
+const numbersElsewhereIn = (byNumber, familyId, people) => new Set(people.map((p) => p.Mobile)
+  .filter((n) => n && [...(byNumber.get(n) || [])].some((id) => id !== familyId)));
+const numbersElsewhere = async (familyId, people) => numbersElsewhereIn(await familiesByNumber(people), familyId, people);
 
 // The things worth checking twice, in plain words
 // `over` is the committee posts claimed by more people than they allow, across every family (committee.js)
@@ -237,11 +245,16 @@ router.get('/families', async (req, res) => {
     const ids = shown.map((h) => h.FamilyID);
     // Applications are only counted here, so only the family they belong to is read
     const [people, apps] = await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Application.find({ FamilyID: { $in: ids } }).select('FamilyID')]);
-    const over = shown.some((h) => h.Status === 'Pending') ? await committeeOverLimit() : {};
+    // The things to check, for the waiting families: one search for the whole page, not two for each family (19 Dec 2026)
+    const waitingIds = new Set(shown.filter((h) => h.Status === 'Pending').map((h) => h.FamilyID));
+    const waitingPeople = people.filter((p) => waitingIds.has(p.FamilyID));
+    const [over, byNumber, same] = waitingIds.size > 0
+      ? await Promise.all([committeeOverLimit(), familiesByNumber(waitingPeople), sameElsewhere(waitingPeople)])
+      : [{}, new Map(), new Map()];
     const families = [];
     for (const h of shown) {
       const theirs = people.filter((p) => p.FamilyID === h.FamilyID);
-      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, await numbersElsewhere(h.FamilyID, theirs), over, await sameElsewhere(theirs)) : [];
+      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, numbersElsewhereIn(byNumber, h.FamilyID, theirs), over, same) : [];
       families.push({
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
@@ -264,9 +277,7 @@ router.get('/families/:familyId', async (req, res) => {
       Application.find({ FamilyID: h.FamilyID }).sort({ SubmittedDate: -1 }),
       AuditLog.find({ FamilyID: h.FamilyID }).sort({ At: -1 }).limit(30),
     ]);
-    const elsewhere = await numbersElsewhere(h.FamilyID, people);
-    const same = await sameElsewhere(people);
-    const checked = await checksOf(people);
+    const [elsewhere, same, checked] = await Promise.all([numbersElsewhere(h.FamilyID, people), sameElsewhere(people), checksOf(people)]);
     // The other families in the note, and their applications, so the Verifier can compare the two entries
     const pairs = people.flatMap((p) => (same.get(p.FamilyMemberID) || []).map((o) => ({ p, o })));
     const otherIds = [...new Set(pairs.map((x) => x.o.FamilyID))];
@@ -630,9 +641,13 @@ router.get('/household-changes', async (req, res) => {
     const changed = (await Household.find({ ...CHANGED, FamilyID: { $ne: req.user.familyId } }))
       .filter((h) => R.isPending(h) && h.FamilyID !== req.user.familyId);
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'changed families list opened', Target: '', Detail: { role: req.user.role, families: changed.length } });
+    // Everyone in these families in one search, not one for each family (19 Dec 2026)
+    const everyone = changed.length > 0
+      ? await FamilyMember.find({ FamilyID: { $in: changed.map((h) => h.FamilyID) } }).select('FamilyID FamilyMemberID Name Relation Mobile MobileShared').sort({ FamilyMemberID: 1 })
+      : [];
     const families = [];
     for (const h of changed) {
-      const people = await FamilyMember.find({ FamilyID: h.FamilyID }).sort({ FamilyMemberID: 1 });
+      const people = everyone.filter((p) => p.FamilyID === h.FamilyID);
       const waiting = R.changesView(h);
       families.push({
         FamilyID: h.FamilyID,

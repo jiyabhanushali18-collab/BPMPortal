@@ -466,6 +466,10 @@ FamilyMemberSchema.index({ UID: 1 }, { unique: true, partialFilterExpression: { 
 // An adult's own mobile number belongs to one family once it is sent to the office (spec §4.1, numbers.js); the same
 // number again in that family is shared
 FamilyMemberSchema.index({ Mobile: 1 }, { unique: true, partialFilterExpression: { MobileOwned: true, MobileShared: false, Mobile: { $gt: '' } }, name: 'one_sent_family_per_number' });
+// For the Verifier's checks (19 Dec 2026): which families list a number (the one above covers only some numbers), and
+// who was born around a date (the same person in two families, duplicates.js). They change no result, only the speed.
+FamilyMemberSchema.index({ Mobile: 1, FamilyID: 1 });
+FamilyMemberSchema.index({ DOB: 1 });
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const Payment = mongoose.model('Payment', PaymentSchema);
