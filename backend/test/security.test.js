@@ -2756,6 +2756,28 @@ test('the applicant is told when it is sent back, not approved, approved in the 
   assert.ok(noticeStore.every((n) => n.MemberID === 2 && n.FamilyID === 'FAM-B')); // the applicant, never the family head by default
 });
 
+test("the answer after a decision or a payment holds only what that role sees: never the income or the later stages' notes", async () => {
+  // Details staff are never sent: the income (123456 in every test application), the answers as first sent, the consent,
+  // and a Committee note the Verifier must not read
+  for (const a of allApps) Object.assign(a, { CommitteeRemarks: 'Committee only: keep it under 30k', Previous: { Details: { answers: { fatherMonthlyIncome: 654321 } } }, Consent: { ByName: 'Bharat B' } });
+  const leaks = (json) => ['123456', '654321', 'fatherMonthlyIncome', '"Details"', '"Previous"', '"Consent"'].filter((w) => JSON.stringify(json).includes(w));
+  const verifier = await review(3, 5, { action: 'return', remarks: 'The marksheet is blurred.' });
+  assert.equal(verifier.status, 200);
+  assert.deepEqual(leaks(verifier.json), []);
+  assert.equal(JSON.stringify(verifier.json).includes('Committee only'), false);
+  assert.equal(verifier.json.application.Status, 'Returned for corrections'); // what the screen may need is still there
+  const committee = await review(4, 12, { action: 'approve', approvedAmount: 40000 });
+  assert.equal(committee.status, 200);
+  assert.deepEqual(leaks(committee.json), []);
+  const trustee = await review(5, 13, { action: 'approve', approvedAmount: 40000 });
+  assert.deepEqual(leaks(trustee.json), []);
+  assert.equal(trustee.json.application.ApprovedAmount, 40000);
+  const paid = await pay(5, 14, { ...goodPayment, reference: 'UTR777' });
+  assert.equal(paid.status, 200);
+  assert.deepEqual(leaks(paid.json), []);
+  assert.equal(paid.json.application.PaidAmount, 10000);
+});
+
 test('a person sees and marks only their own notices, which never hold the amount or the reason', async () => {
   await review(3, 5, { action: 'return', remarks: 'The marksheet is blurred.' });
   await review(5, 13, { action: 'approve', approvedAmount: 40000 });

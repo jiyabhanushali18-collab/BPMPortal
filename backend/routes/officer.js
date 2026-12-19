@@ -1166,6 +1166,11 @@ router.post('/chat/:id/hide', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+// The application as the answer to a decision or a payment: only what this role sees when it opens it (workflow.js),
+// with its history. Never the whole record, which holds the family's income, the answers as first sent and, for the
+// Verifier, the later stages' own notes.
+const staffView = (role, app) => ({ ...viewFor(role, app), PaidAmount: app.PaidAmount || 0, History: historyFor(role, app) });
+
 router.post('/applications/:id/review', async (req, res) => {
   try {
     const appId = parseInt(req.params.id);
@@ -1471,7 +1476,7 @@ router.post('/applications/:id/review', async (req, res) => {
     else if (app.Status === 'Approved') message = 'Approved. It is now waiting for payment.';
     else message = 'Approved. It now goes to the Trustee / Treasurer for final approval.';
 
-    res.json({ success: true, application: app, message });
+    res.json({ success: true, application: staffView(req.user.role, app), message });
   } catch(e) { serverError(res, e); }
 });
 
@@ -1569,7 +1574,7 @@ router.post('/applications/:id/payments', async (req, res) => {
     res.json({
       success: true,
       payment,
-      application: app,
+      application: staffView(req.user.role, app),
       message: settled ? 'Payment recorded. The application is now paid in full.' : `Payment recorded. ₹${(approved - app.PaidAmount).toLocaleString('en-IN')} is still to be paid.`,
     });
   } catch(e) { serverError(res, e); }
