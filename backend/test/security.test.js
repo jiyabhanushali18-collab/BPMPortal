@@ -5497,6 +5497,26 @@ test('Rules 4 and 5: nothing is accepted after 15 days of paying the fees, or fo
   assert.match(fee('2026-12-18'), /future/);
   assert.match(fee(''), /enter the date/);
   assert.equal(feeDeadlineError({ feesPaid: false }, now), '');
+  // When it is being corrected, the 15 days count to the day it was first sent, not to today (owner, 19 Dec 2026)
+  const sentOn = new Date('2026-11-10T09:00:00Z');
+  const later = (date) => feeDeadlineError({ feesPaid: true, feePaymentDate: date }, now, sentOn);
+  assert.equal(later('2026-11-01'), ''); // paid 9 days before it was sent: still in time, 46 days on
+  assert.match(later('2026-10-20'), /15 days/); // paid 21 days before it was sent: was late then too
+  assert.equal(later('2026-11-20'), ''); // paid after it was sent (applying first is preferred)
+  assert.match(later('2026-12-18'), /future/); // a date in the future is still checked against today
+
+  // Through the server: a family that applied in time can save corrections weeks after paying
+  const a4 = allApps.find((a) => a.AppID === 4);
+  const before = { SubmittedDate: a4.SubmittedDate, Status: a4.Status };
+  const paidDay = new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10);
+  Object.assign(a4, { Status: 'Returned for corrections', SubmittedDate: new Date(Date.now() - 31 * 86400000) }); // sent 9 days after paying
+  const fix = (extra) => call('PUT', '/api/applications/4/answers', { headers: asUser(1), body: { category: 'Scholarship', answers: { ...answers, ...extra }, courseName: 'Class 11', institutionName: 'New School' } });
+  const corrected = await fix({ feesPaid: true, feePaymentDate: paidDay });
+  assert.equal(corrected.status, 200, corrected.json.message);
+  // ...but one that was already late when it was sent is still refused
+  a4.SubmittedDate = new Date(Date.now() - 20 * 86400000); // sent 20 days after paying
+  assert.equal((await fix({ feesPaid: true, feePaymentDate: paidDay })).status, 400);
+  Object.assign(a4, before);
 
   const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
   const submit = (extra) => submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...extra } });

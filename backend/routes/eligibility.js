@@ -68,14 +68,19 @@ function isoDate(v) {
 }
 
 // Rule 4: no application after 15 days of paying the fees. Returns a message, or '' when fine.
-function feeDeadlineError(input, now = new Date()) {
+// The 15 days run up to the day the application was first sent (`sentOn`), not to today: a family that applied in time
+// stays in time while the office reviews it and sends it back for corrections. A brand-new application counts to today.
+// Fees paid after it was sent (the rulebook prefers applying first) are fine. A date in the future is checked against today.
+const dayOf = (d) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+function feeDeadlineError(input, now = new Date(), sentOn = null) {
   if (!input || input.feesPaid !== true) return '';
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.feePaymentDate || '');
   if (!m) return 'Please enter the date the fees were paid, or choose No if they are not paid yet.';
   const paid = Date.UTC(+m[1], +m[2] - 1, +m[3]);
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const today = dayOf(now);
   if (paid > today) return 'The date the fees were paid cannot be in the future.';
-  const days = Math.floor((today - paid) / 86400000);
+  const sent = sentOn && !Number.isNaN(new Date(sentOn).getTime()) ? Math.min(dayOf(new Date(sentOn)), today) : today;
+  const days = Math.floor((sent - paid) / 86400000);
   if (days > POLICY.feeDeadlineDays) {
     return `Rule 4: No application can be accepted after ${POLICY.feeDeadlineDays} days of paying the fees. The fees were paid on ${input.feePaymentDate}.`;
   }
@@ -144,7 +149,8 @@ function cleanInput(raw = {}) {
 }
 
 // Works out what the Mandal's policy allows. Used by the form and again when an application is submitted.
-function checkPolicy(raw) {
+// `options.sentOn`: the day the application was first sent, when it is being corrected (Rule 4 counts to that day)
+function checkPolicy(raw, options = {}) {
     const {
       eduLevel, stream, currentStd, lastResultPct, last3YearPcts, promoted_atkt, bpmYears,
       totalExpenses, parentContrib, otherScholarship, requestedAmount, tuitionFees, eligibleExpenses,
@@ -188,7 +194,7 @@ function checkPolicy(raw) {
     if (!termAhead) {
       errors.push('Rule 5: Applications can be made only for the current or a coming term or semester, not for one that has already finished.');
     }
-    const feeError = feeDeadlineError({ feesPaid, feePaymentDate });
+    const feeError = feeDeadlineError({ feesPaid, feePaymentDate }, new Date(), options.sentOn || null);
     if (feeError) errors.push(feeError);
 
     // Rule 7B(iv): ATKT
@@ -485,7 +491,10 @@ function familyPreview(result) {
 
 router.post('/check-policy', (req, res) => {
   try {
-    res.json(familyPreview(checkPolicy(req.body || {})));
+    // While correcting a sent-back application the form sends the day it was first sent, so the estimate does not show
+    // a false Rule 4 refusal. It only shapes this estimate: saving uses the date the server has (routes/applications.js).
+    const body = req.body || {};
+    res.json(familyPreview(checkPolicy(body, { sentOn: typeof body.sentOn === 'string' ? body.sentOn : null })));
   } catch (e) { serverError(res, e); }
 });
 
