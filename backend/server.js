@@ -87,17 +87,10 @@ module.exports = app;
 
 // Start the server only when run directly (tests import the app without starting it)
 if (require.main === module) {
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-    console.error('❌ JWT_SECRET is missing or too short (use at least 32 random characters). Refusing to start.');
-    process.exit(1);
-  }
-  if (!process.env.GOOGLE_CLIENT_ID) {
-    console.error('❌ GOOGLE_CLIENT_ID is missing. Refusing to start.');
-    process.exit(1);
-  }
-  // The test sign-in must never be on in production
-  if (process.env.DEV_LOGIN === 'true' && process.env.NODE_ENV === 'production') {
-    console.error('❌ DEV_LOGIN=true is not allowed when NODE_ENV=production. Refusing to start.');
+  // A missing or example sign-in key, no Google client, or the test sign-in in production (configCheck.js)
+  const problem = require('./configCheck').configProblem(process.env);
+  if (problem) {
+    console.error(`❌ ${problem} Refusing to start.`);
     process.exit(1);
   }
 

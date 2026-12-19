@@ -1752,6 +1752,22 @@ test('the test sign-in is off unless it is turned on, and never works in product
   }
 });
 
+test('the server refuses to start with a missing, short or example sign-in key, or the test sign-in in production', () => {
+  const { configProblem, EXAMPLE_SECRET } = require('../configCheck');
+  const good = { JWT_SECRET: 'a'.repeat(20) + '9f8e7d6c5b4a39281706', GOOGLE_CLIENT_ID: 'x.apps.googleusercontent.com', NODE_ENV: 'production' };
+  assert.equal(configProblem(good), null);
+  assert.match(configProblem({ ...good, JWT_SECRET: '' }), /missing or too short/);
+  assert.match(configProblem({ ...good, JWT_SECRET: 'short' }), /missing or too short/);
+  // The example from .env.example is public: anyone could make a sign-in for any account with it
+  assert.match(configProblem({ ...good, JWT_SECRET: EXAMPLE_SECRET }), /example/);
+  assert.match(configProblem({ ...good, JWT_SECRET: 'please-change-this-before-going-live-1234567890' }), /example/);
+  assert.match(configProblem({ ...good, GOOGLE_CLIENT_ID: '' }), /GOOGLE_CLIENT_ID/);
+  assert.match(configProblem({ ...good, DEV_LOGIN: 'true' }), /DEV_LOGIN/);
+  assert.equal(configProblem({ ...good, DEV_LOGIN: 'true', NODE_ENV: 'development' }), null);
+  // .env.example itself no longer holds a key that would work
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '.env.example'), 'utf8'), /^JWT_SECRET=$/m);
+});
+
 test('with the test sign-in on, only test accounts can be listed and used', async () => {
   process.env.DEV_LOGIN = 'true';
   try {
