@@ -55,6 +55,54 @@ after(() => {
   fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true });
 });
 
+// Enough of a database query for the fakes below: select and lean change nothing, sort orders by the fields given (a
+// missing value first, as the database does), skip and limit cut the rows, and awaiting it gives the rows.
+function fakeQuery(rows) {
+  let out = [...rows];
+  const value = (v) => (v instanceof Date ? v.getTime() : v);
+  const q = {
+    select: () => q,
+    lean: () => q,
+    sort: (spec) => {
+      if (spec && typeof spec === 'object') {
+        const keys = Object.entries(spec);
+        out.sort((a, b) => {
+          for (const [k, dir] of keys) {
+            const x = value(a[k]);
+            const y = value(b[k]);
+            if (x === y || (x == null && y == null)) continue;
+            if (x == null) return -dir;
+            if (y == null) return dir;
+            return (x < y ? -1 : 1) * dir;
+          }
+          return 0;
+        });
+      }
+      return q;
+    },
+    skip: (n) => { out = out.slice(n); return q; },
+    limit: (n) => { out = out.slice(0, n); return q; },
+    then: (ok, fail) => Promise.resolve(out).then(ok, fail),
+  };
+  return q;
+}
+// Like the database: a field (dotted paths too) against a value, a pattern, or $ne / $in / $lt / $exists, and $or
+const fieldOf = (row, key) => key.split('.').reduce((v, k) => (v == null ? undefined : v[k]), row);
+function fakeMatch(row, q = {}) {
+  return Object.entries(q).every(([key, want]) => {
+    if (key === '$or') return want.some((sub) => fakeMatch(row, sub));
+    const have = fieldOf(row, key);
+    if (want instanceof RegExp) return want.test(have == null ? '' : String(have));
+    if (want && typeof want === 'object' && !(want instanceof Date)) {
+      if ('$exists' in want) return (have !== undefined) === want.$exists;
+      if ('$ne' in want) return have !== want.$ne;
+      if ('$in' in want) return want.$in.some((w) => (w instanceof RegExp ? w.test(have || '') : w === have));
+      if ('$lt' in want) return have != null && have < want.$lt;
+    }
+    return want === null ? have == null : have === want;
+  });
+}
+
 beforeEach(() => {
   mock.restoreAll();
   resetLimits();
@@ -113,8 +161,9 @@ beforeEach(() => {
     'FAM-B': { FamilyID: 'FAM-B', Status: 'Accepted' },
   };
   mock.method(Household, 'findOne', async (q) => households[q.FamilyID] || null);
-  const waitingHouseholds = (q) => Object.values(households).filter((h) => !q || !q.Status || (q.Status.$in ? q.Status.$in.includes(h.Status) : h.Status === q.Status));
-  mock.method(Household, 'find', (q) => ({ sort: async () => waitingHouseholds(q), then: (ok, fail) => Promise.resolve(waitingHouseholds(q)).then(ok, fail) }));
+  const waitingHouseholds = (q) => Object.values(households).filter((h) => fakeMatch(h, q || {}));
+  mock.method(Household, 'find', (q) => fakeQuery(waitingHouseholds(q)));
+  mock.method(Household, 'countDocuments', async (q) => waitingHouseholds(q).length);
   mock.method(Household, 'updateOne', async (q, update) => {
     const row = { Status: 'Draft', ...(households[q.FamilyID] || {}), FamilyID: q.FamilyID };
     for (const [key, value] of Object.entries(update.$set || {})) {
@@ -183,7 +232,7 @@ beforeEach(() => {
   mock.method(Payment, 'deleteOne', async (q) => { paymentStore = paymentStore.filter((p) => p.PaymentID !== q.PaymentID); return {}; });
   mock.method(Payment, 'find', (q) => {
     const rows = () => paymentStore.filter((p) => (q.AppID === undefined || p.AppID === q.AppID) && (q.FamilyID === undefined || p.FamilyID === q.FamilyID));
-    return { sort: async () => rows(), then: (ok, fail) => Promise.resolve(rows()).then(ok, fail) };
+    return fakeQuery(rows());
   });
   // A family's application, waiting at some stage. The answers include income, which staff must never see.
   const mkApp = (over = {}) => {
@@ -223,7 +272,7 @@ beforeEach(() => {
   const familyIdMatches = (want, id) => want === undefined || (typeof want === 'object' ? (want.$in ? want.$in.includes(id) : id !== want.$ne) : id === want);
   const householdOf = (q) => familyStore.filter((m) => familyIdMatches(q.FamilyID, m.FamilyID) && (!q.Mobile || q.Mobile.$in.includes(m.Mobile))
     && (!q.$or || q.$or.some((c) => Object.entries(c).every(([k, re]) => !(re instanceof RegExp) || re.test(m[k] || '')))));
-  mock.method(FamilyMember, 'find', (q) => ({ sort: async () => householdOf(q), then: (ok, fail) => Promise.resolve(householdOf(q)).then(ok, fail) }));
+  mock.method(FamilyMember, 'find', (q) => fakeQuery(householdOf(q)));
   // Looking up a student by id finds them in the store; a name lookup (duplicate check) finds nothing
   mock.method(FamilyMember, 'findOne', async (q) => {
     if (q.Name) return null;
@@ -318,7 +367,7 @@ beforeEach(() => {
     return same(a[key], want);
   });
   const applicationsFor = (q) => [...allApps, ...createdApps].filter((a) => matches(a, q)).sort((x, y) => new Date(x.SubmittedDate || 0) - new Date(y.SubmittedDate || 0));
-  mock.method(Application, 'find', (q) => ({ sort: async () => applicationsFor(q), then: (ok, fail) => Promise.resolve(applicationsFor(q)).then(ok, fail) }));
+  mock.method(Application, 'find', (q) => fakeQuery(applicationsFor(q)));
   // Conditional updates, as the holder changes use them: applied only when the conditions hold
   const applyUpdate = (a, update) => {
     if (update.$set) Object.assign(a, update.$set);
@@ -2217,6 +2266,32 @@ test('the families list: Verifier and Administrator only, never their own family
   assert.equal((await families(6)).json.canDecide, false); // an Administrator can only look
   for (const user of [1, 4, 5]) assert.equal((await families(user)).status, 403);
   assert.equal((await call('GET', '/api/officer/families')).status, 401);
+});
+
+test('the families list is found, counted and paged by the database: oldest waiting first, latest decided first', async () => {
+  // Twelve families waiting, registered on different days, and the Verifier's own family (FAM-S), which never shows
+  for (let i = 1; i <= 12; i += 1) {
+    const id = `FAM-P${String(i).padStart(2, '0')}`;
+    households[id] = { FamilyID: id, Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 10, 30 - i)), RegisteredByName: `Head ${i}` };
+  }
+  households['FAM-S'] = { FamilyID: 'FAM-S', Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 0, 1)) };
+  const first = await families(3);
+  assert.equal(first.json.total, 12);
+  assert.equal(first.json.pages, 2);
+  assert.equal(first.json.families.length, 10);
+  assert.equal(first.json.families[0].FamilyID, 'FAM-P12'); // registered earliest, so first
+  assert.ok(!first.json.families.some((f) => f.FamilyID === 'FAM-S'));
+  assert.deepEqual((await families(3, '?page=2')).json.families.map((f) => f.FamilyID), ['FAM-P02', 'FAM-P01']);
+  // Accepted families: the latest decided first, and found by their reference
+  Object.assign(households['FAM-A'], { FamilyRef: 'BPM-ASHA-0001', DecidedAt: new Date(Date.UTC(2026, 10, 1)) });
+  Object.assign(households['FAM-B'], { FamilyRef: 'BPM-BHAR-0001', DecidedAt: new Date(Date.UTC(2026, 10, 5)) });
+  assert.deepEqual((await families(3, '?status=Accepted')).json.families.map((f) => f.FamilyID), ['FAM-B', 'FAM-A']);
+  assert.deepEqual((await families(3, '?status=Accepted&q=asha-0001')).json.families.map((f) => f.FamilyID), ['FAM-A']);
+  // An accepted family with changes waiting is counted, here and on the Verifier's badge
+  assert.equal(first.json.counts.Changes, 0);
+  households['FAM-B'].Proposal = { Items: [{ Kind: 'home' }] };
+  assert.equal((await families(3)).json.counts.Changes, 1);
+  assert.equal((await call('GET', '/api/officer/summary', { headers: asUser(3) })).json.householdsWaiting, 13); // 12 waiting + 1 changed
 });
 
 test('the Verifier sees one family in full, including income (owner, 29 Nov 2026); the opening is recorded', async () => {

@@ -123,26 +123,45 @@ const daysSince = (date) => Math.max(0, Math.floor((Date.now() - new Date(date).
 
 // How many applications are waiting for the signed-in role, and for how long the oldest has waited.
 // An Administrator does not decide, so for them this is simply how many are open.
+// Accepted families with changes waiting for a Verifier (spec R73). The database narrows it to those with a proposal,
+// and only what the check needs is read; R.isPending still decides.
+const CHANGED = { Status: 'Accepted', 'Proposal.Items.0': { $exists: true } };
+const familiesWithChanges = async (user) => (await Household.find({ ...CHANGED, FamilyID: { $ne: user.familyId } }).select('FamilyID Status Proposal'))
+  .filter((h) => h.FamilyID !== user.familyId && R.isPending(h));
+// New families waiting, and accepted families with changes waiting: the Verifier's badge on Families
+async function householdsWaiting(user) {
+  const [pending, changed] = await Promise.all([
+    Household.countDocuments({ Status: 'Pending', FamilyID: { $ne: user.familyId } }),
+    familiesWithChanges(user),
+  ]);
+  return pending + changed.length;
+}
+
 router.get('/summary', async (req, res) => {
   try {
     const filter = QUEUE_FILTER[req.user.role];
     const chat = await chatCounts(req.user);
     if (!filter) return res.json({ success: true, waiting: 0, oldestWaitingDays: 0, canDecide: false, ...chat });
-    // New families, and accepted families whose changes wait to be checked again (spec R73)
-    const households = req.user.role === 'Verifier'
-      ? (await Household.find({ Status: 'Pending' })).filter((h) => h.FamilyID !== req.user.familyId).length
-        + (await Household.find({ Status: 'Accepted' })).filter((h) => h.FamilyID !== req.user.familyId && R.isPending(h)).length
-      : 0;
-    const apps = await Application.find({ ...filter, FamilyID: { $ne: req.user.familyId } }).sort({ SubmittedDate: 1 });
+    // Asked on every page change and every minute by each staff member, so the database counts: no application or family
+    // is loaded just to be counted (19 Dec 2026)
+    const notMine = { FamilyID: { $ne: req.user.familyId } };
+    const where = { ...filter, ...notMine };
+    const [waiting, oldest, forPayment, households] = await Promise.all([
+      Application.countDocuments(where),
+      Application.find(where).sort({ SubmittedDate: 1 }).limit(1).select('SubmittedDate'),
+      // The Trustee / Treasurer has two kinds of work: approving, and payments for what is approved
+      req.user.role === 'Trustee' ? Application.countDocuments({ ...notMine, CurrentStep: 4, Status: 'Approved' }) : undefined,
+      // New families, and accepted families whose changes wait to be checked again (spec R73)
+      req.user.role === 'Verifier' ? householdsWaiting(req.user) : 0,
+    ]);
     res.json({
       success: true,
-      waiting: apps.length,
+      waiting,
       householdsWaiting: households,
-      oldestWaitingDays: apps.length > 0 ? daysSince(apps[0].SubmittedDate) : 0,
+      oldestWaitingDays: oldest.length > 0 ? daysSince(oldest[0].SubmittedDate) : 0,
       canDecide: req.user.role !== 'Admin',
       ...chat,
-      // The Trustee / Treasurer has two kinds of work: approving, and payments for what is approved
-      forPayment: req.user.role === 'Trustee' ? apps.filter((a) => a.Status === 'Approved').length : undefined,
+      forPayment,
     });
   } catch(e) { serverError(res, e); }
 });
@@ -197,23 +216,27 @@ router.get('/families', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
     const limit = FAMILY_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
     const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
-    const mine = (h) => h.FamilyID !== req.user.familyId;
-    const all = (await Household.find({ Status: { $in: FAMILY_STATUSES } })).filter(mine);
-    const counts = Object.fromEntries(FAMILY_STATUSES.map((st) => [st, all.filter((h) => h.Status === st).length]));
-    counts.Changes = all.filter((h) => h.Status === 'Accepted' && R.isPending(h)).length; // changes waiting (spec R73)
-    let list = all.filter((h) => h.Status === status);
+    // The database finds, counts and pages the families (19 Dec 2026): only the page shown is read in full. Never the
+    // Verifier's own household.
+    const notMine = { FamilyID: { $ne: req.user.familyId } };
+    let where = { Status: status, ...notMine };
     if (q) {
       const like = new RegExp(escapeRegex(q), 'i');
-      const byPerson = new Set((await FamilyMember.find({ $or: [{ Name: like }, { Mobile: like }] })).map((p) => p.FamilyID));
-      list = list.filter((h) => like.test(h.FamilyID) || like.test(h.FamilyRef || '') || like.test(h.RegisteredByName || '') || byPerson.has(h.FamilyID));
+      const byPerson = [...new Set((await FamilyMember.find({ $or: [{ Name: like }, { Mobile: like }] }).select('FamilyID')).map((p) => p.FamilyID))];
+      where = { ...where, $or: [{ FamilyID: like }, { FamilyRef: like }, { RegisteredByName: like }, { FamilyID: { $in: byPerson } }] };
     }
-    list.sort(status === 'Pending'
-      ? (a, b) => new Date(a.RegisteredAt || 0) - new Date(b.RegisteredAt || 0)
-      : (a, b) => new Date(b.DecidedAt || 0) - new Date(a.DecidedAt || 0));
-    const total = list.length;
-    const shown = list.slice((page - 1) * limit, page * limit);
+    // Waiting: oldest first; accepted or not accepted: latest decided first
+    const order = status === 'Pending' ? { RegisteredAt: 1, FamilyID: 1 } : { DecidedAt: -1, FamilyID: 1 };
+    const countOf = (st) => Household.countDocuments({ Status: st, ...notMine });
+    const [pendingCount, acceptedCount, notAcceptedCount, changed, total, shown] = await Promise.all([
+      countOf('Pending'), countOf('Accepted'), countOf('Not accepted'), familiesWithChanges(req.user),
+      Household.countDocuments(where),
+      Household.find(where).sort(order).skip((page - 1) * limit).limit(limit),
+    ]);
+    const counts = { Pending: pendingCount, Accepted: acceptedCount, 'Not accepted': notAcceptedCount, Changes: changed.length };
     const ids = shown.map((h) => h.FamilyID);
-    const [people, apps] = await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Application.find({ FamilyID: { $in: ids } })]);
+    // Applications are only counted here, so only the family they belong to is read
+    const [people, apps] = await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Application.find({ FamilyID: { $in: ids } }).select('FamilyID')]);
     const over = shown.some((h) => h.Status === 'Pending') ? await committeeOverLimit() : {};
     const families = [];
     for (const h of shown) {
@@ -603,8 +626,9 @@ router.get('/household-changes', async (req, res) => {
     if (!canSeeHouseholds(req.user.role)) {
       return res.status(403).json({ success: false, message: 'You do not have access to this.' });
     }
-    const changed = (await Household.find({ Status: 'Accepted' }))
-      .filter((h) => R.isPending(h) && h.FamilyID !== req.user.familyId); // never their own household
+    // Only families with a proposal are read (not every accepted family); never their own household
+    const changed = (await Household.find({ ...CHANGED, FamilyID: { $ne: req.user.familyId } }))
+      .filter((h) => R.isPending(h) && h.FamilyID !== req.user.familyId);
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'changed families list opened', Target: '', Detail: { role: req.user.role, families: changed.length } });
     const families = [];
     for (const h of changed) {
@@ -1572,15 +1596,17 @@ router.get('/overview', async (req, res) => {
     if (req.user.role !== 'Trustee' && req.user.role !== 'Admin') {
       return res.status(403).json({ success: false, message: 'You do not have access to this.' });
     }
-    const households = await Household.find({});
+    // Only the fields each total needs are read, not whole records (19 Dec 2026)
+    const households = await Household.find({}).select('FamilyID Status');
     const statusOf = new Map(households.map((h) => [h.FamilyID, h.Status]));
     const count = (status) => households.filter((h) => h.Status === status).length;
 
-    const people = await FamilyMember.find({});
+    const people = await FamilyMember.find({}).select('FamilyID DOB Relation Occupation SchoolCollege');
     const confirmed = people.filter((p) => statusOf.get(p.FamilyID) === 'Accepted');
     const adults = confirmed.filter((p) => isAdult(p.DOB, p.Relation)).length;
 
-    const applications = await Application.find({});
+    // Not the answers or the documents list (the largest part); the history stays, for how long each has waited
+    const applications = await Application.find({}).select('-Details -Previous -Consent');
     const byStatus = {};
     let committed = 0;
     let paid = 0;
@@ -1613,7 +1639,7 @@ router.get('/overview', async (req, res) => {
     }
     // Only payments whose application still exists, so the months agree with the money above
     const known = new Set(applications.map((a) => a.AppID));
-    for (const p of await Payment.find({})) {
+    for (const p of await Payment.find({}).select('AppID Amount PaidOn')) {
       if (!known.has(p.AppID)) continue;
       const m = monthOf(p.PaidOn);
       if (m) m.paid += p.Amount || 0;

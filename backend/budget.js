@@ -17,7 +17,8 @@ function currentAcademicYear(now = new Date()) {
 // An application counts in the year it was sent in, whenever it is paid (R35).
 async function budgetSummary(year = currentAcademicYear()) {
   const set = ((await getSetting(BUDGET, null)) || {})[year] || {};
-  const apps = await Application.find({ AcademicYear: year, Status: { $in: ['Approved', 'Paid'] } });
+  // Only the four fields the sums need
+  const apps = await Application.find({ AcademicYear: year, Status: { $in: ['Approved', 'Paid'] } }).select('Category Status ApprovedAmount PaidAmount');
   const summary = { year };
   for (const kind of KINDS) {
     const budget = Number.isFinite(set[kind]) ? set[kind] : null;
