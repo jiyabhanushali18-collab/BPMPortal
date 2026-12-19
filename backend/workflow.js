@@ -66,6 +66,31 @@ function explainAmount(result, asked) {
   };
 }
 
+// The reasons the office gives the family (sent back, not approved and so on). Any other note a Committee member or
+// the Trustee writes, such as when approving or handing it back to the Committee, stays with those stages.
+const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn', 'documents requested', 'discrepancy found', 'clarification requested', 'amount revised'];
+const DECIDING_ROLES = ['Committee', 'Trustee', 'Admin'];
+const privateNote = (h) => DECIDING_ROLES.includes(h.ByRole) && !REASON_ACTIONS.includes(h.Action);
+
+// The history as a role may see it: the Verifier gets the reasons the family was given, not the notes of the later
+// stages (spec §7.1.1 and the history row of §15: limited to the stages they can access)
+function historyFor(role, app) {
+  const history = app.History || [];
+  if (role !== 'Verifier') return history;
+  return history.map((h) => {
+    if (!privateNote(h)) return h;
+    const plain = typeof h.toObject === 'function' ? h.toObject() : { ...h };
+    return { ...plain, Comment: '' };
+  });
+}
+
+// The latest note on the application, unless it is a later stage's own note the Verifier does not get
+function remarksFor(role, app) {
+  if (role !== 'Verifier') return app.Remarks;
+  const latest = [...(app.History || [])].reverse().find((h) => h.ByRole !== 'Family' && h.Comment);
+  return latest && privateNote(latest) ? '' : app.Remarks;
+}
+
 // What each role may see about an application (spec §7.1.1: show less by default)
 function viewFor(role, app) {
   const result = app.Details?.result || {};
@@ -81,9 +106,10 @@ function viewFor(role, app) {
     SubStatus: app.SubStatus || '',
     CurrentStep: app.CurrentStep,
     ReturnToStep: app.ReturnToStep ?? null,
-    Remarks: app.Remarks,
-    CommitteeRemarks: app.CommitteeRemarks || '',
-    TrusteeRemarks: app.TrusteeRemarks || '',
+    Remarks: remarksFor(role, app),
+    // The Committee's and the Trustee's own notes are for those stages, not the Verifier
+    CommitteeRemarks: role === 'Verifier' ? '' : app.CommitteeRemarks || '',
+    TrusteeRemarks: role === 'Verifier' ? '' : app.TrusteeRemarks || '',
     RejectedByRole: app.RejectedByRole || '',
     MissingDocs: Array.isArray(app.MissingDocs) ? app.MissingDocs : [],
     Discrepancy: app.Discrepancy || null,
@@ -196,4 +222,4 @@ function changesFor(role, app) {
   return changes;
 }
 
-module.exports = { STAGE_ROLE, RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor };
+module.exports = { STAGE_ROLE, RETURNED, REASON_ACTIONS, roleWaitedFor, afterApproval, viewFor, historyFor, changesFor };

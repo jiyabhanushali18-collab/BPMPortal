@@ -904,6 +904,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-19:**
+- Owner decided: the **Verifier does not see the Committee's or the Trustee's own notes** (made when approving, or when the Trustee hands an application back to the Committee), neither on the application nor in its history. The Verifier still sees every reason the family was given (sent back, not approved), as the history row of §15 says: limited to the stages they can access. The rest of §7.1.1 is still a starting suggestion.
 - Fixed (owner decided): Rule 4's 15 days after paying the fees count to the day the application was first sent, not to today. Before, a family that applied in time could not save corrections once the office's review had taken them past 15 days (§9.2).
 - Owner decided: a person's yearly income in the family registration is **optional** (§4.2). It is still asked only of someone who earns; left blank, it is saved as 0 and not shown.
 - Owner decided, on the review actions added on 18 Dec: sending back is **one "Send back" choice with a reason**: add missing documents (ticked from the list; at Document check and Committee review), fix a problem with a document (at the same stages), explain something (at Committee review and Financial approval), or fix something else (any stage). The family sees which it is, the documents asked for, and the note.

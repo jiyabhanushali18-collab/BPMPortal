@@ -11,7 +11,7 @@ const committeeOverLimit = async () => postsOverLimit((await FamilyMember.find({
 const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson, POLICY } = require('./eligibility');
-const { RETURNED, roleWaitedFor, afterApproval, viewFor, changesFor } = require('../workflow');
+const { RETURNED, roleWaitedFor, afterApproval, viewFor, historyFor, changesFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD, STAGE_DAYS } = require('../settings');
 const { remainingFor, budgetSummary } = require('../budget');
 const { STAFF_ROLES } = require('../middleware/auth');
@@ -878,7 +878,7 @@ router.get('/applications/:id', async (req, res) => {
     res.json({
       success: true,
       application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), PaidAmount: app.PaidAmount || 0, ...progress, ...extra },
-      history: app.History || [],
+      history: historyFor(req.user.role, app),
       payments,
       waitingFor,
       // Only the person holding it acts on it (spec R68)

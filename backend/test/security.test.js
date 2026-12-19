@@ -1639,6 +1639,41 @@ test('only the family can correct the answers, only while returned, and the amou
   assert.equal((await call('PUT', '/api/applications/4/answers', { headers: asUser(1), body: { category: 'Scholarship', answers: { eduLevel: 'std9to12' } } })).status, 400);
 });
 
+test('the Verifier gets the reasons the family was given, never the Committee or Trustee notes', async () => {
+  const app = allApps.find((a) => a.AppID === 5);
+  const keep = ['Status', 'CurrentStep', 'History', 'Remarks', 'CommitteeRemarks', 'TrusteeRemarks', 'HeldBy'];
+  const before = Object.fromEntries(keep.map((k) => [k, app[k]]));
+  try {
+    Object.assign(app, {
+      Status: 'Submitted', CurrentStep: 1, HeldBy: null,
+      Remarks: 'PRIVATE trustee note', CommitteeRemarks: 'PRIVATE committee note', TrusteeRemarks: 'PRIVATE trustee note',
+      History: [
+        { ByRole: 'Family', Action: 'submitted', To: 'Submitted' },
+        { ByRole: 'Committee', Action: 'sent back', Comment: 'Please add the fee receipt.' },
+        { ByRole: 'Committee', Action: 'approved', Comment: 'PRIVATE committee note' },
+        { ByRole: 'Trustee', Action: 'returned to committee', Comment: 'PRIVATE trustee note' },
+      ],
+    });
+    const verifier = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
+    assert.equal(verifier.status, 200);
+    assert.equal(JSON.stringify(verifier.json).includes('PRIVATE'), false);
+    assert.equal(verifier.json.history[1].Comment, 'Please add the fee receipt.'); // what the family was told stays
+    const queue = await call('GET', '/api/officer/queue', { headers: asUser(3) });
+    assert.ok(queue.json.applications.some((a) => a.AppID === 5));
+    assert.equal(JSON.stringify(queue.json).includes('PRIVATE'), false);
+    // The Committee still sees every note
+    const committee = await call('GET', '/api/officer/applications/5', { headers: asUser(4) });
+    assert.equal(committee.json.application.CommitteeRemarks, 'PRIVATE committee note');
+    assert.equal(committee.json.history[2].Comment, 'PRIVATE committee note');
+    // When the latest note is a reason given to the family, the Verifier gets it
+    app.History = [...app.History, { ByRole: 'Committee', Action: 'sent back', Comment: 'The marksheet is unclear.' }];
+    app.Remarks = 'The marksheet is unclear.';
+    assert.equal((await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).json.application.Remarks, 'The marksheet is unclear.');
+  } finally {
+    Object.assign(app, before);
+  }
+});
+
 test('after a correction, staff see what the family changed, only in what their role may see', async () => {
   const app = allApps.find((a) => a.AppID === 5);
   Object.assign(app, { Status: 'Returned for corrections', CourseName: 'Class 10', InstitutionName: 'Old School', HeldBy: null });
