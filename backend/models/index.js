@@ -526,8 +526,17 @@ const EmailOwner = mongoose.model('EmailOwner', new mongoose.Schema({
   At: { type: Date, default: Date.now },
 }));
 
+// A sign-in ended with "Sign out" on one device (routes/auth.js). Every pass of that sign-in, refreshed or not, carries
+// the same random `Sid`, so all of them stop working at once, on the server too. Only the random number and when its
+// passes run out are kept; the database removes the record then, as nothing could use it after that.
+const RevokedSession = mongoose.model('RevokedSession', new mongoose.Schema({
+  Sid: { type: String, required: true, unique: true },
+  ExpiresAt: { type: Date, required: true, index: { expires: 0 } },
+}));
+
 module.exports = {
   NOTICE_VERSION,
+  RevokedSession,
   NumberRefusal,
   EmailOwner,
   EmailCode,

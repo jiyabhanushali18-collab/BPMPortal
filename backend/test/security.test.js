@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, NumberRefusal, EmailCode, EmailOwner, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
+const { Member, RevokedSession, FamilyMember, Household, NumberRefusal, EmailCode, EmailOwner, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
 const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
@@ -33,7 +33,7 @@ const MEMBERS = [
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 // Each test starts with the accounts in their own families (joining and leaving move them)
 const HOME_FAMILY = Object.fromEntries(MEMBERS.map((m) => [m.MemberID, m.FamilyID]));
-let refusalStore, codeStore, ownerStore;
+let refusalStore, codeStore, ownerStore, revokedStore;
 
 let noticeStore, draftStore, memberDraftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
@@ -108,6 +108,10 @@ beforeEach(() => {
   resetLimits();
   MEMBERS.length = 7; // accounts a test added are gone
   MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; });
+  // Sign-ins ended with "Sign out", like the database: one record per sign-in
+  revokedStore = new Set();
+  mock.method(RevokedSession, 'exists', async (q) => (revokedStore.has(q.Sid) ? { _id: q.Sid } : null));
+  mock.method(RevokedSession, 'updateOne', async (q) => { revokedStore.add(q.Sid); return {}; });
   refusalStore = [];
   mock.method(NumberRefusal, 'create', async (doc) => { refusalStore.push(doc); return doc; });
   mock.method(NumberRefusal, 'find', async () => refusalStore); // the code filters what it asked for
@@ -3840,6 +3844,41 @@ test('sign out everywhere ends older sign-ins, for yourself or by an Administrat
   } finally {
     person.TokenVersion = 0;
   }
+});
+
+test('sign out ends that sign-in on the server at once, refreshed passes included, and leaves other devices signed in', async () => {
+  const pass = (sid) => ({ Authorization: `Bearer ${jwt.sign({ memberID: 1, tv: 0, ...(sid ? { sid } : {}) }, process.env.JWT_SECRET, { expiresIn: '32m' })}` });
+  const phone = pass('a'.repeat(32));
+  const laptop = pass('b'.repeat(32));
+  const me = (headers) => call('GET', '/api/auth/me', { headers });
+  // A fresh pass carries on the same sign-in
+  const refreshed = await call('POST', '/api/auth/refresh', { headers: phone });
+  assert.equal(refreshed.status, 200);
+  assert.equal(jwt.decode(refreshed.json.token).sid, 'a'.repeat(32));
+  const phoneNow = { Authorization: `Bearer ${refreshed.json.token}` };
+  // Signing out on the phone ends it: the pass it used, and the older one too
+  assert.equal((await call('POST', '/api/auth/sign-out', { headers: phoneNow })).status, 200);
+  assert.equal((await me(phoneNow)).status, 401);
+  assert.equal((await me(phone)).status, 401);
+  assert.equal((await call('GET', '/api/family/FAM-A', { headers: phone })).status, 401);
+  assert.equal((await call('POST', '/api/auth/refresh', { headers: phone })).status, 401); // cannot be renewed either
+  // The laptop is another sign-in and stays signed in
+  assert.equal((await me(laptop)).status, 200);
+  // A pass from before this change (no sign-in name) still works, and its next fresh pass gets one
+  const older = pass(null);
+  assert.equal((await me(older)).status, 200);
+  const named = await call('POST', '/api/auth/refresh', { headers: older });
+  assert.match(jwt.decode(named.json.token).sid, /^[a-f0-9]{32}$/);
+  // Signing in twice gives two different sign-ins
+  process.env.DEV_LOGIN = 'true';
+  try {
+    const [x, y] = [await devLogin(1), await devLogin(1)];
+    assert.notEqual(jwt.decode(x.json.token).sid, jwt.decode(y.json.token).sid);
+  } finally {
+    delete process.env.DEV_LOGIN;
+  }
+  // Nobody signs out without a sign-in
+  assert.equal((await call('POST', '/api/auth/sign-out')).status, 401);
 });
 
 test('an Administrator chooses which staff roles may open documents; others are refused before anything is shown', async () => {
