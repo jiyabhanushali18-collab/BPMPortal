@@ -415,6 +415,9 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
 
   const input = useMemo(() => toEligibilityInput(a), [a]);
 
+  // When correcting, Rule 4's 15 days count to the day it was first sent (the server checks the same on saving)
+  const sentOn = editing && editApplication?.SubmittedDate ? String(editApplication.SubmittedDate) : '';
+
   // Live estimate: what the policy allows for the answers so far
   useEffect(() => {
     if (step < 2 || !input.eduLevel) {
@@ -423,12 +426,12 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
     }
     let ignore = false;
     const timer = setTimeout(() => {
-      checkEligibility(input)
+      checkEligibility(sentOn ? { ...input, sentOn } : input)
         .then((res) => { if (!ignore) { setPreview(res); setPreviewFailed(false); } })
         .catch(() => { if (!ignore) setPreviewFailed(true); });
     }, 400);
     return () => { ignore = true; clearTimeout(timer); };
-  }, [step, input]);
+  }, [step, input, sentOn]);
 
   const set = (name, value) => {
     touched.current = true;

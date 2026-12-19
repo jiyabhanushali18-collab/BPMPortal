@@ -449,6 +449,15 @@ const NoticeSchema = new mongoose.Schema({
   ReadAt: { type: Date, default: null },
 });
 
+// Indexes for the searches made on almost every page, so the database goes straight to the rows instead of reading
+// every one (19 Dec 2026): a family's applications, the staff queues and counts, families by status, the activity log
+// newest first, and a person's notices newest first. They change no result, only how fast it comes.
+ApplicationSchema.index({ FamilyID: 1, AppID: -1 });
+ApplicationSchema.index({ Status: 1, CurrentStep: 1, SubmittedDate: 1 });
+HouseholdSchema.index({ Status: 1 });
+AuditLogSchema.index({ At: -1 });
+NoticeSchema.index({ MemberID: 1, At: -1 });
+
 const Member = mongoose.model('Member', MemberSchema);
 const Household = mongoose.model('Household', HouseholdSchema);
 // Only one person in a family is Self, and every person's UID is different, checked by the database itself too

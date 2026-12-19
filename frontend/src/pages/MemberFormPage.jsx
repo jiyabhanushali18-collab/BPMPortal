@@ -585,7 +585,6 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
     if (showAddress && !familyDetails.businessType) found.businessType = 'Please choose the nature of business.';
     if (showAddress && !familyDetails.rationCard) found.rationCard = 'Please choose the colour of the ration card.';
     if (isStudent && !isPreSchool(formData.educationLevel) && formData.lastResultPct !== '' && !(Number(formData.lastResultPct) >= 0 && Number(formData.lastResultPct) <= 100)) found.lastResultPct = 'Please enter a number from 0 to 100.';
-    if (earns && formData.annualIncome === '') found.annualIncome = 'Please enter the yearly income.';
     if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose a blood group from the list, or choose Not known.';
     if (needsMobile && !/^[6-9]\d{9}$/.test(formData.mobile.replace(/\s+/g, ''))) {
       found.mobile = formData.mobileShared ? 'Please choose a number from your family.' : 'Please enter a 10-digit mobile number.';
@@ -1284,7 +1283,7 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
                     </Field>
                   )}
                   {earns && (
-                    <Field id="annualIncome" label="Yearly income" error={errors.annualIncome}>
+                    <Field id="annualIncome" label="Yearly income" optional error={errors.annualIncome}>
                       <MoneyInput id="annualIncome" value={formData.annualIncome} error={errors.annualIncome} onChange={(v) => setField('annualIncome', v)} />
                     </Field>
                   )}

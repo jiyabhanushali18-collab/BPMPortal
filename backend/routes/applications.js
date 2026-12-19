@@ -156,6 +156,13 @@ function sentBackAt(app) {
   const entry = [...(app.History || [])].reverse().find((h) => h.To === 'Returned for corrections' && h.ByRole !== 'Family');
   return entry?.At ? new Date(entry.At).getTime() : 0;
 }
+// Did the family change an answer while it was sent back? The first change keeps a copy of what was sent (Previous).
+function answersChanged(app) {
+  const before = app.Previous;
+  if (!before) return false;
+  const pick = (a) => JSON.stringify([a.Category, a.CourseName, a.InstitutionName, a.MarksPercent, a.AmountRequested, a.Details?.answers || {}]);
+  return pick(before) !== pick(app);
+}
 function stillToDo(app, uploaded, explanation) {
   const since = sentBackAt(app);
   const fresh = uploaded.filter((d) => d.UploadedAt && new Date(d.UploadedAt).getTime() > since);
@@ -179,7 +186,8 @@ const STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disb
 
 // Checks the student and works out the result and the amount, on the server, from the answers given.
 // Used when an application is sent in and when a returned application is corrected.
-async function computeApplication(body, familyId) {
+// `sentOn`: when correcting a sent-back application, the day it was first sent (Rule 4's 15 days count to that day)
+async function computeApplication(body, familyId, { sentOn = null } = {}) {
   const { studentId, category, answers, requestedAmount } = body;
 
   // The student must be someone in the caller's own household
@@ -201,7 +209,7 @@ async function computeApplication(body, familyId) {
   }
   // What the family's own costs still need: costs, less what it pays and other scholarships, plus any hostel allowance.
   // The policy amount is the committee's to weigh, so it is not used here.
-  const probe = checkPolicy({ ...input, requestedAmount: 0 });
+  const probe = checkPolicy({ ...input, requestedAmount: 0 }, { sentOn });
   // A loan is for PG/professional courses, or at any level when Rule 15 applies (income above ₹20 lakh a year and
   // costs up to ₹5 lakh). Other levels are refused on the server.
   if (input.appType === 'Loan' && !loanLevel && !probe.loanOnly && !probe.rule15LoanOnly) {
@@ -236,7 +244,7 @@ async function computeApplication(body, familyId) {
     }
     amount = stillNeeded;
   }
-  const result = checkPolicy({ ...input, requestedAmount: amount });
+  const result = checkPolicy({ ...input, requestedAmount: amount }, { sentOn });
   // Mandatory policy rules (Rule 4 deadline, Rule 5 term, Rule 7A costs, Rule 7B(i) parent share, Rule 14 answers,
   // Rule 15 high income) are checked on the server and cannot be bypassed by sending the request directly.
   if (result.errors.length > 0) {
@@ -401,7 +409,13 @@ router.post('/:id/resubmit', async (req, res) => {
     if (notReady) return res.status(400).json({ success: false, message: notReady });
 
     const { STAGE_ROLE } = require('../workflow');
-    const targetStep = [2, 3].includes(app.ReturnToStep) ? app.ReturnToStep : 1;
+    // Where it goes next (owner, 19 Dec 2026; spec Q15): straight back to the stage that sent it back only when nothing
+    // the office relies on changed. A new document, or a changed answer, starts it again at Document check, so the
+    // Verifier checks the documents and the Committee looks at the figures again.
+    const since = sentBackAt(app);
+    const newDocuments = uploaded.some((d) => d.UploadedAt && new Date(d.UploadedAt).getTime() > since);
+    const changed = newDocuments || answersChanged(app);
+    const targetStep = !changed && [2, 3].includes(app.ReturnToStep) ? app.ReturnToStep : 1;
     const nextStatus = targetStep === 1 ? 'Submitted' : 'In Review';
     const nextRole = STAGE_ROLE[targetStep] || 'Verifier';
 
@@ -433,7 +447,13 @@ router.post('/:id/resubmit', async (req, res) => {
     await WorkflowStep.updateOne({ AppID: appId, StepNumber: targetStep }, { Status: 'In Progress', Comments: '' });
     await notifyStaff([nextRole], { familyId: app.FamilyID, kind: 'sent in again', app });
 
-    res.json({ success: true, application: forFamily(app), message: 'Application sent in again.' });
+    res.json({
+      success: true,
+      application: forFamily(app),
+      message: targetStep === 1 && changed
+        ? 'Application sent in again. As documents or answers changed, the office checks it again from the start.'
+        : 'Application sent in again.',
+    });
   } catch(e) { serverError(res, e); }
 });
 
@@ -523,7 +543,8 @@ router.put('/:id/answers', async (req, res) => {
       return res.status(409).json({ success: false, message: 'This application has been sent to the office, so it cannot be changed.' });
     }
 
-    const worked = await computeApplication({ ...req.body, studentId: app.StudentID }, req.user.familyId);
+    // Rule 4 counts to the day it was first sent, so the office's review time never makes a family late (owner, 19 Dec 2026)
+    const worked = await computeApplication({ ...req.body, studentId: app.StudentID }, req.user.familyId, { sentOn: app.SubmittedDate });
     if (worked.error) return res.status(worked.error.status).json({ success: false, message: worked.error.message });
     const { input, amount, result, isLoan } = worked;
 

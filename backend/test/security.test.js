@@ -55,6 +55,54 @@ after(() => {
   fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true });
 });
 
+// Enough of a database query for the fakes below: select and lean change nothing, sort orders by the fields given (a
+// missing value first, as the database does), skip and limit cut the rows, and awaiting it gives the rows.
+function fakeQuery(rows) {
+  let out = [...rows];
+  const value = (v) => (v instanceof Date ? v.getTime() : v);
+  const q = {
+    select: () => q,
+    lean: () => q,
+    sort: (spec) => {
+      if (spec && typeof spec === 'object') {
+        const keys = Object.entries(spec);
+        out.sort((a, b) => {
+          for (const [k, dir] of keys) {
+            const x = value(a[k]);
+            const y = value(b[k]);
+            if (x === y || (x == null && y == null)) continue;
+            if (x == null) return -dir;
+            if (y == null) return dir;
+            return (x < y ? -1 : 1) * dir;
+          }
+          return 0;
+        });
+      }
+      return q;
+    },
+    skip: (n) => { out = out.slice(n); return q; },
+    limit: (n) => { out = out.slice(0, n); return q; },
+    then: (ok, fail) => Promise.resolve(out).then(ok, fail),
+  };
+  return q;
+}
+// Like the database: a field (dotted paths too) against a value, a pattern, or $ne / $in / $lt / $exists, and $or
+const fieldOf = (row, key) => key.split('.').reduce((v, k) => (v == null ? undefined : v[k]), row);
+function fakeMatch(row, q = {}) {
+  return Object.entries(q).every(([key, want]) => {
+    if (key === '$or') return want.some((sub) => fakeMatch(row, sub));
+    const have = fieldOf(row, key);
+    if (want instanceof RegExp) return want.test(have == null ? '' : String(have));
+    if (want && typeof want === 'object' && !(want instanceof Date)) {
+      if ('$exists' in want) return (have !== undefined) === want.$exists;
+      if ('$ne' in want) return have !== want.$ne;
+      if ('$in' in want) return want.$in.some((w) => (w instanceof RegExp ? w.test(have || '') : w === have));
+      if ('$lt' in want) return have != null && have < want.$lt;
+    }
+    return want === null ? have == null : have === want;
+  });
+}
+
 beforeEach(() => {
   mock.restoreAll();
   resetLimits();
@@ -113,8 +161,9 @@ beforeEach(() => {
     'FAM-B': { FamilyID: 'FAM-B', Status: 'Accepted' },
   };
   mock.method(Household, 'findOne', async (q) => households[q.FamilyID] || null);
-  const waitingHouseholds = (q) => Object.values(households).filter((h) => !q || !q.Status || (q.Status.$in ? q.Status.$in.includes(h.Status) : h.Status === q.Status));
-  mock.method(Household, 'find', (q) => ({ sort: async () => waitingHouseholds(q), then: (ok, fail) => Promise.resolve(waitingHouseholds(q)).then(ok, fail) }));
+  const waitingHouseholds = (q) => Object.values(households).filter((h) => fakeMatch(h, q || {}));
+  mock.method(Household, 'find', (q) => fakeQuery(waitingHouseholds(q)));
+  mock.method(Household, 'countDocuments', async (q) => waitingHouseholds(q).length);
   mock.method(Household, 'updateOne', async (q, update) => {
     const row = { Status: 'Draft', ...(households[q.FamilyID] || {}), FamilyID: q.FamilyID };
     for (const [key, value] of Object.entries(update.$set || {})) {
@@ -183,7 +232,7 @@ beforeEach(() => {
   mock.method(Payment, 'deleteOne', async (q) => { paymentStore = paymentStore.filter((p) => p.PaymentID !== q.PaymentID); return {}; });
   mock.method(Payment, 'find', (q) => {
     const rows = () => paymentStore.filter((p) => (q.AppID === undefined || p.AppID === q.AppID) && (q.FamilyID === undefined || p.FamilyID === q.FamilyID));
-    return { sort: async () => rows(), then: (ok, fail) => Promise.resolve(rows()).then(ok, fail) };
+    return fakeQuery(rows());
   });
   // A family's application, waiting at some stage. The answers include income, which staff must never see.
   const mkApp = (over = {}) => {
@@ -223,7 +272,7 @@ beforeEach(() => {
   const familyIdMatches = (want, id) => want === undefined || (typeof want === 'object' ? (want.$in ? want.$in.includes(id) : id !== want.$ne) : id === want);
   const householdOf = (q) => familyStore.filter((m) => familyIdMatches(q.FamilyID, m.FamilyID) && (!q.Mobile || q.Mobile.$in.includes(m.Mobile))
     && (!q.$or || q.$or.some((c) => Object.entries(c).every(([k, re]) => !(re instanceof RegExp) || re.test(m[k] || '')))));
-  mock.method(FamilyMember, 'find', (q) => ({ sort: async () => householdOf(q), then: (ok, fail) => Promise.resolve(householdOf(q)).then(ok, fail) }));
+  mock.method(FamilyMember, 'find', (q) => fakeQuery(householdOf(q)));
   // Looking up a student by id finds them in the store; a name lookup (duplicate check) finds nothing
   mock.method(FamilyMember, 'findOne', async (q) => {
     if (q.Name) return null;
@@ -318,7 +367,7 @@ beforeEach(() => {
     return same(a[key], want);
   });
   const applicationsFor = (q) => [...allApps, ...createdApps].filter((a) => matches(a, q)).sort((x, y) => new Date(x.SubmittedDate || 0) - new Date(y.SubmittedDate || 0));
-  mock.method(Application, 'find', (q) => ({ sort: async () => applicationsFor(q), then: (ok, fail) => Promise.resolve(applicationsFor(q)).then(ok, fail) }));
+  mock.method(Application, 'find', (q) => fakeQuery(applicationsFor(q)));
   // Conditional updates, as the holder changes use them: applied only when the conditions hold
   const applyUpdate = (a, update) => {
     if (update.$set) Object.assign(a, update.$set);
@@ -2219,6 +2268,32 @@ test('the families list: Verifier and Administrator only, never their own family
   assert.equal((await call('GET', '/api/officer/families')).status, 401);
 });
 
+test('the families list is found, counted and paged by the database: oldest waiting first, latest decided first', async () => {
+  // Twelve families waiting, registered on different days, and the Verifier's own family (FAM-S), which never shows
+  for (let i = 1; i <= 12; i += 1) {
+    const id = `FAM-P${String(i).padStart(2, '0')}`;
+    households[id] = { FamilyID: id, Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 10, 30 - i)), RegisteredByName: `Head ${i}` };
+  }
+  households['FAM-S'] = { FamilyID: 'FAM-S', Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 0, 1)) };
+  const first = await families(3);
+  assert.equal(first.json.total, 12);
+  assert.equal(first.json.pages, 2);
+  assert.equal(first.json.families.length, 10);
+  assert.equal(first.json.families[0].FamilyID, 'FAM-P12'); // registered earliest, so first
+  assert.ok(!first.json.families.some((f) => f.FamilyID === 'FAM-S'));
+  assert.deepEqual((await families(3, '?page=2')).json.families.map((f) => f.FamilyID), ['FAM-P02', 'FAM-P01']);
+  // Accepted families: the latest decided first, and found by their reference
+  Object.assign(households['FAM-A'], { FamilyRef: 'BPM-ASHA-0001', DecidedAt: new Date(Date.UTC(2026, 10, 1)) });
+  Object.assign(households['FAM-B'], { FamilyRef: 'BPM-BHAR-0001', DecidedAt: new Date(Date.UTC(2026, 10, 5)) });
+  assert.deepEqual((await families(3, '?status=Accepted')).json.families.map((f) => f.FamilyID), ['FAM-B', 'FAM-A']);
+  assert.deepEqual((await families(3, '?status=Accepted&q=asha-0001')).json.families.map((f) => f.FamilyID), ['FAM-A']);
+  // An accepted family with changes waiting is counted, here and on the Verifier's badge
+  assert.equal(first.json.counts.Changes, 0);
+  households['FAM-B'].Proposal = { Items: [{ Kind: 'home' }] };
+  assert.equal((await families(3)).json.counts.Changes, 1);
+  assert.equal((await call('GET', '/api/officer/summary', { headers: asUser(3) })).json.householdsWaiting, 13); // 12 waiting + 1 changed
+});
+
 test('the Verifier sees one family in full, including income (owner, 29 Nov 2026); the opening is recorded', async () => {
   waiting();
   households['FAM-W'].Address = { House: '9', Street: 'Main Road', Area: 'Bharapar', Landmark: 'Near the school', Pincode: '370165' };
@@ -2307,13 +2382,16 @@ test('only a student has a school or college, and from a diploma up the course n
   assert.equal(saved.Education, '');
 });
 
-test('yearly income is asked only of someone who earns, and is zero for everyone else', async () => {
+test('yearly income is asked only of someone who earns, is optional, and is zero for everyone else', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { dob: '1985-01-01', mobile: '9876500012', educationLevel: 'Graduation - 3rd year', email: 'family@example.com' };
   const add = (name, extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name, relation: 'Brother', ...base, dob: uniqueDob(base.dob), ...extra } });
+  // Left blank, it is saved as 0, "not given" (owner, 19 Dec 2026: optional)
+  assert.equal((await add('Earner blank', { occupation: 'Business', annualIncome: '' })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Earner blank').AnnualIncome, 0);
   for (const occupation of ['Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Retired']) {
-    assert.equal((await add(`Earner ${occupation}`, { occupation })).status, 400, occupation); // income needed
-    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: -5 })).status, 400);
+    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: -5 })).status, 400, occupation); // a given number must make sense
+    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: 'lots' })).status, 400);
     assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: 250000 })).status, 200);
     assert.equal(familyStore.find((m) => m.Name === `Earner ${occupation}`).AnnualIncome, 250000);
   }
@@ -5494,6 +5572,26 @@ test('Rules 4 and 5: nothing is accepted after 15 days of paying the fees, or fo
   assert.match(fee('2026-12-18'), /future/);
   assert.match(fee(''), /enter the date/);
   assert.equal(feeDeadlineError({ feesPaid: false }, now), '');
+  // When it is being corrected, the 15 days count to the day it was first sent, not to today (owner, 19 Dec 2026)
+  const sentOn = new Date('2026-11-10T09:00:00Z');
+  const later = (date) => feeDeadlineError({ feesPaid: true, feePaymentDate: date }, now, sentOn);
+  assert.equal(later('2026-11-01'), ''); // paid 9 days before it was sent: still in time, 46 days on
+  assert.match(later('2026-10-20'), /15 days/); // paid 21 days before it was sent: was late then too
+  assert.equal(later('2026-11-20'), ''); // paid after it was sent (applying first is preferred)
+  assert.match(later('2026-12-18'), /future/); // a date in the future is still checked against today
+
+  // Through the server: a family that applied in time can save corrections weeks after paying
+  const a4 = allApps.find((a) => a.AppID === 4);
+  const before = { SubmittedDate: a4.SubmittedDate, Status: a4.Status };
+  const paidDay = new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10);
+  Object.assign(a4, { Status: 'Returned for corrections', SubmittedDate: new Date(Date.now() - 31 * 86400000) }); // sent 9 days after paying
+  const fix = (extra) => call('PUT', '/api/applications/4/answers', { headers: asUser(1), body: { category: 'Scholarship', answers: { ...answers, ...extra }, courseName: 'Class 11', institutionName: 'New School' } });
+  const corrected = await fix({ feesPaid: true, feePaymentDate: paidDay });
+  assert.equal(corrected.status, 200, corrected.json.message);
+  // ...but one that was already late when it was sent is still refused
+  a4.SubmittedDate = new Date(Date.now() - 20 * 86400000); // sent 20 days after paying
+  assert.equal((await fix({ feesPaid: true, feePaymentDate: paidDay })).status, 400);
+  Object.assign(a4, before);
 
   const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
   const submit = (extra) => submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...extra } });
@@ -5933,9 +6031,12 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   docStore.push({ DocID: 99001, AppID: docApp.AppID, FamilyID: 'FAM-A', DocType: 'Income Certificate', FileName: 'new.pdf', Status: 'Uploaded', UploadedAt: new Date(Date.now() + 1000) });
   const resubDoc = await call('POST', `/api/applications/${docApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Uploaded certificate.' } });
   assert.equal(resubDoc.status, 200);
-  assert.equal(docApp.CurrentStep, 2);
-  assert.equal(docApp.Status, 'In Review');
-  assert.ok(noticeStore.some((n) => n.MemberID === 4 && n.Kind === 'sent in again'));
+  // A new document starts it again at Document check, so the Verifier checks it before the Committee sees it again
+  assert.equal(docApp.CurrentStep, 1);
+  assert.equal(docApp.Status, 'Submitted');
+  assert.ok(noticeStore.some((n) => n.MemberID === 3 && n.Kind === 'sent in again' && n.AppID === docApp.AppID));
+  assert.ok(!noticeStore.some((n) => n.MemberID === 4 && n.Kind === 'sent in again' && n.AppID === docApp.AppID));
+  assert.match(resubDoc.json.message, /from the start/);
 
   // 3. Committee identifies document discrepancy -> Student clarifies -> returns to Committee
   const discApp = await makeApp('Scholarship');
@@ -5951,6 +6052,18 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.equal(discApp.CurrentStep, 2);
   assert.ok(discApp.History.some((h) => h.Action === 'discrepancy found' && h.Comment === 'Income figure differs.'));
   assert.ok(discApp.History.some((h) => h.Action === 'sent in again' && h.Comment === 'Confirmed annual vs monthly figure.'));
+
+  // A changed answer also starts it again at Document check, even with no new document
+  const chgApp = await makeApp('Scholarship');
+  await takeAndReview(3, chgApp.AppID, { action: 'approve' });
+  assert.equal((await takeAndReview(4, chgApp.AppID, { action: 'request_clarification', remarks: 'Is the fee for one year?' })).status, 200);
+  assert.equal(chgApp.ReturnToStep, 2);
+  // What saving changed answers does (PUT /answers): keep a copy of what was sent, then the new answers
+  chgApp.Previous = { Category: chgApp.Category, CourseName: chgApp.CourseName, InstitutionName: chgApp.InstitutionName, MarksPercent: chgApp.MarksPercent, AmountRequested: chgApp.AmountRequested, Details: chgApp.Details };
+  chgApp.AmountRequested += 5000;
+  assert.equal((await call('POST', `/api/applications/${chgApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Yes, and the costs were higher.' } })).status, 200);
+  assert.equal(chgApp.CurrentStep, 1);
+  assert.equal(chgApp.Status, 'Submitted');
 
   // 4. Committee rejects -> status Rejected by Committee, never reaches Trustee
   const rejCom = await makeApp('Loan');
@@ -5974,6 +6087,9 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   // A question needs an answer; a new upload alone does not answer it
   docStore.push({ DocID: 99002, AppID: loanApp.AppID, FamilyID: 'FAM-A', DocType: 'Income Certificate', FileName: 'again.pdf', Status: 'Uploaded', UploadedAt: new Date(Date.now() + 1000) });
   assert.equal((await call('POST', `/api/applications/${loanApp.AppID}/resubmit`, { headers: asUser(1), body: {} })).status, 400);
+  // The family takes that upload away again and only answers: nothing the office relies on changed, so it goes straight
+  // back to the Trustee who asked
+  docStore = docStore.filter((d) => d.DocID !== 99002);
   assert.equal((await call('POST', `/api/applications/${loanApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Hostel is 4000/month.' } })).status, 200);
   assert.equal(loanApp.CurrentStep, 3);
 
