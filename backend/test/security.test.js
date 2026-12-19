@@ -5933,9 +5933,12 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   docStore.push({ DocID: 99001, AppID: docApp.AppID, FamilyID: 'FAM-A', DocType: 'Income Certificate', FileName: 'new.pdf', Status: 'Uploaded', UploadedAt: new Date(Date.now() + 1000) });
   const resubDoc = await call('POST', `/api/applications/${docApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Uploaded certificate.' } });
   assert.equal(resubDoc.status, 200);
-  assert.equal(docApp.CurrentStep, 2);
-  assert.equal(docApp.Status, 'In Review');
-  assert.ok(noticeStore.some((n) => n.MemberID === 4 && n.Kind === 'sent in again'));
+  // A new document starts it again at Document check, so the Verifier checks it before the Committee sees it again
+  assert.equal(docApp.CurrentStep, 1);
+  assert.equal(docApp.Status, 'Submitted');
+  assert.ok(noticeStore.some((n) => n.MemberID === 3 && n.Kind === 'sent in again' && n.AppID === docApp.AppID));
+  assert.ok(!noticeStore.some((n) => n.MemberID === 4 && n.Kind === 'sent in again' && n.AppID === docApp.AppID));
+  assert.match(resubDoc.json.message, /from the start/);
 
   // 3. Committee identifies document discrepancy -> Student clarifies -> returns to Committee
   const discApp = await makeApp('Scholarship');
@@ -5951,6 +5954,18 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.equal(discApp.CurrentStep, 2);
   assert.ok(discApp.History.some((h) => h.Action === 'discrepancy found' && h.Comment === 'Income figure differs.'));
   assert.ok(discApp.History.some((h) => h.Action === 'sent in again' && h.Comment === 'Confirmed annual vs monthly figure.'));
+
+  // A changed answer also starts it again at Document check, even with no new document
+  const chgApp = await makeApp('Scholarship');
+  await takeAndReview(3, chgApp.AppID, { action: 'approve' });
+  assert.equal((await takeAndReview(4, chgApp.AppID, { action: 'request_clarification', remarks: 'Is the fee for one year?' })).status, 200);
+  assert.equal(chgApp.ReturnToStep, 2);
+  // What saving changed answers does (PUT /answers): keep a copy of what was sent, then the new answers
+  chgApp.Previous = { Category: chgApp.Category, CourseName: chgApp.CourseName, InstitutionName: chgApp.InstitutionName, MarksPercent: chgApp.MarksPercent, AmountRequested: chgApp.AmountRequested, Details: chgApp.Details };
+  chgApp.AmountRequested += 5000;
+  assert.equal((await call('POST', `/api/applications/${chgApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Yes, and the costs were higher.' } })).status, 200);
+  assert.equal(chgApp.CurrentStep, 1);
+  assert.equal(chgApp.Status, 'Submitted');
 
   // 4. Committee rejects -> status Rejected by Committee, never reaches Trustee
   const rejCom = await makeApp('Loan');
@@ -5974,6 +5989,9 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   // A question needs an answer; a new upload alone does not answer it
   docStore.push({ DocID: 99002, AppID: loanApp.AppID, FamilyID: 'FAM-A', DocType: 'Income Certificate', FileName: 'again.pdf', Status: 'Uploaded', UploadedAt: new Date(Date.now() + 1000) });
   assert.equal((await call('POST', `/api/applications/${loanApp.AppID}/resubmit`, { headers: asUser(1), body: {} })).status, 400);
+  // The family takes that upload away again and only answers: nothing the office relies on changed, so it goes straight
+  // back to the Trustee who asked
+  docStore = docStore.filter((d) => d.DocID !== 99002);
   assert.equal((await call('POST', `/api/applications/${loanApp.AppID}/resubmit`, { headers: asUser(1), body: { clarification: 'Hostel is 4000/month.' } })).status, 200);
   assert.equal(loanApp.CurrentStep, 3);
 

@@ -401,7 +401,7 @@ Families see four simple stages. **The layout is confirmed. The remaining stage 
 - **R20 [CONFIRMED]** Only staff can move an application between statuses. The exceptions are submit, resubmit, withdraw, and accept/decline a loan offer, which only the applicant does.
 - **R21 [PROPOSED]** Every transition records who, when, the old status, the new status and a comment.
 - **R22 [PROPOSED]** "Returned for corrections" and "Not approved" **require** a written reason that the applicant can see. Staff may also add **internal notes** that the applicant cannot see.
-- **R23 [PROPOSED]** A returned application goes back to **Document check** when resubmitted, not to the stage it was returned from. *(Alternative: return to the same stage. Mandal to confirm.)*
+- **R23 [CONFIRMED, owner, 19 Dec 2026]** A returned application, when sent in again, goes back to **Document check** if the family added a document or changed an answer, so the Verifier checks the documents and the Committee looks at the figures again. If the family only explained or answered, it goes straight back to the stage that sent it back. *(Earlier: always Document check, PROPOSED.)*
 - **R24 [PROPOSED]** Any staff stage (document check, committee, trustee) can return an application for corrections.
 - **R26 [ON HOLD]** *Do not build yet (§0.1).* **Loan offers.** The amount decided may be lower than the amount requested. The applicant then sees the requested amount, the offered amount, the reason and the repayment terms (Rule 16), and can **accept or decline**.
   - Nothing is paid until the offer is accepted.
@@ -861,7 +861,7 @@ These block any use with real families' data:
 | Q12 | Which notification channels are switched on first? | §12.1 | Partly resolved: service now, WhatsApp next phase, recipient is the applicant |
 | Q13 | How long are records kept? | P6 | Open |
 | Q14 | Are medical and welfare support in scope, and when? | §5.2 | Open |
-| Q15 | Does a resubmitted application restart at Document check or return to the stage that sent it back? | R23 | Open |
+| Q15 | Does a resubmitted application restart at Document check or return to the stage that sent it back? | R23 | **Resolved** [owner, 19 Dec 2026]: back to the stage that sent it back when the family only explained or answered; from Document check when a document was added or an answer changed |
 | Q16 | Is sign-in by mobile number needed? | A6 | **Resolved**: next phase |
 | Q17 | Are Trustee and Treasurer separate people? | §2.2 | **Resolved**: same person, one role |
 | Q18 | Whose Mandal membership counts for Rule 1: the head, either parent, or any member? | R15 | Rule 1 enforced from the application's parent membership years answer [owner, 17 Dec 2026]; where two parents differ, the office checks the certificate |
@@ -909,7 +909,8 @@ These block any use with real families' data:
 - Owner decided: the Trustee can **send an application back to the Committee** without involving the family; the note stays inside the office, and only the Committee member who approved it is told (everyone in the Committee if that person no longer has the role). It waits on the shared list.
 - Owner decided: the Trustee proposing a different amount for the family to **accept or decline is switched off** until loan offers are decided (R26, Q19 stay on hold). The Trustee approves less, with a reason the family reads, as before.
 - Owner decided: the Committee's and Trustee's notes are shown to the family **only once the application is decided** (approved, paid or not approved), never while it moves between stages or is sent back, as a note can name an amount the Trustee has not decided.
-- Still open: whether an application sent back and sent in again returns to the stage that sent it back or starts again at Document check (Q15; the code returns it to the stage that sent it back), and loans at school levels under Rule 15.
+- Owner decided (Q15): an application sent in again goes straight back to the stage that sent it back only when nothing the office relies on changed (the family only explained or answered). A new document, or a changed answer, starts it again at Document check, so the Verifier checks the documents and the Committee looks at the figures again. The family's page says so before they send it.
+- Still open: loans at school levels under Rule 15.
 
 **2026-12-18:**
 - Owner decided: the "All Entries" page is merged into the Overview, with page-by-page lists (§14.3). Only the Trustee / Treasurer and the Administrator see it, as for the Overview; the list leaves out contact details, income, remarks and history.

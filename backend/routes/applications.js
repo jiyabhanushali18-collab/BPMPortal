@@ -156,6 +156,13 @@ function sentBackAt(app) {
   const entry = [...(app.History || [])].reverse().find((h) => h.To === 'Returned for corrections' && h.ByRole !== 'Family');
   return entry?.At ? new Date(entry.At).getTime() : 0;
 }
+// Did the family change an answer while it was sent back? The first change keeps a copy of what was sent (Previous).
+function answersChanged(app) {
+  const before = app.Previous;
+  if (!before) return false;
+  const pick = (a) => JSON.stringify([a.Category, a.CourseName, a.InstitutionName, a.MarksPercent, a.AmountRequested, a.Details?.answers || {}]);
+  return pick(before) !== pick(app);
+}
 function stillToDo(app, uploaded, explanation) {
   const since = sentBackAt(app);
   const fresh = uploaded.filter((d) => d.UploadedAt && new Date(d.UploadedAt).getTime() > since);
@@ -401,7 +408,13 @@ router.post('/:id/resubmit', async (req, res) => {
     if (notReady) return res.status(400).json({ success: false, message: notReady });
 
     const { STAGE_ROLE } = require('../workflow');
-    const targetStep = [2, 3].includes(app.ReturnToStep) ? app.ReturnToStep : 1;
+    // Where it goes next (owner, 19 Dec 2026; spec Q15): straight back to the stage that sent it back only when nothing
+    // the office relies on changed. A new document, or a changed answer, starts it again at Document check, so the
+    // Verifier checks the documents and the Committee looks at the figures again.
+    const since = sentBackAt(app);
+    const newDocuments = uploaded.some((d) => d.UploadedAt && new Date(d.UploadedAt).getTime() > since);
+    const changed = newDocuments || answersChanged(app);
+    const targetStep = !changed && [2, 3].includes(app.ReturnToStep) ? app.ReturnToStep : 1;
     const nextStatus = targetStep === 1 ? 'Submitted' : 'In Review';
     const nextRole = STAGE_ROLE[targetStep] || 'Verifier';
 
@@ -433,7 +446,13 @@ router.post('/:id/resubmit', async (req, res) => {
     await WorkflowStep.updateOne({ AppID: appId, StepNumber: targetStep }, { Status: 'In Progress', Comments: '' });
     await notifyStaff([nextRole], { familyId: app.FamilyID, kind: 'sent in again', app });
 
-    res.json({ success: true, application: forFamily(app), message: 'Application sent in again.' });
+    res.json({
+      success: true,
+      application: forFamily(app),
+      message: targetStep === 1 && changed
+        ? 'Application sent in again. As documents or answers changed, the office checks it again from the start.'
+        : 'Application sent in again.',
+    });
   } catch(e) { serverError(res, e); }
 });
 

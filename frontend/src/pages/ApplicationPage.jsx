@@ -363,6 +363,7 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
               )}
               <p className="mt-2 text-sm text-slate-400">
                 Fix what is asked, in your answers or in the documents below, then send the application in again.
+                {[2, 3].includes(app.ReturnToStep) && ' If you add a document or change an answer, the office checks it again from the start; if you only answer here, it goes straight back to the person who asked.'}
               </p>
               <div className="mt-3">
                 <label htmlFor="clarification" className="block text-xs font-medium text-slate-300 mb-1">
