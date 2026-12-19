@@ -7,7 +7,7 @@ const { Member, RevokedSession, getNextSequence } = require('../models');
 const { newFamilyId } = require('../signins');
 const { emailKey } = require('../people');
 const { verifyToken } = require('../middleware/auth');
-const { serverError } = require('../serverError');
+const { serverError, logError } = require('../serverError');
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -56,7 +56,8 @@ router.post('/google', async (req, res) => {
     try {
       payload = await verifyGoogleCredential(credential);
     } catch (err) {
-      console.error('Google token verification failed:', err.message);
+      // Never the message: Google's library quotes the sign-in's contents (email, name) in some of them
+      console.error('Google token verification failed:', err?.name || 'Error');
       return res.status(401).json({ success: false, message: 'Google sign-in failed. Please try again.' });
     }
 
@@ -117,7 +118,8 @@ router.post('/google', async (req, res) => {
       message: `Welcome, ${member.Name}!`
     });
   } catch (e) {
-    console.error('Google auth error:', e);
+    // Only the kind of error and where: its message can quote the person's email (serverError.js)
+    logError(e);
     res.status(500).json({ success: false, message: 'Sign-in error. Please try again.' });
   }
 });

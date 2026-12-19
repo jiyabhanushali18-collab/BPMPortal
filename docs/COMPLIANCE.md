@@ -109,6 +109,9 @@ These are not in the original checklist. Each needs a lawyer's or accountant's c
 
 ## Change log
 
+- **19 Dec 2026 (second security check):** two fixes, nothing new collected (data minimisation, s.8(7); security safeguards, s.8(5)).
+  1. After a staff member recorded a decision, or the Trustee / Treasurer a payment, the server's answer was the whole application record: the family's income, the parents' occupations, the student's mobile number, the answers as first sent and the consent, and for the Verifier the Committee's and Trustee's own notes. The screens never showed it, but it reached the browser. The answer now holds only what that role sees when it opens the application, with its history filtered the same way. Tested for every stage and for a payment.
+  2. A failed Google sign-in no longer writes the error's message to the server log: Google's library quotes the sign-in's email and name in some messages, and a database error can quote the email. Only the kind of error is logged, as everywhere else. Tested.
 - **19 Dec 2026 (security check of the whole app):** four fixes, nothing new collected about families (security safeguards, s.8(5)).
   1. **Sign out** now ends that sign-in on the server at once, not only in the browser, so a copied sign-in stops working straight away instead of up to 32 minutes later. The server keeps only a random number naming the ended sign-in, and the database deletes it 33 minutes later (`RevokedSession`); nothing about the person.
   2. When the server no longer accepts a sign-in (it ran out, or "Sign out everywhere" was used elsewhere or by an Administrator), the sign-in page replaces what was on screen, so a family's details do not stay up on a shared phone.

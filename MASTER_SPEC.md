@@ -904,6 +904,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-19:**
+- Fixed, after a second security check: the answer to a staff decision or a payment now holds only what that role sees (§7.1.1), never the family's income or, for the Verifier, the later stages' notes; and a failed Google sign-in no longer logs the person's email or name.
 - Owner asked, after a security check: plain **Sign out** ends that sign-in on the server too (P17), and a sign-in the server has ended takes the person to the sign-in page at once. The family's own pages no longer carry the office's same-person checks (whom a person was compared with, the decision, the Verifier's name), as §4.1 says the family is told nothing; "registered in another family" still shows. The server refuses to start with the example sign-in key from `.env.example`.
 - Owner decided: the **Verifier does not see the Committee's or the Trustee's own notes** (made when approving, or when the Trustee hands an application back to the Committee), neither on the application nor in its history. The Verifier still sees every reason the family was given (sent back, not approved), as the history row of §15 says: limited to the stages they can access. The rest of §7.1.1 is still a starting suggestion.
 - Fixed (owner decided): Rule 4's 15 days after paying the fees count to the day the application was first sent, not to today. Before, a family that applied in time could not save corrections once the office's review had taken them past 15 days (§9.2).

@@ -3431,6 +3431,22 @@ test('Google sign-in is refused when Google has not verified the email, so nobod
   assert.equal(ok.json.user.MemberID, 3);
 });
 
+test("a failed Google sign-in never writes the person's email or name to the server log", async () => {
+  const { OAuth2Client } = require('google-auth-library');
+  const logged = [];
+  mock.method(console, 'error', (...args) => { logged.push(args.map(String).join(' ')); });
+  const signIn = () => call('POST', '/api/auth/google', { headers: { 'Content-Type': 'application/json' }, body: { credential: 'x' } });
+  // Google's library quotes the sign-in's contents in some errors, for example a pass used too late
+  mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => { throw new Error('Token used too late, 1 > 0: {"email":"vera@example.com","name":"Vera Verifier"}'); });
+  assert.equal((await signIn()).status, 401);
+  // And an unexpected error after Google's check, whose message quotes the email
+  mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => ({ getPayload: () => ({ email: 'vera@example.com', sub: 'g-x', name: 'Vera Verifier', email_verified: true }) }));
+  mock.method(Member, 'findOne', async () => { throw new Error('E11000 duplicate key { Email: "vera@example.com" }'); });
+  assert.equal((await signIn()).status, 500);
+  assert.ok(logged.length >= 2);
+  assert.equal(logged.some((line) => /vera@example\.com|Vera Verifier/.test(line)), false);
+});
+
 test('an account is found by its Google account, so another Google account with the same email cannot take it over', async () => {
   const { OAuth2Client } = require('google-auth-library');
   const vera = MEMBERS.find((m) => m.MemberID === 3);
