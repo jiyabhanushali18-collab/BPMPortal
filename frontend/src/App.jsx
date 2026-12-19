@@ -230,7 +230,8 @@ export default function App() {
     []
   );
   useEffect(() => {
-    if (!isAuthenticated) { setRegistration(null); return; }
+    // Signed out: nothing of this person's is kept for whoever signs in next
+    if (!isAuthenticated) { setRegistration(null); setNotice(null); return; }
     loadRegistration();
   }, [isAuthenticated, user?.MemberID, loadRegistration]);
 
