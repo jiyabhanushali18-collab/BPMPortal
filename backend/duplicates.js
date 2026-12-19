@@ -61,15 +61,15 @@ const decided = (a, b) => [...(a.NotSameAs || []), ...(a.SameAs || [])].includes
 // The dates of birth to look at around one: every match above is within a year and a day of it
 const shifted = (dob, days) => new Date(new Date(dob).getTime() + days * DAY).toISOString().slice(0, 10);
 
-// For each of these people (one family's, or one student), who in another family may be the same person:
-// a Map of FamilyMemberID → [{ FamilyMemberID, FamilyID, Name, DOB, AadhaarName, Gender, Relation, Why }]
+// For each of these people (one family's, a page of families', or one student), who in another family may be the same
+// person: a Map of FamilyMemberID → [{ FamilyMemberID, FamilyID, Name, DOB, AadhaarName, Gender, Relation, Why }]
+// One search for all of them, however many families they come from (19 Dec 2026)
 async function sameElsewhere(people) {
   const found = new Map();
   const dated = people.filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(String(p.DOB || '')));
   if (dated.length === 0) return found;
-  const ourFamilies = new Set(people.map((p) => p.FamilyID));
   const candidates = (await FamilyMember.find({ $or: dated.map((p) => ({ DOB: { $gte: shifted(p.DOB, -367), $lte: shifted(p.DOB, 367) } })) }))
-    .filter((o) => o.DOB && !ourFamilies.has(o.FamilyID));
+    .filter((o) => o.DOB);
   // Only families sent to the office count: one still being filled in cannot apply or be paid, and the Verifier cannot
   // open it, so it never holds anyone (owner, 15 Dec 2026)
   const ids = [...new Set(candidates.map((o) => o.FamilyID))];
@@ -78,6 +78,7 @@ async function sameElsewhere(people) {
   const others = candidates.filter((o) => sent.has(o.FamilyID));
   for (const p of dated) {
     const matches = others.flatMap((o) => {
+      if (o.FamilyID === p.FamilyID) return []; // only another family
       const why = decided(p, o) ? null : looksSame(p, o);
       return why ? [{ FamilyMemberID: o.FamilyMemberID, FamilyID: o.FamilyID, Name: o.Name, DOB: o.DOB, AadhaarName: o.AadhaarName || '', Gender: o.Gender || '', Relation: o.Relation || '', Why: why }] : [];
     });

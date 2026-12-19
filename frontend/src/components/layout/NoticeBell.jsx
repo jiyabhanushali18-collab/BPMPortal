@@ -74,12 +74,20 @@ export function NoticeBell({ refreshKey }) {
   }, []);
 
   // On every page change, when the window comes back into view, when notices are read elsewhere, and every minute
+  // while the tab is in view (a tab in the background does not ask the server)
   useEffect(() => { load(); }, [load, refreshKey]);
   useEffect(() => {
-    const timer = setInterval(load, REFRESH_MS);
+    const timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
+    const shown = () => { if (!document.hidden) load(); };
     window.addEventListener('focus', load);
     window.addEventListener('notices-changed', load);
-    return () => { clearInterval(timer); window.removeEventListener('focus', load); window.removeEventListener('notices-changed', load); };
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', load);
+      window.removeEventListener('notices-changed', load);
+      document.removeEventListener('visibilitychange', shown);
+    };
   }, [load]);
 
   // The message goes away by itself

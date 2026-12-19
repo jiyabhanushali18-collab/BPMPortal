@@ -760,7 +760,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                       <input type="radio" name="helpType" value={value} checked={selected} disabled={locked} onChange={handleChange} className="sr-only" />
                       <span className="block text-sm font-medium text-white">{title}</span>
                       <span className="block text-xs text-slate-400 mt-0.5">{text}</span>
-                      {locked && <span className="block text-xs text-amber-300 mt-2">{value === 'loan' ? 'Loan' : 'Scholarship'} is not available for this education level under the current policy.</span>}
+                      {locked && <span className="block text-xs text-warning-300 mt-2">{value === 'loan' ? 'Loan' : 'Scholarship'} is not available for this education level under the current policy.</span>}
                     </label>
                   );
                 })}

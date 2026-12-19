@@ -10,10 +10,12 @@ import {
 import { 
   loginWithGoogle as apiLoginWithGoogle, 
   loginAsDemo as apiLoginAsDemo,
-  fetchCurrentUser, 
+  fetchCurrentUser,
   logout as apiLogout,
-  refreshSession
+  refreshSession,
+  signOutHere
 } from '../services/authService';
+import { SESSION_ENDED } from '../services/api';
 
 export { AuthContext };
 
@@ -25,6 +27,14 @@ const ACTIVITY_SAVE_MS = 15 * 1000;
 const REFRESH_EVERY_MS = 2 * 60 * 1000;
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove'];
 const IDLE_NOTICE = 'You were signed out because the portal was not used for 30 minutes. Please sign in again.';
+const ENDED_NOTICE = 'Your sign-in has ended. Please sign in again.';
+
+// Sign out on this device: the server ends this sign-in too (spec P17), then the browser forgets it. The pass is read
+// for the request before it is forgotten; if the server cannot be reached, the pass still runs out within 32 minutes.
+const endSignIn = () => {
+  signOutHere().catch(() => {});
+  apiLogout();
+};
 
 const idleTooLong = () => {
   const last = getLastActive();
@@ -52,7 +62,7 @@ export function AuthProvider({ children }) {
 
       // Coming back to the portal after 30 minutes away ends the old session
       if (idleTooLong()) {
-        apiLogout();
+        endSignIn();
         if (isMounted) {
           setUser(null);
           setToken(null);
@@ -140,7 +150,7 @@ export function AuthProvider({ children }) {
 
   // Handle Logout
   const logout = useCallback(() => {
-    apiLogout();
+    endSignIn();
     setUser(null);
     setToken(null);
     setAuthError(null);
@@ -169,10 +179,17 @@ export function AuthProvider({ children }) {
     };
     const checkIdle = () => {
       if (!idleTooLong()) return;
-      apiLogout();
+      endSignIn();
       setUser(null);
       setToken(null);
       setSignedOutNotice(IDLE_NOTICE);
+    };
+    // The server no longer accepts this sign-in (it ran out, or "Sign out everywhere" was used on another device or by
+    // an Administrator): the sign-in page replaces what was on screen, so it does not stay up on a shared phone
+    const onEnded = () => {
+      setUser(null);
+      setToken(null);
+      setSignedOutNotice(ENDED_NOTICE);
     };
     const onStorage = (e) => {
       if (e.key === STORAGE_KEYS.TOKEN && !e.newValue) {
@@ -187,12 +204,14 @@ export function AuthProvider({ children }) {
     ACTIVITY_EVENTS.forEach((name) => window.addEventListener(name, markActive, { passive: true }));
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('storage', onStorage);
+    window.addEventListener(SESSION_ENDED, onEnded);
     const timer = setInterval(checkIdle, IDLE_CHECK_MS);
 
     return () => {
       ACTIVITY_EVENTS.forEach((name) => window.removeEventListener(name, markActive));
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener(SESSION_ENDED, onEnded);
       clearInterval(timer);
     };
   }, [isAuthenticated]);

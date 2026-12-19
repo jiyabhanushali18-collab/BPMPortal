@@ -30,6 +30,17 @@ const BOARDS = [
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// A person as the family's own screens get them: without the office's same-person checks (whom in other families they
+// were compared with, what was decided, and by which Verifier), because a family is told nothing about other families
+// (spec §4.1, R17). "Registered in another family" (HeldAsDuplicate) stays: the family is meant to see that one.
+const OFFICE_ONLY = ['NotSameAs', 'SameAs', 'SameChecks'];
+const personForFamily = (m) => {
+  if (!m) return m;
+  const plain = typeof m.toJSON === 'function' ? m.toJSON() : { ...m };
+  for (const key of OFFICE_ONLY) delete plain[key];
+  return plain;
+};
+
 // What can be chosen. Keep the relations in step with the list in the Add member form.
 const RELATIONS = [
   'Self', 'Spouse (Husband / Wife)', 'Son', 'Daughter', 'Father', 'Mother', 'Brother', 'Sister',
@@ -850,7 +861,7 @@ router.get('/my-data', async (req, res) => {
           // What the Mandal office corrected on the call, old and new (spec §4.5)
           CorrectionsByOffice: (household.Corrections || []).map((c) => ({ Person: c.Person, Changes: c.Changes, Reason: c.Reason, By: c.ByName, At: c.At })),
         } : null,
-        people: people.map(plain),
+        people: people.map((p) => personForFamily(plain(p))),
         // Each application, and the answers as first sent if the family corrected it after it was sent back (their own data)
         applications: apps.map((a) => {
           const { _id, __v, ...rest } = forFamily(a);
@@ -1067,7 +1078,7 @@ router.get('/:familyId', async (req, res) => {
       return res.status(403).json({ success: false, message: 'You do not have access to this family.' });
     }
     const members = await FamilyMember.find({ FamilyID: familyId }).sort({ FamilyMemberID: 1 });
-    res.json({ success: true, members });
+    res.json({ success: true, members: members.map(personForFamily) });
   } catch(e) { serverError(res, e); }
 });
 
@@ -1084,7 +1095,7 @@ router.get('/member/:id', async (req, res) => {
     const reason = await removalBlock(member, familyId);
     res.json({
       success: true,
-      member,
+      member: personForFamily(member),
       applications: applications.map((a) => ({
         AppID: a.AppID, AppUID: a.AppUID, Category: a.Category, CourseName: a.CourseName, Status: a.Status,
         AmountRequested: a.AmountRequested, SubmittedDate: a.SubmittedDate, CurrentStep: a.CurrentStep,
@@ -1152,7 +1163,7 @@ router.post('/add', async (req, res) => {
     });
     await recordChange(req, 'family member added', newMember.Name);
     await dropDraft(familyId, 0);
-    res.json({ success: true, member: newMember, message: 'Family member added successfully' });
+    res.json({ success: true, member: personForFamily(newMember), message: 'Family member added successfully' });
   } catch(e) {
     if (isDuplicate(e)) return res.status(400).json({ success: false, message: duplicateMessage(e) });
     serverError(res, e);
@@ -1218,7 +1229,7 @@ router.put('/:id', async (req, res) => {
         const sent = await R.propose(req, household, { Kind: 'edit', PersonID: id, Person: existing.Name, Set: details, Changes: changes });
         if (sent.error) return res.status(409).json({ success: false, message: sent.error });
         await dropDraft(familyId, id);
-        return res.json({ success: true, pending: true, member: existing, message: R.SENT_MESSAGE });
+        return res.json({ success: true, pending: true, member: personForFamily(existing), message: R.SENT_MESSAGE });
       }
       if (R.waitingFor(household, id)) {
         return res.status(409).json({ success: false, message: `${existing.Name} has a change waiting for the office to check. You can edit them again once it is checked.` });
@@ -1233,7 +1244,7 @@ router.put('/:id', async (req, res) => {
     await recordChange(req, 'family member edited', member.Name);
     await dropDraft(familyId, id);
 
-    res.json({ success: true, member, message: 'Family member updated' });
+    res.json({ success: true, member: personForFamily(member), message: 'Family member updated' });
   } catch(e) {
     if (isDuplicate(e)) return res.status(400).json({ success: false, message: duplicateMessage(e) });
     serverError(res, e);

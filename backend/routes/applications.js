@@ -95,7 +95,7 @@ function withDocumentCounts(app, uploaded) {
 // family can open their profile). The reason is shown when it was sent back, not approved or withdrawn; the notes
 // staff make when approving stay inside the office.
 const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
-const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn', 'documents requested', 'discrepancy found', 'clarification requested', 'amount revised'];
+const { REASON_ACTIONS } = require('../workflow');
 // The figure is the family's only once the application is approved. Until then they are not shown what has been approved
 // at any stage, or what the policy allows or how it was worked out (those are for the committee and the Trustee).
 const FIGURE_SHOWN = ['Approved', 'Paid'];

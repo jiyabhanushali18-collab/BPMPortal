@@ -4,7 +4,7 @@
 // only one place to keep them right. Name, email and photo come from the person's Google account.
 
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
+import { Link, NavLink, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
@@ -105,14 +105,20 @@ function Appearance() {
 
 function Account() {
   const { logout } = useAuth();
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Signing out on purpose starts afresh: whoever signs in next starts at the home page, not in these settings
+  const signOut = () => {
+    logout();
+    navigate('/', { replace: true });
+  };
   const signOutAll = async () => {
     setBusy(true);
     setError(null);
     try {
       await signOutEverywhere();
-      logout();
+      signOut();
     } catch (err) {
       setError(err.message || 'We could not do this. Please try again.');
       setBusy(false);
@@ -123,7 +129,7 @@ function Account() {
       <Row label="Signing in" hint="With your Google account. There is no password to remember here.">Google</Row>
       <Row label="Automatic sign-out" hint="To keep your family’s details safe on a shared phone">After 30 minutes without use</Row>
       <Row label="Sign out" hint="Sign out on this device">
-        <Button variant="secondary" size="sm" onClick={logout}>Sign out</Button>
+        <Button variant="secondary" size="sm" onClick={signOut}>Sign out</Button>
       </Row>
       <Row label="Sign out on every device" hint="Used a shared or lost phone? This signs you out everywhere, including here.">
         <Button variant="secondary" size="sm" onClick={signOutAll} isLoading={busy}>Sign out everywhere</Button>

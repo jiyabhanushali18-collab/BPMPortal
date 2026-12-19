@@ -2,7 +2,7 @@
 
 **Keep the current structure.** Do not redesign it. Add a field only when a step needs it. The schemas are in `backend/models/index.js`; the rules for each field are in `MASTER_SPEC.md` (§4.2 for people, §5.3 for applications, §13 for privacy).
 
-**Indexes for speed (19 Dec 2026):** besides the unique ones, the database keeps indexes for the searches made on almost every page: an Application by `FamilyID` (newest first) and by `Status` + `CurrentStep` + `SubmittedDate` (the staff queues and counts), a Household by `Status`, the AuditLog by `At` (newest first) and a Notice by `MemberID` + `At`. They change no result, only how fast it comes.
+**Indexes for speed (19 Dec 2026):** besides the unique ones, the database keeps indexes for the searches made on almost every page: an Application by `FamilyID` (newest first) and by `Status` + `CurrentStep` + `SubmittedDate` (the staff queues and counts), a Household by `Status`, the AuditLog by `At` (newest first), a Notice by `MemberID` + `At`, and a FamilyMember by `Mobile` + `FamilyID` and by `DOB` (the Verifier's checks for a shared number and the same person in two families). They change no result, only how fast it comes.
 
 ## What exists today
 - **Member:** a person who signs in (Google), with a role and a family ID. `TokenVersion` goes up by one on "sign out everywhere", which ends every older sign-in (spec P17).
@@ -19,6 +19,7 @@
 - **Setting:** values the Administrator changes: `stageDays` (days each stage may take before it is overdue, { "1": 7, ... }, no defaults), the yearly `budget` ({ "2026-27": { scholarship, loan } }, no default), approval limit, hold settings, `privacyContact` ({ name, contact }) and `documentRoles` (which staff roles may open documents).
 - **AuditLog:** who did what, and when. Only ever added to; kept for at least one year. Holds staff opening applications, documents and the new-families list, role and setting changes, decisions on privacy requests and erasures. Never the personal data itself. A change a family makes to its own household also has `FamilyID`, so the family sees it under "Recent changes" (spec R16).
 - **Counter:** running numbers for IDs.
+- **RevokedSession:** a sign-in ended with "Sign out" on one device (spec P17): `Sid`, the random number every pass of that sign-in carries, and `ExpiresAt`, after which the database removes it (a TTL index; the passes have run out by then). Nothing about the person.
 
 ## A person's details (FamilyMember)
 - **Always:** name, relation, date of birth, gender, blood group (optional, never guessed), current level of education (`EducationLevel`, one list from "1st Std" to "Doctorate"), faculty or field of study (`Stream`, optional, from the 11th Std up; the typed name when "Others"), occupation, `LifeStatus` (optional), `LifeInsuranceAmount`, medical insurance (`MedInsurance`, `MedInsuranceType`, `MedInsuranceDetails`, `MedInsuranceAmount`), interests (`Hobby`, `Ambition`; `Suggestions` is no longer asked and is cleared when saved).
