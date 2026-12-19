@@ -3,6 +3,8 @@
 import { getStoredToken, clearSession } from '../utils/storage';
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+// Sent on `window` when the server no longer accepts this sign-in (AuthContext listens)
+export const SESSION_ENDED = 'setu:session-ended';
 
 /**
  * Universal API fetch wrapper with token injection and structured error handling.
@@ -34,10 +36,12 @@ export async function apiRequest(endpoint, options = {}) {
 
     clearTimeout(timeoutId);
 
-    // Auto-logout on 401 Unauthorized / expired token
-    if (response.status === 401 && endpoint !== '/api/auth/google' && endpoint !== '/api/auth/login') {
+    // The sign-in has ended on the server (it ran out, or was signed out elsewhere): forget it, and tell the app so the
+    // sign-in page replaces whatever was on screen. Only for the pass still in use: one already forgotten (a sign-out
+    // a moment ago) changes nothing.
+    if (response.status === 401 && token && getStoredToken() === token) {
       clearSession();
-      // Optional: notify or redirect if session is dead
+      window.dispatchEvent(new Event(SESSION_ENDED));
     }
 
     let data;
@@ -76,6 +80,10 @@ export async function apiBlob(endpoint) {
   const url = `${BASE_URL}${endpoint}`;
   const token = getStoredToken();
   const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (response.status === 401 && token && getStoredToken() === token) {
+    clearSession();
+    window.dispatchEvent(new Event(SESSION_ENDED));
+  }
   if (!response.ok) {
     let message = `Request failed with status ${response.status}`;
     try { message = (await response.json()).message || message; } catch { /* not json */ }

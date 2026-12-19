@@ -1,6 +1,6 @@
 // middleware/auth.js — session checks shared by every protected route
 const jwt = require('jsonwebtoken');
-const { Member, Household } = require('../models');
+const { Member, Household, RevokedSession } = require('../models');
 const { noteActive } = require('../presence');
 
 const STAFF_ROLES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
@@ -20,12 +20,19 @@ async function verifyToken(req, res, next) {
   }
 
   try {
-    const member = await Member.findOne({ MemberID: payload.memberID }).select('MemberID Name FamilyID Role TokenVersion LastActiveAt');
+    const sid = typeof payload.sid === 'string' ? payload.sid : '';
+    const [member, revoked] = await Promise.all([
+      Member.findOne({ MemberID: payload.memberID }).select('MemberID Name FamilyID Role TokenVersion LastActiveAt'),
+      // Signed out on this device: the server stops this sign-in too, not only the browser (P17)
+      sid ? RevokedSession.exists({ Sid: sid }) : null,
+    ]);
     if (!member) return res.status(401).json({ success: false, message: 'Please sign in again.' });
     // After "sign out everywhere", sign-ins made before it no longer work (spec P17)
-    if ((payload.tv || 0) !== (member.TokenVersion || 0)) {
+    if (revoked || (payload.tv || 0) !== (member.TokenVersion || 0)) {
       return res.status(401).json({ success: false, message: 'You were signed out. Please sign in again.' });
     }
+    // Which sign-in this is, so "Sign out" can end it and a fresh pass continues it (routes/auth.js)
+    req.signIn = { sid };
     req.user = {
       memberID: member.MemberID,
       name: member.Name,

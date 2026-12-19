@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, FamilyMember, Household, NumberRefusal, EmailCode, EmailOwner, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
+const { Member, RevokedSession, FamilyMember, Household, NumberRefusal, EmailCode, EmailOwner, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
 const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
@@ -33,7 +33,7 @@ const MEMBERS = [
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 // Each test starts with the accounts in their own families (joining and leaving move them)
 const HOME_FAMILY = Object.fromEntries(MEMBERS.map((m) => [m.MemberID, m.FamilyID]));
-let refusalStore, codeStore, ownerStore;
+let refusalStore, codeStore, ownerStore, revokedStore;
 
 let noticeStore, draftStore, memberDraftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
@@ -108,6 +108,10 @@ beforeEach(() => {
   resetLimits();
   MEMBERS.length = 7; // accounts a test added are gone
   MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; });
+  // Sign-ins ended with "Sign out", like the database: one record per sign-in
+  revokedStore = new Set();
+  mock.method(RevokedSession, 'exists', async (q) => (revokedStore.has(q.Sid) ? { _id: q.Sid } : null));
+  mock.method(RevokedSession, 'updateOne', async (q) => { revokedStore.add(q.Sid); return {}; });
   refusalStore = [];
   mock.method(NumberRefusal, 'create', async (doc) => { refusalStore.push(doc); return doc; });
   mock.method(NumberRefusal, 'find', async () => refusalStore); // the code filters what it asked for
@@ -575,6 +579,22 @@ test('only a Verifier accepts or sends back changes, never for their own family;
   households['FAM-S'] = { FamilyID: 'FAM-S', Status: 'Accepted', Proposal: { At: new Date(), ByName: 'Vera', Items: [{ Kind: 'home', Set: { MemberCount: 3 }, Changes: [{ What: 'Number of people in the family', Old: '2', New: '3' }] }] } };
   assert.equal((await call('GET', '/api/officer/household-changes', { headers: asUser(3) })).json.families.some((f) => f.FamilyID === 'FAM-S'), false);
   assert.equal((await decide(3, 'FAM-S', { decision: 'accept', version: households['FAM-S'].Proposal.At.getTime() })).status, 404);
+});
+
+test('the changed families list shows each family with only its own people, read in one search', async () => {
+  const proposal = () => ({ At: new Date(), ByName: 'Someone', Items: [{ Kind: 'home', Set: { MemberCount: 3 }, Changes: [{ What: 'Number of people in the family', Old: '2', New: '3' }] }] });
+  households['FAM-A'].Proposal = proposal();
+  households['FAM-B'].Proposal = proposal();
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', Mobile: '9876500001' });
+  const before = FamilyMember.find.mock.callCount();
+  const r = await call('GET', '/api/officer/household-changes', { headers: asUser(3) });
+  assert.equal(r.status, 200);
+  assert.equal(FamilyMember.find.mock.callCount() - before, 1);
+  const peopleOf = (id) => r.json.families.find((f) => f.FamilyID === id).People.map((p) => p.Name);
+  assert.deepEqual(peopleOf('FAM-A'), ['Child A', 'Asha A']);
+  assert.deepEqual(peopleOf('FAM-B'), ['Child B']);
+  // Only the name, relation and number go to the screen
+  assert.deepEqual(Object.keys(r.json.families[0].People[0]).sort(), ['MobileShared', 'Mobile', 'Name', 'Relation'].sort());
 });
 
 test('household changes are recorded and shown only to that household, under "Recent changes"', async () => {
@@ -1639,6 +1659,41 @@ test('only the family can correct the answers, only while returned, and the amou
   assert.equal((await call('PUT', '/api/applications/4/answers', { headers: asUser(1), body: { category: 'Scholarship', answers: { eduLevel: 'std9to12' } } })).status, 400);
 });
 
+test('the Verifier gets the reasons the family was given, never the Committee or Trustee notes', async () => {
+  const app = allApps.find((a) => a.AppID === 5);
+  const keep = ['Status', 'CurrentStep', 'History', 'Remarks', 'CommitteeRemarks', 'TrusteeRemarks', 'HeldBy'];
+  const before = Object.fromEntries(keep.map((k) => [k, app[k]]));
+  try {
+    Object.assign(app, {
+      Status: 'Submitted', CurrentStep: 1, HeldBy: null,
+      Remarks: 'PRIVATE trustee note', CommitteeRemarks: 'PRIVATE committee note', TrusteeRemarks: 'PRIVATE trustee note',
+      History: [
+        { ByRole: 'Family', Action: 'submitted', To: 'Submitted' },
+        { ByRole: 'Committee', Action: 'sent back', Comment: 'Please add the fee receipt.' },
+        { ByRole: 'Committee', Action: 'approved', Comment: 'PRIVATE committee note' },
+        { ByRole: 'Trustee', Action: 'returned to committee', Comment: 'PRIVATE trustee note' },
+      ],
+    });
+    const verifier = await call('GET', '/api/officer/applications/5', { headers: asUser(3) });
+    assert.equal(verifier.status, 200);
+    assert.equal(JSON.stringify(verifier.json).includes('PRIVATE'), false);
+    assert.equal(verifier.json.history[1].Comment, 'Please add the fee receipt.'); // what the family was told stays
+    const queue = await call('GET', '/api/officer/queue', { headers: asUser(3) });
+    assert.ok(queue.json.applications.some((a) => a.AppID === 5));
+    assert.equal(JSON.stringify(queue.json).includes('PRIVATE'), false);
+    // The Committee still sees every note
+    const committee = await call('GET', '/api/officer/applications/5', { headers: asUser(4) });
+    assert.equal(committee.json.application.CommitteeRemarks, 'PRIVATE committee note');
+    assert.equal(committee.json.history[2].Comment, 'PRIVATE committee note');
+    // When the latest note is a reason given to the family, the Verifier gets it
+    app.History = [...app.History, { ByRole: 'Committee', Action: 'sent back', Comment: 'The marksheet is unclear.' }];
+    app.Remarks = 'The marksheet is unclear.';
+    assert.equal((await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).json.application.Remarks, 'The marksheet is unclear.');
+  } finally {
+    Object.assign(app, before);
+  }
+});
+
 test('after a correction, staff see what the family changed, only in what their role may see', async () => {
   const app = allApps.find((a) => a.AppID === 5);
   Object.assign(app, { Status: 'Returned for corrections', CourseName: 'Class 10', InstitutionName: 'Old School', HeldBy: null });
@@ -1699,6 +1754,22 @@ test('the test sign-in is off unless it is turned on, and never works in product
     process.env.NODE_ENV = before;
     delete process.env.DEV_LOGIN;
   }
+});
+
+test('the server refuses to start with a missing, short or example sign-in key, or the test sign-in in production', () => {
+  const { configProblem, EXAMPLE_SECRET } = require('../configCheck');
+  const good = { JWT_SECRET: 'a'.repeat(20) + '9f8e7d6c5b4a39281706', GOOGLE_CLIENT_ID: 'x.apps.googleusercontent.com', NODE_ENV: 'production' };
+  assert.equal(configProblem(good), null);
+  assert.match(configProblem({ ...good, JWT_SECRET: '' }), /missing or too short/);
+  assert.match(configProblem({ ...good, JWT_SECRET: 'short' }), /missing or too short/);
+  // The example from .env.example is public: anyone could make a sign-in for any account with it
+  assert.match(configProblem({ ...good, JWT_SECRET: EXAMPLE_SECRET }), /example/);
+  assert.match(configProblem({ ...good, JWT_SECRET: 'please-change-this-before-going-live-1234567890' }), /example/);
+  assert.match(configProblem({ ...good, GOOGLE_CLIENT_ID: '' }), /GOOGLE_CLIENT_ID/);
+  assert.match(configProblem({ ...good, DEV_LOGIN: 'true' }), /DEV_LOGIN/);
+  assert.equal(configProblem({ ...good, DEV_LOGIN: 'true', NODE_ENV: 'development' }), null);
+  // .env.example itself no longer holds a key that would work
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '.env.example'), 'utf8'), /^JWT_SECRET=$/m);
 });
 
 test('with the test sign-in on, only test accounts can be listed and used', async () => {
@@ -2685,6 +2756,28 @@ test('the applicant is told when it is sent back, not approved, approved in the 
   assert.ok(noticeStore.every((n) => n.MemberID === 2 && n.FamilyID === 'FAM-B')); // the applicant, never the family head by default
 });
 
+test("the answer after a decision or a payment holds only what that role sees: never the income or the later stages' notes", async () => {
+  // Details staff are never sent: the income (123456 in every test application), the answers as first sent, the consent,
+  // and a Committee note the Verifier must not read
+  for (const a of allApps) Object.assign(a, { CommitteeRemarks: 'Committee only: keep it under 30k', Previous: { Details: { answers: { fatherMonthlyIncome: 654321 } } }, Consent: { ByName: 'Bharat B' } });
+  const leaks = (json) => ['123456', '654321', 'fatherMonthlyIncome', '"Details"', '"Previous"', '"Consent"'].filter((w) => JSON.stringify(json).includes(w));
+  const verifier = await review(3, 5, { action: 'return', remarks: 'The marksheet is blurred.' });
+  assert.equal(verifier.status, 200);
+  assert.deepEqual(leaks(verifier.json), []);
+  assert.equal(JSON.stringify(verifier.json).includes('Committee only'), false);
+  assert.equal(verifier.json.application.Status, 'Returned for corrections'); // what the screen may need is still there
+  const committee = await review(4, 12, { action: 'approve', approvedAmount: 40000 });
+  assert.equal(committee.status, 200);
+  assert.deepEqual(leaks(committee.json), []);
+  const trustee = await review(5, 13, { action: 'approve', approvedAmount: 40000 });
+  assert.deepEqual(leaks(trustee.json), []);
+  assert.equal(trustee.json.application.ApprovedAmount, 40000);
+  const paid = await pay(5, 14, { ...goodPayment, reference: 'UTR777' });
+  assert.equal(paid.status, 200);
+  assert.deepEqual(leaks(paid.json), []);
+  assert.equal(paid.json.application.PaidAmount, 10000);
+});
+
 test('a person sees and marks only their own notices, which never hold the amount or the reason', async () => {
   await review(3, 5, { action: 'return', remarks: 'The marksheet is blurred.' });
   await review(5, 13, { action: 'approve', approvedAmount: 40000 });
@@ -3338,6 +3431,22 @@ test('Google sign-in is refused when Google has not verified the email, so nobod
   assert.equal(ok.json.user.MemberID, 3);
 });
 
+test("a failed Google sign-in never writes the person's email or name to the server log", async () => {
+  const { OAuth2Client } = require('google-auth-library');
+  const logged = [];
+  mock.method(console, 'error', (...args) => { logged.push(args.map(String).join(' ')); });
+  const signIn = () => call('POST', '/api/auth/google', { headers: { 'Content-Type': 'application/json' }, body: { credential: 'x' } });
+  // Google's library quotes the sign-in's contents in some errors, for example a pass used too late
+  mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => { throw new Error('Token used too late, 1 > 0: {"email":"vera@example.com","name":"Vera Verifier"}'); });
+  assert.equal((await signIn()).status, 401);
+  // And an unexpected error after Google's check, whose message quotes the email
+  mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => ({ getPayload: () => ({ email: 'vera@example.com', sub: 'g-x', name: 'Vera Verifier', email_verified: true }) }));
+  mock.method(Member, 'findOne', async () => { throw new Error('E11000 duplicate key { Email: "vera@example.com" }'); });
+  assert.equal((await signIn()).status, 500);
+  assert.ok(logged.length >= 2);
+  assert.equal(logged.some((line) => /vera@example\.com|Vera Verifier/.test(line)), false);
+});
+
 test('an account is found by its Google account, so another Google account with the same email cannot take it over', async () => {
   const { OAuth2Client } = require('google-auth-library');
   const vera = MEMBERS.find((m) => m.MemberID === 3);
@@ -3773,6 +3882,41 @@ test('sign out everywhere ends older sign-ins, for yourself or by an Administrat
   } finally {
     person.TokenVersion = 0;
   }
+});
+
+test('sign out ends that sign-in on the server at once, refreshed passes included, and leaves other devices signed in', async () => {
+  const pass = (sid) => ({ Authorization: `Bearer ${jwt.sign({ memberID: 1, tv: 0, ...(sid ? { sid } : {}) }, process.env.JWT_SECRET, { expiresIn: '32m' })}` });
+  const phone = pass('a'.repeat(32));
+  const laptop = pass('b'.repeat(32));
+  const me = (headers) => call('GET', '/api/auth/me', { headers });
+  // A fresh pass carries on the same sign-in
+  const refreshed = await call('POST', '/api/auth/refresh', { headers: phone });
+  assert.equal(refreshed.status, 200);
+  assert.equal(jwt.decode(refreshed.json.token).sid, 'a'.repeat(32));
+  const phoneNow = { Authorization: `Bearer ${refreshed.json.token}` };
+  // Signing out on the phone ends it: the pass it used, and the older one too
+  assert.equal((await call('POST', '/api/auth/sign-out', { headers: phoneNow })).status, 200);
+  assert.equal((await me(phoneNow)).status, 401);
+  assert.equal((await me(phone)).status, 401);
+  assert.equal((await call('GET', '/api/family/FAM-A', { headers: phone })).status, 401);
+  assert.equal((await call('POST', '/api/auth/refresh', { headers: phone })).status, 401); // cannot be renewed either
+  // The laptop is another sign-in and stays signed in
+  assert.equal((await me(laptop)).status, 200);
+  // A pass from before this change (no sign-in name) still works, and its next fresh pass gets one
+  const older = pass(null);
+  assert.equal((await me(older)).status, 200);
+  const named = await call('POST', '/api/auth/refresh', { headers: older });
+  assert.match(jwt.decode(named.json.token).sid, /^[a-f0-9]{32}$/);
+  // Signing in twice gives two different sign-ins
+  process.env.DEV_LOGIN = 'true';
+  try {
+    const [x, y] = [await devLogin(1), await devLogin(1)];
+    assert.notEqual(jwt.decode(x.json.token).sid, jwt.decode(y.json.token).sid);
+  } finally {
+    delete process.env.DEV_LOGIN;
+  }
+  // Nobody signs out without a sign-in
+  assert.equal((await call('POST', '/api/auth/sign-out')).status, 401);
 });
 
 test('an Administrator chooses which staff roles may open documents; others are refused before anything is shown', async () => {
@@ -4981,6 +5125,60 @@ test('a child already in another family is saved without telling the family; the
   // The other family shows it too
   households['FAM-B'] = { ...households['FAM-B'], Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Bharat B' };
   assert.equal((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json.sameElsewhere.length, 3);
+});
+
+test('the Families list checks a whole page of waiting families in one go, and still finds what to check', async () => {
+  const waiting = (id, name) => ({ FamilyID: id, Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: name });
+  const listed = async () => {
+    const before = FamilyMember.find.mock.callCount();
+    const r = await call('GET', '/api/officer/families', { headers: asUser(3) });
+    assert.equal(r.status, 200);
+    return { searches: FamilyMember.find.mock.callCount() - before, concerns: Object.fromEntries(r.json.families.map((f) => [f.FamilyID, f.Concerns])) };
+  };
+  // One waiting family on its own
+  familyStore = [{ FamilyMemberID: 901, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500001' }];
+  households = { 'FAM-A': waiting('FAM-A', 'Asha A') };
+  const one = await listed();
+  assert.equal(one.concerns['FAM-A'], 1); // only the address is missing
+  // Three waiting families: Asha's and Bharat's share a number and list the same child; Carl's shares nothing
+  familyStore.push(
+    { FamilyMemberID: 902, FamilyID: 'FAM-A', Name: 'Rohan Suraj Mange', Relation: 'Son', DOB: '2012-06-30' },
+    { FamilyMemberID: 903, FamilyID: 'FAM-B', Name: 'Bharat B', Relation: 'Self', DOB: '1978-01-01', Mobile: '9876500001' },
+    { FamilyMemberID: 904, FamilyID: 'FAM-B', Name: 'Rohan Suraj Mange', Relation: 'Nephew', DOB: '2012-06-30' },
+    { FamilyMemberID: 905, FamilyID: 'FAM-C', Name: 'Carl C', Relation: 'Self', DOB: '1975-01-01', Mobile: '9876500003' },
+  );
+  households['FAM-B'] = waiting('FAM-B', 'Bharat B');
+  households['FAM-C'] = waiting('FAM-C', 'Carl C');
+  const three = await listed();
+  // The address, the shared number and the same child, for each of the two; only the address for Carl's
+  assert.deepEqual(three.concerns, { 'FAM-A': 3, 'FAM-B': 3, 'FAM-C': 1 });
+  // As many searches of the people for three families as for one
+  assert.equal(three.searches, one.searches);
+});
+
+test("the family's own pages never carry the office's same-person checks, only the note it is meant to see", async () => {
+  // A Verifier compared Child A with someone in another family (person 20, Bharat's), decided, and held this entry
+  Object.assign(childA(), {
+    NotSameAs: [20], SameAs: [], HeldAsDuplicate: new Date('2026-12-15'),
+    SameChecks: [{ OtherID: 20, Same: true, Kept: false, ByMemberID: 3, ByName: 'Vera Verifier', At: new Date('2026-12-15') }],
+  });
+  const officeOnly = (json) => /NotSameAs|"SameAs"|SameChecks|Vera Verifier/.test(JSON.stringify(json));
+  const list = await call('GET', '/api/family/FAM-A', { headers: asUser(1) });
+  assert.equal(list.status, 200);
+  assert.equal(officeOnly(list.json), false);
+  const person = await call('GET', '/api/family/member/10', { headers: asUser(1) });
+  assert.equal(officeOnly(person.json), false);
+  assert.ok(person.json.member.HeldAsDuplicate); // "registered in another family" still shows on the person
+  const mine = await call('GET', '/api/family/my-data', { headers: asUser(1) });
+  assert.equal(mine.status, 200);
+  assert.equal(officeOnly(mine.json), false);
+  // Nor the answer after saving a change
+  registering();
+  const saved = await editChild(1, { education: 'Class 7' });
+  assert.equal(saved.status, 200);
+  assert.equal(officeOnly(saved.json), false);
+  // The checks themselves are kept for the office
+  assert.deepEqual(childA().NotSameAs, [20]);
 });
 
 test('nothing for a possible duplicate is approved or paid until a Verifier marks them not the same person', async () => {

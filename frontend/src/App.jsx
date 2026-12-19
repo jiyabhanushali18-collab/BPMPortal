@@ -8,32 +8,14 @@
 //   /review, /review/:id           Staff queue and one application to review
 //   /overview, /admin              Trustee / Treasurer / Administrator
 
-import { useState, useEffect, useCallback } from 'react';
+import { Component, useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from './hooks/useAuth';
 import { AuthLayout } from './components/layout/AuthLayout';
 import { Navbar } from './components/layout/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { PortalLandingPage } from './pages/PortalLandingPage';
-import { FamilyHubPage } from './pages/FamilyHubPage';
 import { PrivacyNoticePage, NOTICE_PATH } from './pages/PrivacyNoticePage';
-import { ApplicationsHubPage } from './pages/ApplicationsHubPage';
-import { ApplyPage } from './pages/ApplyPage';
-import { AccountPage } from './pages/AccountPage';
-import { ApplicationPage } from './pages/ApplicationPage';
-import { MemberFormPage } from './pages/MemberFormPage';
-import { MemberPage } from './pages/MemberPage';
-import { ApproverProfilePage } from './pages/ApproverProfilePage';
-import { ReviewQueuePage } from './pages/ReviewQueuePage';
-import { ReviewPage } from './pages/ReviewPage';
-import { AdminPage } from './pages/AdminPage';
-import { ActivityLogPage } from './pages/ActivityLogPage';
-import { UsersPage } from './pages/UsersPage';
-import { UserDetailPage } from './pages/UserDetailPage';
-import { FamiliesPage } from './pages/FamiliesPage';
-import { FamilyReviewPage } from './pages/FamilyReviewPage';
-import { OverviewPage } from './pages/OverviewPage';
-import { TeamChatPage } from './pages/TeamChatPage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
 import { fetchApplication } from './services/applicationService';
 import { markNoticesRead } from './services/noticeService';
@@ -42,6 +24,63 @@ import { TAB_PATHS, tabOfPath, titleOfPath, applicationPath, reviewPath, memberP
 import { Spinner } from './components/common/Spinner';
 import { Alert } from './components/common/Alert';
 import { Button } from './components/common/Button';
+
+// Each screen is downloaded the first time it is opened, so a family's phone never downloads the staff screens.
+// The sign-in page, the privacy notice and the dashboard come with the first download.
+// If a new version went live while the portal was open, the old screen files are gone: reload once to get the new ones.
+const RELOADED = 'setu-reloaded-for-update';
+const page = (load, name) => lazy(() => load().then(
+  (m) => { sessionStorage.removeItem(RELOADED); return { default: m[name] }; },
+  (err) => {
+    if (sessionStorage.getItem(RELOADED)) throw err;
+    sessionStorage.setItem(RELOADED, '1');
+    window.location.reload();
+    return new Promise(() => {}); // the page is reloading
+  },
+));
+const FamilyHubPage = page(() => import('./pages/FamilyHubPage'), 'FamilyHubPage');
+const ApplicationsHubPage = page(() => import('./pages/ApplicationsHubPage'), 'ApplicationsHubPage');
+const ApplyPage = page(() => import('./pages/ApplyPage'), 'ApplyPage');
+const AccountPage = page(() => import('./pages/AccountPage'), 'AccountPage');
+const ApplicationPage = page(() => import('./pages/ApplicationPage'), 'ApplicationPage');
+const MemberFormPage = page(() => import('./pages/MemberFormPage'), 'MemberFormPage');
+const MemberPage = page(() => import('./pages/MemberPage'), 'MemberPage');
+const ApproverProfilePage = page(() => import('./pages/ApproverProfilePage'), 'ApproverProfilePage');
+const ReviewQueuePage = page(() => import('./pages/ReviewQueuePage'), 'ReviewQueuePage');
+const ReviewPage = page(() => import('./pages/ReviewPage'), 'ReviewPage');
+const AdminPage = page(() => import('./pages/AdminPage'), 'AdminPage');
+const ActivityLogPage = page(() => import('./pages/ActivityLogPage'), 'ActivityLogPage');
+const UsersPage = page(() => import('./pages/UsersPage'), 'UsersPage');
+const UserDetailPage = page(() => import('./pages/UserDetailPage'), 'UserDetailPage');
+const FamiliesPage = page(() => import('./pages/FamiliesPage'), 'FamiliesPage');
+const FamilyReviewPage = page(() => import('./pages/FamilyReviewPage'), 'FamilyReviewPage');
+const OverviewPage = page(() => import('./pages/OverviewPage'), 'OverviewPage');
+const TeamChatPage = page(() => import('./pages/TeamChatPage'), 'TeamChatPage');
+
+// Shown for the moment a screen is still downloading
+const ScreenLoading = () => <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>;
+
+// If a screen cannot be downloaded (no signal), say so instead of a blank page
+class ScreenCouldNotLoad extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { failed: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-10 flex flex-col gap-4 items-start">
+        <Alert type="error">This screen could not be loaded. Please check your internet connection and try again.</Alert>
+        <Button variant="secondary" onClick={() => window.location.reload()}>Try again</Button>
+      </div>
+    );
+  }
+}
 
 // A record is loaded by its number from the address, so a refreshed or shared link works.
 // If it cannot be loaded (it does not exist, or it is not yours), say so and offer a way back.
@@ -230,7 +269,8 @@ export default function App() {
     []
   );
   useEffect(() => {
-    if (!isAuthenticated) { setRegistration(null); return; }
+    // Signed out: nothing of this person's is kept for whoever signs in next
+    if (!isAuthenticated) { setRegistration(null); setNotice(null); return; }
     loadRegistration();
   }, [isAuthenticated, user?.MemberID, loadRegistration]);
 
@@ -309,6 +349,8 @@ export default function App() {
         ) : closed ? (
           <Navigate to={TAB_PATHS.family} replace />
         ) : (
+          <ScreenCouldNotLoad key={location.pathname}>
+          <Suspense fallback={<ScreenLoading />}>
           <Routes>
             <Route path="/" element={<PortalLandingPage onNavigateTab={goTab} onStartApply={startApply} onOpenApplication={(app) => navigate(applicationPath(app.AppID))} />} />
 
@@ -371,6 +413,8 @@ export default function App() {
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
+          </ScreenCouldNotLoad>
         )}
       </main>
     </div>

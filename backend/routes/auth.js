@@ -1,19 +1,21 @@
 const express = require('express');
 const router  = express.Router();
 const jwt     = require('jsonwebtoken');
+const crypto  = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
-const { Member, getNextSequence } = require('../models');
+const { Member, RevokedSession, getNextSequence } = require('../models');
 const { newFamilyId } = require('../signins');
 const { emailKey } = require('../people');
 const { verifyToken } = require('../middleware/auth');
-const { serverError } = require('../serverError');
+const { serverError, logError } = require('../serverError');
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 // A sign-in pass lasts 32 minutes. While the person is using the portal, the browser swaps it for a fresh one
 // every couple of minutes (POST /refresh), so a device left alone stops working about 30 minutes later (spec A4).
 const SESSION_LENGTH = '32m';
-const sessionFor = (member) => jwt.sign({ memberID: member.MemberID, tv: member.TokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: SESSION_LENGTH });
+// `sid` names this one sign-in on this device: new at sign-in, kept by every fresh pass, so "Sign out" ends them all
+const sessionFor = (member, sid = crypto.randomBytes(16).toString('hex')) => jwt.sign({ memberID: member.MemberID, tv: member.TokenVersion || 0, sid }, process.env.JWT_SECRET, { expiresIn: SESSION_LENGTH });
 
 async function verifyGoogleCredential(credential) {
   const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -54,7 +56,8 @@ router.post('/google', async (req, res) => {
     try {
       payload = await verifyGoogleCredential(credential);
     } catch (err) {
-      console.error('Google token verification failed:', err.message);
+      // Never the message: Google's library quotes the sign-in's contents (email, name) in some of them
+      console.error('Google token verification failed:', err?.name || 'Error');
       return res.status(401).json({ success: false, message: 'Google sign-in failed. Please try again.' });
     }
 
@@ -115,7 +118,8 @@ router.post('/google', async (req, res) => {
       message: `Welcome, ${member.Name}!`
     });
   } catch (e) {
-    console.error('Google auth error:', e);
+    // Only the kind of error and where: its message can quote the person's email (serverError.js)
+    logError(e);
     res.status(500).json({ success: false, message: 'Sign-in error. Please try again.' });
   }
 });
@@ -180,7 +184,25 @@ router.post('/refresh', verifyToken, async (req, res) => {
   try {
     const member = await Member.findOne({ MemberID: req.user.memberID });
     if (!member) return res.status(401).json({ success: false, message: 'Please sign in again.' });
-    res.json({ success: true, token: sessionFor(member) });
+    // The same sign-in continues (a pass from before this change gets a name now)
+    res.json({ success: true, token: sessionFor(member, req.signIn?.sid || undefined) });
+  } catch (e) {
+    serverError(res, e);
+  }
+});
+
+// ── Sign out on this device (spec P17) ────────────────────────
+// Ends this sign-in on the server too, so a copy of its pass stops working at once instead of when it runs out.
+// The browser forgets it as well. Other devices stay signed in ("Sign out everywhere" ends those).
+router.post('/sign-out', verifyToken, async (req, res) => {
+  try {
+    const sid = req.signIn?.sid;
+    if (sid) {
+      // Every pass of this sign-in was made by now, so each has run out 32 minutes from now: kept a minute longer
+      const until = new Date(Date.now() + 33 * 60 * 1000);
+      await RevokedSession.updateOne({ Sid: sid }, { $setOnInsert: { Sid: sid, ExpiresAt: until } }, { upsert: true });
+    }
+    res.json({ success: true, message: 'You are signed out.' });
   } catch (e) {
     serverError(res, e);
   }

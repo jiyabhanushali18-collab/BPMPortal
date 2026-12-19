@@ -95,6 +95,11 @@ export async function signOutEverywhere() {
   return apiRequest('/api/auth/sign-out-everywhere', { method: 'POST' });
 }
 
+/** End this sign-in on the server too (spec P17). Call it before logout(), which forgets the pass it sends. */
+export async function signOutHere() {
+  return apiRequest('/api/auth/sign-out', { method: 'POST' });
+}
+
 /**
  * Perform logout and clear storage
  */
