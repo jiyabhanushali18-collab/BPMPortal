@@ -205,11 +205,13 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   if (isStudent && !schoolCollege) return { error: 'Please enter the school or college.' };
   if (isStudent && isCollegeLevel(educationLevel) && !studyingNow) return { error: 'Please enter the course name, for example B.Com or ITI Electrician.' };
 
-  // Only someone who earns has a yearly income; it is 0 for everyone else
+  // Only someone who earns has a yearly income; it is 0 for everyone else. It is optional (owner, 19 Dec 2026): left
+  // blank it is 0, "not given"; a number that is given must still make sense.
   let income = 0;
   if (EARNERS.includes(occupation)) {
-    income = body.annualIncome === '' || body.annualIncome === undefined || body.annualIncome === null ? NaN : Number(body.annualIncome);
-    if (!Number.isFinite(income) || income < 0 || income > 1e9) return { error: 'Please enter the yearly income.' };
+    const blank = body.annualIncome === '' || body.annualIncome === undefined || body.annualIncome === null;
+    income = blank ? 0 : Number(body.annualIncome);
+    if (!Number.isFinite(income) || income < 0 || income > 1e9) return { error: 'Please enter the yearly income as a number, or leave it blank.' };
   }
 
   const medInsurance = body.medInsurance === true;

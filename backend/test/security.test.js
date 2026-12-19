@@ -2307,13 +2307,16 @@ test('only a student has a school or college, and from a diploma up the course n
   assert.equal(saved.Education, '');
 });
 
-test('yearly income is asked only of someone who earns, and is zero for everyone else', async () => {
+test('yearly income is asked only of someone who earns, is optional, and is zero for everyone else', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { dob: '1985-01-01', mobile: '9876500012', educationLevel: 'Graduation - 3rd year', email: 'family@example.com' };
   const add = (name, extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name, relation: 'Brother', ...base, dob: uniqueDob(base.dob), ...extra } });
+  // Left blank, it is saved as 0, "not given" (owner, 19 Dec 2026: optional)
+  assert.equal((await add('Earner blank', { occupation: 'Business', annualIncome: '' })).status, 200);
+  assert.equal(familyStore.find((m) => m.Name === 'Earner blank').AnnualIncome, 0);
   for (const occupation of ['Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Retired']) {
-    assert.equal((await add(`Earner ${occupation}`, { occupation })).status, 400, occupation); // income needed
-    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: -5 })).status, 400);
+    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: -5 })).status, 400, occupation); // a given number must make sense
+    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: 'lots' })).status, 400);
     assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: 250000 })).status, 200);
     assert.equal(familyStore.find((m) => m.Name === `Earner ${occupation}`).AnnualIncome, 250000);
   }
