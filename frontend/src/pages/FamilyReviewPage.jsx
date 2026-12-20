@@ -207,7 +207,7 @@ export function FamilyReviewPage() {
   }, [familyId, reloadKey]);
   useEffect(() => { if (mode) reasonRef.current?.focus(); }, [mode]);
 
-  // After a decision, the next family waiting opens straight away; with none left, back to the list
+  // After a decision, back to the list, which says what was done
   const decide = async (decision) => {
     if (decision === 'not accept' && !reason.trim()) {
       setActionError('Please write what the family needs to fix. They will read it.');
@@ -216,18 +216,15 @@ export function FamilyReviewPage() {
     }
     setBusy(decision);
     setActionError(null);
-    // The server's answer names the next family waiting, so nothing else is loaded before moving on
-    const goOn = (message, next) => {
-      if (next) navigate(`/families/${encodeURIComponent(next)}`, { state: { from: back, notice: `${message} Here is the next family waiting.` } });
-      else navigate(back, { state: { notice: `${message} No other family is waiting.` } });
-    };
+    // Back to the Families list, which says what was done; the Verifier opens the next family themselves (owner, 20 Dec 2026)
+    const done = (message) => navigate(back, { state: { notice: message } });
     try {
       const res = await decideHousehold(familyId, decision, reason);
-      goOn(res.message, res.next);
+      done(res.message);
     } catch (err) {
-      // Decided already (by a colleague, or an earlier click that was slow but saved): say so and move on, not an error
-      if (err.status === 409 && err.data && 'next' in err.data) {
-        goOn(err.data.status === 'Accepted' ? 'This family was already accepted.' : 'This family was already decided.', err.data.next);
+      // Decided already (by a colleague, or an earlier click that was slow but saved): say so, not an error
+      if (err.status === 409 && err.data?.status) {
+        done(err.data.status === 'Accepted' ? 'This family was already accepted.' : 'This family was already decided.');
       } else {
         setActionError(err.message || 'We could not save this. Please try again.');
       }
