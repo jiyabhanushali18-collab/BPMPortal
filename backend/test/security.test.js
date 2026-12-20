@@ -97,6 +97,7 @@ function fakeMatch(row, q = {}) {
       if ('$exists' in want) return (have !== undefined) === want.$exists;
       if ('$ne' in want) return have !== want.$ne;
       if ('$in' in want) return want.$in.some((w) => (w instanceof RegExp ? w.test(have || '') : w === have));
+      if ('$nin' in want) return !want.$nin.includes(have);
       if ('$lt' in want) return have != null && have < want.$lt;
     }
     return want === null ? have == null : have === want;
@@ -107,7 +108,13 @@ beforeEach(() => {
   mock.restoreAll();
   resetLimits();
   MEMBERS.length = 7; // accounts a test added are gone
-  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; });
+  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; delete m.Status; });
+  // Ended Busy or Away statuses are removed, like the database (routes/officer.js dropEndedStatuses)
+  mock.method(Member, 'updateMany', async (q) => {
+    const until = q?.['Status.Until']?.$lte;
+    if (until) MEMBERS.forEach((m) => { if (m.Status && new Date(m.Status.Until) <= until) m.Status = null; });
+    return {};
+  });
   // Sign-ins ended with "Sign out", like the database: one record per sign-in
   revokedStore = new Set();
   mock.method(RevokedSession, 'exists', async (q) => (revokedStore.has(q.Sid) ? { _id: q.Sid } : null));
@@ -1302,6 +1309,20 @@ test('the queue shows less to the Verifier, and never the family income', async 
   assert.ok(forCommittee.WaitingDays >= 3);
 });
 
+test('the queue carries only what the list shows; the working, costs and answers come when one is opened', async () => {
+  const item = (await call('GET', '/api/officer/queue', { headers: asUser(4) })).json.applications.find((a) => a.AppID === 12);
+  // What the list, its filters, sorts and search use is there
+  for (const key of ['AppID', 'ApplicantName', 'Category', 'AmountRequested', 'Status', 'CurrentStep', 'WaitingDays', 'Hold', 'DocsRequired']) {
+    assert.ok(key in item, key);
+  }
+  assert.deepEqual(Object.keys(item.Eligibility).sort(), ['eligible', 'specialCase']);
+  // The rest of the review details are not
+  for (const key of ['About', 'Costs']) assert.equal(item[key], undefined, key);
+  // Opening the application still gives them
+  const opened = (await call('GET', '/api/officer/applications/12', { headers: asUser(4) })).json.application;
+  assert.ok(opened.Costs && opened.About && opened.Eligibility.Calculation);
+});
+
 test('a staff member can open an application only at their own role, and is told if they can act', async () => {
   const mine = (await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).json;
   assert.equal(mine.canAct, true);
@@ -2337,6 +2358,34 @@ test('the families list: Verifier and Administrator only, never their own family
   assert.equal((await families(6)).json.canDecide, false); // an Administrator can only look
   for (const user of [1, 4, 5]) assert.equal((await families(user)).status, 403);
   assert.equal((await call('GET', '/api/officer/families')).status, 401);
+});
+
+test('the not accepted list says why each family was not accepted; the other lists carry no reason', async () => {
+  households['FAM-N'] = { FamilyID: 'FAM-N', Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 10, 1)), RegisteredByName: 'Nita N' };
+  assert.equal((await decide(3, 'FAM-N', { decision: 'not accept', reason: 'Please add your mother, who lives with you.' })).status, 200);
+  const sentBack = (await families(3, `?status=${encodeURIComponent('Not accepted')}`)).json.families.find((f) => f.FamilyID === 'FAM-N');
+  assert.equal(sentBack.Reason, 'Please add your mother, who lives with you.');
+  assert.ok((await families(3, '?status=Accepted')).json.families.every((f) => f.Reason === ''));
+  // Only the Verifier and the Administrator see the list, as before
+  assert.equal((await families(6, `?status=${encodeURIComponent('Not accepted')}`)).json.families.find((f) => f.FamilyID === 'FAM-N').Reason, 'Please add your mother, who lives with you.');
+  for (const user of [1, 4, 5]) assert.equal((await families(user, `?status=${encodeURIComponent('Not accepted')}`)).status, 403);
+});
+
+test('a family decided already is refused, saying how it was decided, and is not decided twice', async () => {
+  households['FAM-P1'] = { FamilyID: 'FAM-P1', Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 10, 1)), RegisteredByName: 'P1' };
+  households['FAM-P2'] = { FamilyID: 'FAM-P2', Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 10, 2)), RegisteredByName: 'P2' };
+  const first = await decide(3, 'FAM-P1', { decision: 'accept' });
+  assert.equal(first.status, 200);
+  assert.equal(first.json.message, 'The family was accepted.');
+  assert.equal((await decide(3, 'FAM-P2', { decision: 'not accept', reason: 'Please list everyone at home.' })).json.message, 'The family was sent back with your reason.');
+  // Pressed again (a slow click that was saved anyway, or a colleague got there first): refused, with how it was decided
+  const again = await decide(3, 'FAM-P1', { decision: 'not accept', reason: 'Changed my mind.' });
+  assert.equal(again.status, 409);
+  assert.equal(again.json.status, 'Accepted');
+  assert.equal(households['FAM-P1'].Status, 'Accepted'); // decided once, not twice
+  assert.equal((await decide(3, 'FAM-P2', { decision: 'accept' })).json.status, 'Not accepted');
+  // Only a Verifier, as before
+  assert.equal((await decide(6, 'FAM-P1', { decision: 'accept' })).status, 403);
 });
 
 test('the families list is found, counted and paged by the database: oldest waiting first, latest decided first', async () => {
@@ -3919,6 +3968,66 @@ test('sign out ends that sign-in on the server at once, refreshed passes include
   assert.equal((await call('POST', '/api/auth/sign-out')).status, 401);
 });
 
+test('a staff member sets their own Busy or Away; colleagues see it in words, and it ends on its own', async () => {
+  const { endOfIndiaDay } = require('../presence');
+  const indiaDate = (n) => new Date(endOfIndiaDay(new Date(), n).getTime() + 330 * 60000).toISOString().slice(0, 10);
+  const set = (user, body) => call('PUT', '/api/officer/status', { headers: asUser(user), body });
+  const seenBy = async (user, id) => (await call('GET', '/api/officer/team', { headers: asUser(user) })).json.team.find((t) => t.MemberID === id);
+  // Busy for an hour, then for the rest of today
+  const busy = await set(3, { kind: 'Busy', for: '1h' });
+  assert.equal(busy.status, 200);
+  assert.match(busy.json.status.StatusText, /^Busy until \d{1,2}:\d{2} (am|pm)$/);
+  const vera = await seenBy(4, 3);
+  assert.equal(vera.Status, 'Busy');
+  assert.equal(vera.StatusText, busy.json.status.StatusText);
+  assert.ok(vera.Presence); // the automatic "Online now" / "Active today" still comes too
+  assert.equal((await set(3, { kind: 'Busy', for: 'today' })).json.status.StatusText, 'Busy for the rest of today');
+  // Away for 3 days, or until a date; their own page shows it too
+  assert.match((await set(3, { kind: 'Away', days: 3 })).json.status.StatusText, /^Away until \d{1,2} [A-Z][a-z]{2}$/);
+  const [y, mo, d] = indiaDate(10).split('-').map(Number);
+  assert.equal((await set(3, { kind: 'Away', until: indiaDate(10) })).json.status.StatusText, `Away until ${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][mo - 1]}`);
+  assert.ok(y > 2000);
+  assert.equal((await call('GET', '/api/officer/status', { headers: asUser(3) })).json.status.Status, 'Away');
+  // It also comes with the top bar's regular check, for the dot on your own profile button (yours only)
+  assert.equal((await call('GET', '/api/officer/summary', { headers: asUser(3) })).json.myStatus.Status, 'Away');
+  assert.equal((await call('GET', '/api/officer/summary', { headers: asUser(4) })).json.myStatus, null);
+  // Only the choices offered
+  for (const body of [{ kind: 'Sleeping' }, { kind: 'Busy' }, { kind: 'Busy', for: '8h' }, { kind: 'Away', days: 30 }, { kind: 'Away', until: indiaDate(-1) },
+    { kind: 'Away', until: indiaDate(32) }, { kind: 'Away', until: '2026-02-30' }, { kind: 'Away', until: 'soon' }]) {
+    assert.equal((await set(3, body)).status, 400, JSON.stringify(body));
+  }
+  // Shown next to the name when passing an application to a colleague: a second Verifier, away, for the Administrator's
+  // choice (Vera holds application 5 herself, so she is not offered it)
+  MEMBERS.push({ MemberID: 8, Name: 'Vik Verifier', FamilyID: 'FAM-V', Role: 'Verifier', Email: 'vik@example.com', save: async () => {},
+    Status: { Kind: 'Away', Until: endOfIndiaDay(new Date(), 3) } });
+  const offered = (await call('GET', '/api/officer/applications/5', { headers: asUser(6) })).json.colleagues;
+  assert.match(offered.find((c) => c.MemberID === 8).StatusText, /^Away until/);
+  MEMBERS.pop();
+  // Cleared early
+  assert.equal((await set(3, { kind: null })).json.status, null);
+  assert.equal((await seenBy(4, 3)).StatusText, undefined);
+  // Ends on its own, and is then removed
+  MEMBERS.find((m) => m.MemberID === 3).Status = { Kind: 'Busy', Until: new Date(Date.now() - 1000) };
+  assert.equal((await seenBy(4, 3)).StatusText, undefined);
+  assert.equal(MEMBERS.find((m) => m.MemberID === 3).Status, null);
+  // Only your own: a member id in the request is ignored
+  assert.equal((await set(4, { kind: 'Busy', for: '2h', memberId: 3 })).status, 200);
+  assert.equal(MEMBERS.find((m) => m.MemberID === 3).Status, null);
+  assert.equal(MEMBERS.find((m) => m.MemberID === 4).Status.Kind, 'Busy');
+  // Staff only: families never set or see it, not even on the profile of the Verifier who decided their household
+  MEMBERS.find((m) => m.MemberID === 3).Status = { Kind: 'Away', Until: endOfIndiaDay(new Date(), 3) };
+  Object.assign(households['FAM-A'], { DecidedBy: 3, DecidedByName: 'Vera Verifier', DecidedAt: new Date() });
+  const decider = await call('GET', '/api/family/people/3', { headers: asUser(1) });
+  assert.equal(decider.status, 200);
+  assert.equal(/Away|Busy|StatusText|"Status"/.test(JSON.stringify(decider.json)), false);
+  const regStatus = await call('GET', '/api/family/registration/status', { headers: asUser(1) });
+  assert.equal(/Away until|StatusText/.test(JSON.stringify(regStatus.json)), false);
+  assert.equal((await set(1, { kind: 'Busy', for: '1h' })).status, 403);
+  assert.equal((await call('GET', '/api/officer/status', { headers: asUser(1) })).status, 403);
+  assert.equal((await call('GET', '/api/officer/team', { headers: asUser(1) })).status, 403);
+  assert.equal((await call('PUT', '/api/officer/status', { body: { kind: 'Busy', for: '1h' } })).status, 401);
+});
+
 test('an Administrator chooses which staff roles may open documents; others are refused before anything is shown', async () => {
   docStore.push({ DocID: 900, AppID: 5, FamilyID: 'FAM-B', DocType: 'Income Certificate', FileName: 'a.pdf', StorageKey: 'missing-key', MimeType: 'application/pdf', Size: 3 });
   assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { documentRoles: ['Hacker'] } })).status, 400);
@@ -4279,6 +4388,12 @@ test('Admin > Users > a person: only an Administrator, no private details, and t
   for (const secret of ['999111', '9876500001', 'Secret Street', '1980-01-01', 'O+', '77777', 'Private words']) assert.equal(text.includes(secret), false, secret);
   const entry = auditStore.slice(before).find((e) => e.Action === 'user details opened');
   assert.deepEqual([entry.ByMemberID, entry.Target, entry.Detail.memberId], [6, 'FAM-A', 1]);
+  // A staff member's own Busy or Away shows on their page; a family member has none
+  const { endOfIndiaDay } = require('../presence');
+  MEMBERS.find((m) => m.MemberID === 3).Status = { Kind: 'Away', Until: endOfIndiaDay(new Date(), 2) };
+  MEMBERS.find((m) => m.MemberID === 1).Status = { Kind: 'Busy', Until: endOfIndiaDay(new Date()) }; // never set for a family; ignored if it were
+  assert.match((await call('GET', '/api/admin/users/3', { headers: asUser(6) })).json.user.StatusText, /^Away until/);
+  assert.equal((await call('GET', '/api/admin/users/1', { headers: asUser(6) })).json.user.StatusText, undefined);
 });
 
 test('only an Administrator downloads applications, families and the activity log; the files hold no income or private details', async () => {

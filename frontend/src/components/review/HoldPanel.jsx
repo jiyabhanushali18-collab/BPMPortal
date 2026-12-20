@@ -15,6 +15,9 @@ const LIST = 'list'; // "the shared list" in the Administrator's choice of who g
 
 const linkBtn = 'text-sm text-slate-300 hover:text-white underline underline-offset-4 decoration-slate-600 hover:decoration-slate-400 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-50';
 
+// A colleague with their Busy or Away, so work is passed knowingly; it can still be passed (spec R74)
+const nameWithStatus = (c) => (c.StatusText ? `${c.Name} (${c.StatusText})` : c.Name);
+
 export function HoldPanel({ appId, hold, canTake, canReassign, colleagues, onChanged }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
@@ -85,7 +88,7 @@ export function HoldPanel({ appId, hold, canTake, canReassign, colleagues, onCha
               <div className="flex-1 min-w-0">
                 <SelectBox id="pass-to" value={passTo} onChange={(e) => setPassTo(e.target.value)} className={`${fieldCls} !h-9`}>
                   <option value="">Choose a colleague…</option>
-                  {colleagues.map((c) => <option key={c.MemberID} value={c.MemberID}>{c.Name}</option>)}
+                  {colleagues.map((c) => <option key={c.MemberID} value={c.MemberID}>{nameWithStatus(c)}</option>)}
                 </SelectBox>
               </div>
               <Button size="sm" variant="secondary" onClick={() => run('pass', () => passApplication(appId, Number(passTo)))} isLoading={busy === 'pass'} disabled={!passTo}>
@@ -123,7 +126,7 @@ export function HoldPanel({ appId, hold, canTake, canReassign, colleagues, onCha
               <SelectBox id="give-to" value={giveTo} onChange={(e) => setGiveTo(e.target.value)} className={fieldCls}>
                 <option value="">Choose…</option>
                 {hold?.HeldByName && <option value={LIST}>Back to the shared list</option>}
-                {colleagues.map((c) => <option key={c.MemberID} value={c.MemberID}>{c.Name}</option>)}
+                {colleagues.map((c) => <option key={c.MemberID} value={c.MemberID}>{nameWithStatus(c)}</option>)}
               </SelectBox>
             </div>
             <div>

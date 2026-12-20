@@ -95,6 +95,18 @@ export async function fetchTeam() {
   return data.team || [];
 }
 
+// Your own Busy or Away (spec R74), set from the menu on your picture in the top bar. Your current one comes with the top
+// bar's regular check (fetchSummary → myStatus).
+// choice: { kind: 'Busy', for: '1h' | '2h' | '4h' | 'today' }, { kind: 'Away', days: 1 | 3 | 7 },
+// { kind: 'Away', until: 'YYYY-MM-DD' }, or { kind: null } to clear. The server works out when it ends.
+export async function setMyStatus(choice) {
+  const data = await apiRequest('/api/officer/status', { method: 'PUT', body: JSON.stringify(choice) });
+  // The top bar shows it on your profile button, so it is told at once (useReviewSummary)
+  window.dispatchEvent(new CustomEvent(STATUS_CHANGED, { detail: data.status || null }));
+  return data;
+}
+export const STATUS_CHANGED = 'setu:status-changed';
+
 // Reading the chat marks it as read for the signed-in staff member.
 // No parameters: the latest messages. { after }: only what is newer (with { since } to learn what was hidden meanwhile).
 // { before }: an older set, for "Load earlier messages".

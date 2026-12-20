@@ -7,6 +7,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { fetchUser } from '../services/staffService';
 import { PageHeader } from '../components/layout/PageHeader';
+import { StatusLine } from '../components/layout/Presence';
 import { Badge } from '../components/common/Badge';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
@@ -151,6 +152,8 @@ export function UserDetailPage() {
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {staff ? <Badge size="sm" variant={ROLE_TAG[user.Role] || 'default'}>{ROLE_LABELS[user.Role]}</Badge> : <span className="text-slate-300">Family member</span>}
             {user.Designation && <span>{user.Designation}</span>}
+            {/* A staff member's own Busy or Away, while it lasts (spec R74) */}
+            {staff && <StatusLine status={user} />}
             <span>Joined {formatDate(user.CreatedAt)}</span>
             {user.IsYou && <span className="text-slate-500">This is you</span>}
           </span>
