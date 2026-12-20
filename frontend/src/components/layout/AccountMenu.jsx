@@ -2,11 +2,13 @@
 // name where it fits).
 // Families: it opens Settings straight away; signing out, privacy and light or dark mode are all there.
 // Staff: like a chat app, the picture carries a presence badge (Presence.jsx), and the button opens a small menu to
-// set yourself Available, Busy or Away (spec R74; owner, 20 Dec 2026), with Settings below. Every status ends on its own.
+// set yourself Available, Busy or Away (spec R74; owner, 20 Dec 2026), with Settings and Sign out below. Every status
+// ends on its own.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Check, Settings } from 'lucide-react';
+import { ChevronRight, Check, Settings, LogOut } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
 import { TAB_PATHS } from '../../utils/routes';
 import { isStaffRole, ROLE_LABELS } from '../../utils/roles';
 import { setMyStatus } from '../../services/staffService';
@@ -62,6 +64,7 @@ export function AccountMenu({ user, status = null, onAccount, newReply = false, 
 
 function StaffMenu({ user, status, firstName, replyDot, newReply, settingsOpen, onAccount }) {
   const navigate = useNavigate();
+  const { logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(null); // 'Busy' or 'Away' while its durations show
   const [saving, setSaving] = useState(null);
@@ -195,6 +198,11 @@ function StaffMenu({ user, status, firstName, replyDot, newReply, settingsOpen, 
               <Settings className="w-4 h-4 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
               <span className="flex-1">Settings</span>
               {newReply && <span className="text-xs text-accent-300">New reply</span>}
+            </button>
+            {/* The same as Sign out in Settings: this sign-in ends on the server too, and whoever signs in next starts at home */}
+            <button type="button" className={ROW} onClick={() => { close(false); logout(); navigate('/', { replace: true }); }}>
+              <LogOut className="w-4 h-4 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
+              <span className="flex-1">Sign out</span>
             </button>
           </div>
         </div>
