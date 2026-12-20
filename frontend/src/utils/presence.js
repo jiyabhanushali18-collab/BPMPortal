@@ -10,9 +10,9 @@ export function presenceKind(status, online) {
 
 export const presenceTone = (kind) => ({ available: 'text-success-300', busy: 'text-danger-300', away: 'text-warning-300' }[kind] || 'text-slate-400');
 
-// The choices; the server works out when each ends
-export const BUSY = [['1h', 'For 1 hour'], ['2h', 'For 2 hours'], ['4h', 'For 4 hours'], ['today', 'For the rest of today']];
-export const AWAY = [['1', 'Until tomorrow'], ['3', 'For 3 days'], ['7', 'For a week']];
+// The choices: [value, short label on its chip, what a screen reader hears]. The server works out when each ends.
+export const BUSY = [['1h', '1 hour', 'Busy for 1 hour'], ['2h', '2 hours', 'Busy for 2 hours'], ['4h', '4 hours', 'Busy for 4 hours'], ['today', 'Rest of today', 'Busy for the rest of today']];
+export const AWAY = [['1', 'Tomorrow', 'Away until tomorrow'], ['3', '3 days', 'Away for 3 days'], ['7', '1 week', 'Away for a week']];
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
