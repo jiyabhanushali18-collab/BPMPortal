@@ -13,7 +13,10 @@ import { TAB_PATHS } from '../../utils/routes';
 import { isStaffRole, ROLE_LABELS } from '../../utils/roles';
 import { setMyStatus } from '../../services/staffService';
 import { PresenceBadge } from './Presence';
-import { presenceKind, presenceTone, BUSY, AWAY } from '../../utils/presence';
+import { presenceKind, presenceTone, BUSY, AWAY, laterDays } from '../../utils/presence';
+import { SelectBox } from '../common/FormControls';
+import { Button } from '../common/Button';
+import { fieldCls } from '../../utils/formFields';
 
 function Picture({ user, size = 8 }) {
   const box = size === 10 ? 'w-10 h-10 text-base' : 'w-8 h-8 text-sm';
@@ -69,6 +72,8 @@ function StaffMenu({ user, status, firstName, replyDot, newReply, settingsOpen, 
   const [expanded, setExpanded] = useState(null); // 'Busy' or 'Away' while its durations show
   const [saving, setSaving] = useState(null);
   const [error, setError] = useState(null);
+  const [pickingDate, setPickingDate] = useState(false); // Away until a later day, chosen in the menu
+  const [awayDate, setAwayDate] = useState(() => laterDays()[0][0]);
   const button = useRef(null);
   const panel = useRef(null);
   const kind = presenceKind(status, true); // you are using the portal, so you are online
@@ -77,6 +82,7 @@ function StaffMenu({ user, status, firstName, replyDot, newReply, settingsOpen, 
   const close = useCallback((refocus = true) => {
     setOpen(false);
     setExpanded(null);
+    setPickingDate(false);
     setError(null);
     if (refocus) button.current?.focus();
   }, []);
@@ -104,7 +110,6 @@ function StaffMenu({ user, status, firstName, replyDot, newReply, settingsOpen, 
       setSaving(null);
     }
   };
-  const go = (path) => { close(false); navigate(path); };
 
   // Available, Busy or Away; Busy and Away open their durations underneath
   const choice = (value, label) => {
@@ -186,7 +191,18 @@ function StaffMenu({ user, status, firstName, replyDot, newReply, settingsOpen, 
             {expanded === 'Away' && (
               <>
                 {durations(AWAY, (v) => ({ kind: 'Away', days: Number(v) }))}
-                <button type="button" className={`${ROW} pl-11 !min-h-9 text-brand-300`} onClick={() => go(`${TAB_PATHS.account}/profile`)}>Until a date…</button>
+                {/* A later day, chosen here in the menu: no need to leave the page */}
+                {pickingDate ? (
+                  <div className="pl-11 pr-4 py-1.5 flex items-center gap-2">
+                    <label htmlFor="status-menu-date" className="sr-only">Away until</label>
+                    <SelectBox id="status-menu-date" value={awayDate} onChange={(e) => setAwayDate(e.target.value)} wrapperClassName="flex-1 min-w-0" className={`${fieldCls} !h-9 w-full text-sm`}>
+                      {laterDays().map(([v, l]) => <option key={v} value={v}>Until {l}</option>)}
+                    </SelectBox>
+                    <Button size="sm" onClick={() => save({ kind: 'Away', until: awayDate }, 'date')} isLoading={saving === 'date'} disabled={Boolean(saving)}>Set</Button>
+                  </div>
+                ) : (
+                  <button type="button" className={`${ROW} pl-11 !min-h-9 text-slate-300`} disabled={Boolean(saving)} onClick={() => setPickingDate(true)}>Until a date…</button>
+                )}
               </>
             )}
             <p className="px-4 pt-1 pb-2 text-xs text-slate-500">It ends on its own. Other staff see it; families never do.</p>

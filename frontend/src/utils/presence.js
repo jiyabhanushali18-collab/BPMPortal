@@ -1,5 +1,5 @@
 // src/utils/presence.js — Busy or Away and presence for staff (spec R74): the kinds, their text colours, and the choices
-// offered. Drawn by components/layout/Presence.jsx (the badge) and set from the top bar's menu or Settings → Profile.
+// offered. Drawn by components/layout/Presence.jsx (the badge) and set from the menu on your picture in the top bar (AccountMenu.jsx).
 
 // Busy or Away while it lasts; otherwise available when online now, or not online
 export function presenceKind(status, online) {

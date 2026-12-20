@@ -5,6 +5,7 @@
 // The words are always said too (next to it, or in the label), for screen readers and on hover.
 
 import { Check, Minus, Clock } from 'lucide-react';
+import { presenceKind, presenceTone } from '../../utils/presence';
 
 const LOOK = {
   available: { fill: 'bg-success-500', Icon: Check, words: 'Available' },
@@ -24,6 +25,18 @@ export function PresenceBadge({ kind, size = 'sm', className = '' }) {
   return (
     <span className={`inline-flex items-center justify-center rounded-full ring-2 ring-slate-900 ${look.fill} ${box} ${className}`} aria-hidden="true">
       {look.Icon && <look.Icon className={`${icon} text-on-brand`} strokeWidth={3.5} />}
+    </span>
+  );
+}
+
+// Busy or Away in words with its badge, for a staff member's page (Admin → Users); nothing when none is set
+export function StatusLine({ status, className = '' }) {
+  if (!status?.StatusText) return null;
+  const kind = presenceKind(status, false);
+  return (
+    <span className={`inline-flex items-center gap-1.5 min-w-0 ${presenceTone(kind)} ${className}`}>
+      <PresenceBadge kind={kind} size="xs" className="shrink-0 ring-0" />
+      <span className="truncate">{status.StatusText}</span>
     </span>
   );
 }

@@ -7,7 +7,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { fetchUser } from '../services/staffService';
 import { PageHeader } from '../components/layout/PageHeader';
-import { StatusLine } from '../components/layout/StatusPicker';
+import { StatusLine } from '../components/layout/Presence';
 import { Badge } from '../components/common/Badge';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';

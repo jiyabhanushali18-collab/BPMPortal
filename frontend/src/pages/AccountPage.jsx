@@ -9,8 +9,6 @@ import { Monitor, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
 import { signOutEverywhere } from '../services/authService';
-import { fetchMyStatus } from '../services/staffService';
-import { StatusPicker, StatusLine } from '../components/layout/StatusPicker';
 import { fetchPrivacyRequests } from '../services/familyService';
 import { Button } from '../components/common/Button';
 import { ROLE_LABELS, isStaffRole } from '../utils/roles';
@@ -70,8 +68,6 @@ function Profile({ user }) {
           {user?.Designation || <span className="text-slate-400">Not set</span>}
         </Row>
       )}
-      {/* Staff only: Busy or Away. Other staff see it; families never do (spec R74) */}
-      {staff && <YourStatus />}
       <Row label="Family details" hint="Your date of birth, studies, work and address are kept with your family’s details">
         <Link to={TAB_PATHS.family} className={linkButton}>Open the Family Hub</Link>
       </Row>
@@ -104,42 +100,6 @@ function Appearance() {
         })}
       </div>
     </Row>
-  );
-}
-
-// Staff only, in Settings → Profile: Busy or Away, set by the person (spec R74). The same choice as on their own row in
-// the Team list.
-function YourStatus() {
-  const [status, setStatus] = useState(undefined); // undefined while loading
-  const [editing, setEditing] = useState(false);
-  const [note, setNote] = useState(null);
-  useEffect(() => { fetchMyStatus().then(setStatus).catch(() => setStatus(null)); }, []);
-  return (
-    <div className="py-4 flex flex-col gap-3">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-8">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-white">Your status</p>
-          <p className="mt-0.5 text-sm text-slate-400">Busy or away? Other staff see it in the Team list; families never do. It ends on its own.</p>
-        </div>
-        {!editing && status !== undefined && (
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            {status ? <StatusLine status={status} /> : <span className="text-slate-400">Not set</span>}
-            <Button variant="secondary" size="sm" onClick={() => { setEditing(true); setNote(null); }}>{status ? 'Change' : 'Set status'}</Button>
-          </div>
-        )}
-      </div>
-      {note && <p role="status" className="text-sm text-success-300">{note}</p>}
-      {editing && (
-        <div className="max-w-sm rounded-lg border border-slate-800 p-3">
-          <StatusPicker
-            idPrefix="status-settings"
-            status={status}
-            onSaved={(next, message) => { setStatus(next); setEditing(false); setNote(message); }}
-            onCancel={() => setEditing(false)}
-          />
-        </div>
-      )}
-    </div>
   );
 }
 
