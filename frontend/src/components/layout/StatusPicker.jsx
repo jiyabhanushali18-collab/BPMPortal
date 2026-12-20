@@ -1,6 +1,6 @@
 // src/components/layout/StatusPicker.jsx — A staff member sets their own Busy or Away (spec R74; owner, 20 Dec 2026).
 // It only tells colleagues: nothing else changes with it. Every choice ends on its own; the server works out when.
-// Used on the person's own row in the Team list, and in Settings → Account.
+// Used on the person's own row in the Team list, and in Settings → Profile (staff only).
 
 import { useState } from 'react';
 import { setMyStatus } from '../../services/staffService';

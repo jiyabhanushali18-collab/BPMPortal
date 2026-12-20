@@ -70,6 +70,8 @@ function Profile({ user }) {
           {user?.Designation || <span className="text-slate-400">Not set</span>}
         </Row>
       )}
+      {/* Staff only: Busy or Away. Other staff see it; families never do (spec R74) */}
+      {staff && <YourStatus />}
       <Row label="Family details" hint="Your date of birth, studies, work and address are kept with your family’s details">
         <Link to={TAB_PATHS.family} className={linkButton}>Open the Family Hub</Link>
       </Row>
@@ -105,7 +107,8 @@ function Appearance() {
   );
 }
 
-// Staff only: Busy or Away, set by the person (spec R74). The same choice as on their own row in the Team list.
+// Staff only, in Settings → Profile: Busy or Away, set by the person (spec R74). The same choice as on their own row in
+// the Team list.
 function YourStatus() {
   const [status, setStatus] = useState(undefined); // undefined while loading
   const [editing, setEditing] = useState(false);
@@ -116,7 +119,7 @@ function YourStatus() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-8">
         <div className="min-w-0">
           <p className="text-sm font-medium text-white">Your status</p>
-          <p className="mt-0.5 text-sm text-slate-400">Busy or away? Colleagues see it in the Team list. It ends on its own.</p>
+          <p className="mt-0.5 text-sm text-slate-400">Busy or away? Other staff see it in the Team list; families never do. It ends on its own.</p>
         </div>
         {!editing && status !== undefined && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -141,8 +144,7 @@ function YourStatus() {
 }
 
 function Account() {
-  const { logout, user } = useAuth();
-  const staff = isStaffRole(user?.Role);
+  const { logout } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -164,7 +166,6 @@ function Account() {
   };
   return (
     <>
-      {staff && <YourStatus />}
       <Row label="Signing in" hint="With your Google account. There is no password to remember here.">Google</Row>
       <Row label="Automatic sign-out" hint="To keep your family’s details safe on a shared phone">After 30 minutes without use</Row>
       <Row label="Sign out" hint="Sign out on this device">

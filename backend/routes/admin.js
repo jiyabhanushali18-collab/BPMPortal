@@ -12,6 +12,7 @@ const { FREE } = require('../holds');
 const { KINDS, currentAcademicYear } = require('../budget');
 const { serverError } = require('../serverError');
 const { notifyFamily } = require('../notices');
+const { statusOf } = require('../presence');
 
 const ROLES = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -666,7 +667,8 @@ router.get('/users/:id', async (req, res) => {
     const sorted = (list, key, dir = 1) => [...list].sort((a, b) => dir * ((a[key] ?? 0) > (b[key] ?? 0) ? 1 : (a[key] ?? 0) < (b[key] ?? 0) ? -1 : 0));
     res.json({
       success: true,
-      user: { ...describe(m), CreatedAt: m.CreatedAt, IsYou: m.MemberID === req.user.memberID },
+      // A staff member's own Busy or Away, while it lasts (spec R74); never a family member's (they have none)
+      user: { ...describe(m), CreatedAt: m.CreatedAt, IsYou: m.MemberID === req.user.memberID, ...(m.Role && m.Role !== 'Member' ? statusOf(m.Status) : {}) },
       family: household ? {
         FamilyID: household.FamilyID, Status: household.Status, Reason: household.Reason || '',
         RegisteredByName: household.RegisteredByName || '', RegisteredAt: household.RegisteredAt || null,

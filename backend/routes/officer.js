@@ -140,7 +140,9 @@ async function householdsWaiting(user) {
 router.get('/summary', async (req, res) => {
   try {
     const filter = QUEUE_FILTER[req.user.role];
-    const chat = await chatCounts(req.user);
+    // Your own Busy or Away, for the dot on your profile button in the top bar (spec R74)
+    const [counts, me] = await Promise.all([chatCounts(req.user), Member.findOne({ MemberID: req.user.memberID }).select('Status')]);
+    const chat = { ...counts, myStatus: statusOf(me?.Status) };
     if (!filter) return res.json({ success: true, waiting: 0, oldestWaitingDays: 0, canDecide: false, ...chat });
     // Asked on every page change and every minute by each staff member, so the database counts: no application or family
     // is loaded just to be counted (19 Dec 2026)

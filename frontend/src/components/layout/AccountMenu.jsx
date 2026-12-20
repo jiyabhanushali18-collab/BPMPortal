@@ -3,7 +3,9 @@
 
 import { TAB_PATHS } from '../../utils/routes';
 
-export function AccountMenu({ user, onAccount, newReply = false, settingsOpen = false }) {
+// `status`: staff only, your own Busy or Away while it lasts ({ Status, StatusText }), shown as a dot on the picture and
+// said in the button's name and tooltip (spec R74)
+export function AccountMenu({ user, status = null, onAccount, newReply = false, settingsOpen = false }) {
   const firstName = (user?.Name || 'Member').split(' ')[0];
   // A new reply from the office opens Settings at Privacy, where the reply is
   const href = newReply ? TAB_PATHS.privacy : TAB_PATHS.account;
@@ -20,8 +22,8 @@ export function AccountMenu({ user, onAccount, newReply = false, settingsOpen = 
       href={href}
       onClick={open}
       aria-current={settingsOpen ? 'page' : undefined}
-      aria-label={`Settings, ${user?.Name || 'Member'}${newReply ? ', the office has replied about your data' : ''}`}
-      title="Settings"
+      aria-label={`Settings, ${user?.Name || 'Member'}${status?.StatusText ? `, ${status.StatusText}` : ''}${newReply ? ', the office has replied about your data' : ''}`}
+      title={status?.StatusText ? `Settings · ${status.StatusText}` : 'Settings'}
       className={`inline-flex items-center gap-2 h-10 pl-1 pr-1 md:pr-3 rounded-lg transition-colors duration-150 cursor-pointer
         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
         ${settingsOpen ? 'bg-slate-800' : 'hover:bg-slate-800'}`}
@@ -35,8 +37,15 @@ export function AccountMenu({ user, onAccount, newReply = false, settingsOpen = 
           </span>
         )}
         {newReply && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent-500 ring-2 ring-slate-900" />}
+        {status?.StatusText && (
+          <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-slate-900 ${status.Status === 'Busy' ? 'bg-warning-500' : 'bg-slate-500'}`} />
+        )}
       </span>
-      <span className="hidden md:inline text-sm font-medium text-slate-200 max-w-32 truncate" aria-hidden="true">{firstName}</span>
+      <span className="hidden md:flex flex-col leading-tight min-w-0 max-w-36" aria-hidden="true">
+        <span className="text-sm font-medium text-slate-200 truncate">{firstName}</span>
+        {/* In words too, so the dot is never the only sign */}
+        {status?.StatusText && <span className={`text-xs truncate ${status.Status === 'Busy' ? 'text-warning-300' : 'text-slate-400'}`}>{status.StatusText}</span>}
+      </span>
     </a>
   );
 }
