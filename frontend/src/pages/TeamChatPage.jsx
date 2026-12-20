@@ -6,6 +6,7 @@ import { Lock, Send, Users, LockKeyhole, ArrowDown, ChevronUp, ShieldAlert, AtSi
 import { useAuth } from '../hooks/useAuth';
 import { fetchTeam, fetchChat, sendChat, fetchQueue, reportChatMessage, hideChatMessage } from '../services/staffService';
 import { ChatMessage } from '../components/review/ChatMessage';
+import { StatusPicker, StatusLine } from '../components/layout/StatusPicker';
 import { Button } from '../components/common/Button';
 import { Badge } from '../components/common/Badge';
 import { Alert } from '../components/common/Alert';
@@ -160,8 +161,10 @@ function ReplyButton({ m, onReply }) {
   );
 }
 
-// The team, grouped by role. Choosing someone mentions them in the message being written.
-function TeamList({ team, meId, onMention }) {
+// The team, grouped by role. Choosing someone mentions them in the message being written. On your own row you set
+// yourself Busy or Away (spec R74).
+function TeamList({ team, meId, onMention, onStatusSaved, idPrefix }) {
+  const [settingStatus, setSettingStatus] = useState(false);
   const groups = [...ROLE_ORDER, ...new Set(team.map((t) => t.Role).filter((r) => !ROLE_ORDER.includes(r)))]
     .map((role) => [role, team.filter((t) => t.Role === role)])
     .filter(([, people]) => people.length > 0);
@@ -181,11 +184,17 @@ function TeamList({ team, meId, onMention }) {
                   <span className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-medium ${me ? 'bg-brand-950 text-brand-300' : 'bg-slate-800 text-slate-300'}`} aria-hidden="true">{getInitials(t.Name)}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm text-slate-100">{t.Name}{me && <span className="ml-1.5 text-xs text-slate-500">You</span>}</span>
-                    {/* Whether they are around, in words, with a dot only when online (spec R74) */}
+                    {/* Busy or Away while it lasts; otherwise whether they are around, with a dot only when online (spec R74) */}
                     <span className="flex items-center gap-1.5 min-w-0 text-xs text-slate-500">
-                      {t.Online && <span className="w-2 h-2 rounded-full bg-success-500 shrink-0" aria-hidden="true" />}
-                      <span className={`shrink-0 ${t.Online ? 'text-success-300' : ''}`}>{t.Presence || ''}</span>
-                      {t.Designation && <span className="truncate" title={t.Designation}>· {t.Designation}</span>}
+                      {t.StatusText ? (
+                        <StatusLine status={t} className="shrink-0 max-w-full" />
+                      ) : (
+                        <>
+                          {t.Online && <span className="w-2 h-2 rounded-full bg-success-500 shrink-0" aria-hidden="true" />}
+                          <span className={`shrink-0 ${t.Online ? 'text-success-300' : ''}`}>{t.Presence || ''}</span>
+                        </>
+                      )}
+                      {t.Designation && !t.StatusText && <span className="truncate" title={t.Designation}>· {t.Designation}</span>}
                     </span>
                   </span>
                 </>
@@ -193,7 +202,27 @@ function TeamList({ team, meId, onMention }) {
               return (
                 <li key={t.MemberID}>
                   {me ? (
-                    <div className="min-h-11 py-1 px-2 flex items-center gap-2.5">{body}</div>
+                    <div className="py-1 px-2">
+                      <div className="min-h-11 flex items-center gap-2.5">{body}</div>
+                      {settingStatus ? (
+                        <div className="mt-2 mb-1 rounded-lg border border-slate-800 p-3">
+                          <StatusPicker
+                            idPrefix={idPrefix}
+                            status={t.StatusText ? t : null}
+                            onSaved={() => { setSettingStatus(false); onStatusSaved?.(); }}
+                            onCancel={() => setSettingStatus(false)}
+                          />
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSettingStatus(true)}
+                          className="ml-9 min-h-8 text-xs text-brand-300 hover:text-brand-200 underline-offset-2 hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                        >
+                          {t.StatusText ? 'Change your status' : 'Set your status'}
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -361,15 +390,15 @@ export function TeamChatPage() {
     }
   }, []);
 
+  const loadTeam = useCallback(() => fetchTeam().then(setTeam).catch(() => { /* the chat still works without the list */ }), []);
   useEffect(() => {
-    const loadTeam = () => fetchTeam().then(setTeam).catch(() => { /* the chat still works without the list */ });
     loadTeam();
     load();
     // Colleagues may write while this page is open; who is online is looked at again each minute (spec R74)
     const timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
     const teamTimer = setInterval(() => { if (!document.hidden) loadTeam(); }, TEAM_REFRESH_MS);
     return () => { clearInterval(timer); clearInterval(teamTimer); };
-  }, [load]);
+  }, [load, loadTeam]);
 
   useEffect(() => {
     const nav = document.querySelector('nav[aria-label="Primary navigation"]');
@@ -435,7 +464,8 @@ export function TeamChatPage() {
     ? team
       .filter((t) => t.MemberID !== meId && t.Name.toLowerCase().includes(mentionQuery[1].toLowerCase()))
       .slice(0, 5)
-      .map((t) => ({ id: t.MemberID, label: t.Name, hint: ROLE_LABELS[t.Role] || t.Role, insert: `@${t.Name}`, tail: MENTION_TAIL }))
+      // Busy or Away shows instead of the role, so the writer knows before sending (spec R74)
+      .map((t) => ({ id: t.MemberID, label: t.Name, hint: t.StatusText || ROLE_LABELS[t.Role] || t.Role, insert: `@${t.Name}`, tail: MENTION_TAIL }))
     : appQuery
       ? (apps || [])
         .filter((a) => `${a.AppUID} ${a.ApplicantName}`.toLowerCase().includes(appQuery[1].toLowerCase()))
@@ -579,7 +609,7 @@ export function TeamChatPage() {
 
             {showTeam && (
               <div id="team-list-mobile" className="lg:hidden max-h-72 overflow-y-auto px-2 sm:px-4 py-3 border-b border-slate-800">
-                <TeamList team={team} meId={meId} onMention={mention} />
+                <TeamList team={team} meId={meId} onMention={mention} onStatusSaved={loadTeam} idPrefix="status-mobile" />
               </div>
             )}
 
@@ -821,7 +851,7 @@ export function TeamChatPage() {
               People <span className="text-xs font-normal text-slate-500 tabular-nums">{team.length}</span>
             </h2>
             <div className="flex-1 min-h-0 overflow-y-auto px-2 py-4">
-              <TeamList team={team} meId={meId} onMention={mention} />
+              <TeamList team={team} meId={meId} onMention={mention} onStatusSaved={loadTeam} idPrefix="status-side" />
             </div>
             <p className="px-4 py-3 border-t border-slate-800 text-xs leading-5 text-slate-500">Choose a name to mention them. Messages cannot be edited or deleted.</p>
           </aside>

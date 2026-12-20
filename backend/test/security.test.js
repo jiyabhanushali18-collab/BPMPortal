@@ -108,7 +108,13 @@ beforeEach(() => {
   mock.restoreAll();
   resetLimits();
   MEMBERS.length = 7; // accounts a test added are gone
-  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; });
+  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; delete m.Status; });
+  // Ended Busy or Away statuses are removed, like the database (routes/officer.js dropEndedStatuses)
+  mock.method(Member, 'updateMany', async (q) => {
+    const until = q?.['Status.Until']?.$lte;
+    if (until) MEMBERS.forEach((m) => { if (m.Status && new Date(m.Status.Until) <= until) m.Status = null; });
+    return {};
+  });
   // Sign-ins ended with "Sign out", like the database: one record per sign-in
   revokedStore = new Set();
   mock.method(RevokedSession, 'exists', async (q) => (revokedStore.has(q.Sid) ? { _id: q.Sid } : null));
@@ -3960,6 +3966,55 @@ test('sign out ends that sign-in on the server at once, refreshed passes include
   }
   // Nobody signs out without a sign-in
   assert.equal((await call('POST', '/api/auth/sign-out')).status, 401);
+});
+
+test('a staff member sets their own Busy or Away; colleagues see it in words, and it ends on its own', async () => {
+  const { endOfIndiaDay } = require('../presence');
+  const indiaDate = (n) => new Date(endOfIndiaDay(new Date(), n).getTime() + 330 * 60000).toISOString().slice(0, 10);
+  const set = (user, body) => call('PUT', '/api/officer/status', { headers: asUser(user), body });
+  const seenBy = async (user, id) => (await call('GET', '/api/officer/team', { headers: asUser(user) })).json.team.find((t) => t.MemberID === id);
+  // Busy for an hour, then for the rest of today
+  const busy = await set(3, { kind: 'Busy', for: '1h' });
+  assert.equal(busy.status, 200);
+  assert.match(busy.json.status.StatusText, /^Busy until \d{1,2}:\d{2} (am|pm)$/);
+  const vera = await seenBy(4, 3);
+  assert.equal(vera.Status, 'Busy');
+  assert.equal(vera.StatusText, busy.json.status.StatusText);
+  assert.ok(vera.Presence); // the automatic "Online now" / "Active today" still comes too
+  assert.equal((await set(3, { kind: 'Busy', for: 'today' })).json.status.StatusText, 'Busy for the rest of today');
+  // Away for 3 days, or until a date; their own page shows it too
+  assert.match((await set(3, { kind: 'Away', days: 3 })).json.status.StatusText, /^Away until \d{1,2} [A-Z][a-z]{2}$/);
+  const [y, mo, d] = indiaDate(10).split('-').map(Number);
+  assert.equal((await set(3, { kind: 'Away', until: indiaDate(10) })).json.status.StatusText, `Away until ${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][mo - 1]}`);
+  assert.ok(y > 2000);
+  assert.equal((await call('GET', '/api/officer/status', { headers: asUser(3) })).json.status.Status, 'Away');
+  // Only the choices offered
+  for (const body of [{ kind: 'Sleeping' }, { kind: 'Busy' }, { kind: 'Busy', for: '8h' }, { kind: 'Away', days: 30 }, { kind: 'Away', until: indiaDate(-1) },
+    { kind: 'Away', until: indiaDate(32) }, { kind: 'Away', until: '2026-02-30' }, { kind: 'Away', until: 'soon' }]) {
+    assert.equal((await set(3, body)).status, 400, JSON.stringify(body));
+  }
+  // Shown next to the name when passing an application to a colleague: a second Verifier, away, for the Administrator's
+  // choice (Vera holds application 5 herself, so she is not offered it)
+  MEMBERS.push({ MemberID: 8, Name: 'Vik Verifier', FamilyID: 'FAM-V', Role: 'Verifier', Email: 'vik@example.com', save: async () => {},
+    Status: { Kind: 'Away', Until: endOfIndiaDay(new Date(), 3) } });
+  const offered = (await call('GET', '/api/officer/applications/5', { headers: asUser(6) })).json.colleagues;
+  assert.match(offered.find((c) => c.MemberID === 8).StatusText, /^Away until/);
+  MEMBERS.pop();
+  // Cleared early
+  assert.equal((await set(3, { kind: null })).json.status, null);
+  assert.equal((await seenBy(4, 3)).StatusText, undefined);
+  // Ends on its own, and is then removed
+  MEMBERS.find((m) => m.MemberID === 3).Status = { Kind: 'Busy', Until: new Date(Date.now() - 1000) };
+  assert.equal((await seenBy(4, 3)).StatusText, undefined);
+  assert.equal(MEMBERS.find((m) => m.MemberID === 3).Status, null);
+  // Only your own: a member id in the request is ignored
+  assert.equal((await set(4, { kind: 'Busy', for: '2h', memberId: 3 })).status, 200);
+  assert.equal(MEMBERS.find((m) => m.MemberID === 3).Status, null);
+  assert.equal(MEMBERS.find((m) => m.MemberID === 4).Status.Kind, 'Busy');
+  // Staff only: families never set or see it
+  assert.equal((await set(1, { kind: 'Busy', for: '1h' })).status, 403);
+  assert.equal((await call('GET', '/api/officer/team', { headers: asUser(1) })).status, 403);
+  assert.equal((await call('PUT', '/api/officer/status', { body: { kind: 'Busy', for: '1h' } })).status, 401);
 });
 
 test('an Administrator chooses which staff roles may open documents; others are refused before anything is shown', async () => {

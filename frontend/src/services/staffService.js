@@ -95,6 +95,17 @@ export async function fetchTeam() {
   return data.team || [];
 }
 
+// Your own Busy or Away (spec R74): { Status, StatusText } while it lasts, or null
+export async function fetchMyStatus() {
+  return (await apiRequest('/api/officer/status')).status || null;
+}
+
+// choice: { kind: 'Busy', for: '1h' | '2h' | '4h' | 'today' }, { kind: 'Away', days: 1 | 3 | 7 },
+// { kind: 'Away', until: 'YYYY-MM-DD' }, or { kind: null } to clear. The server works out when it ends.
+export async function setMyStatus(choice) {
+  return apiRequest('/api/officer/status', { method: 'PUT', body: JSON.stringify(choice) });
+}
+
 // Reading the chat marks it as read for the signed-in staff member.
 // No parameters: the latest messages. { after }: only what is newer (with { since } to learn what was hidden meanwhile).
 // { before }: an older set, for "Load earlier messages".

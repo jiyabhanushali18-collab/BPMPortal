@@ -9,6 +9,8 @@ import { Monitor, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
 import { signOutEverywhere } from '../services/authService';
+import { fetchMyStatus } from '../services/staffService';
+import { StatusPicker, StatusLine } from '../components/layout/StatusPicker';
 import { fetchPrivacyRequests } from '../services/familyService';
 import { Button } from '../components/common/Button';
 import { ROLE_LABELS, isStaffRole } from '../utils/roles';
@@ -103,8 +105,44 @@ function Appearance() {
   );
 }
 
+// Staff only: Busy or Away, set by the person (spec R74). The same choice as on their own row in the Team list.
+function YourStatus() {
+  const [status, setStatus] = useState(undefined); // undefined while loading
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState(null);
+  useEffect(() => { fetchMyStatus().then(setStatus).catch(() => setStatus(null)); }, []);
+  return (
+    <div className="py-4 flex flex-col gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-8">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-white">Your status</p>
+          <p className="mt-0.5 text-sm text-slate-400">Busy or away? Colleagues see it in the Team list. It ends on its own.</p>
+        </div>
+        {!editing && status !== undefined && (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            {status ? <StatusLine status={status} /> : <span className="text-slate-400">Not set</span>}
+            <Button variant="secondary" size="sm" onClick={() => { setEditing(true); setNote(null); }}>{status ? 'Change' : 'Set status'}</Button>
+          </div>
+        )}
+      </div>
+      {note && <p role="status" className="text-sm text-success-300">{note}</p>}
+      {editing && (
+        <div className="max-w-sm rounded-lg border border-slate-800 p-3">
+          <StatusPicker
+            idPrefix="status-settings"
+            status={status}
+            onSaved={(next, message) => { setStatus(next); setEditing(false); setNote(message); }}
+            onCancel={() => setEditing(false)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Account() {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  const staff = isStaffRole(user?.Role);
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -126,6 +164,7 @@ function Account() {
   };
   return (
     <>
+      {staff && <YourStatus />}
       <Row label="Signing in" hint="With your Google account. There is no password to remember here.">Google</Row>
       <Row label="Automatic sign-out" hint="To keep your family’s details safe on a shared phone">After 30 minutes without use</Row>
       <Row label="Sign out" hint="Sign out on this device">

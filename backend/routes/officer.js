@@ -23,7 +23,7 @@ const { notifyApplicant, notifyFamily, notifyStaff } = require('../notices');
 const R = require('../recheck');
 const { looksSame, sameElsewhere } = require('../duplicates');
 const numbers = require('../numbers');
-const { presenceOf } = require('../presence');
+const { presenceOf, statusFrom, statusOf } = require('../presence');
 const familyRoutes = require('./family');
 
 const STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
@@ -888,7 +888,8 @@ router.get('/applications/:id', async (req, res) => {
     const canReassign = req.user.role === 'Admin' && waitingFor !== null;
     // Whom it can go to: the holder picks a colleague; the Administrator picks anyone with the stage's role
     const colleagues = mine || canReassign
-      ? (await possibleHolders(app)).filter((m) => m.MemberID !== app.HeldBy).map((m) => ({ MemberID: m.MemberID, Name: m.Name }))
+      // With their Busy or Away in words, so work is passed knowingly (it is never refused for it; spec R74)
+      ? (await possibleHolders(app)).filter((m) => m.MemberID !== app.HeldBy).map((m) => ({ MemberID: m.MemberID, Name: m.Name, StatusText: statusOf(m.Status)?.StatusText || '' }))
       : [];
     // The Verifier is told about another application still going for the same student (R17); the Trustee / Treasurer
     // and the Administrator see what is left in this year's budget for this kind of support (R33, §7.1.1)
@@ -938,14 +939,37 @@ const EMAIL_GAP_MS = 15 * 60 * 1000; // at most one mention email to a person in
 const ROLE_ORDER = { Verifier: 0, Committee: 1, Trustee: 2, Admin: 3 };
 const CASE_TAG = /#(APP-\d{2}-\d{4})/g;
 
+// Statuses that have ended are removed, so only one that still runs is ever kept (spec R74)
+const dropEndedStatuses = () => Member.updateMany({ 'Status.Until': { $lte: new Date() } }, { $set: { Status: null } });
+
 router.get('/team', async (req, res) => {
   try {
+    await dropEndedStatuses();
     const people = await Member.find({ Role: { $in: STAFF_ROLES } });
     const team = people
-      // Whether they are around, in words only: never the time itself (spec R74)
-      .map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role, Designation: m.Designation || '', ...presenceOf(m.MemberID === req.user.memberID ? new Date() : m.LastActiveAt) }))
+      // Whether they are around, in words only: never the time itself (spec R74); and Busy or Away while it lasts
+      .map((m) => ({ MemberID: m.MemberID, Name: m.Name, Role: m.Role, Designation: m.Designation || '', ...presenceOf(m.MemberID === req.user.memberID ? new Date() : m.LastActiveAt), ...statusOf(m.Status) }))
       .sort((a, b) => ROLE_ORDER[a.Role] - ROLE_ORDER[b.Role] || a.Name.localeCompare(b.Name));
     res.json({ success: true, team });
+  } catch(e) { serverError(res, e); }
+});
+
+// Your own Busy or Away (spec R74). Only ever the signed-in person's own: nobody sets it for someone else.
+router.get('/status', async (req, res) => {
+  try {
+    await dropEndedStatuses();
+    const me = await Member.findOne({ MemberID: req.user.memberID });
+    res.json({ success: true, status: statusOf(me?.Status) });
+  } catch(e) { serverError(res, e); }
+});
+
+router.put('/status', async (req, res) => {
+  try {
+    const chosen = statusFrom(req.body);
+    if (chosen.error) return res.status(400).json({ success: false, message: chosen.error });
+    await Member.updateOne({ MemberID: req.user.memberID }, { $set: { Status: chosen.value } });
+    const status = statusOf(chosen.value);
+    res.json({ success: true, status, message: status ? `Your status is now: ${status.StatusText}.` : 'Your status is cleared.' });
   } catch(e) { serverError(res, e); }
 });
 

@@ -52,6 +52,9 @@ const MemberSchema = new mongoose.Schema({
   // What the person is called in the Mandal, for example "Vice President, Education Committee". Set by an Administrator.
   Designation: { type: String, default: '', trim: true, maxlength: 100 },
   ChatEmailedAt: { type: Date }, // when this person was last emailed about a Team chat mention (at most one every 15 minutes)
+  // Staff only: Busy or Away, set by the person, and when it ends (spec R74; presence.js). Null when none; an ended one
+  // is removed the next time it is read or set. Never a history.
+  Status: { type: { _id: false, Kind: { type: String, enum: ['Busy', 'Away'] }, Until: Date }, default: null },
   // Test accounts made by `npm run seed:demo`. Only these can be used with the test sign-in (see routes/auth.js).
   IsDemo: { type: Boolean, default: false },
   DemoNote: { type: String, default: '' },
