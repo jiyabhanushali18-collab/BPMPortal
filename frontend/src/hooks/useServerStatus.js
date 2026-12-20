@@ -23,11 +23,15 @@ export function useServerStatus(intervalMs = 12000) {
     }
 
     ping();
-    const timer = setInterval(ping, intervalMs);
+    // No checks while the tab is in the background; one straight away when it is looked at again (like the bell)
+    const timer = setInterval(() => { if (!document.hidden) ping(); }, intervalMs);
+    const onVisible = () => { if (!document.hidden) ping(); };
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       isMounted = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [intervalMs]);
 
