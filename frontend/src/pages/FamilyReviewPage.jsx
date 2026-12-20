@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, MapPin, Pencil, Phone, XCircle } from 'lucide-react';
-import { fetchFamily, fetchFamilies, decideHousehold } from '../services/staffService';
+import { fetchFamily, decideHousehold } from '../services/staffService';
 import { SamePersonChecks } from '../components/review/SamePersonChecks';
 import { CorrectPerson } from '../components/review/CorrectPerson';
 import { CorrectHousehold } from '../components/review/CorrectHousehold';
@@ -216,13 +216,21 @@ export function FamilyReviewPage() {
     }
     setBusy(decision);
     setActionError(null);
+    // The server's answer names the next family waiting, so nothing else is loaded before moving on
+    const goOn = (message, next) => {
+      if (next) navigate(`/families/${encodeURIComponent(next)}`, { state: { from: back, notice: `${message} Here is the next family waiting.` } });
+      else navigate(back, { state: { notice: `${message} No other family is waiting.` } });
+    };
     try {
       const res = await decideHousehold(familyId, decision, reason);
-      const next = (await fetchFamilies({ status: 'Pending' }).catch(() => null))?.families?.find((f) => f.FamilyID !== familyId);
-      if (next) navigate(`/families/${encodeURIComponent(next.FamilyID)}`, { state: { from: back, notice: `${res.message} Here is the next family waiting.` } });
-      else navigate(back, { state: { notice: `${res.message} No other family is waiting.` } });
+      goOn(res.message, res.next);
     } catch (err) {
-      setActionError(err.message || 'We could not save this. Please try again.');
+      // Decided already (by a colleague, or an earlier click that was slow but saved): say so and move on, not an error
+      if (err.status === 409 && err.data && 'next' in err.data) {
+        goOn(err.data.status === 'Accepted' ? 'This family was already accepted.' : 'This family was already decided.', err.data.next);
+      } else {
+        setActionError(err.message || 'We could not save this. Please try again.');
+      }
     } finally {
       setBusy(null);
     }

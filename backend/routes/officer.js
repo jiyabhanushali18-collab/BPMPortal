@@ -604,8 +604,13 @@ router.post('/households/:familyId/decision', async (req, res) => {
     if (!household || household.FamilyID === req.user.familyId) {
       return res.status(404).json({ success: false, message: 'Family not found' });
     }
+    // The family the Verifier goes on to: the one waiting longest, as on the Families list, never their own. Found here in
+    // one small search, so the page need not load the whole list after each decision (20 Dec 2026).
+    const nextWaiting = async () => (await Household.find({ Status: 'Pending', FamilyID: { $nin: [household.FamilyID, req.user.familyId] } })
+      .sort({ RegisteredAt: 1, FamilyID: 1 }).limit(1).select('FamilyID'))[0]?.FamilyID || null;
     if (household.Status !== 'Pending') {
-      return res.status(409).json({ success: false, message: 'This family has already been decided.' });
+      // Decided already (a colleague, or a click that took long and was saved anyway): say how, and where to go on to
+      return res.status(409).json({ success: false, message: 'This family has already been decided.', status: household.Status, next: await nextWaiting() });
     }
     await Household.updateOne({ FamilyID: household.FamilyID }, {
       $set: {
@@ -626,7 +631,7 @@ router.post('/households/:familyId/decision', async (req, res) => {
       Action: decision === 'accept' ? 'family accepted' : 'family sent back', Detail: decision === 'accept' ? {} : { reason },
     });
     await notifyFamily(household.FamilyID, decision === 'accept' ? 'family accepted' : 'family not accepted');
-    res.json({ success: true, message: decision === 'accept' ? 'The family was accepted.' : 'The family was sent back with your reason.' });
+    res.json({ success: true, message: decision === 'accept' ? 'The family was accepted.' : 'The family was sent back with your reason.', next: await nextWaiting() });
   } catch(e) { serverError(res, e); }
 });
 

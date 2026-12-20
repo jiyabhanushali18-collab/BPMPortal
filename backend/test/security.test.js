@@ -97,6 +97,7 @@ function fakeMatch(row, q = {}) {
       if ('$exists' in want) return (have !== undefined) === want.$exists;
       if ('$ne' in want) return have !== want.$ne;
       if ('$in' in want) return want.$in.some((w) => (w instanceof RegExp ? w.test(have || '') : w === have));
+      if ('$nin' in want) return !want.$nin.includes(have);
       if ('$lt' in want) return have != null && have < want.$lt;
     }
     return want === null ? have == null : have === want;
@@ -2351,6 +2352,29 @@ test('the families list: Verifier and Administrator only, never their own family
   assert.equal((await families(6)).json.canDecide, false); // an Administrator can only look
   for (const user of [1, 4, 5]) assert.equal((await families(user)).status, 403);
   assert.equal((await call('GET', '/api/officer/families')).status, 401);
+});
+
+test('after a decision the Verifier is told the next family waiting longest, never their own; a family decided already moves them on too', async () => {
+  // Three waiting, registered on different days; the Verifier's own family (FAM-S) registered earliest of all
+  for (const [id, day] of [['FAM-P1', 3], ['FAM-P2', 1], ['FAM-P3', 2]]) {
+    households[id] = { FamilyID: id, Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 10, day)), RegisteredByName: id };
+  }
+  households['FAM-S'] = { FamilyID: 'FAM-S', Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 0, 1)) };
+  const first = await decide(3, 'FAM-P2', { decision: 'accept' });
+  assert.equal(first.status, 200);
+  assert.equal(first.json.next, 'FAM-P3'); // the oldest still waiting, not the one just decided, not their own
+  const second = await decide(3, 'FAM-P3', { decision: 'not accept', reason: 'Please list everyone at home.' });
+  assert.equal(second.json.next, 'FAM-P1');
+  // Pressed again on a family already decided (a slow click saved anyway): not an error to stop at, but where to go on
+  const again = await decide(3, 'FAM-P2', { decision: 'accept' });
+  assert.equal(again.status, 409);
+  assert.equal(again.json.status, 'Accepted');
+  assert.equal(again.json.next, 'FAM-P1');
+  assert.equal(households['FAM-P2'].DecidedBy, 3); // decided once, not twice
+  // The last one: nothing left to go on to (their own family never counts)
+  assert.equal((await decide(3, 'FAM-P1', { decision: 'accept' })).json.next, null);
+  // Only a Verifier, as before
+  assert.equal((await decide(6, 'FAM-S', { decision: 'accept' })).status, 403);
 });
 
 test('the families list is found, counted and paged by the database: oldest waiting first, latest decided first', async () => {
