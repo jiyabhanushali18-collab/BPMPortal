@@ -904,6 +904,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-20:**
+- Owner asked: the Families list's **Not accepted** tab shows, under each family, **why it was not accepted** (the reason the family was given), so the Verifier and the Administrator need not open each one.
 - Owner decided: after accepting a family or sending it back, the Verifier **goes back to the Families list** with a short message, and opens the next family themselves. The next family no longer opens on its own (R56), as it could leave the Verifier unsure which family was on screen. A family already decided (by a colleague, or a slow click saved anyway) also goes back to the list, saying so.
 
 **2026-12-19:**

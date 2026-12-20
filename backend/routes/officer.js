@@ -258,6 +258,8 @@ router.get('/families', async (req, res) => {
       families.push({
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
+        // Why it was not accepted, as the family was told, so the list says it without opening each one (owner, 20 Dec 2026)
+        Reason: h.Status === 'Not accepted' ? h.Reason || '' : '',
         People: theirs.length, Applications: apps.filter((a) => a.FamilyID === h.FamilyID).length, Concerns: concerns.length,
       });
     }

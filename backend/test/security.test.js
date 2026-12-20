@@ -2354,6 +2354,17 @@ test('the families list: Verifier and Administrator only, never their own family
   assert.equal((await call('GET', '/api/officer/families')).status, 401);
 });
 
+test('the not accepted list says why each family was not accepted; the other lists carry no reason', async () => {
+  households['FAM-N'] = { FamilyID: 'FAM-N', Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 10, 1)), RegisteredByName: 'Nita N' };
+  assert.equal((await decide(3, 'FAM-N', { decision: 'not accept', reason: 'Please add your mother, who lives with you.' })).status, 200);
+  const sentBack = (await families(3, `?status=${encodeURIComponent('Not accepted')}`)).json.families.find((f) => f.FamilyID === 'FAM-N');
+  assert.equal(sentBack.Reason, 'Please add your mother, who lives with you.');
+  assert.ok((await families(3, '?status=Accepted')).json.families.every((f) => f.Reason === ''));
+  // Only the Verifier and the Administrator see the list, as before
+  assert.equal((await families(6, `?status=${encodeURIComponent('Not accepted')}`)).json.families.find((f) => f.FamilyID === 'FAM-N').Reason, 'Please add your mother, who lives with you.');
+  for (const user of [1, 4, 5]) assert.equal((await families(user, `?status=${encodeURIComponent('Not accepted')}`)).status, 403);
+});
+
 test('a family decided already is refused, saying how it was decided, and is not decided twice', async () => {
   households['FAM-P1'] = { FamilyID: 'FAM-P1', Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 10, 1)), RegisteredByName: 'P1' };
   households['FAM-P2'] = { FamilyID: 'FAM-P2', Status: 'Pending', RegisteredAt: new Date(Date.UTC(2026, 10, 2)), RegisteredByName: 'P2' };
