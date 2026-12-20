@@ -702,6 +702,14 @@ router.post('/household-changes/:familyId/decision', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+// One application in the queue: what the role sees (workflow.js viewFor), but of the review details only whether it
+// meets the rules and is a special case. The working, the costs and the other answers come when it is opened, so a long
+// queue stays small: about a sixth of the size it was (20 Dec 2026)
+const queueView = (role, app) => {
+  const { Eligibility, About, Costs, ...rest } = viewFor(role, app);
+  return Eligibility ? { ...rest, Eligibility: { eligible: Eligibility.eligible, specialCase: Eligibility.specialCase } } : rest;
+};
+
 router.get('/queue', async (req, res) => {
   try {
     const filter = QUEUE_FILTER[req.user.role];
@@ -720,7 +728,7 @@ router.get('/queue', async (req, res) => {
       return { StageDays: days, StageLimit: limit, Overdue: limit !== null && roleWaitedFor(app) !== null && days > limit };
     };
     const applications = apps.map((app, i) => ({
-      ...viewFor(req.user.role, app),
+      ...queueView(req.user.role, app),
       PaidAmount: app.PaidAmount || 0,
       WaitingDays: daysSince(app.SubmittedDate),
       WaitingFor: roleWaitedFor(app),

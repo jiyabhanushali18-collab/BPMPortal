@@ -1302,6 +1302,20 @@ test('the queue shows less to the Verifier, and never the family income', async 
   assert.ok(forCommittee.WaitingDays >= 3);
 });
 
+test('the queue carries only what the list shows; the working, costs and answers come when one is opened', async () => {
+  const item = (await call('GET', '/api/officer/queue', { headers: asUser(4) })).json.applications.find((a) => a.AppID === 12);
+  // What the list, its filters, sorts and search use is there
+  for (const key of ['AppID', 'ApplicantName', 'Category', 'AmountRequested', 'Status', 'CurrentStep', 'WaitingDays', 'Hold', 'DocsRequired']) {
+    assert.ok(key in item, key);
+  }
+  assert.deepEqual(Object.keys(item.Eligibility).sort(), ['eligible', 'specialCase']);
+  // The rest of the review details are not
+  for (const key of ['About', 'Costs']) assert.equal(item[key], undefined, key);
+  // Opening the application still gives them
+  const opened = (await call('GET', '/api/officer/applications/12', { headers: asUser(4) })).json.application;
+  assert.ok(opened.Costs && opened.About && opened.Eligibility.Calculation);
+});
+
 test('a staff member can open an application only at their own role, and is told if they can act', async () => {
   const mine = (await call('GET', '/api/officer/applications/5', { headers: asUser(3) })).json;
   assert.equal(mine.canAct, true);
