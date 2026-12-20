@@ -1,17 +1,33 @@
 // src/components/layout/AccountMenu.jsx — The person's own button in the top bar: their picture or initial (and first
-// name where it fits). It opens Settings straight away; signing out, privacy and light or dark mode are all there.
+// name where it fits).
+// Families: it opens Settings straight away; signing out, privacy and light or dark mode are all there.
+// Staff: like a chat app, the picture carries a presence badge (Presence.jsx), and the button opens a small menu to
+// set yourself Available, Busy or Away (spec R74; owner, 20 Dec 2026), with Settings below. Every status ends on its own.
 
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ChevronRight, Check, Settings } from 'lucide-react';
 import { TAB_PATHS } from '../../utils/routes';
-import { isStaffRole } from '../../utils/roles';
+import { isStaffRole, ROLE_LABELS } from '../../utils/roles';
+import { setMyStatus } from '../../services/staffService';
+import { PresenceBadge } from './Presence';
+import { presenceKind, presenceTone, BUSY, AWAY } from '../../utils/presence';
 
-// `status`: staff only, your own Busy or Away while it lasts ({ Status, StatusText }), shown as a dot on the picture and
-// said in the button's name and tooltip (spec R74). Staff with none set read "Available", so the place is always there;
-// the button opens Settings → Profile, where it is set. Families see nothing of it.
+function Picture({ user, size = 8 }) {
+  const box = size === 10 ? 'w-10 h-10 text-base' : 'w-8 h-8 text-sm';
+  const initial = (user?.Name || 'M').charAt(0).toUpperCase();
+  return user?.Avatar ? (
+    <img src={user.Avatar} alt="" width={size * 4} height={size * 4} loading="lazy" className={`${box} rounded-full object-cover`} />
+  ) : (
+    <span className={`${box} rounded-full bg-slate-800 flex items-center justify-center font-medium text-slate-200`}>{initial}</span>
+  );
+}
+
+const ROW = 'w-full min-h-10 px-4 flex items-center gap-3 text-left text-sm text-slate-200 hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400 disabled:opacity-60 disabled:cursor-wait';
+
 export function AccountMenu({ user, status = null, onAccount, newReply = false, settingsOpen = false }) {
   const firstName = (user?.Name || 'Member').split(' ')[0];
   const staff = isStaffRole(user?.Role);
-  const statusWords = staff ? (status?.StatusText || 'Available') : '';
-  const statusTone = status?.Status === 'Busy' ? 'text-warning-300' : status?.Status === 'Away' ? 'text-slate-400' : 'text-success-300';
   // A new reply from the office opens Settings at Privacy, where the reply is
   const href = newReply ? TAB_PATHS.privacy : TAB_PATHS.account;
 
@@ -22,35 +38,167 @@ export function AccountMenu({ user, status = null, onAccount, newReply = false, 
     onAccount?.();
   };
 
+  const replyDot = newReply && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent-500 ring-2 ring-slate-900" />;
+
+  if (!staff) {
+    return (
+      <a
+        href={href}
+        onClick={open}
+        aria-current={settingsOpen ? 'page' : undefined}
+        aria-label={`Settings, ${user?.Name || 'Member'}${newReply ? ', the office has replied about your data' : ''}`}
+        title="Settings"
+        className={`inline-flex items-center gap-2 h-10 pl-1 pr-1 md:pr-3 rounded-lg transition-colors duration-150 cursor-pointer
+          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
+          ${settingsOpen ? 'bg-slate-800' : 'hover:bg-slate-800'}`}
+      >
+        <span className="relative w-8 h-8 flex-shrink-0" aria-hidden="true"><Picture user={user} />{replyDot}</span>
+        <span className="hidden md:inline text-sm font-medium text-slate-200 max-w-32 truncate" aria-hidden="true">{firstName}</span>
+      </a>
+    );
+  }
+  return <StaffMenu user={user} status={status} firstName={firstName} replyDot={replyDot} newReply={newReply} settingsOpen={settingsOpen} onAccount={onAccount} />;
+}
+
+function StaffMenu({ user, status, firstName, replyDot, newReply, settingsOpen, onAccount }) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(null); // 'Busy' or 'Away' while its durations show
+  const [saving, setSaving] = useState(null);
+  const [error, setError] = useState(null);
+  const button = useRef(null);
+  const panel = useRef(null);
+  const kind = presenceKind(status, true); // you are using the portal, so you are online
+  const words = status?.StatusText || 'Available';
+
+  const close = useCallback((refocus = true) => {
+    setOpen(false);
+    setExpanded(null);
+    setError(null);
+    if (refocus) button.current?.focus();
+  }, []);
+
+  // A click outside, or Escape, closes it; opening it puts the keyboard on its first choice
+  useEffect(() => {
+    if (!open) return undefined;
+    panel.current?.querySelector('button')?.focus();
+    const onDown = (e) => { if (!panel.current?.contains(e.target) && !button.current?.contains(e.target)) close(false); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open, close]);
+
+  const save = async (choice, key) => {
+    setSaving(key);
+    setError(null);
+    try {
+      await setMyStatus(choice); // the top bar updates itself when it is saved (useReviewSummary)
+      close();
+    } catch (err) {
+      setError(err.message || 'We could not change your status. Please try again.');
+    } finally {
+      setSaving(null);
+    }
+  };
+  const go = (path) => { close(false); navigate(path); };
+
+  // Available, Busy or Away; Busy and Away open their durations underneath
+  const choice = (value, label) => {
+    const current = (value === 'Available' && !status) || status?.Status === value;
+    const opens = value !== 'Available';
+    const k = value === 'Available' ? 'available' : value === 'Busy' ? 'busy' : 'away';
+    return (
+      <button
+        key={value}
+        type="button"
+        className={ROW}
+        aria-expanded={opens ? expanded === value : undefined}
+        aria-label={current ? `${label}, now${status?.StatusText ? `: ${status.StatusText}` : ''}` : label}
+        disabled={Boolean(saving)}
+        onClick={() => (opens ? setExpanded((e) => (e === value ? null : value)) : save({ kind: null }, 'available'))}
+      >
+        <PresenceBadge kind={k} size="md" className="shrink-0 ring-0" />
+        <span className="flex-1 min-w-0">
+          <span className="block">{label}</span>
+          {current && status?.StatusText && <span className={`block text-xs ${presenceTone(k)}`}>{status.StatusText}</span>}
+        </span>
+        {current && !opens && <Check className="w-4 h-4 text-slate-400" strokeWidth={2} aria-hidden="true" />}
+        {opens && <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform ${expanded === value ? 'rotate-90' : ''}`} strokeWidth={1.75} aria-hidden="true" />}
+      </button>
+    );
+  };
+  const durations = (list, toChoice) => list.map(([v, l]) => (
+    <button key={v} type="button" className={`${ROW} pl-11 !min-h-9 text-slate-300`} disabled={Boolean(saving)} onClick={() => save(toChoice(v), `${v}`)}>
+      {l}
+    </button>
+  ));
+
   return (
-    <a
-      href={href}
-      onClick={open}
-      aria-current={settingsOpen ? 'page' : undefined}
-      aria-label={`Settings, ${user?.Name || 'Member'}${statusWords ? `, ${statusWords}` : ''}${newReply ? ', the office has replied about your data' : ''}`}
-      title={statusWords ? `Settings · ${statusWords}` : 'Settings'}
-      className={`inline-flex items-center gap-2 h-10 pl-1 pr-1 md:pr-3 rounded-lg transition-colors duration-150 cursor-pointer
-        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
-        ${settingsOpen ? 'bg-slate-800' : 'hover:bg-slate-800'}`}
-    >
-      <span className="relative w-8 h-8 flex-shrink-0" aria-hidden="true">
-        {user?.Avatar ? (
-          <img src={user.Avatar} alt="" width={32} height={32} loading="lazy" className="w-8 h-8 rounded-full object-cover" />
-        ) : (
-          <span className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-sm font-medium text-slate-200">
-            {firstName.charAt(0).toUpperCase()}
-          </span>
-        )}
-        {newReply && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent-500 ring-2 ring-slate-900" />}
-        {status?.StatusText && (
-          <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-slate-900 ${status.Status === 'Busy' ? 'bg-warning-500' : 'bg-slate-500'}`} />
-        )}
-      </span>
-      <span className="hidden md:flex flex-col leading-tight min-w-0 max-w-36" aria-hidden="true">
-        <span className="text-sm font-medium text-slate-200 truncate">{firstName}</span>
-        {/* In words too, so the dot is never the only sign */}
-        {statusWords && <span className={`text-xs truncate ${statusTone}`}>{statusWords}</span>}
-      </span>
-    </a>
+    <div className="relative">
+      <button
+        ref={button}
+        type="button"
+        onClick={() => (open ? close() : setOpen(true))}
+        aria-expanded={open}
+        aria-controls="status-menu"
+        aria-label={`${user?.Name || 'Your account'}, ${words}${newReply ? ', the office has replied about your data' : ''}. Status and settings`}
+        title={`${words} · Status and settings`}
+        className={`inline-flex items-center gap-2 h-10 pl-1 pr-1 md:pr-3 rounded-lg transition-colors duration-150 cursor-pointer
+          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
+          ${open || settingsOpen ? 'bg-slate-800' : 'hover:bg-slate-800'}`}
+      >
+        <span className="relative w-8 h-8 flex-shrink-0" aria-hidden="true">
+          <Picture user={user} />
+          {replyDot}
+          <PresenceBadge kind={kind} className="absolute -bottom-0.5 -right-0.5" />
+        </span>
+        <span className="hidden md:inline text-sm font-medium text-slate-200 max-w-32 truncate" aria-hidden="true">{firstName}</span>
+      </button>
+
+      {open && (
+        <div
+          ref={panel}
+          id="status-menu"
+          role="dialog"
+          aria-label="Your status and settings"
+          className="absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900 shadow-raised z-50 overflow-hidden"
+        >
+          <div className="px-4 py-3 flex items-center gap-3 border-b border-slate-800">
+            <span className="relative flex-shrink-0" aria-hidden="true">
+              <Picture user={user} size={10} />
+              <PresenceBadge kind={kind} size="md" className="absolute -bottom-0.5 -right-0.5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-white truncate">{user?.Name}</span>
+              <span className="block text-xs text-slate-400 truncate">{ROLE_LABELS[user?.Role] || user?.Role}{user?.Designation ? ` · ${user.Designation}` : ''}</span>
+            </span>
+          </div>
+
+          <div className="py-1" role="group" aria-label="Your status">
+            {choice('Available', 'Available')}
+            {choice('Busy', 'Busy')}
+            {expanded === 'Busy' && durations(BUSY, (v) => ({ kind: 'Busy', for: v }))}
+            {choice('Away', 'Away')}
+            {expanded === 'Away' && (
+              <>
+                {durations(AWAY, (v) => ({ kind: 'Away', days: Number(v) }))}
+                <button type="button" className={`${ROW} pl-11 !min-h-9 text-brand-300`} onClick={() => go(`${TAB_PATHS.account}/profile`)}>Until a date…</button>
+              </>
+            )}
+            <p className="px-4 pt-1 pb-2 text-xs text-slate-500">It ends on its own. Other staff see it; families never do.</p>
+          </div>
+          {error && <p role="alert" className="px-4 pb-3 text-sm text-danger-400">{error}</p>}
+
+          <div className="border-t border-slate-800 py-1">
+            <button type="button" className={ROW} onClick={() => { close(false); onAccount?.(); }}>
+              <Settings className="w-4 h-4 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
+              <span className="flex-1">Settings</span>
+              {newReply && <span className="text-xs text-accent-300">New reply</span>}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

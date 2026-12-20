@@ -1,34 +1,22 @@
 // src/components/layout/StatusPicker.jsx — A staff member sets their own Busy or Away (spec R74; owner, 20 Dec 2026).
 // It only tells colleagues: nothing else changes with it. Every choice ends on its own; the server works out when.
-// Used on the person's own row in the Team list, and in Settings → Profile (staff only).
+// Used in Settings → Profile (staff only). The quick way is the menu on your picture in the top bar (AccountMenu.jsx).
 
 import { useState } from 'react';
 import { setMyStatus } from '../../services/staffService';
 import { SelectBox } from '../common/FormControls';
 import { Button } from '../common/Button';
 import { fieldCls } from '../../utils/formFields';
+import { PresenceBadge } from './Presence';
+import { presenceKind, presenceTone, BUSY, AWAY, laterDays } from '../../utils/presence';
 
-const BUSY = [['1h', 'For 1 hour'], ['2h', 'For 2 hours'], ['4h', 'For 4 hours'], ['today', 'For the rest of today']];
-const AWAY = [['1', 'Until tomorrow'], ['3', 'For 3 days'], ['7', 'For a week']];
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-// The next days in India, where the team is: "Tue 23 Dec", with its YYYY-MM-DD, from 2 to 31 days ahead
-function laterDays() {
-  const today = new Date(Date.now() + 330 * 60000);
-  return Array.from({ length: 30 }, (_, i) => {
-    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i + 2));
-    return [d.toISOString().slice(0, 10), `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`];
-  });
-}
-
-// Busy or Away, in words with a dot, so it never relies on colour alone
+// Busy or Away, in words with the presence badge (Presence.jsx), so it never relies on colour alone
 export function StatusLine({ status, className = '' }) {
   if (!status?.StatusText) return null;
-  const busy = status.Status === 'Busy';
+  const kind = presenceKind(status, false);
   return (
-    <span className={`inline-flex items-center gap-1.5 min-w-0 ${busy ? 'text-warning-300' : 'text-slate-400'} ${className}`}>
-      <span className={`w-2 h-2 rounded-full shrink-0 ${busy ? 'bg-warning-500' : 'bg-slate-500'}`} aria-hidden="true" />
+    <span className={`inline-flex items-center gap-1.5 min-w-0 ${presenceTone(kind)} ${className}`}>
+      <PresenceBadge kind={kind} size="xs" className="shrink-0 ring-0" />
       <span className="truncate">{status.StatusText}</span>
     </span>
   );

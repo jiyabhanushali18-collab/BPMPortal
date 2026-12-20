@@ -4,9 +4,10 @@ import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCal
 import { Link } from 'react-router-dom';
 import { Lock, Send, Users, LockKeyhole, ArrowDown, ChevronUp, ShieldAlert, AtSign, Hash, Flag, MoreHorizontal, Trash2, Reply, X, FileText, Bell, HelpCircle } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchTeam, fetchChat, sendChat, fetchQueue, reportChatMessage, hideChatMessage } from '../services/staffService';
+import { fetchTeam, fetchChat, sendChat, fetchQueue, reportChatMessage, hideChatMessage, STATUS_CHANGED } from '../services/staffService';
 import { ChatMessage } from '../components/review/ChatMessage';
-import { StatusPicker, StatusLine } from '../components/layout/StatusPicker';
+import { PresenceBadge } from '../components/layout/Presence';
+import { presenceKind, presenceTone } from '../utils/presence';
 import { Button } from '../components/common/Button';
 import { Badge } from '../components/common/Badge';
 import { Alert } from '../components/common/Alert';
@@ -161,10 +162,9 @@ function ReplyButton({ m, onReply }) {
   );
 }
 
-// The team, grouped by role. Choosing someone mentions them in the message being written. On your own row you set
-// yourself Busy or Away (spec R74).
-function TeamList({ team, meId, onMention, onStatusSaved, idPrefix }) {
-  const [settingStatus, setSettingStatus] = useState(false);
+// The team, grouped by role. Choosing someone mentions them in the message being written. Each picture carries a presence
+// badge, as in chat apps (spec R74): available (online now), busy, away, or not online; the words say it too.
+function TeamList({ team, meId, onMention }) {
   const groups = [...ROLE_ORDER, ...new Set(team.map((t) => t.Role).filter((r) => !ROLE_ORDER.includes(r)))]
     .map((role) => [role, team.filter((t) => t.Role === role)])
     .filter(([, people]) => people.length > 0);
@@ -179,21 +179,18 @@ function TeamList({ team, meId, onMention, onStatusSaved, idPrefix }) {
           <ul className="mt-1 flex flex-col gap-0.5">
             {people.map((t) => {
               const me = t.MemberID === meId;
+              const kind = presenceKind(t.StatusText ? t : null, t.Online);
               const body = (
                 <>
-                  <span className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-medium ${me ? 'bg-brand-950 text-brand-300' : 'bg-slate-800 text-slate-300'}`} aria-hidden="true">{getInitials(t.Name)}</span>
+                  <span className="relative flex-shrink-0" aria-hidden="true">
+                    <span className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-medium ${me ? 'bg-brand-950 text-brand-300' : 'bg-slate-800 text-slate-300'}`}>{getInitials(t.Name)}</span>
+                    <PresenceBadge kind={kind} size="xs" className="absolute -bottom-0.5 -right-0.5" />
+                  </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm text-slate-100">{t.Name}{me && <span className="ml-1.5 text-xs text-slate-500">You</span>}</span>
-                    {/* Busy or Away while it lasts; otherwise whether they are around, with a dot only when online (spec R74) */}
+                    {/* Busy or Away while it lasts; otherwise whether they are around (spec R74) */}
                     <span className="flex items-center gap-1.5 min-w-0 text-xs text-slate-500">
-                      {t.StatusText ? (
-                        <StatusLine status={t} className="shrink-0 max-w-full" />
-                      ) : (
-                        <>
-                          {t.Online && <span className="w-2 h-2 rounded-full bg-success-500 shrink-0" aria-hidden="true" />}
-                          <span className={`shrink-0 ${t.Online ? 'text-success-300' : ''}`}>{t.Presence || ''}</span>
-                        </>
-                      )}
+                      <span className={`shrink-0 ${kind === 'offline' ? '' : presenceTone(kind)}`}>{t.StatusText || t.Presence || ''}</span>
                       {t.Designation && !t.StatusText && <span className="truncate" title={t.Designation}>· {t.Designation}</span>}
                     </span>
                   </span>
@@ -202,27 +199,7 @@ function TeamList({ team, meId, onMention, onStatusSaved, idPrefix }) {
               return (
                 <li key={t.MemberID}>
                   {me ? (
-                    <div className="py-1 px-2">
-                      <div className="min-h-11 flex items-center gap-2.5">{body}</div>
-                      {settingStatus ? (
-                        <div className="mt-2 mb-1 rounded-lg border border-slate-800 p-3">
-                          <StatusPicker
-                            idPrefix={idPrefix}
-                            status={t.StatusText ? t : null}
-                            onSaved={() => { setSettingStatus(false); onStatusSaved?.(); }}
-                            onCancel={() => setSettingStatus(false)}
-                          />
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setSettingStatus(true)}
-                          className="ml-9 min-h-8 text-xs text-brand-300 hover:text-brand-200 underline-offset-2 hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                        >
-                          {t.StatusText ? 'Change your status' : 'Set your status'}
-                        </button>
-                      )}
-                    </div>
+                    <div className="min-h-11 py-1 px-2 flex items-center gap-2.5">{body}</div>
                   ) : (
                     <button
                       type="button"
@@ -397,7 +374,9 @@ export function TeamChatPage() {
     // Colleagues may write while this page is open; who is online is looked at again each minute (spec R74)
     const timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
     const teamTimer = setInterval(() => { if (!document.hidden) loadTeam(); }, TEAM_REFRESH_MS);
-    return () => { clearInterval(timer); clearInterval(teamTimer); };
+    // Your own status changed in the top bar's menu: your row shows it at once
+    window.addEventListener(STATUS_CHANGED, loadTeam);
+    return () => { clearInterval(timer); clearInterval(teamTimer); window.removeEventListener(STATUS_CHANGED, loadTeam); };
   }, [load, loadTeam]);
 
   useEffect(() => {
@@ -609,7 +588,7 @@ export function TeamChatPage() {
 
             {showTeam && (
               <div id="team-list-mobile" className="lg:hidden max-h-72 overflow-y-auto px-2 sm:px-4 py-3 border-b border-slate-800">
-                <TeamList team={team} meId={meId} onMention={mention} onStatusSaved={loadTeam} idPrefix="status-mobile" />
+                <TeamList team={team} meId={meId} onMention={mention} />
               </div>
             )}
 
@@ -851,7 +830,7 @@ export function TeamChatPage() {
               People <span className="text-xs font-normal text-slate-500 tabular-nums">{team.length}</span>
             </h2>
             <div className="flex-1 min-h-0 overflow-y-auto px-2 py-4">
-              <TeamList team={team} meId={meId} onMention={mention} onStatusSaved={loadTeam} idPrefix="status-side" />
+              <TeamList team={team} meId={meId} onMention={mention} />
             </div>
             <p className="px-4 py-3 border-t border-slate-800 text-xs leading-5 text-slate-500">Choose a name to mention them. Messages cannot be edited or deleted.</p>
           </aside>
