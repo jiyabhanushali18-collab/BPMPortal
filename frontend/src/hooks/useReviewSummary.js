@@ -4,12 +4,13 @@
 //   summary?.waiting, summary?.oldestWaitingDays, summary?.canDecide, summary?.forPayment
 //
 //   summary?.chatUnread, summary?.chatMentions: messages in the team chat you have not opened yet
+//   summary?.myStatus: your own Busy or Away while it lasts ({ Status, StatusText }), or null
 //
 // `refreshKey` is anything that changes when the number may have changed (for example the current tab),
 // so the count is fresh after a decision. It is null for people who are not staff.
 
 import { useState, useEffect } from 'react';
-import { fetchSummary, fetchChatUnread } from '../services/staffService';
+import { fetchSummary, fetchChatUnread, STATUS_CHANGED } from '../services/staffService';
 import { isStaffRole } from '../utils/roles';
 
 export function useReviewSummary(user, refreshKey) {
@@ -29,6 +30,14 @@ export function useReviewSummary(user, refreshKey) {
     }, 60000);
     return () => { ignore = true; clearInterval(timer); };
   }, [staff, refreshKey]);
+
+  // Your own Busy or Away changed (Team list or Settings): the profile button shows it at once (spec R74)
+  useEffect(() => {
+    if (!staff) return undefined;
+    const onChange = (e) => setSummary((prev) => ({ ...prev, myStatus: e.detail }));
+    window.addEventListener(STATUS_CHANGED, onChange);
+    return () => window.removeEventListener(STATUS_CHANGED, onChange);
+  }, [staff]);
 
   // The Team tab's badge needs to be quicker than the rest, and its count is a light call
   useEffect(() => {

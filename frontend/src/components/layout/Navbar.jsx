@@ -169,6 +169,7 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
             <NoticeBell refreshKey={refreshKey ?? activeTab} />
             <AccountMenu
               user={user}
+              status={summary?.myStatus}
               newReply={newReply}
               settingsOpen={activeTab === 'account'}
               // A new reply from the office opens Settings straight at Privacy, where the reply is

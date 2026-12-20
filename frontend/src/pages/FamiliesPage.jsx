@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ChevronRight, Search, Users } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Search, Users, XCircle } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchFamilies, fetchHouseholdChanges } from '../services/staffService';
 import { ChangedFamilies } from '../components/review/ChangedFamilies';
@@ -186,6 +186,16 @@ export function FamiliesPage() {
                         </span>
                       )}
                     </p>
+                    {/* Not accepted: why, in the words the family was given */}
+                    {f.Status === 'Not accepted' && (
+                      <p className="mt-1.5 flex items-start gap-1.5 text-sm text-slate-300 break-words">
+                        <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-danger-400" strokeWidth={1.75} aria-hidden="true" />
+                        <span className="min-w-0">
+                          <span className="font-medium text-danger-300">Reason: </span>
+                          {f.Reason || <span className="text-slate-500">No reason was recorded.</span>}
+                        </span>
+                      </p>
+                    )}
                   </div>
                   <p className="hidden md:block text-right text-sm text-slate-300 tabular-nums">{f.People}</p>
                   <p className="hidden md:block text-right text-sm text-slate-300 tabular-nums">{f.Applications || '—'}</p>
