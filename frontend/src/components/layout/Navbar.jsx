@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { NoticeBell } from './NoticeBell';
 import { AccountMenu } from './AccountMenu';
-import { isStaffRole } from '../../utils/roles';
+import { isStaffRole, canOverviewRole } from '../../utils/roles';
 import { useReviewSummary } from '../../hooks/useReviewSummary';
 import { TAB_PATHS } from '../../utils/routes';
 import { fetchPrivacyRequests, newestReplyAt, lastSeenReplyAt } from '../../services/familyService';
@@ -90,7 +90,7 @@ export function Navbar({ activeTab = 'home', onTabChange, refreshKey, limited = 
     ...(isStaffRole(user?.Role) ? [{ id: 'review', label: 'Review' }] : []),
     ...(user?.Role === 'Verifier' || user?.Role === 'Admin' ? [{ id: 'families', label: 'Families' }] : []),
     ...(isStaffRole(user?.Role) ? [{ id: 'team', label: 'Team' }] : []),
-    ...(user?.Role === 'Trustee' || user?.Role === 'Admin' ? [{ id: 'overview', label: 'Overview' }] : []),
+    ...(canOverviewRole(user?.Role) ? [{ id: 'overview', label: 'Overview' }] : []),
     ...(user?.Role === 'Admin' ? [{ id: 'admin', label: 'Admin' }] : []),
   ];
   const navItems = limited ? allItems.filter((item) => item.id === 'family') : allItems;

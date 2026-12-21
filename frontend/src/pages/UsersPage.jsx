@@ -17,13 +17,22 @@ import { SortHeader } from '../components/common/SortHeader';
 import { Pager } from './ActivityLogPage';
 import { fieldCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
-import { ROLE_LABELS } from '../utils/roles';
+import { ROLE_LABELS, STAFF_ROLES, isStaffRole } from '../utils/roles';
 import { TAB_PATHS } from '../utils/routes';
 
 const SIZES = [10, 25];
 // The same colours as Admin → People
-const ROLE_TAG = { Admin: 'admin', Verifier: 'info', Committee: 'brand', Trustee: 'success' };
-const isStaff = (role) => ['Verifier', 'Committee', 'Trustee', 'Admin'].includes(role);
+const ROLE_TAG = {
+  Admin: 'admin',
+  Verifier: 'info',
+  Committee: 'brand',
+  'Education Committee Member': 'brand',
+  'Account Committee Member': 'brand',
+  Trustee: 'success',
+  'Education Trustee': 'success',
+  'Account Trustee': 'success',
+};
+const isStaff = isStaffRole;
 
 // Where the family stands, in words and a dot (never the colour alone)
 const FAMILY_STATUS = {
@@ -145,10 +154,7 @@ export function UsersPage() {
                 <option value="">Everyone</option>
                 <option value="family">Family members</option>
                 <option value="staff">All staff</option>
-                <option value="Verifier">{ROLE_LABELS.Verifier}</option>
-                <option value="Committee">{ROLE_LABELS.Committee}</option>
-                <option value="Trustee">{ROLE_LABELS.Trustee}</option>
-                <option value="Admin">{ROLE_LABELS.Admin}</option>
+                {STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
               </SelectBox>
               <label htmlFor="users-status" className="sr-only">Family status</label>
               <SelectBox id="users-status" value={filters.status} onChange={(e) => update({ status: e.target.value })} className={`${selectCls} sm:!w-52`}>

@@ -21,6 +21,8 @@ const emailcodes = require('../emailcodes');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
 const { emailKey, keyOf } = require('../people');
+const { ALL_ROLES, STAFF_ROLES, COMMITTEE_ROLES, TRUSTEE_ROLES, isCommittee, isTrustee, canReviewStage } = require('../roles');
+const { notifyStaff } = require('../notices');
 
 const MEMBERS = [
   { MemberID: 1, Name: 'Asha A', FamilyID: 'FAM-A', Role: 'Member' },
@@ -33,6 +35,7 @@ const MEMBERS = [
 ].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
 // Each test starts with the accounts in their own families (joining and leaving move them)
 const HOME_FAMILY = Object.fromEntries(MEMBERS.map((m) => [m.MemberID, m.FamilyID]));
+const NEW_ROLES = [...COMMITTEE_ROLES.slice(1), ...TRUSTEE_ROLES.slice(1)];
 let refusalStore, codeStore, ownerStore, revokedStore;
 
 let noticeStore, draftStore, memberDraftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
@@ -1572,8 +1575,8 @@ test('only an Administrator can see people, give roles or change settings', asyn
     assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(user), body: { approvalThreshold: 1 } })).status, 403);
   }
   assert.equal((await call('GET', '/api/admin/members')).status, 401);
-  // Like the database: staff are the four staff roles, families everyone else
-  const STAFF = ['Verifier', 'Committee', 'Trustee', 'Admin'];
+  // Like the database: every staff role, including the four named ones, is staff; families are everyone else
+  const STAFF = STAFF_ROLES;
   const kindRows = (q) => MEMBERS.filter((m) => (q.Role?.$in ? STAFF.includes(m.Role) : q.Role?.$nin ? !STAFF.includes(m.Role) : true));
   mock.method(Member, 'find', (q) => ({ sort: () => ({ skip: (n) => ({ limit: async (m) => kindRows(q).slice(n, n + m) }) }) }));
   mock.method(Member, 'countDocuments', async (q) => kindRows(q).length);
@@ -1622,7 +1625,8 @@ test('nobody gets a staff role until a Verifier has accepted their family; takin
   try {
     for (const status of [undefined, 'Draft', 'Pending', 'Not accepted']) {
       if (status) households['FAM-B'] = { FamilyID: 'FAM-B', Status: status }; else delete households['FAM-B'];
-      for (const role of ['Verifier', 'Committee', 'Trustee', 'Admin']) {
+      resetLimits(); // this test checks role rules, not the separate rate-limit rule
+      for (const role of STAFF_ROLES) {
         const r = await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role } });
         assert.equal(r.status, 400, `${role} with a family that is ${status || 'not registered'}`);
         assert.match(r.json.message, /family has not been accepted by a Verifier yet/);
@@ -6447,7 +6451,7 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.equal(decidedView.json.application.CommitteeRemarks, 'Committee recommends 15k');
 });
 
-test('the Overview lists every application a page at a time, with family totals, for the Trustee and the Administrator only, and no contact details or income', async () => {
+test('the Overview lists applications and family totals for committee, trustee and administrator roles, and no contact details or income', async () => {
   const rows = [
     { AppID: 801, AppUID: 'T-801', FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Paid', AmountRequested: 1000, ApprovedAmount: 800, PaidAmount: 800, SubmittedDate: new Date('2026-01-10'), Details: { answers: { eduLevel: 'graduation', fatherMonthlyIncome: 50000 } } },
     { AppID: 802, AppUID: 'T-802', FamilyID: 'FAM-B', ApplicantName: 'Bharat B', Category: 'Education Loan', Status: 'Approved', AmountRequested: 2000, ApprovedAmount: 1500, PaidAmount: 400, SubmittedDate: new Date('2026-01-11'), Details: { answers: { eduLevel: 'pg' } } },
@@ -6463,9 +6467,11 @@ test('the Overview lists every application a page at a time, with family totals,
   const result = await call('GET', '/api/entries', { headers: asUser(6) });
   assert.equal(result.status, 200);
   assert.equal((await call('GET', '/api/entries', { headers: asUser(5) })).status, 200);
-  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/entries', { headers: asUser(user) })).status, 403);
+  for (const user of [1, 3]) assert.equal((await call('GET', '/api/entries', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 200);
   assert.equal((await call('GET', '/api/entries')).status, 401);
-  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/entries/export', { headers: asUser(user) })).status, 403);
+  for (const user of [1, 3]) assert.equal((await call('GET', '/api/entries/export', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/entries/export', { headers: asUser(4) })).status, 200);
   assert.equal(result.json.total, 3);
   assert.deepEqual(result.json.totals, { requested: 6000, approved: 2300, paid: 1200, stillToPay: 1100 }); // not approved counts nothing
   const asha = result.json.applications.find((a) => a.AppID === 801);
@@ -6492,6 +6498,16 @@ test('the Overview lists every application a page at a time, with family totals,
   const file = await call('GET', '/api/entries/export', { headers: asUser(5) });
   assert.equal(file.status, 200);
   assert.ok(auditStore.some((e) => e.Action === 'applications downloaded' && e.Detail.rows === 3));
+  const committeeAccount = MEMBERS.find((m) => m.MemberID === 4);
+  const previousRole = committeeAccount.Role;
+  try {
+    for (const role of [...COMMITTEE_ROLES, ...TRUSTEE_ROLES]) {
+      committeeAccount.Role = role;
+      assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 200, role);
+      assert.equal((await call('GET', '/api/entries/export', { headers: asUser(4) })).status, 200, role);
+      assert.equal((await call('GET', '/api/entries/families/export', { headers: asUser(4) })).status, 200, role);
+    }
+  } finally { committeeAccount.Role = previousRole; }
 });
 
 // The database keeps only the kinds of notice it knows: a kind the server sends but the list lacks is refused, and the
@@ -6571,4 +6587,203 @@ test('Applications filters and XLSX export retain staff-wide and family-only sco
   assert.equal(emptyExport.json.message, 'No application records available to export.');
   const scoped = await call('GET', '/api/applications?familyName=Beta&familyId=FAM-B&role=Admin', { headers: asUser(1) });
   assert.equal(scoped.json.applications.length, 0);
+});
+
+// ── The four named roles: stored, assignable and equivalent to their base roles ──────────
+
+test('the four named roles are stored exactly and inherit their base role permissions', () => {
+  assert.deepEqual(NEW_ROLES.slice().sort(), ['Education Committee Member', 'Education Trustee', 'Account Committee Member', 'Account Trustee'].sort());
+  for (const role of NEW_ROLES) assert.ok(ALL_ROLES.includes(role), role);
+  assert.deepEqual(COMMITTEE_ROLES, ['Committee', 'Education Committee Member', 'Account Committee Member']);
+  assert.deepEqual(TRUSTEE_ROLES, ['Trustee', 'Education Trustee', 'Account Trustee']);
+  for (const role of COMMITTEE_ROLES) {
+    assert.ok(isCommittee(role), role);
+    assert.equal(isTrustee(role), false, role);
+    assert.ok(canReviewStage(role, 'Committee'), role);
+    assert.equal(canReviewStage(role, 'Trustee'), false, role);
+  }
+  for (const role of TRUSTEE_ROLES) {
+    assert.ok(isTrustee(role), role);
+    assert.equal(isCommittee(role), false, role);
+    assert.ok(canReviewStage(role, 'Trustee'), role);
+    assert.equal(canReviewStage(role, 'Committee'), false, role);
+  }
+  const roleEnum = Member.schema.path('Role').enumValues;
+  const askEnum = StaffNote.schema.path('AskRole').enumValues;
+  for (const role of NEW_ROLES) {
+    assert.ok(roleEnum.includes(role), role);
+    assert.ok(askEnum.includes(role), role);
+  }
+});
+
+test('the Administrator can save each named role and a fresh session reads it back', async () => {
+  const person = MEMBERS.find((m) => m.MemberID === 2);
+  const original = person.Role;
+  let previous = original;
+  try {
+    for (const role of NEW_ROLES) {
+      const given = await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role } });
+      assert.equal(given.status, 200, `${role}: ${JSON.stringify(given.json)}`);
+      assert.equal(given.json.member.Role, role);
+      assert.equal(person.Role, role);
+      const me = await call('GET', '/api/auth/me', { headers: asUser(2) });
+      assert.equal(me.status, 200, role);
+      assert.equal(me.json.user.Role, role, role);
+      const change = auditStore.filter((e) => e.Action === 'role changed').at(-1);
+      assert.deepEqual(change.Detail, { from: previous, to: role });
+      previous = role;
+    }
+    const bad = await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role: 'Education Committee' } });
+    assert.equal(bad.status, 400);
+  } finally {
+    person.Role = original;
+  }
+});
+
+test('Admin People and Users list the named roles as staff and filter by them', async () => {
+  const added = NEW_ROLES.map((role, i) => ({ MemberID: 50 + i, Name: `Named ${i}`, Email: `named${i}@x.test`, FamilyID: `FAM-N${i}`, Role: role, save: async () => {} }));
+  MEMBERS.push(...added);
+  const rowsFor = (q) => MEMBERS.filter((m) => {
+    if (q?.Role?.$in) return q.Role.$in.includes(m.Role);
+    if (q?.Role?.$nin) return !q.Role.$nin.includes(m.Role);
+    if (q?.Role) return m.Role === q.Role;
+    return true;
+  });
+  const page = (q) => ({ sort: () => ({ skip: (n) => ({ limit: async (m) => rowsFor(q).slice(n, n + m) }), then: (ok, fail) => Promise.resolve(rowsFor(q)).then(ok, fail) }) });
+  mock.method(Member, 'find', (q) => page(q));
+  mock.method(Member, 'countDocuments', async (q) => rowsFor(q).length);
+  const staff = await call('GET', '/api/admin/members?kind=staff', { headers: asUser(6) });
+  assert.equal(staff.status, 200);
+  assert.deepEqual(staff.json.members.filter((m) => NEW_ROLES.includes(m.Role)).map((m) => m.Role).sort(), NEW_ROLES.slice().sort());
+  assert.equal(staff.json.counts.staff, MEMBERS.filter((m) => STAFF_ROLES.includes(m.Role)).length);
+  const families = await call('GET', '/api/admin/members?kind=family', { headers: asUser(6) });
+  assert.ok(families.json.members.every((m) => !STAFF_ROLES.includes(m.Role)));
+  for (const role of NEW_ROLES) {
+    const r = await call('GET', `/api/admin/users?role=${encodeURIComponent(role)}`, { headers: asUser(6) });
+    assert.equal(r.status, 200, role);
+    assert.ok(r.json.users.every((u) => u.Role === role), role);
+  }
+});
+
+test('a named committee member reviews at the committee stage, checks documents and reads reports', async () => {
+  const person = MEMBERS.find((m) => m.MemberID === 4);
+  const original = person.Role;
+  const stage = allApps.find((a) => a.AppID === 12);
+  const colleague = { MemberID: 51, Name: 'Committee Colleague', Email: 'committee-colleague@x.test', FamilyID: 'FAM-COL', Role: COMMITTEE_ROLES[1], save: async () => {} };
+  MEMBERS.push(colleague);
+  try {
+    for (const role of COMMITTEE_ROLES.slice(1)) {
+      person.Role = role;
+      colleague.Role = role;
+      Object.assign(stage, { CurrentStep: 2, Status: 'In Review', ApprovedAmount: 0, SubStatus: '', HeldBy: 4, HeldByName: person.Name, HeldSince: new Date(), HeldActiveAt: new Date(), ReleaseWarnedAt: null });
+      const queue = await call('GET', '/api/officer/queue', { headers: asUser(4) });
+      assert.equal(queue.status, 200, role);
+      assert.deepEqual(queue.json.applications.map((a) => a.AppID), [12], role);
+      const detail = await call('GET', '/api/officer/applications/12', { headers: asUser(4) });
+      assert.equal(detail.json.canAct, true, role);
+      assert.equal(detail.json.waitingFor, 'Committee', role);
+      assert.deepEqual(detail.json.payments, [], role);
+      assert.ok(detail.json.colleagues.some((p) => p.MemberID === colleague.MemberID), role);
+      assert.equal((await call('GET', '/api/applications?type=all', { headers: asUser(4) })).status, 200, role);
+      const exported = await fetch(`${base}/api/applications/export.xlsx?type=all`, { headers: asUser(4) });
+      assert.equal(exported.status, 200, role);
+      const docId = 600 + COMMITTEE_ROLES.indexOf(role);
+      docStore.push({ DocID: docId, AppID: 12, FamilyID: 'FAM-B', DocType: 'Income Certificate', FileName: 'a.pdf', Status: 'Uploaded' });
+      const checked = await call('PATCH', `/api/applications/12/documents/${docId}`, { headers: asUser(4), body: { status: 'Accepted' } });
+      assert.equal(checked.status, 200, role);
+      const decided = await review(4, 12, { action: 'approve', approvedAmount: 30000, remarks: 'Fees are lower.' });
+      assert.equal(decided.status, 200, `${role}: ${JSON.stringify(decided.json)}`);
+      assert.equal(decided.json.application.CurrentStep, 3, role);
+      assert.equal(decided.json.application.History.at(-1).ByRole, role, role);
+    }
+  } finally {
+    person.Role = original;
+  }
+});
+
+test('a named trustee approves, pays, and sees the overview, entries and reports', async () => {
+  const person = MEMBERS.find((m) => m.MemberID === 5);
+  const original = person.Role;
+  const approvalApp = allApps.find((a) => a.AppID === 13);
+  const paymentApp = allApps.find((a) => a.AppID === 14);
+  const colleague = { MemberID: 52, Name: 'Trustee Colleague', Email: 'trustee-colleague@x.test', FamilyID: 'FAM-COL', Role: TRUSTEE_ROLES[1], save: async () => {} };
+  MEMBERS.push(colleague);
+  const restore = () => {
+    Object.assign(approvalApp, { CurrentStep: 3, Status: 'In Review', ApprovedAmount: 40000, PaidAmount: 0, SubStatus: '', HeldBy: 5, HeldByName: person.Name, HeldSince: new Date(), HeldActiveAt: new Date(), ReleaseWarnedAt: null });
+    Object.assign(paymentApp, { CurrentStep: 4, Status: 'Approved', ApprovedAmount: 40000, PaidAmount: 0, SubStatus: '', HeldBy: 5, HeldByName: person.Name, HeldSince: new Date(), HeldActiveAt: new Date(), ReleaseWarnedAt: null });
+  };
+  try {
+    for (const role of TRUSTEE_ROLES.slice(1)) {
+      person.Role = role;
+      colleague.Role = role;
+      restore();
+      const queue = await call('GET', '/api/officer/queue', { headers: asUser(5) });
+      assert.equal(queue.status, 200, role);
+      assert.deepEqual(queue.json.applications.map((a) => a.AppID).sort(), [13, 14], role);
+      const detail = await call('GET', '/api/officer/applications/14', { headers: asUser(5) });
+      assert.equal(detail.json.canAct, true, role);
+      assert.equal(detail.json.waitingFor, 'Trustee', role);
+      assert.ok('BudgetLeft' in detail.json.application, role);
+      assert.ok(detail.json.colleagues.some((p) => p.MemberID === colleague.MemberID), role);
+      assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(5) })).status, 200, role);
+      assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(5) })).status, 200, role);
+      assert.equal((await call('GET', '/api/entries', { headers: asUser(5) })).status, 200, role);
+      assert.equal((await call('GET', '/api/entries/export', { headers: asUser(5) })).status, 200, role);
+      const decided = await review(5, 13, { action: 'approve', approvedAmount: 40000 });
+      assert.equal(decided.status, 200, `${role}: ${JSON.stringify(decided.json)}`);
+      assert.equal(decided.json.application.CurrentStep, 4, role);
+      assert.equal(decided.json.application.History.at(-1).ByRole, role, role);
+      const paid = await pay(5, 14, goodPayment);
+      assert.equal(paid.status, 200, `${role}: ${JSON.stringify(paid.json)}`);
+      assert.equal(paid.json.application.History.at(-1).ByRole, role, role);
+    }
+  } finally {
+    person.Role = original;
+  }
+});
+
+test('document access for a named role follows the base role chosen by the Administrator', async () => {
+  docStore.push({ DocID: 950, AppID: 5, FamilyID: 'FAM-B', DocType: 'Income Certificate', FileName: 'a.pdf', StorageKey: 'missing-key', MimeType: 'application/pdf', Size: 3 });
+  const set = await call('PUT', '/api/admin/settings', { headers: asUser(6), body: { documentRoles: ['Committee', 'Trustee'] } });
+  assert.equal(set.status, 200);
+  const committee = MEMBERS.find((m) => m.MemberID === 4);
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const committeeBefore = committee.Role;
+  const trusteeBefore = trustee.Role;
+  try {
+    for (const [id, role] of [[4, NEW_ROLES[0]], [5, NEW_ROLES[1]]]) {
+      MEMBERS.find((m) => m.MemberID === id).Role = role;
+      const r = await call('GET', '/api/applications/5/documents/950/file', { headers: asUser(id) });
+      assert.notEqual(r.status, 403, `${role}: ${JSON.stringify(r.json)}`);
+      assert.ok(auditStore.some((e) => e.Action === 'document opened' && e.Detail?.role === role), role);
+    }
+  } finally {
+    committee.Role = committeeBefore;
+    trustee.Role = trusteeBefore;
+  }
+});
+
+test('notices for a base role reach the named roles as well', async () => {
+  const committee = MEMBERS.find((m) => m.MemberID === 4);
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const committeeBefore = committee.Role;
+  const trusteeBefore = trustee.Role;
+  try {
+    committee.Role = 'Education Committee Member';
+    await notifyStaff(['Committee'], { familyId: 'FAM-NOTICE', kind: 'new application' });
+    assert.ok(noticeStore.some((n) => n.MemberID === 4));
+    committee.Role = committeeBefore;
+    trustee.Role = 'Account Trustee';
+    await notifyStaff(['Trustee'], { familyId: 'FAM-NOTICE', kind: 'revision consent' });
+    assert.ok(noticeStore.some((n) => n.MemberID === 5));
+  } finally {
+    committee.Role = committeeBefore;
+    trustee.Role = trusteeBefore;
+  }
+});
+
+test('family members still have no staff or admin access after the named roles were added', async () => {
+  for (const path of ['/api/officer/queue', '/api/officer/payments', '/api/officer/overview', '/api/entries', '/api/admin/members']) {
+    assert.equal((await call('GET', path, { headers: asUser(1) })).status, 403, path);
+  }
 });

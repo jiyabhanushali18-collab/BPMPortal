@@ -17,7 +17,7 @@ import { fetchStaffApplication, reviewApplication, checkDocument } from '../serv
 import { HoldPanel } from '../components/review/HoldPanel';
 import { statusVariant, statusLabel, formatAmount, formatDate, isLoanApp, neededLabel } from '../utils/applications';
 import { formatSize } from '../utils/files';
-import { ROLE_LABELS } from '../utils/roles';
+import { ROLE_LABELS, isCommitteeRole, isTrusteeRole } from '../utils/roles';
 import { PaymentPanel } from '../components/review/PaymentPanel';
 import { FileText, Check, CheckCircle2, AlertCircle, AlertTriangle, CircleDashed, Hand, Eye, ChevronDown, Send, Undo2, XCircle, Banknote, Info } from 'lucide-react';
 
@@ -496,14 +496,14 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
   const withOffice = app.Status === 'Submitted' || app.Status === 'In Review';
   // Only the person working on it checks documents (spec §7.1.2)
   const hold = detail.hold || {};
-  const canCheck = ['Verifier', 'Committee', 'Trustee'].includes(role) && withOffice && hold.HeldByMe;
+  const canCheck = (role === 'Verifier' || isCommitteeRole(role) || isTrusteeRole(role)) && withOffice && hold.HeldByMe;
   const decidesAmount = canAct && (app.CurrentStep === 2 || app.CurrentStep === 3);
   const lowerThanAsked = decidesAmount && Number(amount) > 0 && Number(amount) < app.AmountRequested;
   const policyAllows = !isVerifier && app.Eligibility?.Calculation ? Number(app.Eligibility.Calculation.eligibleAmount) || 0 : null;
   const overPolicy = decidesAmount && policyAllows !== null && Number(amount) > policyAllows;
   // Rule 7D: the Education Committee may convert a PG/professional loan to a scholarship for a special case with
   // a last result above 80%. The server checks the same conditions.
-  const canConvertLoan = role === 'Committee' && app.CurrentStep === 2 && app.Category === 'Education Loan'
+  const canConvertLoan = isCommitteeRole(role) && app.CurrentStep === 2 && app.Category === 'Education Loan'
     && app.Eligibility?.Calculation?.loanOnly && app.Eligibility?.specialCase && Number(app.MarksPercent) > 80;
 
   const act = async (chosen, { anyway = false } = {}) => {
@@ -754,17 +754,17 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
       <h3 className="text-sm font-medium text-white">Your decision</h3>
       <p className="mt-0.5 text-xs text-slate-400">
         {role === 'Verifier' && 'When every document is accepted, pass it to the committee.'}
-        {role === 'Committee' && 'Set the amount. Above the approval limit it also goes to the Trustee / Treasurer.'}
-        {role === 'Trustee' && 'Give final approval for the amount, or send it back.'}
+        {isCommitteeRole(role) && 'Set the amount. Above the approval limit it also goes to the Trustee / Treasurer.'}
+        {isTrusteeRole(role) && 'Give final approval for the amount, or send it back.'}
       </p>
 
-      {role === 'Trustee' && committeeDecision && (
+      {isTrusteeRole(role) && committeeDecision && (
         <p className="mt-3 text-sm text-slate-300">
           The committee approved <span className="font-semibold tabular-nums text-white">{formatAmount(committeeDecision.Amount)}</span>
           {Number(committeeDecision.Amount) < Number(app.AmountRequested) && <span className="text-slate-400"> ({neededLabel(app).toLowerCase()} {formatAmount(app.AmountRequested)})</span>}.
         </p>
       )}
-      {role === 'Trustee' && app.CommitteeRemarks && (
+      {isTrusteeRole(role) && app.CommitteeRemarks && (
         <p className="mt-2 text-xs text-slate-400">Committee remarks: “{app.CommitteeRemarks}”</p>
       )}
 
@@ -798,7 +798,7 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
             {' '}
             {[
               policyAllows !== null && policyAllows > 0 && Number(amount) !== policyAllows && ['policy', policyAllows, 'Use the policy amount'],
-              role === 'Trustee' && committeeDecision && Number(amount) !== Number(committeeDecision.Amount) && !(Number(committeeDecision.Amount) === policyAllows && Number(amount) !== policyAllows) && ['committee', committeeDecision.Amount, 'Use the committee’s amount'],
+              isTrusteeRole(role) && committeeDecision && Number(amount) !== Number(committeeDecision.Amount) && !(Number(committeeDecision.Amount) === policyAllows && Number(amount) !== policyAllows) && ['committee', committeeDecision.Amount, 'Use the committee’s amount'],
             ].filter(Boolean).map(([key, value, label]) => (
               <button
                 key={key}
@@ -939,7 +939,7 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
             </Button>
           </div>
           {/* The Trustee can ask the Committee to look again, without troubling the family */}
-          {role === 'Trustee' && app.CurrentStep === 3 && (
+          {isTrusteeRole(role) && app.CurrentStep === 3 && (
             <Button size="sm" variant="ghost" onClick={() => { setMode('return_to_committee'); setActionError(null); }} disabled={busy !== null}>
               Send back to the Committee…
             </Button>
@@ -1130,7 +1130,7 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
               key={`${app.PaidAmount}-${payments.length}`}
               app={app}
               payments={payments}
-              canPay={canAct && app.CurrentStep === 4 && role === 'Trustee'}
+              canPay={canAct && app.CurrentStep === 4 && isTrusteeRole(role)}
               onRecorded={(message) => { setPaidMessage(message); load(); }}
             />
           )}

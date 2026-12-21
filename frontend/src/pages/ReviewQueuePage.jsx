@@ -15,7 +15,7 @@ import { formatAmount, formatDate, WORKFLOW_STEPS, currentStepOf, isLoanApp } fr
 
 const kindOf = (app) => (isLoanApp(app) ? 'Loan' : 'Scholarship');
 import { documentState, filtersFor, sortsFor, sortApplications } from '../utils/queue';
-import { ROLE_LABELS, ROLE_JOBS } from '../utils/roles';
+import { ROLE_LABELS, ROLE_JOBS, isCommitteeRole, isTrusteeRole } from '../utils/roles';
 import { Inbox, ChevronRight, CheckCircle2, AlertTriangle, FileWarning, FileQuestion, FileText, UserCheck, User, Banknote, CircleDot, Search } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -42,8 +42,8 @@ function statusOf(app, role) {
     if (state === 'ready') return { label: 'Ready to pass on', tone: 'text-success-400', Icon: CheckCircle2 };
     return { label: 'Documents to check', tone: 'text-slate-200', Icon: FileText };
   }
-  const note = app.ApprovedAmount > 0 ? `${role === 'Trustee' ? 'Committee approved' : 'Approved so far'} ${formatAmount(app.ApprovedAmount)}` : '';
-  if (role === 'Committee' || role === 'Trustee') {
+  const note = app.ApprovedAmount > 0 ? `${isTrusteeRole(role) ? 'Committee approved' : 'Approved so far'} ${formatAmount(app.ApprovedAmount)}` : '';
+  if (isCommitteeRole(role) || isTrusteeRole(role)) {
     return app.Eligibility?.eligible
       ? { label: 'Meets the rules', tone: 'text-success-400', Icon: CheckCircle2, note }
       : { label: 'May not meet the rules', tone: 'text-warning-400', Icon: AlertTriangle, note };
@@ -219,7 +219,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
   };
 
   // What this person is working on (spec §7.1.2), and whether there is anything left for them to take
-  const takesWork = role === 'Verifier' || role === 'Committee' || role === 'Trustee';
+  const takesWork = role === 'Verifier' || isCommitteeRole(role) || isTrusteeRole(role);
   const filters = useMemo(() => {
     const own = filtersFor(role);
     // "Yours" sits next to "All": the applications only this person can act on

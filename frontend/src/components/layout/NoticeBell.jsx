@@ -10,6 +10,7 @@ import { Bell, X } from 'lucide-react';
 import { fetchNotices, markNoticesRead, markNoticeRead } from '../../services/noticeService';
 import { applicationPath, reviewPath } from '../../utils/routes';
 import { formatDate } from '../../utils/applications';
+import { isCommitteeRole, isTrusteeRole } from '../../utils/roles';
 
 // How often it checks: every minute; every 10 seconds while developing, so new notices can be tried quickly
 const REFRESH_MS = import.meta.env.DEV ? 10 * 1000 : 60 * 1000;
@@ -33,7 +34,7 @@ function describe(n) {
     case 'returned_to_committee': return { text: `The Trustee sent ${which} back to the Committee.`, to: reviewPath(n.AppID) };
     case 'revision consent': return { text: `${which}: student responded to the revised amount.`, to: reviewPath(n.AppID) };
     case 'not approved': {
-      const by = n.Detail === 'Committee' ? ' by the Committee' : n.Detail === 'Trustee' ? ' by the Trustee' : '';
+      const by = isCommitteeRole(n.Detail) ? ' by the Committee' : isTrusteeRole(n.Detail) ? ' by the Trustee' : '';
       return { text: `${which} was not approved${by}. Open it to see the reason.`, to: applicationPath(n.AppID) };
     }
     case 'paid': return { text: `${which} has been paid in full.`, to: applicationPath(n.AppID) };

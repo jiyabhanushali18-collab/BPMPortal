@@ -24,7 +24,7 @@ const MAX = 1000;
 const TOOL = 'w-11 h-11 [@media(hover:hover)]:w-8 [@media(hover:hover)]:h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 const REFRESH_MS = 10000;
 const TEAM_REFRESH_MS = 60000;
-const ROLE_ORDER = ['Trustee', 'Committee', 'Verifier', 'Admin'];
+const ROLE_ORDER = ['Trustee', 'Education Trustee', 'Account Trustee', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Verifier', 'Admin'];
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

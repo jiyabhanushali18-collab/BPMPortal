@@ -1,6 +1,7 @@
 // src/utils/queue.js — How the staff work queue is grouped, filtered and sorted
 
 import { formatDate } from './applications';
+import { isCommitteeRole, isTrusteeRole } from './roles';
 
 // "2 hours ago", "yesterday", "3 days ago"
 export function timeAgo(date) {
@@ -54,14 +55,14 @@ export function filtersFor(role) {
       { id: 'missing', label: 'Documents missing', test: (a) => documentState(a) === 'missing' },
     ];
   }
-  if (role === 'Committee') {
+  if (isCommitteeRole(role)) {
     return [
       { id: 'all', label: 'All', test: () => true },
       { id: 'meets', label: 'Meets the rules', test: (a) => Boolean(a.Eligibility?.eligible) },
       { id: 'may-not', label: 'May not meet the rules', test: (a) => !a.Eligibility?.eligible },
     ];
   }
-  if (role === 'Trustee') {
+  if (isTrusteeRole(role)) {
     return [
       { id: 'all', label: 'All', test: () => true },
       { id: 'approval', label: 'Needs your approval', test: (a) => a.Status !== 'Approved' },

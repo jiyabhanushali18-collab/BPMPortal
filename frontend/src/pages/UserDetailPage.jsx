@@ -14,10 +14,19 @@ import { Spinner } from '../components/common/Spinner';
 import { PersonDetail } from './AdminPage';
 import { formatAmount, formatDate, statusLabel, WORKFLOW_STEPS } from '../utils/applications';
 import { relationOf } from '../utils/family';
-import { ROLE_LABELS } from '../utils/roles';
+import { ROLE_LABELS, isStaffRole } from '../utils/roles';
 import { reviewPath } from '../utils/routes';
 
-const ROLE_TAG = { Admin: 'admin', Verifier: 'info', Committee: 'brand', Trustee: 'success' };
+const ROLE_TAG = {
+  Admin: 'admin',
+  Verifier: 'info',
+  Committee: 'brand',
+  'Education Committee Member': 'brand',
+  'Account Committee Member': 'brand',
+  Trustee: 'success',
+  'Education Trustee': 'success',
+  'Account Trustee': 'success',
+};
 const FAMILY_STATUS = {
   Accepted: { label: 'Accepted', dot: 'bg-success-500' },
   Pending: { label: 'Waiting to be accepted', dot: 'bg-warning-500' },
@@ -130,7 +139,7 @@ export function UserDetailPage() {
   }
 
   const { user, family, people, applications, requests, activity } = data;
-  const staff = ['Verifier', 'Committee', 'Trustee', 'Admin'].includes(user.Role);
+  const staff = isStaffRole(user.Role);
   const open = applications.filter((a) => ['Submitted', 'In Review', 'Returned for corrections', 'Approved'].includes(a.Status)).length;
   const approved = applications.reduce((sum, a) => sum + (['Approved', 'Paid'].includes(a.Status) ? a.ApprovedAmount : 0), 0);
   const paid = applications.reduce((sum, a) => sum + a.PaidAmount, 0);

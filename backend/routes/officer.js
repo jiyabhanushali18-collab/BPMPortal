@@ -14,7 +14,7 @@ const { isInPerson, POLICY } = require('./eligibility');
 const { RETURNED, roleWaitedFor, afterApproval, viewFor, historyFor, changesFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD, STAGE_DAYS } = require('../settings');
 const { remainingFor, budgetSummary } = require('../budget');
-const { STAFF_ROLES } = require('../middleware/auth');
+const { STAFF_ROLES, COMMITTEE_ROLES, TRUSTEE_ROLES, isCommittee, isTrustee, isAdmin, canReviewStage } = require('../roles');
 const mailer = require('../mailer');
 const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
@@ -36,6 +36,14 @@ const QUEUE_FILTER = {
   Trustee: { $or: [{ CurrentStep: 3, Status: 'In Review' }, { CurrentStep: 4, Status: 'Approved' }] },
   Admin: { Status: { $in: ['Submitted', 'In Review', 'Approved'] } },
 };
+
+function queueFilterFor(role) {
+  if (isAdmin(role)) return QUEUE_FILTER.Admin;
+  if (isCommittee(role)) return QUEUE_FILTER.Committee;
+  if (isTrustee(role)) return QUEUE_FILTER.Trustee;
+  if (role === 'Verifier') return QUEUE_FILTER.Verifier;
+  return null;
+}
 
 // How many of the required documents are in, and how many the office has accepted
 // `userId` (the signed-in staff member) lets the queue say whether they have already started on an application.
@@ -139,7 +147,7 @@ async function householdsWaiting(user) {
 
 router.get('/summary', async (req, res) => {
   try {
-    const filter = QUEUE_FILTER[req.user.role];
+    const filter = queueFilterFor(req.user.role);
     // Your own Busy or Away, for the dot on your profile button in the top bar (spec R74)
     const [counts, me] = await Promise.all([chatCounts(req.user), Member.findOne({ MemberID: req.user.memberID }).select('Status')]);
     const chat = { ...counts, myStatus: statusOf(me?.Status) };
@@ -152,7 +160,7 @@ router.get('/summary', async (req, res) => {
       Application.countDocuments(where),
       Application.find(where).sort({ SubmittedDate: 1 }).limit(1).select('SubmittedDate'),
       // The Trustee / Treasurer has two kinds of work: approving, and payments for what is approved
-      req.user.role === 'Trustee' ? Application.countDocuments({ ...notMine, CurrentStep: 4, Status: 'Approved' }) : undefined,
+      isTrustee(req.user.role) ? Application.countDocuments({ ...notMine, CurrentStep: 4, Status: 'Approved' }) : undefined,
       // New families, and accepted families whose changes wait to be checked again (spec R73)
       req.user.role === 'Verifier' ? householdsWaiting(req.user) : 0,
     ]);
@@ -161,7 +169,7 @@ router.get('/summary', async (req, res) => {
       waiting,
       householdsWaiting: households,
       oldestWaitingDays: oldest.length > 0 ? daysSince(oldest[0].SubmittedDate) : 0,
-      canDecide: req.user.role !== 'Admin',
+      canDecide: !isAdmin(req.user.role),
       ...chat,
       forPayment,
     });
@@ -717,7 +725,7 @@ const queueView = (role, app) => {
 
 router.get('/queue', async (req, res) => {
   try {
-    const filter = QUEUE_FILTER[req.user.role];
+    const filter = queueFilterFor(req.user.role);
     if (!filter) return res.json({ success: true, applications: [] });
     await H.sweep();
     const { quietDays, maxHeld } = await H.holdSettings();
@@ -755,7 +763,7 @@ function holdView(app, user, quietDays) {
     HeldByName: held ? app.HeldByName || '' : '',
     HeldByMe: mine,
     HeldSince: held ? app.HeldSince || null : null,
-    ReleasesOn: held && (mine || user.role === 'Admin') ? H.releasesOn(app, quietDays) : null,
+    ReleasesOn: held && (mine || isAdmin(user.role)) ? H.releasesOn(app, quietDays) : null,
   };
 }
 
@@ -776,7 +784,8 @@ async function overLimit(memberId, name = null) {
 async function possibleHolders(app) {
   const role = roleWaitedFor(app);
   if (!role) return [];
-  const people = await Member.find({ Role: { $in: [role] } });
+  const roles = role === 'Committee' ? COMMITTEE_ROLES : role === 'Trustee' ? TRUSTEE_ROLES : [role];
+  const people = await Member.find({ Role: { $in: roles } });
   return people.filter((m) => m.FamilyID !== app.FamilyID);
 }
 
@@ -799,7 +808,7 @@ router.post('/applications/:id/take', async (req, res) => {
     await H.sweep();
     const app = await discussedApplication(req, res);
     if (!app) return;
-    if (roleWaitedFor(app) !== req.user.role) return res.status(409).json({ success: false, message: 'This application is not waiting for you.' });
+    if (!canReviewStage(req.user.role, roleWaitedFor(app))) return res.status(409).json({ success: false, message: 'This application is not waiting for you.' });
     if (app.HeldBy != null) {
       return res.status(409).json({ success: false, message: H.holds(app, req.user) ? 'This application is already yours.' : notYours(app) });
     }
@@ -846,7 +855,7 @@ router.post('/applications/:id/pass', async (req, res) => {
 // The Administrator gives it to someone else, or puts it back on the list, with a reason. The limit does not apply.
 router.post('/applications/:id/assign', async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') return res.status(403).json({ success: false, message: 'Only an Administrator can reassign an application.' });
+    if (!isAdmin(req.user.role)) return res.status(403).json({ success: false, message: 'Only an Administrator can reassign an application.' });
     const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
     if (!reason) return res.status(400).json({ success: false, message: 'Please give a reason.' });
     const app = await discussedApplication(req, res);
@@ -883,11 +892,11 @@ router.get('/applications/:id', async (req, res) => {
     const [progress] = await documentProgress([app]);
     const waitingFor = roleWaitedFor(app);
     // Payments are for the Trustee / Treasurer to record and for the Administrator to see
-    const canSeePayments = req.user.role === 'Trustee' || req.user.role === 'Admin';
+    const canSeePayments = isTrustee(req.user.role) || isAdmin(req.user.role);
     const payments = canSeePayments ? await Payment.find({ AppID: appId }).sort({ PaymentID: 1 }) : [];
     const { quietDays } = await H.holdSettings();
     const mine = H.holds(app, req.user);
-    const canReassign = req.user.role === 'Admin' && waitingFor !== null;
+    const canReassign = isAdmin(req.user.role) && waitingFor !== null;
     // Whom it can go to: the holder picks a colleague; the Administrator picks anyone with the stage's role
     const colleagues = mine || canReassign
       // With their Busy or Away in words, so work is passed knowingly (it is never refused for it; spec R74)
@@ -903,7 +912,7 @@ router.get('/applications/:id', async (req, res) => {
     const held = await heldAsSame(app); // may be the same person as someone in another family, or found to be (R17, §4.1)
     extra.SameElsewhere = Boolean(held);
     extra.SameHeldWhy = held || '';
-    if (req.user.role === 'Trustee' || req.user.role === 'Admin') extra.BudgetLeft = await remainingFor(app);
+    if (isTrustee(req.user.role) || isAdmin(req.user.role)) extra.BudgetLeft = await remainingFor(app);
     res.json({
       success: true,
       application: { ...viewFor(req.user.role, app), WaitingDays: daysSince(app.SubmittedDate), PaidAmount: app.PaidAmount || 0, ...progress, ...extra },
@@ -911,8 +920,8 @@ router.get('/applications/:id', async (req, res) => {
       payments,
       waitingFor,
       // Only the person holding it acts on it (spec R68)
-      canAct: waitingFor !== null && waitingFor === req.user.role && mine,
-      canTake: waitingFor !== null && waitingFor === req.user.role && app.HeldBy == null,
+      canAct: waitingFor !== null && canReviewStage(req.user.role, waitingFor) && mine,
+      canTake: waitingFor !== null && canReviewStage(req.user.role, waitingFor) && app.HeldBy == null,
       canReassign,
       hold: holdView(app, req.user, quietDays),
       colleagues,
@@ -938,7 +947,7 @@ const CHAT_MAX = 1000;
 const CHAT_SHOWN = 100; // the latest messages when the chat is opened
 const CHAT_MORE = 50; // each time older ones are asked for
 const EMAIL_GAP_MS = 15 * 60 * 1000; // at most one mention email to a person in this time
-const ROLE_ORDER = { Verifier: 0, Committee: 1, Trustee: 2, Admin: 3 };
+const ROLE_ORDER = { Verifier: 0, Committee: 1, 'Education Committee Member': 1, 'Account Committee Member': 1, Trustee: 2, 'Education Trustee': 2, 'Account Trustee': 2, Admin: 3 };
 const CASE_TAG = /#(APP-\d{2}-\d{4})/g;
 
 // Statuses that have ended are removed, so only one that still runs is ever kept (spec R74)
@@ -1012,7 +1021,7 @@ const chatView = (m, user, quotes = new Map()) => {
     MentionsMe: (m.Mentions || []).includes(user.memberID),
     ReportedByMe: reported.includes(user.memberID),
     // Only an Administrator sees how many have reported it
-    ...(user.role === 'Admin' ? { Reports: reported.length } : {}),
+    ...(isAdmin(user.role) ? { Reports: reported.length } : {}),
   };
 };
 
@@ -1190,7 +1199,7 @@ router.post('/chat/:id/report', chatLimiter, async (req, res) => {
 // An Administrator hides a message. Its text is then never sent to anyone; the original is kept for the record.
 router.post('/chat/:id/hide', async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') return res.status(403).json({ success: false, message: 'Only an administrator can remove a message.' });
+    if (!isAdmin(req.user.role)) return res.status(403).json({ success: false, message: 'Only an administrator can remove a message.' });
     const id = idParam(req.params.id);
     if (id === undefined || Number.isNaN(id)) return res.status(400).json({ success: false, message: 'Invalid message' });
     const message = await TeamMessage.findOne({ MessageID: id });
@@ -1240,7 +1249,7 @@ router.post('/applications/:id/review', async (req, res) => {
     if (!needed) {
       return res.status(409).json({ success: false, message: 'This application is not waiting for a decision.' });
     }
-    if (req.user.role !== needed) {
+    if (!canReviewStage(req.user.role, needed)) {
       return res.status(403).json({ success: false, message: `This application is waiting for the ${needed}.` });
     }
     if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: notYours(app) });
@@ -1318,7 +1327,7 @@ router.post('/applications/:id/review', async (req, res) => {
       // Rule 7D: the Education Committee may convert a PG/professional loan, in whole or part, to a scholarship
       // for a special case with a last result above 80%. The amount approved is still entered by the committee.
       if (req.body.convertLoan === true) {
-        if (req.user.role !== 'Committee' || step !== 2) {
+        if (!isCommittee(req.user.role) || step !== 2) {
           return res.status(400).json({ success: false, message: 'Only the Education Committee at Committee review can convert a loan to a scholarship.' });
         }
         const result = app.Details?.result || {};
@@ -1480,7 +1489,7 @@ router.post('/applications/:id/review', async (req, res) => {
     ];
     app.UpdatedAt = new Date();
     // The holder keeps it only while it still waits for their role (the Trustee approves, then pays); otherwise nobody holds it
-    if (roleWaitedFor(app) === req.user.role) Object.assign(app, { HeldActiveAt: new Date(), ReleaseWarnedAt: null });
+    if (canReviewStage(req.user.role, roleWaitedFor(app))) Object.assign(app, { HeldActiveAt: new Date(), ReleaseWarnedAt: null });
     else Object.assign(app, H.FREE);
     // Refused if someone else saved this application since it was read; then nothing below happens
     await app.save();
@@ -1521,7 +1530,7 @@ router.post('/applications/:id/review', async (req, res) => {
 // never more than what is still unpaid, and never on their own household's application.
 router.post('/applications/:id/payments', async (req, res) => {
   try {
-    if (req.user.role !== 'Trustee') {
+    if (!isTrustee(req.user.role)) {
       return res.status(403).json({ success: false, message: 'Only the Trustee / Treasurer can record a payment.' });
     }
     const appId = parseInt(req.params.id);
@@ -1620,7 +1629,7 @@ router.post('/applications/:id/payments', async (req, res) => {
 // Every payment made, newest first. For the Trustee / Treasurer; an Administrator can look.
 router.get('/payments', async (req, res) => {
   try {
-    if (req.user.role !== 'Trustee' && req.user.role !== 'Admin') {
+    if (!isTrustee(req.user.role) && !isAdmin(req.user.role)) {
       return res.status(403).json({ success: false, message: 'You do not have access to this.' });
     }
     // A page at a time when the page asks for one (the Overview shows 10)
@@ -1650,7 +1659,7 @@ router.get('/payments', async (req, res) => {
 // so this is a minimum and not the village's population.
 router.get('/overview', async (req, res) => {
   try {
-    if (req.user.role !== 'Trustee' && req.user.role !== 'Admin') {
+    if (!isTrustee(req.user.role) && !isAdmin(req.user.role)) {
       return res.status(403).json({ success: false, message: 'You do not have access to this.' });
     }
     // Only the fields each total needs are read, not whole records (19 Dec 2026)

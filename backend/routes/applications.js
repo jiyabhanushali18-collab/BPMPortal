@@ -14,7 +14,8 @@ const { notifyStaff } = require('../notices');
 const { currentAcademicYear } = require('../budget');
 const { makeXlsx } = require('../xlsx');
 
-const REPORT_ROLES = new Set(['Verifier', 'Committee', 'Trustee', 'Admin']);
+const { STAFF_ROLES: REPORT_ROLES_LIST } = require('../roles');
+const REPORT_ROLES = new Set(REPORT_ROLES_LIST);
 const reportDay = (value, end = false) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
   const date = new Date(`${value}T${end ? '23:59:59.999' : '00:00:00.000'}+05:30`);
@@ -187,7 +188,7 @@ function withDocumentCounts(app, uploaded) {
 // What the family may see of an application's history: what happened, when, and who decided (name and role, so the
 // family can open their profile). The reason is shown when it was sent back, not approved or withdrawn; the notes
 // staff make when approving stay inside the office.
-const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
+const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee member', 'Education Committee Member': 'Education Committee Member', 'Account Committee Member': 'Account Committee Member', Trustee: 'Trustee / Treasurer', 'Education Trustee': 'Education Trustee', 'Account Trustee': 'Account Trustee', Admin: 'Administrator' };
 const { REASON_ACTIONS } = require('../workflow');
 // The figure is the family's only once the application is approved. Until then they are not shown what has been approved
 // at any stage, or what the policy allows or how it was worked out (those are for the committee and the Trustee).

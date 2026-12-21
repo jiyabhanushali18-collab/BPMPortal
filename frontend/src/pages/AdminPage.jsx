@@ -18,17 +18,26 @@ import { SelectBox } from '../components/common/FormControls';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { formatAmount, formatDate } from '../utils/applications';
-import { ROLE_LABELS } from '../utils/roles';
+import { ROLE_LABELS, ASSIGNABLE_ROLES, STAFF_ROLES, isStaffRole } from '../utils/roles';
 import { PageHeader } from '../components/layout/PageHeader';
 
-const ROLE_OPTIONS = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
+const ROLE_OPTIONS = ASSIGNABLE_ROLES;
 
 const fieldCls =
   'h-11 px-3 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100' +
   ' placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:border-brand-500';
 
-const ROLE_TAG = { Admin: 'admin', Verifier: 'info', Committee: 'brand', Trustee: 'success' };
-const isStaffRoleName = (r) => ['Verifier', 'Committee', 'Trustee', 'Admin'].includes(r);
+const ROLE_TAG = {
+  Admin: 'admin',
+  Verifier: 'info',
+  Committee: 'brand',
+  'Education Committee Member': 'brand',
+  'Account Committee Member': 'brand',
+  Trustee: 'success',
+  'Education Trustee': 'success',
+  'Account Trustee': 'success',
+};
+const isStaffRoleName = isStaffRole;
 
 // One part of the person panel: a title, a line about it, and its control
 function Part({ title, about, children }) {
@@ -744,11 +753,14 @@ function CommitteeTermCard({ onSaved }) {
 // ── Privacy settings (spec P13, P18) ───────────────────────────
 // Two settings cards, like Money and How work moves: who answers families' questions about their data, and which
 // staff roles may open uploaded documents. Each saves on its own; Save shows only when something changed.
-const STAFF_ROLES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
 const DOCUMENT_ROLE_ABOUT = {
   Verifier: 'Checks the documents before an application goes to the committee.',
   Committee: 'Reviews the application and sets the amount.',
+  'Education Committee Member': 'Reviews applications as a committee member.',
+  'Account Committee Member': 'Reviews applications as a committee member.',
   Trustee: 'Gives final approval and records payments.',
+  'Education Trustee': 'Gives final approval and records payments.',
+  'Account Trustee': 'Gives final approval and records payments.',
   Admin: 'Runs the portal. Does not decide applications.',
 };
 

@@ -1,5 +1,7 @@
 // src/utils/applications.js — Application status helpers
 
+import { isCommitteeRole, isTrusteeRole } from './roles';
+
 // The four stages families see, named as in the spec (§6.3) and on the server
 export const WORKFLOW_STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
 
@@ -49,8 +51,8 @@ export function progressMessage(app) {
     return 'Approved. Payment is being arranged.';
   }
   if (status === 'rejected') {
-    if (app.RejectedByRole === 'Committee') return 'Not approved by the Committee. The reason is below.';
-    if (app.RejectedByRole === 'Trustee') return 'Not approved by the Trustee. The reason is below.';
+    if (isCommitteeRole(app.RejectedByRole)) return 'Not approved by the Committee. The reason is below.';
+    if (isTrusteeRole(app.RejectedByRole)) return 'Not approved by the Trustee. The reason is below.';
     return 'Not approved. If you have questions, please contact the office.';
   }
   if (status === 'withdrawn') return 'You withdrew this application.';

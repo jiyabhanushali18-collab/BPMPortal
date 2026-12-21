@@ -34,7 +34,7 @@ const MemberSchema = new mongoose.Schema({
   Mobile: { type: String, default: undefined, trim: true, sparse: true, unique: true },
   PasswordHash: { type: String, default: '' },
   // Family members are 'Member'. Staff roles are given only by an Administrator.
-  Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'] },
+  Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'] },
   // When this account joined a family that had added it, by its email and own mobile number (spec §4.1)
   JoinedByEmailAt: { type: Date, default: null },
   // Staff only: the latest time they used the portal, for "Online now" in the Team list (spec R74; presence.js)
@@ -277,7 +277,7 @@ const StaffNoteSchema = new mongoose.Schema({
   ByName: { type: String, default: '' },
   ByRole: { type: String, required: true }, // the role when it was written
   Text: { type: String, required: true },
-  AskRole: { type: String, default: '', enum: ['', 'Verifier', 'Committee', 'Trustee'] }, // the role asked to answer
+  AskRole: { type: String, default: '', enum: ['', 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee'] }, // the role asked to answer
   AnsweredAt: { type: Date },
   AnsweredByName: { type: String, default: '' },
   At: { type: Date, default: Date.now },

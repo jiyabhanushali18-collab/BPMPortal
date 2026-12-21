@@ -31,6 +31,7 @@ import {
   resendNeeds,
 } from '../utils/applications';
 import { LEVELS } from '../utils/apply';
+import { isCommitteeRole, isTrusteeRole } from '../utils/roles';
 import { prepareFile } from '../utils/files';
 import { Trash2, Lock, CheckCircle2, Circle } from 'lucide-react';
 
@@ -422,14 +423,14 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
           {status === 'rejected' && (
             <section className="rounded-xl border border-danger-800/50 bg-danger-950/30 p-5">
               <h3 className="text-base font-semibold text-white">
-                {app.RejectedByRole === 'Committee'
+                {isCommitteeRole(app.RejectedByRole)
                   ? 'Not approved by the Committee'
-                  : app.RejectedByRole === 'Trustee'
+                  : isTrusteeRole(app.RejectedByRole)
                     ? 'Not approved by the Trustee'
                     : 'Not approved'}
               </h3>
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">Reason: “{app.Remarks}”</p>}
-              {app.CommitteeRemarks && app.RejectedByRole === 'Trustee' && (
+              {app.CommitteeRemarks && isTrusteeRole(app.RejectedByRole) && (
                 <p className="mt-2 text-xs text-slate-400">The Committee&apos;s note: “{app.CommitteeRemarks}”</p>
               )}
               <p className="mt-2 text-sm text-slate-400">If your situation changes, you can start a new application.</p>

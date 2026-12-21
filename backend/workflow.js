@@ -5,6 +5,8 @@
 //   Step 3 Financial approval Trustee    approves the amount
 //   Step 4 Disbursement       Trustee    records the payment (status "Approved" until it is paid)
 
+const { DECIDING_ROLES: DECIDER_ROLES } = require('./roles');
+
 const STAGE_ROLE = { 1: 'Verifier', 2: 'Committee', 3: 'Trustee', 4: 'Trustee' };
 
 // The status an application has while it is waiting for staff at each step
@@ -69,7 +71,7 @@ function explainAmount(result, asked) {
 // The reasons the office gives the family (sent back, not approved and so on). Any other note a Committee member or
 // the Trustee writes, such as when approving or handing it back to the Committee, stays with those stages.
 const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn', 'documents requested', 'discrepancy found', 'clarification requested', 'amount revised'];
-const DECIDING_ROLES = ['Committee', 'Trustee', 'Admin'];
+const DECIDING_ROLES = DECIDER_ROLES;
 const privateNote = (h) => DECIDING_ROLES.includes(h.ByRole) && !REASON_ACTIONS.includes(h.Action);
 
 // The history as a role may see it: the Verifier gets the reasons the family was given, not the notes of the later

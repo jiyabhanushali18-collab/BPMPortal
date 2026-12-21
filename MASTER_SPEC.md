@@ -85,16 +85,21 @@ Bharapar SETU is an online office for the Mandal's family welfare work. Families
 
 ## 2. Users and roles
 
-### 2.1 Roles [PROPOSED]
+### 2.1 Roles [PROPOSED; the four named roles below CONFIRMED by the owner, 21 Dec 2026]
 
 | Role | Who | Comes to… |
 |---|---|---|
 | **Family member** | Any person in a registered household who signs in | Manage the household, apply, track, respond to loan offers. Every family member has the same powers. |
 | **Verifier (office staff)** | Mandal office volunteer | Check households, membership and documents; return applications for corrections |
 | **Committee member** | Education committee | Evaluate applications, decide or recommend amounts |
+| **Education Committee Member** | Education committee, named role | Same powers as **Committee member** |
+| **Account Committee Member** | Accounts committee, named role | Same powers as **Committee member** |
 | **Trustee / Treasurer** | Senior trustee who also handles the accounts (one role, §2.2) | Give final approval where required (§8), record and release payments, oversight reports |
+| **Education Trustee** | Trustee working with education, named role | Same powers as **Trustee / Treasurer** |
+| **Account Trustee** | Trustee working with accounts, named role | Same powers as **Trustee / Treasurer** |
 | **Administrator** | Portal manager | Assign roles, set the yearly policy and budget |
 
+- The four named roles are **stored as their own role values**, but they are **permission-equivalent** to the role they are named after: Education Committee Member and Account Committee Member are Committee members; Education Trustee and Account Trustee are Trustee / Treasurer. The workflow still says "Committee" and "Trustee" at those stages, and notices for either base role reach the named roles too.
 - A person can hold more than one staff role. A staff member can also be a family member in their own household.
 - The **family head** is not a separate role. It is a label given to the oldest member (§4.4) and carries no extra powers.
 
@@ -661,6 +666,8 @@ Generated automatically. Each carries the Mandal's name, a reference number and 
 
 ¹ Only for households that have an application at their stage, and only the fields needed (§7.1.1).
 
+Education Committee Member and Account Committee Member follow the Committee column. Education Trustee and Account Trustee follow the Trustee / Treasurer column (§2.1).
+
 Staff never act on their own household (R25).
 
 ### 13.2 Data privacy [PROPOSED]
@@ -903,6 +910,9 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-12-21:**
+- Owner asked for four more staff roles: **Education Committee Member**, **Education Trustee**, **Account Committee Member** and **Account Trustee** (§2.1). Each is its own stored role, assignable by an Administrator in Admin → People and Admin → Users, with exactly the same permissions as its base role: the two Committee roles as **Committee member**, and the two Trustee roles as **Trustee / Treasurer**. Existing people's roles are unchanged.
 
 **2026-12-20:**
 - Owner decided: staff can set themselves **Busy** (hours, or the rest of today) or **Away** (days, up to a month); it ends on its own, shows in the Team list, the pass-to-a-colleague list and mention hints, and changes no rule (R74). Only the person sets it; no free-text note.

@@ -19,7 +19,7 @@ import { PrivacyNoticePage, NOTICE_PATH } from './pages/PrivacyNoticePage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
 import { fetchApplication } from './services/applicationService';
 import { markNoticesRead } from './services/noticeService';
-import { isStaffRole } from './utils/roles';
+import { isStaffRole, canOverviewRole } from './utils/roles';
 import { TAB_PATHS, tabOfPath, titleOfPath, applicationPath, reviewPath, memberPath } from './utils/routes';
 import { Spinner } from './components/common/Spinner';
 import { Alert } from './components/common/Alert';
@@ -404,7 +404,7 @@ export default function App() {
             <Route path="/families/:familyId" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamilyReviewPage key={location.pathname} />)} />
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
             <Route path="/entries" element={<Navigate to={`${TAB_PATHS.overview}?view=applications`} replace />} />
-            <Route path="/overview" element={onlyStaff(user?.Role === 'Trustee' || user?.Role === 'Admin', <OverviewPage />)} />
+            <Route path="/overview" element={onlyStaff(canOverviewRole(user?.Role), <OverviewPage />)} />
             <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
             <Route path="/admin/:section" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
             <Route path="/admin/activity" element={onlyStaff(user?.Role === 'Admin', <ActivityLogPage />)} />
