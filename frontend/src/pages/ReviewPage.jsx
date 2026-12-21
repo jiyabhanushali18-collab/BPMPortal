@@ -497,7 +497,7 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
   // Only the person working on it checks documents (spec §7.1.2)
   const hold = detail.hold || {};
   const canCheck = (role === 'Verifier' || isCommitteeRole(role) || isTrusteeRole(role)) && withOffice && hold.HeldByMe;
-  const decidesAmount = canAct && (app.CurrentStep === 2 || app.CurrentStep === 3);
+  const decidesAmount = canAct && (app.WorkflowVersion === 2 ? app.CurrentStep >= 2 && app.CurrentStep <= 5 : app.CurrentStep === 2 || app.CurrentStep === 3);
   const lowerThanAsked = decidesAmount && Number(amount) > 0 && Number(amount) < app.AmountRequested;
   const policyAllows = !isVerifier && app.Eligibility?.Calculation ? Number(app.Eligibility.Calculation.eligibleAmount) || 0 : null;
   const overPolicy = decidesAmount && policyAllows !== null && Number(amount) > policyAllows;
@@ -556,7 +556,11 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
   const approveLabel = role === 'Verifier' ? 'Pass to the committee' : 'Approve';
   // The Verifier cannot pass an application on until every document is accepted (the server checks this too)
   const outstanding = canAct && app.CurrentStep === 1 ? Math.max(0, (app.DocsRequired || 0) - (app.DocsAccepted || 0)) : 0;
-  const showDecision = canAct && app.CurrentStep < 4;
+  // New applications are submitted at step 1; later workflow stages use In Review.
+  // The verifier needs the decision controls here to pass the application to the committee.
+  const showDecision = canAct && (app.WorkflowVersion === 2
+    ? app.CurrentStep <= 5 && (app.CurrentStep === 1 ? app.Status === 'Submitted' : app.Status === 'In Review')
+    : app.CurrentStep < 4);
   const about = app.About || {};
   const RESULT_WORDS = { known: 'Result known', awaited: 'Result awaited', first: 'First year, no earlier result' };
   const yesNo = (v) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : null);
@@ -633,7 +637,8 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
 
   // What the committee decided, for the Trustee's final approval
   const committeeDecision = [...history].reverse().find((h) => h.Action === 'approved' && h.Stage === 'Committee review');
-  const showPayment = (canAct && app.CurrentStep === 4) || payments.length > 0 || app.Status === 'Paid';
+  const finalPaymentStep = app.WorkflowVersion === 2 ? app.CurrentStep === 5 && app.Status === 'Approved' : app.CurrentStep === 4 && app.Status === 'Approved';
+  const showPayment = (canAct && finalPaymentStep) || payments.length > 0 || app.Status === 'Paid';
   const showHold = detail.canTake || hold.HeldByMe || detail.canReassign;
   const counts = docCounts(docs.checklist, docs.documents);
   const onDocumentChanged = (updated) => {
@@ -1130,7 +1135,7 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
               key={`${app.PaidAmount}-${payments.length}`}
               app={app}
               payments={payments}
-              canPay={canAct && app.CurrentStep === 4 && isTrusteeRole(role)}
+              canPay={canAct && finalPaymentStep && (app.WorkflowVersion === 2 ? role === 'Account Trustee' : isTrusteeRole(role))}
               onRecorded={(message) => { setPaidMessage(message); load(); }}
             />
           )}

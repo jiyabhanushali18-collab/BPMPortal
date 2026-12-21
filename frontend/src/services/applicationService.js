@@ -77,6 +77,24 @@ export async function fetchApplication(appId) {
   return { ...data.application, Payments: data.payments || [] };
 }
 
+export async function fetchLoanBanks() {
+  const data = await apiRequest('/api/applications/loan-banks');
+  return data.banks || [];
+}
+
+export async function fetchLoanDisbursement(appId) {
+  const data = await apiRequest(`/api/applications/${appId}/loan-disbursement`);
+  return data.loan;
+}
+
+export async function submitLoanBankDetails(appId, body) {
+  return apiRequest(`/api/applications/${appId}/loan-disbursement/bank-details`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function fetchLoanTransferReceipt(appId, transferId) {
+  return apiBlob(`/api/applications/${appId}/loan-disbursement/transfers/${transferId}/receipt`);
+}
+
 // The checklist for an application and the files uploaded so far
 export async function fetchDocuments(appId) {
   return apiRequest(`/api/applications/${appId}/documents`);

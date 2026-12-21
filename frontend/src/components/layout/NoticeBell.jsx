@@ -42,6 +42,13 @@ function describe(n) {
     case 'family not accepted': return { text: 'Your family was sent back by the Mandal. Open the Family Hub to see why.', to: '/family' };
     case 'request answered': return { text: 'The office answered your request about your data.', to: '/account/privacy' };
     case 'new application': return { text: `New application: ${which}.`, to: reviewPath(n.AppID) };
+    case 'application forwarded': return { text: `Application forwarded to your stage: ${which}.`, to: reviewPath(n.AppID) };
+    case 'bank details submitted': return { text: `Bank details submitted for verification: ${which}.`, to: reviewPath(n.AppID) };
+    case 'bank details returned': return { text: `The Account Trustee returned bank details for correction: ${which}.`, to: applicationPath(n.AppID) };
+    case 'bank details rejected': return { text: `Bank details were not accepted: ${which}.`, to: applicationPath(n.AppID) };
+    case 'loan sanctioned': return { text: `Loan sanctioned: ${which}.`, to: applicationPath(n.AppID) };
+    case 'loan transfer recorded': return { text: `A loan fund transfer was recorded for ${which}. Open the application to see the updated amount and status.`, to: applicationPath(n.AppID) };
+    case 'loan fully disbursed': return { text: `The full sanctioned loan amount for ${which} has been transferred.`, to: applicationPath(n.AppID) };
     case 'sent in again': return { text: `Sent in again after corrections: ${which}.`, to: reviewPath(n.AppID) };
     case 'new family': return { text: 'A new family is waiting to be accepted.', to: '/families' };
     case 'changes accepted': return { text: 'The office accepted your family’s changes. They are now in your details.', to: '/family' };

@@ -4,6 +4,8 @@ import { isCommitteeRole, isTrusteeRole } from './roles';
 
 // The four stages families see, named as in the spec (§6.3) and on the server
 export const WORKFLOW_STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
+export const V2_WORKFLOW_STEPS = ['Document check', 'Education Committee review', 'Education Trustee review', 'Account Committee review', 'Account Trustee final approval'];
+export const workflowStepsFor = (app) => Number(app?.WorkflowVersion) === 2 ? V2_WORKFLOW_STEPS : WORKFLOW_STEPS;
 
 const STEP_MESSAGES = [
   'Documents are being checked',
@@ -14,6 +16,9 @@ const STEP_MESSAGES = [
 
 export function normalizeStatus(status) {
   const s = (status || '').toLowerCase();
+  if (s === 'loan approved' || s === 'loan sanctioned') return 'approved';
+  if (s === 'bank details submitted') return 'review';
+  if (s === 'bank details returned' || s === 'bank details rejected') return 'review';
   if (s === 'paid') return 'paid';
   if (s === 'approved' || s === 'disbursed') return 'approved';
   if (s === 'rejected') return 'rejected';
@@ -30,6 +35,11 @@ export function statusVariant(status) {
 // The status in the spec's words (§6.1). "In Review" is told apart by its step, when the step is known.
 export function statusLabel(status, step) {
   const normal = normalizeStatus(status);
+  if (status === 'Loan Approved') return 'Loan approved · bank details needed';
+  if (status === 'Bank Details Submitted') return 'Bank details awaiting verification';
+  if (status === 'Bank Details Returned') return 'Bank details need correction';
+  if (status === 'Bank Details Rejected') return 'Bank details rejected';
+  if (status === 'Loan Sanctioned') return 'Loan Sanctioned';
   if (normal === 'review' && Number(step) === 2) return 'Committee review';
   if (normal === 'review' && Number(step) === 3) return 'Awaiting final approval';
   return { paid: 'Paid', approved: 'Approved', rejected: 'Not approved', withdrawn: 'Withdrawn', returned: 'Returned for corrections', review: 'In review', submitted: 'Submitted' }[normal];
@@ -37,11 +47,17 @@ export function statusLabel(status, step) {
 
 /** 1-based current step, clamped to the workflow. An approved application waits at the last step, for payment. */
 export function currentStepOf(app) {
-  return Math.min(Math.max(Number(app.CurrentStep) || 1, 1), WORKFLOW_STEPS.length);
+  return Math.min(Math.max(Number(app.CurrentStep) || 1, 1), workflowStepsFor(app).length);
 }
+export const stageNameOf = (app) => workflowStepsFor(app)[currentStepOf(app) - 1];
 
 export function progressMessage(app) {
   const status = normalizeStatus(app.Status);
+  if (app.Status === 'Loan Approved') return 'Your loan has final application approval. Submit bank details for Account Trustee verification; it is not sanctioned yet.';
+  if (app.Status === 'Bank Details Submitted') return 'Your bank details and repayment start date are awaiting Account Trustee verification.';
+  if (app.Status === 'Bank Details Returned') return 'The Account Trustee returned your bank details for correction. Review the note in Loan disbursement and submit them again.';
+  if (app.Status === 'Bank Details Rejected') return 'The submitted bank details were not accepted. Contact the Mandal office for help.';
+  if (app.Status === 'Loan Sanctioned') return 'Your loan is sanctioned. No funds transfer or repayment completion has been recorded.';
   const sub = app.SubStatus || '';
   if (status === 'paid') return 'Paid in full.';
   if (status === 'approved') {
@@ -124,7 +140,8 @@ export const isLoanApp = (app) => app.Category === 'Education Loan';
 export const neededLabel = (app) => (isLoanApp(app) ? 'To borrow' : 'Costs still to cover');
 
 /** Can the family still withdraw it? Only before a decision. */
-export const canWithdraw = (app) => ['submitted', 'review', 'returned'].includes(normalizeStatus(app.Status));
+export const canWithdraw = (app) => !['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)
+  && ['submitted', 'review', 'returned'].includes(normalizeStatus(app.Status));
 
 // What the family still has to do before sending a sent-back application in again, by what the office asked for, counted
 // from when it was sent back (the server checks the same: backend/routes/applications.js, stillToDo; owner, 19 Dec 2026).

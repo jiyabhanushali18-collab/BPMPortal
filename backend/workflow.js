@@ -8,6 +8,8 @@
 const { DECIDING_ROLES: DECIDER_ROLES } = require('./roles');
 
 const STAGE_ROLE = { 1: 'Verifier', 2: 'Committee', 3: 'Trustee', 4: 'Trustee' };
+const V2_STAGE_ROLE = { 1: 'Verifier', 2: 'Education Committee Member', 3: 'Education Trustee', 4: 'Account Committee Member', 5: 'Account Trustee' };
+const V2_STAGE_NAMES = ['Document check', 'Education Committee review', 'Education Trustee review', 'Account Committee review', 'Account Trustee final approval'];
 
 // The status an application has while it is waiting for staff at each step
 const WAITING_STATUS = { 1: 'Submitted', 2: 'In Review', 3: 'In Review', 4: 'Approved' };
@@ -16,11 +18,20 @@ const RETURNED = 'Returned for corrections';
 
 // The role that has to act on this application now, or null if nobody on staff does
 function roleWaitedFor(app) {
+  if (app.WorkflowVersion === 2 && app.CurrentStep === 5 && ['In Review', 'Bank Details Submitted'].includes(app.Status)) return app.AssignedRole === V2_STAGE_ROLE[5] ? V2_STAGE_ROLE[5] : null;
+  if (app.WorkflowVersion === 2) {
+    const expectedStatus = app.CurrentStep === 1 ? 'Submitted' : 'In Review';
+    return app.Status === expectedStatus && app.AssignedRole === V2_STAGE_ROLE[app.CurrentStep] ? app.AssignedRole : null;
+  }
   return WAITING_STATUS[app.CurrentStep] === app.Status ? STAGE_ROLE[app.CurrentStep] : null;
 }
 
 // Where an approved application goes next. `threshold` is null until the Mandal sets it.
 function afterApproval(app, amount, threshold) {
+  if (app.WorkflowVersion === 2) {
+    if (app.CurrentStep < 5) return { CurrentStep: app.CurrentStep + 1, Status: app.CurrentStep + 1 === 1 ? 'Submitted' : 'In Review', AssignedRole: V2_STAGE_ROLE[app.CurrentStep + 1] };
+    return { CurrentStep: 5, Status: app.Category === 'Education Loan' ? 'Loan Approved' : 'Approved', AssignedRole: V2_STAGE_ROLE[5] };
+  }
   if (app.CurrentStep === 1) return { CurrentStep: 2, Status: 'In Review' };
   if (app.CurrentStep === 2) {
     const final = threshold !== null && amount <= threshold;
@@ -107,6 +118,8 @@ function viewFor(role, app) {
     Status: app.Status,
     SubStatus: app.SubStatus || '',
     CurrentStep: app.CurrentStep,
+    WorkflowVersion: app.WorkflowVersion || 1,
+    AssignedRole: app.WorkflowVersion === 2 ? app.AssignedRole || '' : '',
     ReturnToStep: app.ReturnToStep ?? null,
     Remarks: remarksFor(role, app),
     // The Committee's and the Trustee's own notes are for those stages, not the Verifier
@@ -224,4 +237,4 @@ function changesFor(role, app) {
   return changes;
 }
 
-module.exports = { STAGE_ROLE, RETURNED, REASON_ACTIONS, roleWaitedFor, afterApproval, viewFor, historyFor, changesFor };
+module.exports = { STAGE_ROLE, V2_STAGE_ROLE, V2_STAGE_NAMES, RETURNED, REASON_ACTIONS, roleWaitedFor, afterApproval, viewFor, historyFor, changesFor };

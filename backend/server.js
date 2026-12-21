@@ -97,6 +97,11 @@ if (require.main === module) {
   // Every hour: put quiet applications back on the shared list, and remind holders the day before (spec R69)
   const { sweep } = require('./holds');
   setInterval(() => sweep().catch((e) => console.error('Hold check failed:', e.code || e.name)), 60 * 60 * 1000).unref();
+  // One 30-day repayment reminder per sanctioned loan; the database claim prevents duplicates across restarts/workers.
+  const { runLoanRepaymentReminders } = require('./loanReminders');
+  const checkLoanReminders = () => runLoanRepaymentReminders().catch((e) => console.error('Loan repayment reminder check failed:', e.code || e.name));
+  checkLoanReminders();
+  setInterval(checkLoanReminders, 24 * 60 * 60 * 1000).unref();
 
   const PORT = process.env.PORT || 3000;
   app.listen(PORT, () => {

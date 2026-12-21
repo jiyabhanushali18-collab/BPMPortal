@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { FormPage } from '../components/layout/FormPage';
 import { ApplicationProgress } from '../components/applications/ApplicationProgress';
+import { LoanDisbursementPanel } from '../components/applications/LoanDisbursementPanel';
 import { DocumentChecklist } from '../components/applications/DocumentChecklist';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -320,6 +321,7 @@ export function ApplicationPage({ appId, notice, onBack, onEditAnswers, onOpenPe
         </div>
       }
     >
+      <LoanDisbursementPanel app={app} onChanged={load} />
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-6 items-start">
         {/* What needs doing, and what was sent */}
         <div className="min-w-0 flex flex-col gap-6">

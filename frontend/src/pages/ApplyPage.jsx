@@ -54,8 +54,8 @@ const emptyAnswers = {
   eligibleExpenses: '',
   otherScholarship: '',
   parentContrib: '',
-  awayFromHome: false,
-  hostelMonths: '10',
+  awayFromHome: null,
+  hostelMonths: '',
   hostelMonthlyCost: '',
   feesPaid: null,
   feePaymentDate: '',
@@ -509,6 +509,22 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
       if (a.studentMobile && !/^[6-9]\d{9}$/.test(a.studentMobile)) e.studentMobile = 'Please enter a 10-digit mobile number, or leave it empty.';
     }
     if (step === 2) {
+      if (a.helpType === 'loan') {
+        if (!(Number(a.totalExpenses) > 0)) e.totalExpenses = 'Please enter the total yearly costs.';
+        if (a.tuitionFees === '') e.tuitionFees = 'Enter the tuition fees, or enter 0 if there are none.';
+        if (school && a.eligibleExpenses === '') e.eligibleExpenses = 'Enter the eligible school costs, or enter 0 if there are none.';
+        if (needsParent && a.parentContrib === '') e.parentContrib = 'Enter the family contribution amount.';
+        if (showHostel && typeof a.awayFromHome !== 'boolean') e.awayFromHome = 'Please choose Yes or No.';
+        if (showHostel && a.awayFromHome && a.hostelMonths === '') e.hostelMonths = 'Please enter the number of months.';
+        if (showHostel && a.awayFromHome && a.hostelMonthlyCost === '') e.hostelMonthlyCost = 'Enter the monthly accommodation cost, or 0 if there is none.';
+        if (typeof a.feesPaid !== 'boolean') e.feesPaid = 'Please choose Yes or No.';
+        if (a.feesPaid === true && !a.feePaymentDate) e.feePaymentDate = 'Please enter the date the fees were paid.';
+        if (!a.termAhead) e.termAhead = 'Please confirm this is for the current or a coming term or semester.';
+        for (const key of ['fatherIncome', 'motherIncome', 'otherIncome']) if (a[key] === '') e[key] = 'Enter an amount, or enter 0 if there is none.';
+        for (const key of ['fatherOccupation', 'motherOccupation']) if (!a[key]) e[key] = 'Please choose an occupation.';
+        if (showSpecial && typeof a.isMetro !== 'boolean') e.isMetro = 'Please choose Yes or No.';
+        if (showProperty) for (const key of ['ownsFourWheeler', 'ownsHouseProperty', 'bigAgriculture']) if (typeof a[key] !== 'boolean') e[key] = 'Please choose Yes or No.';
+      }
       if (a.tuitionFees !== '' && Number(a.totalExpenses || 0) > 0 && Number(a.tuitionFees) > Number(a.totalExpenses || 0)) e.tuitionFees = 'The tuition fees are part of the total costs, so they cannot be more than the total.';
       if (school && a.eligibleExpenses !== '' && Number(a.totalExpenses || 0) > 0 && Number(a.eligibleExpenses) > Number(a.totalExpenses || 0)) e.eligibleExpenses = 'This cannot be more than the total costs.';
       if (a.bpmYears === '') e.bpmYears = 'Please enter how many years the parent has been a member of Bharapar Pragati Mandal.';
@@ -928,7 +944,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
       {step === 2 && (
         <>
           <FormSection title="Costs">
-            <Field id="totalExpenses" label="Total costs for the year" optional error={errors.totalExpenses} hint="Fees, books, transport, uniform, everything for this year.">
+            <Field id="totalExpenses" label="Total costs for the year" optional={a.helpType !== 'loan'} error={errors.totalExpenses} hint="Fees, books, transport, uniform, everything for this year.">
               <MoneyInput id="totalExpenses" value={a.totalExpenses} onChange={(v) => set('totalExpenses', v)} error={errors.totalExpenses} hasHint placeholder="25000" />
             </Field>
 
@@ -936,7 +952,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               <Field
                 id="eligibleExpenses"
                 label="School fees, bus and uniform for the year"
-                optional
+                optional={a.helpType !== 'loan'}
                 error={errors.eligibleExpenses}
                 hint={a.level === 'std9to12'
                   ? 'Only these costs and private tuition count for a school scholarship. They cannot be more than the total above.'
@@ -946,7 +962,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               </Field>
             )}
 
-            <Field id="tuitionFees" label="Tuition fees" optional error={errors.tuitionFees} hint="Enter 0 if there are no tuition fees. This is part of the total above.">
+            <Field id="tuitionFees" label="Tuition fees" optional={a.helpType !== 'loan'} error={errors.tuitionFees} hint="Enter 0 if there are no tuition fees. This is part of the total above.">
               <MoneyInput id="tuitionFees" value={a.tuitionFees} onChange={(v) => set('tuitionFees', v)} error={errors.tuitionFees} hasHint />
             </Field>
 
@@ -961,14 +977,14 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                 </button>
               }
             >
-              <MoneyInput id="otherScholarship" value={a.otherScholarship} onChange={(v) => set('otherScholarship', v)} hasHint />
+              <MoneyInput id="otherScholarship" value={a.otherScholarship} onChange={(v) => set('otherScholarship', v)} error={errors.otherScholarship} hasHint />
             </Field>
 
             {needsParent && (
               <Field
                 id="parentContrib"
                 label="Family’s own contribution"
-                optional
+                optional={a.helpType !== 'loan'}
                 error={errors.parentContrib}
                 hint={
                   contribution > 0
@@ -989,13 +1005,14 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
 
             {showHostel && (
               <div className="sm:col-span-2">
-                <p id="away-label" className={labelCls}>Does the student live away from home to study (hostel or paying guest)? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+                <p id="away-label" className={labelCls}>Does the student live away from home to study (hostel or paying guest)? {a.helpType !== 'loan' && <span className="ml-1 font-normal text-slate-500">(optional)</span>}</p>
                 <div className="sm:max-w-xs">
                   <YesNo name="awayFromHome" value={a.awayFromHome} onChange={(v) => set('awayFromHome', v)} labelledBy="away-label" />
                 </div>
+                {errors.awayFromHome && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.awayFromHome}</p>}
                 {a.awayFromHome && (
                   <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <Field id="hostelMonths" label="For how many months?" optional error={errors.hostelMonths} hint="The Mandal adds up to ₹1,500 for each month, or the actual cost if it is lower.">
+                    <Field id="hostelMonths" label="For how many months?" optional={a.helpType !== 'loan'} error={errors.hostelMonths} hint="The Mandal adds up to ₹1,500 for each month, or the actual cost if it is lower.">
                       <input
                         id="hostelMonths"
                         name="hostelMonths"
@@ -1007,7 +1024,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                         className={`${fieldCls} tabular-nums${errors.hostelMonths ? errorCls : ''}`}
                       />
                     </Field>
-                    <Field id="hostelMonthlyCost" label="Actual hostel or accommodation cost each month" optional error={errors.hostelMonthlyCost}>
+                    <Field id="hostelMonthlyCost" label="Actual hostel or accommodation cost each month" optional={a.helpType !== 'loan'} error={errors.hostelMonthlyCost}>
                       <MoneyInput id="hostelMonthlyCost" value={a.hostelMonthlyCost} onChange={(v) => set('hostelMonthlyCost', v)} error={errors.hostelMonthlyCost} />
                     </Field>
                   </div>
@@ -1016,7 +1033,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
             )}
 
             <div className="sm:col-span-2">
-              <p id="feesPaid-label" className={labelCls}>Have the fees for this year or term already been paid? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+              <p id="feesPaid-label" className={labelCls}>Have the fees for this year or term already been paid? {a.helpType !== 'loan' && <span className="ml-1 font-normal text-slate-500">(optional)</span>}</p>
               <div className="sm:max-w-xs">
                 <YesNo name="feesPaid" value={a.feesPaid} onChange={(v) => { set('feesPaid', v); if (v !== true) set('feePaymentDate', ''); }} labelledBy="feesPaid-label" />
               </div>
@@ -1026,7 +1043,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               {errors.feesPaid && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.feesPaid}</p>}
               {a.feesPaid === true && (
                 <div className="mt-4 sm:max-w-xs">
-                  <Field id="feePaymentDate" label="Date the fees were paid" optional error={errors.feePaymentDate}>
+                  <Field id="feePaymentDate" label="Date the fees were paid" optional={a.helpType !== 'loan'} error={errors.feePaymentDate}>
                     <input
                       id="feePaymentDate"
                       name="feePaymentDate"
@@ -1063,26 +1080,26 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
           </FormSection>
 
           <FormSection title="Family income" description="This is used to check for extra support for families with lower income. Only the Mandal office sees it.">
-            <Field id="fatherIncome" label="Father’s monthly income" optional error={errors.fatherIncome} hint="Enter 0 if there is none. An estimate is fine.">
+            <Field id="fatherIncome" label="Father’s monthly income" optional={a.helpType !== 'loan'} error={errors.fatherIncome} hint="Enter 0 if there is none. An estimate is fine.">
               <MoneyInput id="fatherIncome" value={a.fatherIncome} onChange={(v) => set('fatherIncome', v)} error={errors.fatherIncome} hasHint placeholder="30000" />
             </Field>
-            <Field id="fatherOccupation" label="Father’s occupation" optional error={errors.fatherOccupation}>
+            <Field id="fatherOccupation" label="Father’s occupation" optional={a.helpType !== 'loan'} error={errors.fatherOccupation}>
               <SelectBox id="fatherOccupation" name="fatherOccupation" value={a.fatherOccupation} aria-invalid={Boolean(errors.fatherOccupation)} onChange={handleChange} className={`${fieldCls} cursor-pointer${errors.fatherOccupation ? errorCls : ''}`}>
                 <option value="">Choose one</option>
                 {OCCUPATIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </SelectBox>
             </Field>
-            <Field id="motherIncome" label="Mother’s monthly income" optional>
-              <MoneyInput id="motherIncome" value={a.motherIncome} onChange={(v) => set('motherIncome', v)} />
+            <Field id="motherIncome" label="Mother’s monthly income" optional={a.helpType !== 'loan'} error={errors.motherIncome}>
+              <MoneyInput id="motherIncome" value={a.motherIncome} onChange={(v) => set('motherIncome', v)} error={errors.motherIncome} />
             </Field>
-            <Field id="motherOccupation" label="Mother’s occupation" optional error={errors.motherOccupation}>
+            <Field id="motherOccupation" label="Mother’s occupation" optional={a.helpType !== 'loan'} error={errors.motherOccupation}>
               <SelectBox id="motherOccupation" name="motherOccupation" value={a.motherOccupation} aria-invalid={Boolean(errors.motherOccupation)} onChange={handleChange} className={`${fieldCls} cursor-pointer${errors.motherOccupation ? errorCls : ''}`}>
                 <option value="">Choose one</option>
                 {OCCUPATIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </SelectBox>
             </Field>
-            <Field id="otherIncome" label="Other monthly income" optional hint="For example rent, or someone else in the family who earns.">
-              <MoneyInput id="otherIncome" value={a.otherIncome} onChange={(v) => set('otherIncome', v)} hasHint />
+            <Field id="otherIncome" label="Other monthly income" optional={a.helpType !== 'loan'} error={errors.otherIncome} hint="For example rent, or someone else in the family who earns.">
+              <MoneyInput id="otherIncome" value={a.otherIncome} onChange={(v) => set('otherIncome', v)} error={errors.otherIncome} hasHint />
             </Field>
             <Field
               id="bpmYears"
@@ -1105,7 +1122,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
 
             {(a.helpType === 'loan' || a.level === 'pg') && (
               <>
-                <Field id="dependents" label="How many people depend on this income?" optional>
+                <Field id="dependents" label="How many people depend on this income?" optional error={errors.dependents}>
                   <input
                     id="dependents"
                     name="dependents"
@@ -1113,10 +1130,11 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                     inputMode="numeric"
                     value={a.dependents}
                     onChange={(e) => set('dependents', e.target.value.replace(/\D/g, '').slice(0, 2))}
-                    className={`${fieldCls} tabular-nums sm:max-w-[10rem]`}
+                    aria-invalid={Boolean(errors.dependents)}
+                    className={`${fieldCls} tabular-nums sm:max-w-[10rem]${errors.dependents ? errorCls : ''}`}
                   />
                 </Field>
-                <Field id="siblingsInCollege" label="Brothers or sisters also in college" optional>
+                <Field id="siblingsInCollege" label="Brothers or sisters also in college" optional error={errors.siblingsInCollege}>
                   <input
                     id="siblingsInCollege"
                     name="siblingsInCollege"
@@ -1124,7 +1142,8 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                     inputMode="numeric"
                     value={a.siblingsInCollege}
                     onChange={(e) => set('siblingsInCollege', e.target.value.replace(/\D/g, '').slice(0, 2))}
-                    className={`${fieldCls} tabular-nums sm:max-w-[10rem]`}
+                    aria-invalid={Boolean(errors.siblingsInCollege)}
+                    className={`${fieldCls} tabular-nums sm:max-w-[10rem]${errors.siblingsInCollege ? errorCls : ''}`}
                   />
                 </Field>
               </>
@@ -1134,7 +1153,7 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
               <>
                 <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5 rounded-lg border border-slate-800 p-4">
                   <div>
-                    <p id="isMetro-label" className={labelCls}>Does the family live in a big city (like Mumbai, Surat or Ahmedabad)? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+                    <p id="isMetro-label" className={labelCls}>Does the family live in a big city (like Mumbai, Surat or Ahmedabad)? {a.helpType !== 'loan' && <span className="ml-1 font-normal text-slate-500">(optional)</span>}</p>
                     <div id="isMetro" tabIndex={-1}>
                       <YesNo name="isMetro" value={a.isMetro} onChange={(v) => set('isMetro', v)} labelledBy="isMetro-label" error={errors.isMetro} />
                     </div>
@@ -1143,21 +1162,21 @@ function ApplyForm({ familyMembers, applications, draft, initialStudentId, editA
                   {showProperty && (
                     <>
                       <div>
-                        <p id="ownsFourWheeler-label" className={labelCls}>Does the family own a four-wheeler? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+                        <p id="ownsFourWheeler-label" className={labelCls}>Does the family own a four-wheeler? {a.helpType !== 'loan' && <span className="ml-1 font-normal text-slate-500">(optional)</span>}</p>
                         <div id="ownsFourWheeler" tabIndex={-1}>
                           <YesNo name="ownsFourWheeler" value={a.ownsFourWheeler} onChange={(v) => set('ownsFourWheeler', v)} labelledBy="ownsFourWheeler-label" error={errors.ownsFourWheeler} />
                         </div>
                         {errors.ownsFourWheeler && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.ownsFourWheeler}</p>}
                       </div>
                       <div>
-                        <p id="ownsHouseProperty-label" className={labelCls}>Does the family own a house or immovable property in the city? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+                        <p id="ownsHouseProperty-label" className={labelCls}>Does the family own a house or immovable property in the city? {a.helpType !== 'loan' && <span className="ml-1 font-normal text-slate-500">(optional)</span>}</p>
                         <div id="ownsHouseProperty" tabIndex={-1}>
                           <YesNo name="ownsHouseProperty" value={a.ownsHouseProperty} onChange={(v) => set('ownsHouseProperty', v)} labelledBy="ownsHouseProperty-label" error={errors.ownsHouseProperty} />
                         </div>
                         {errors.ownsHouseProperty && <p role="alert" className="mt-1.5 text-sm text-danger-400">{errors.ownsHouseProperty}</p>}
                       </div>
                       <div>
-                        <p id="bigAgriculture-label" className={labelCls}>Does the family carry on large-scale farming? <span className="ml-1 font-normal text-slate-500">(optional)</span></p>
+                        <p id="bigAgriculture-label" className={labelCls}>Does the family carry on large-scale farming? {a.helpType !== 'loan' && <span className="ml-1 font-normal text-slate-500">(optional)</span>}</p>
                         <div id="bigAgriculture" tabIndex={-1}>
                           <YesNo name="bigAgriculture" value={a.bigAgriculture} onChange={(v) => set('bigAgriculture', v)} labelledBy="bigAgriculture-label" error={errors.bigAgriculture} />
                         </div>

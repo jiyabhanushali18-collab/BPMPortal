@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
 const mongoose = require('mongoose');
-const { Member, RevokedSession, FamilyMember, Household, NumberRefusal, EmailCode, EmailOwner, Payment, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
+const { Member, RevokedSession, FamilyMember, Household, NumberRefusal, EmailCode, EmailOwner, Payment, LoanDisbursement, LoanFundTransfer, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
 const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
@@ -38,7 +38,7 @@ const HOME_FAMILY = Object.fromEntries(MEMBERS.map((m) => [m.MemberID, m.FamilyI
 const NEW_ROLES = [...COMMITTEE_ROLES.slice(1), ...TRUSTEE_ROLES.slice(1)];
 let refusalStore, codeStore, ownerStore, revokedStore;
 
-let noticeStore, draftStore, memberDraftStore, paymentStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
+let noticeStore, draftStore, memberDraftStore, paymentStore, loanStore, transferStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
 const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
 
@@ -248,6 +248,34 @@ beforeEach(() => {
     const rows = () => paymentStore.filter((p) => (q.AppID === undefined || p.AppID === q.AppID) && (q.FamilyID === undefined || p.FamilyID === q.FamilyID));
     return fakeQuery(rows());
   });
+  loanStore = [];
+  transferStore = [];
+  mock.method(LoanFundTransfer, 'find', (q) => fakeQuery(transferStore.filter((row) => q.AppID?.$in ? q.AppID.$in.includes(row.AppID) : row.AppID === q.AppID)));
+  mock.method(LoanFundTransfer, 'create', async (doc) => {
+    if (transferStore.some((row) => row.ReferenceKey === doc.ReferenceKey)) throw Object.assign(new Error('duplicate'), { code: 11000 });
+    const row = { ...doc, _id: `transfer-${transferStore.length + 1}` }; transferStore.push(row); return row;
+  });
+  mock.method(LoanFundTransfer, 'deleteOne', async (q) => { transferStore = transferStore.filter((row) => row._id !== q._id); return {}; });
+  mock.method(LoanDisbursement, 'findOne', async (q) => loanStore.find((r) => r.AppID === q.AppID && (q.FamilyID === undefined || r.FamilyID === q.FamilyID)) || null);
+  mock.method(LoanDisbursement, 'find', (q) => fakeQuery(loanStore.filter((r) => q.AppID?.$in ? q.AppID.$in.includes(r.AppID) : r.AppID === q.AppID)));
+  mock.method(LoanDisbursement, 'findOneAndUpdate', async (q, update, options = {}) => {
+    let row = loanStore.find((r) => r.AppID === q.AppID && (q.FamilyID === undefined || r.FamilyID === q.FamilyID));
+    if (row && q.TransferredAmount !== undefined && (Number(row.TransferredAmount) || 0) !== q.TransferredAmount) return null;
+    if (row && q.$or && row.TransferStatus && !q.$or.some((clause) => clause.TransferStatus?.$in?.includes(row.TransferStatus) || clause.TransferStatus?.$exists === (row.TransferStatus === undefined))) return null;
+    if (!row && options.upsert) { row = { AppID: q.AppID, FamilyID: q.FamilyID, History: [], ReminderHistory: [], save: async () => row }; loanStore.push(row); }
+    if (!row) return null;
+    Object.assign(row, update.$set || {});
+    for (const [key, amount] of Object.entries(update.$inc || {})) row[key] = (Number(row[key]) || 0) + amount;
+    if (update.$push?.History) row.History.push(update.$push.History);
+    if (update.$push?.ReminderHistory) row.ReminderHistory.push(update.$push.ReminderHistory);
+    row.save = async () => row;
+    return row;
+  });
+  mock.method(LoanDisbursement, 'updateOne', async (q, update) => {
+    const row = loanStore.find((r) => r.AppID === q.AppID);
+    if (row && update.$set) Object.assign(row, update.$set);
+    return { modifiedCount: row ? 1 : 0 };
+  });
   // A family's application, waiting at some stage. The answers include income, which staff must never see.
   const mkApp = (over = {}) => {
     const requested = over.AmountRequested ?? 1000;
@@ -333,7 +361,7 @@ beforeEach(() => {
   holder(stage2, MEMBERS[3]);
   holder(stage3, MEMBERS[4]);
   holder(stage4, MEMBERS[4]);
-  mock.method(Application, 'findOne', async (q) => allApps.find((a) => a.AppID === q.AppID) || null);
+  mock.method(Application, 'findOne', async (q) => allApps.find((a) => Object.entries(q).every(([key, value]) => a[key] === value)) || null);
   mock.method(Application, 'deleteOne', async () => ({}));
   mock.method(ApplicationDocument, 'deleteMany', async () => ({}));
   mock.method(WorkflowStep, 'deleteMany', async () => ({}));
@@ -392,6 +420,12 @@ beforeEach(() => {
     if (!a) return { modifiedCount: 0 };
     applyUpdate(a, update);
     return { modifiedCount: 1 };
+  });
+  mock.method(Application, 'findOneAndUpdate', async (q, update) => {
+    const a = [...allApps, ...createdApps].find((row) => row.AppID === q.AppID && (q.FamilyID === undefined || row.FamilyID === q.FamilyID));
+    if (!a) return null;
+    applyUpdate(a, update);
+    return a;
   });
   mock.method(Application, 'updateMany', async (q, update) => {
     const rows = applicationsFor(q);
@@ -3010,7 +3044,7 @@ test('the family sees the payments on its own application, and nobody else does'
   assert.equal((await call('GET', '/api/officer/applications/14', { headers: asUser(4) })).json.payments.length, 0);
 });
 
-test('the payment list is for the Trustee / Treasurer and the Administrator', async () => {
+test('the Overview payment list is available to committee, trustee and administrator roles', async () => {
   await pay(5, 14, goodPayment);
   for (const user of [5, 6]) {
     const r = await call('GET', '/api/officer/payments', { headers: asUser(user) });
@@ -3018,7 +3052,8 @@ test('the payment list is for the Trustee / Treasurer and the Administrator', as
     assert.equal(r.json.payments[0].Amount, 10000);
     assert.equal(r.json.payments[0].PaidTo, 'Shree Bharapar Vidyalaya');
   }
-  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(user) })).status, 403);
+  for (const user of [1, 3]) assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(4) })).status, 200);
   assert.equal((await call('GET', '/api/officer/payments')).status, 401);
 });
 
@@ -3050,7 +3085,19 @@ test('the overview gives totals only: people from accepted households, applicati
   assert.equal(r.json.months.at(-1).paid, 10000);
   assert.equal(JSON.stringify(r.json).includes('999111'), false); // totals only, never a family's details
   assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(6) })).status, 200);
-  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(user) })).status, 403);
+  for (const user of [1, 3]) assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(4) })).status, 200);
+  const committeeAccount = MEMBERS.find((m) => m.MemberID === 4);
+  const previousRole = committeeAccount.Role;
+  const previousActiveAt = committeeAccount.LastActiveAt;
+  try {
+    for (const role of COMMITTEE_ROLES) {
+      committeeAccount.Role = role;
+      committeeAccount.LastActiveAt = new Date(); // staff presence writes are unrelated to this access test
+      assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(4) })).status, 200, role);
+      assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(4) })).status, 200, role);
+    }
+  } finally { committeeAccount.Role = previousRole; committeeAccount.LastActiveAt = previousActiveAt; }
   assert.equal((await call('GET', '/api/officer/overview')).status, 401);
 });
 
@@ -6298,6 +6345,9 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
     });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     const app = createdApps.at(-1);
+    // This suite section exercises the retained four-stage path for applications already in progress before v2.
+    app.WorkflowVersion = 1;
+    app.AssignedRole = '';
     app.save = async () => app;
     app.toObject = () => ({ ...app });
     return app;
@@ -6530,7 +6580,7 @@ test('every kind of notice the server sends is one the database accepts', async 
   }
 });
 
-test('Applications filters and XLSX export retain staff-wide and family-only scope', async () => {
+test('Applications filters and XLSX export remain scoped to the signed-in household for family and staff accounts', async () => {
   const ExcelJS = require('exceljs');
   const JSZip = require('jszip');
   const rows = [
@@ -6548,13 +6598,14 @@ test('Applications filters and XLSX export retain staff-wide and family-only sco
   assert.equal(familyResult.status, 200);
   assert.equal(familyResult.json.applications.length, 0);
   const staffResult = await call('GET', '/api/applications?type=loan&familyName=Beta', { headers: asUser(3) });
-  assert.deepEqual(staffResult.json.applications.map((a) => a.AppID), [911]);
-  assert.equal((await call('GET', '/api/applications?type=scholarship', { headers: asUser(3) })).json.applications.length, 1);
-  assert.equal((await call('GET', '/api/applications?type=all', { headers: asUser(3) })).json.applications.length, 2);
-  assert.deepEqual((await call('GET', '/api/applications?familyName=Alpha&minAmount=900&maxAmount=1500', { headers: asUser(3) })).json.applications.map((a) => a.AppID), [910]);
-  assert.deepEqual((await call('GET', '/api/applications?payment=paid', { headers: asUser(3) })).json.applications.map((a) => a.AppID), [911]);
-  assert.equal((await call('GET', '/api/applications?date=custom&fromDate=2026-12-01&toDate=2026-12-31', { headers: asUser(3) })).json.applications.length, 2);
-  const fileResponse = await fetch(`${base}/api/applications/export.xlsx?type=loan&familyName=Beta`, { headers: asUser(3) });
+  assert.deepEqual(staffResult.json.applications, []); // FAM-S has no records; staff-wide access is in Review, not Applications
+  assert.deepEqual((await call('GET', '/api/applications?type=scholarship', { headers: asUser(1) })).json.applications.map((a) => a.AppID), [910]);
+  assert.deepEqual((await call('GET', '/api/applications?type=loan&familyName=Beta', { headers: asUser(2) })).json.applications.map((a) => a.AppID), [911]);
+  assert.equal((await call('GET', '/api/applications?type=all', { headers: asUser(2) })).json.applications.length, 1);
+  assert.deepEqual((await call('GET', '/api/applications?familyName=Alpha&minAmount=900&maxAmount=1500', { headers: asUser(1) })).json.applications.map((a) => a.AppID), [910]);
+  assert.deepEqual((await call('GET', '/api/applications?payment=paid', { headers: asUser(2) })).json.applications.map((a) => a.AppID), [911]);
+  assert.equal((await call('GET', '/api/applications?date=custom&fromDate=2026-12-01&toDate=2026-12-31', { headers: asUser(2) })).json.applications.length, 1);
+  const fileResponse = await fetch(`${base}/api/applications/export.xlsx?type=loan&familyName=Beta`, { headers: asUser(2) });
   assert.equal(fileResponse.status, 200);
   assert.match(fileResponse.headers.get('content-type'), /spreadsheetml\.sheet/);
   const workbook = Buffer.from(await fileResponse.arrayBuffer());
@@ -6574,17 +6625,24 @@ test('Applications filters and XLSX export retain staff-wide and family-only sco
   assert.equal(values[1][4], 'Loan');
   assert.equal(values[1][10], 4000);
   assert.equal(values[1][11], '2026-12-01, 2026-12-20');
-  const allExport = await fetch(`${base}/api/applications/export.xlsx`, { headers: asUser(3) });
+  const allExport = await fetch(`${base}/api/applications/export.xlsx`, { headers: asUser(2) });
   const allWorkbook = new ExcelJS.Workbook();
   await allWorkbook.xlsx.load(Buffer.from(await allExport.arrayBuffer()));
-  assert.equal(allWorkbook.getWorksheet('Applications').rowCount, 3); // header + both application records
-  const scholarshipExport = await fetch(`${base}/api/applications/export.xlsx?type=scholarship`, { headers: asUser(3) });
+  assert.equal(allWorkbook.getWorksheet('Applications').rowCount, 2); // header + Family B's one application
+  const scholarshipExport = await fetch(`${base}/api/applications/export.xlsx?type=scholarship`, { headers: asUser(2) });
+  assert.equal(scholarshipExport.status, 404); // Family B has only a loan
+  const familyAScholarshipExport = await fetch(`${base}/api/applications/export.xlsx?type=scholarship`, { headers: asUser(1) });
   const scholarshipBook = new ExcelJS.Workbook();
-  await scholarshipBook.xlsx.load(Buffer.from(await scholarshipExport.arrayBuffer()));
-  assert.equal(scholarshipBook.getWorksheet('Applications').rowCount, 2);
-  const emptyExport = await call('GET', '/api/applications/export.xlsx?type=scholarship&familyName=not-a-family', { headers: asUser(3) });
+  await scholarshipBook.xlsx.load(Buffer.from(await familyAScholarshipExport.arrayBuffer()));
+  assert.equal(scholarshipBook.getWorksheet('Applications').rowCount, 2); // header + Family A's scholarship
+  const emptyExport = await call('GET', '/api/applications/export.xlsx?type=scholarship&familyName=not-a-family', { headers: asUser(2) });
   assert.equal(emptyExport.status, 404);
   assert.equal(emptyExport.json.message, 'No application records available to export.');
+  const familyAExport = await fetch(`${base}/api/applications/export.xlsx`, { headers: asUser(1) });
+  const familyAWorkbook = new ExcelJS.Workbook();
+  await familyAWorkbook.xlsx.load(Buffer.from(await familyAExport.arrayBuffer()));
+  assert.equal(familyAWorkbook.getWorksheet('Applications').rowCount, 2);
+  assert.equal(familyAWorkbook.getWorksheet('Applications').getRow(2).getCell(1).value, 'APP-910');
   const scoped = await call('GET', '/api/applications?familyName=Beta&familyId=FAM-B&role=Admin', { headers: asUser(1) });
   assert.equal(scoped.json.applications.length, 0);
 });
@@ -6686,7 +6744,7 @@ test('a named committee member reviews at the committee stage, checks documents 
       assert.ok(detail.json.colleagues.some((p) => p.MemberID === colleague.MemberID), role);
       assert.equal((await call('GET', '/api/applications?type=all', { headers: asUser(4) })).status, 200, role);
       const exported = await fetch(`${base}/api/applications/export.xlsx?type=all`, { headers: asUser(4) });
-      assert.equal(exported.status, 200, role);
+      assert.equal(exported.status, 404, role); // applications export stays family-scoped; the application remains in the staff Review queue
       const docId = 600 + COMMITTEE_ROLES.indexOf(role);
       docStore.push({ DocID: docId, AppID: 12, FamilyID: 'FAM-B', DocType: 'Income Certificate', FileName: 'a.pdf', Status: 'Uploaded' });
       const checked = await call('PATCH', `/api/applications/12/documents/${docId}`, { headers: asUser(4), body: { status: 'Accepted' } });
@@ -6786,4 +6844,140 @@ test('family members still have no staff or admin access after the named roles w
   for (const path of ['/api/officer/queue', '/api/officer/payments', '/api/officer/overview', '/api/entries', '/api/admin/members']) {
     assert.equal((await call('GET', path, { headers: asUser(1) })).status, 403, path);
   }
+});
+
+test('loan bank details are encrypted, family-scoped, amount-locked, corrected, and sanctioned only by the Account Trustee', async () => {
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const now = new Date();
+  const repayment = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+  const application = {
+    AppID: 990, AppUID: 'APP-26-0990', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10,
+    ApplicantName: 'Child A', Category: 'Education Loan', WorkflowVersion: 2, CurrentStep: 5,
+    AssignedRole: 'Account Trustee', Status: 'In Review', SubStatus: 'Forwarded to Account Trustee', HeldBy: 5, HeldByName: trustee.Name, HeldSince: now, HeldActiveAt: now,
+    AmountRequested: 50000, ApprovedAmount: 46000, PaidAmount: 0, SubmittedDate: now,
+    Details: { answers: {}, result: { eligibleAmount: 46000, loanOnly: true, loanMax: 46000 } }, History: [],
+    save: async () => application, toObject() { return { ...this }; },
+  };
+  allApps.push(application);
+  try {
+    trustee.Role = 'Account Trustee';
+    const finalApproval = await call('POST', '/api/officer/applications/990/review', { headers: asUser(5), body: { action: 'approve', approvedAmount: 46000, remarks: 'Approved amount under policy.' } });
+    assert.equal(finalApproval.status, 200, JSON.stringify(finalApproval.json));
+    assert.equal(application.Status, 'Loan Approved');
+    assert.equal(sentMail.filter((mail) => /loan application has been approved/i.test(mail.subject)).length, 1);
+    assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'approved').length, 1);
+    assert.equal(application.History.filter((entry) => entry.Action === 'approved').length, 1);
+    assert.equal((await call('POST', '/api/officer/applications/990/review', { headers: asUser(5), body: { action: 'approve', approvedAmount: 46000 } })).status, 409);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'approve' } })).status, 409); // cannot sanction before bank details are submitted
+    assert.equal((await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(2) })).status, 404);
+    assert.equal((await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(7) })).status, 404);
+    assert.equal((await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(1), body: {
+      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789013', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
+    } })).status, 400);
+    assert.equal((await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(1), body: {
+      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'BADIFSC', repaymentStartDate: repayment,
+    } })).status, 400);
+    assert.equal((await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(2), body: {
+      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment, amount: 1,
+    } })).status, 404);
+    assert.equal((await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(7), body: {
+      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
+    } })).status, 404);
+    assert.equal((await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(1), body: {} })).status, 400);
+    const submitted = await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(1), body: {
+      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment, amount: 1,
+    } });
+    assert.equal(submitted.status, 200, JSON.stringify(submitted.json));
+    assert.equal(submitted.json.PDCRequired, 16);
+    assert.equal(submitted.json.ApprovedAmount, 46000);
+    assert.equal(application.Status, 'Bank Details Submitted');
+    assert.equal(loanStore[0].EncryptedBankDetails.includes('123456789012'), false);
+    const ownView = await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(1) });
+    assert.equal(ownView.status, 200);
+    assert.equal(JSON.stringify(ownView.json).includes('123456789012'), false);
+    assert.equal((await call('GET', '/api/officer/loan-disbursements', { headers: asUser(4) })).status, 403);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(4), body: { action: 'approve' } })).status, 403);
+
+    const queue = await call('GET', '/api/officer/loan-disbursements', { headers: asUser(5) });
+    assert.equal(queue.status, 200);
+    assert.equal(queue.json.applications[0].bank.MaskedAccountNumber, '••••9012');
+    assert.equal(queue.json.applications[0].bank.AccountNumber, undefined);
+    const noReason = await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'return' } });
+    assert.equal(noReason.status, 400);
+    const returned = await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'return', comment: 'Please check the IFSC.' } });
+    assert.equal(returned.status, 200);
+    assert.equal(application.Status, 'Bank Details Returned');
+    const returnedView = await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(1) });
+    assert.equal(returnedView.json.loan.Status, 'Bank Details Returned');
+    assert.equal(returnedView.json.loan.TrusteeComment, 'Please check the IFSC.');
+    assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'bank details returned').length, 1);
+    const resubmitted = await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(1), body: {
+      bankName: 'HDFC Bank', accountHolderName: 'Child A', accountNumber: '987654321098', confirmAccountNumber: '987654321098', ifsc: 'HDFC0001234', repaymentStartDate: repayment,
+    } });
+    assert.equal(resubmitted.status, 200);
+    assert.equal(application.Status, 'Bank Details Submitted');
+    const sanctionAttempts = await Promise.all([
+      call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'approve' } }),
+      call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'approve' } }),
+    ]);
+    const sanctioned = sanctionAttempts.find((attempt) => attempt.status === 200);
+    assert.equal(sanctioned.status, 200, JSON.stringify(sanctioned.json));
+    assert.equal(sanctionAttempts.filter((attempt) => attempt.status === 409).length, 1);
+    assert.equal(application.Status, 'Loan Sanctioned');
+    assert.equal(application.History.filter((entry) => entry.Action === 'loan sanctioned').length, 1);
+    assert.equal(loanStore[0].RepaymentStatus, 'Not confirmed complete');
+    assert.equal(loanStore[0].RepaymentDeadline.toISOString().slice(0, 10), new Date(new Date(`${repayment}T00:00:00.000Z`).setUTCMonth(new Date(`${repayment}T00:00:00.000Z`).getUTCMonth() + 36)).toISOString().slice(0, 10));
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'approve' } })).status, 409);
+    assert.equal(sentMail.filter((mail) => /sanctioned/i.test(mail.subject)).length, 1);
+    assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'loan sanctioned').length, 1);
+
+    const transferRoute = '/api/officer/loan-disbursements/990/transfers';
+    const transferDate = new Date().toISOString().slice(0, 10);
+    const transfer = { amount: 20000, transferDate, transactionReference: 'UTR-PARTIAL-990', method: 'NEFT', remarks: 'First instalment' };
+    assert.equal((await call('POST', transferRoute, { headers: asUser(4), body: transfer })).status, 403);
+    assert.equal((await call('POST', transferRoute, { headers: asUser(1), body: transfer })).status, 403);
+    assert.equal((await call('POST', transferRoute, { headers: asUser(5), body: { ...transfer, amount: 46001 } })).status, 409);
+    assert.equal((await call('POST', transferRoute, { headers: asUser(5), body: { ...transfer, transactionReference: '' } })).status, 400);
+    const firstTransfer = await call('POST', transferRoute, { headers: asUser(5), body: transfer });
+    assert.equal(firstTransfer.status, 200, JSON.stringify(firstTransfer.json));
+    assert.equal(firstTransfer.json.TransferStatus, 'Partially Disbursed');
+    assert.equal(firstTransfer.json.RemainingAmount, 26000);
+    assert.equal((await call('POST', transferRoute, { headers: asUser(5), body: transfer })).status, 409);
+    const familyTransferView = await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(1) });
+    assert.equal(familyTransferView.json.loan.TransferredAmount, 20000);
+    assert.ok(familyTransferView.json.loan.Transfers[0].TransactionReference.endsWith('990'));
+    assert.equal((await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(2) })).status, 404);
+    assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'loan transfer recorded').length, 1);
+    const fullTransfer = await call('POST', transferRoute, { headers: asUser(5), body: { ...transfer, amount: 26000, transactionReference: 'UTR-FINAL-990', method: 'RTGS' } });
+    assert.equal(fullTransfer.status, 200);
+    assert.equal(fullTransfer.json.TransferStatus, 'Disbursed');
+    assert.equal(fullTransfer.json.RemainingAmount, 0);
+    assert.equal(loanStore[0].TransferStatus, 'Disbursed');
+    assert.equal(loanStore[0].TransferredAmount, 46000);
+    assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'loan transfer recorded').length, 2);
+    assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'loan fully disbursed').length, 1);
+
+    // A different approved loan exercises the terminal rejection path and ensures it cannot be resubmitted.
+    const rejectedApplication = {
+      AppID: 991, AppUID: 'APP-26-0991', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10,
+      ApplicantName: 'Child A', Category: 'Education Loan', WorkflowVersion: 2, CurrentStep: 5,
+      AssignedRole: 'Account Trustee', Status: 'Loan Approved', ApprovedAmount: 3000, AmountRequested: 3000,
+      Details: { answers: {}, result: { eligibleAmount: 3000, loanOnly: true, loanMax: 3000 } }, History: [],
+      save: async () => rejectedApplication, toObject() { return { ...this }; },
+    };
+    allApps.push(rejectedApplication);
+    assert.equal((await call('POST', '/api/applications/991/loan-disbursement/bank-details', { headers: asUser(1), body: {
+      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
+    } })).status, 200);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(4), body: { action: 'reject', comment: 'Rejected by a non-Account Trustee.' } })).status, 403);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'reject' } })).status, 400);
+    const rejected = await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'reject', comment: 'Bank proof does not match the applicant.' } });
+    assert.equal(rejected.status, 200);
+    assert.equal(rejectedApplication.Status, 'Bank Details Rejected');
+    assert.equal((await call('GET', '/api/applications/991/loan-disbursement', { headers: asUser(1) })).json.loan.TrusteeComment, 'Bank proof does not match the applicant.');
+    assert.equal((await call('POST', '/api/applications/991/loan-disbursement/bank-details', { headers: asUser(1), body: {
+      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
+    } })).status, 409);
+  } finally { trustee.Role = oldRole; }
 });

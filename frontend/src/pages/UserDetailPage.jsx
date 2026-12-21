@@ -12,7 +12,7 @@ import { Badge } from '../components/common/Badge';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { PersonDetail } from './AdminPage';
-import { formatAmount, formatDate, statusLabel, WORKFLOW_STEPS } from '../utils/applications';
+import { formatAmount, formatDate, statusLabel, stageNameOf } from '../utils/applications';
 import { relationOf } from '../utils/family';
 import { ROLE_LABELS, isStaffRole } from '../utils/roles';
 import { reviewPath } from '../utils/routes';
@@ -239,7 +239,7 @@ export function UserDetailPage() {
             { key: 'student', label: 'Student', nowrap: true, cell: (a) => a.ApplicantName },
             { key: 'kind', label: 'Kind', cell: (a) => (a.Category === 'Education Loan' ? 'Loan' : 'Scholarship') },
             { key: 'status', label: 'Status', cell: (a) => statusLabel(a.Status, a.CurrentStep) },
-            { key: 'stage', label: 'Stage', cell: (a) => WORKFLOW_STEPS[(a.CurrentStep || 1) - 1] },
+            { key: 'stage', label: 'Stage', cell: (a) => stageNameOf(a) },
             { key: 'asked', label: 'Amount', right: true, cell: (a) => money(a.AmountRequested) },
             { key: 'approved', label: 'Approved', right: true, cell: (a) => (a.ApprovedAmount ? money(a.ApprovedAmount) : '—') },
             { key: 'paid', label: 'Paid', right: true, cell: (a) => (a.PaidAmount ? money(a.PaidAmount) : '—') },

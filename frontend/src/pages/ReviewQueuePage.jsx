@@ -3,7 +3,7 @@
 // Accepting new families is its own page (Families); this one is for applications only.
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { fetchQueue } from '../services/staffService';
 import { Card, CardBody } from '../components/common/Card';
@@ -11,7 +11,7 @@ import { Spinner } from '../components/common/Spinner';
 import { Alert } from '../components/common/Alert';
 import { SelectBox } from '../components/common/FormControls';
 import { fieldCls } from '../utils/formFields';
-import { formatAmount, formatDate, WORKFLOW_STEPS, currentStepOf, isLoanApp } from '../utils/applications';
+import { formatAmount, formatDate, stageNameOf, isLoanApp } from '../utils/applications';
 
 const kindOf = (app) => (isLoanApp(app) ? 'Loan' : 'Scholarship');
 import { documentState, filtersFor, sortsFor, sortApplications } from '../utils/queue';
@@ -48,7 +48,7 @@ function statusOf(app, role) {
       ? { label: 'Meets the rules', tone: 'text-success-400', Icon: CheckCircle2, note }
       : { label: 'May not meet the rules', tone: 'text-warning-400', Icon: AlertTriangle, note };
   }
-  return { label: WORKFLOW_STEPS[currentStepOf(app) - 1], tone: 'text-slate-200', Icon: CircleDot, note };
+  return { label: stageNameOf(app), tone: 'text-slate-200', Icon: CircleDot, note };
 }
 
 // Documents accepted out of those needed: a slim bar and the count
@@ -161,6 +161,7 @@ function QueueRow({ app, role, onOpen }) {
 }
 
 export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const role = user?.Role;
   const [applications, setApplications] = useState(null);
@@ -288,6 +289,7 @@ export function ReviewQueuePage({ onOpen, notice, onNoticeShown }) {
       />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
+        {role === 'Account Trustee' && <div><Button variant="secondary" onClick={() => navigate('/review/loan-disbursements')}>Loan disbursement verification</Button></div>}
         {message && <Alert type="success" onDismiss={() => setMessage(null)}>{message}</Alert>}
         {error && <Alert type="error">{error}</Alert>}
 

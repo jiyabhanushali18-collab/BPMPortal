@@ -48,6 +48,7 @@ const MemberPage = page(() => import('./pages/MemberPage'), 'MemberPage');
 const ApproverProfilePage = page(() => import('./pages/ApproverProfilePage'), 'ApproverProfilePage');
 const ReviewQueuePage = page(() => import('./pages/ReviewQueuePage'), 'ReviewQueuePage');
 const ReviewPage = page(() => import('./pages/ReviewPage'), 'ReviewPage');
+const LoanDisbursementsPage = page(() => import('./pages/LoanDisbursementsPage'), 'LoanDisbursementsPage');
 const AdminPage = page(() => import('./pages/AdminPage'), 'AdminPage');
 const ActivityLogPage = page(() => import('./pages/ActivityLogPage'), 'ActivityLogPage');
 const UsersPage = page(() => import('./pages/UsersPage'), 'UsersPage');
@@ -400,6 +401,7 @@ export default function App() {
               element={onlyStaff(staff, <ReviewQueuePage onOpen={(app) => navigate(reviewPath(app.AppID), { state: { from: location.pathname + location.search } })} notice={notice} onNoticeShown={() => setNotice(null)} />)}
             />
             <Route path="/review/:appId" element={onlyStaff(staff, <ReviewRoute ctx={ctx} />)} />
+            <Route path="/review/loan-disbursements" element={onlyStaff(user?.Role === 'Account Trustee', <LoanDisbursementsPage />)} />
             <Route path="/families" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamiliesPage />)} />
             <Route path="/families/:familyId" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamilyReviewPage key={location.pathname} />)} />
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
