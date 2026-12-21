@@ -56,6 +56,8 @@ const RELATIONS = [
   'Nephew',
   'Niece',
   'Cousin',
+  'Cousin brother',
+  'Cousin sister',
   'Guardian',
   // the rest of the original form's list
   "Grandfather (father's side)",
@@ -523,6 +525,13 @@ export function MemberFormPage({ familyId, me = null, member = null, accepted = 
   const validate = () => {
     const found = {};
     if (!GENDERS.includes(formData.gender)) found.gender = 'Please choose the gender.';
+    else {
+      // A relation that says the gender must agree with it (as the server checks); "Other" is never refused
+      const said = genderForRelation(formData.relation);
+      if (said && formData.gender !== 'Other' && formData.gender !== said) {
+        found.gender = `${formData.relation} is ${said.toLowerCase()}, but ${formData.gender.toLowerCase()} is chosen. Please check the relation and the gender.`;
+      }
+    }
     const firstWord = formData.firstName.trim();
     const surnameWords = [...SURNAMES, formData.lastName.trim()].filter(Boolean).map((s) => s.toLowerCase());
     if (!firstWord) found.firstName = 'Please enter the first name.';

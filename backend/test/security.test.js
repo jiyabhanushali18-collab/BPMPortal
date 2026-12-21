@@ -20,7 +20,7 @@ const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
 const app = require('../server');
 const { resetLimits } = require('../middleware/limits');
-const { emailKey, keyOf } = require('../people');
+const { emailKey, keyOf, genderForRelation } = require('../people');
 
 const MEMBERS = [
   { MemberID: 1, Name: 'Asha A', FamilyID: 'FAM-A', Role: 'Member' },
@@ -1860,7 +1860,28 @@ const CHILDREN = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
 let dobSeq = 0;
 const uniqueDob = (base) => { const d = new Date(`${base}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + (dobSeq++ % 300)); return d.toISOString().slice(0, 10); };
 // A date of birth is required for everyone: a child's or an adult's, by relation, unless the test gives one
-const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...BASICS, dob: uniqueDob(CHILDREN.includes(body.relation) ? '2015-01-01' : '1990-01-01'), ...body } });
+const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, ...BASICS, gender: genderForRelation(body.relation) || 'Male', dob: uniqueDob(CHILDREN.includes(body.relation) ? '2015-01-01' : '1990-01-01'), ...body } });
+
+test('cousin brother and cousin sister can be chosen, and the relation and the gender must agree', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  const { RELATIONS } = require('../routes/family');
+  for (const r of ['Cousin', 'Cousin brother', 'Cousin sister']) assert.ok(RELATIONS.includes(r), r);
+  let n = 0;
+  const add = (relation, gender) => addMember(1, { name: `${['Pappu', 'Rinku', 'Sonu', 'Tinku', 'Monu', 'Golu', 'Chintu', 'Bablu', 'Raju', 'Gudu'][n]} Bharat Mange`, relation, gender, mobile: `98765009${String(10 + n).padStart(2, '0')}`, email: `cousin${n++}@example.com`, dob: uniqueDob('1990-01-01') });
+  const first = await add('Cousin brother', 'Male');
+  assert.equal(first.status, 200, first.json?.message);
+  assert.equal((await add('Cousin sister', 'Female')).status, 200);
+  assert.equal((await add('Cousin', 'Female')).status, 200); // plain Cousin says no gender, so either is fine
+  // A relation that says the gender must agree with it
+  for (const [relation, gender] of [['Cousin sister', 'Male'], ['Cousin brother', 'Female'], ['Brother', 'Female'], ['Mother', 'Male']]) {
+    const r = await add(relation, gender);
+    assert.equal(r.status, 400, `${relation} / ${gender}`);
+    assert.match(r.json.message, /Please check the relation and the gender/);
+  }
+  assert.equal((await add('Cousin sister', 'Other')).status, 200); // "Other" is never refused
+  // An unknown relation is still refused
+  assert.equal((await add('Cousin once removed', 'Male')).status, 400);
+});
 
 test('a person can be viewed with the applications made for them, and only by their own family', async () => {
   const r = await call('GET', '/api/family/member/10', { headers: asUser(1) });
@@ -4974,7 +4995,7 @@ test('a code lasts 10 minutes and 5 tries, at most 5 a day to one email; one cod
   assert.equal((await addMember(1, { name: 'Ravi Bharat Mange', relation: 'Brother', mobile: '9876500073', email: 'ravi@example.com' })).status, 200);
   const ravi = familyStore.find((m) => m.Name === 'Ravi Bharat Mange');
   assert.equal(ravi.EmailVerifiedAt, null);
-  const body = { ...BASICS, name: 'Nita Bharat Mange', relation: 'Sister', dob: familyStore.find((m) => m.Name === 'Nita Bharat Mange').DOB, mobile: '9876500072' };
+  const body = { ...BASICS, gender: 'Female', name: 'Nita Bharat Mange', relation: 'Sister', dob: familyStore.find((m) => m.Name === 'Nita Bharat Mange').DOB, mobile: '9876500072' };
   const nitaId = familyStore.find((m) => m.Name === 'Nita Bharat Mange').FamilyMemberID;
   assert.equal((await call('PUT', `/api/family/${nitaId}`, { headers: asUser(1), body: { ...body, email: 'nita@example.com' } })).status, 200);
   assert.equal(familyStore.find((m) => m.FamilyMemberID === nitaId).EmailVerifiedAt, null);
@@ -5057,7 +5078,7 @@ test('Self is linked to the account only when it is the email they sign in with'
 test('only the person themselves changes the email of someone who signs in; a removed person leaves the family at once', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const account = hetalAccount({ FamilyID: 'FAM-A' });
-  const body = { ...BASICS, name: 'Hetal Bharat Mange', relation: 'Sister', dob: '1995-04-04', mobile: '9876500077', email: 'hetal@example.com' };
+  const body = { ...BASICS, gender: 'Female', name: 'Hetal Bharat Mange', relation: 'Sister', dob: '1995-04-04', mobile: '9876500077', email: 'hetal@example.com' };
   familyStore.push(hetal('FAM-A', { Mobile: '9876500077', AccountID: 8, ...verified() }));
   // Asha cannot change it, so nobody else can take Hetal's place
   const r = await call('PUT', '/api/family/501', { headers: asUser(1), body: { ...body, email: 'someone.else@example.com' } });
@@ -5178,7 +5199,7 @@ test('joining, verifying and Self work whichever way a Gmail address was typed, 
   assert.equal((await joinNow(8)).status, 200);
   assert.equal(account.FamilyID, 'FAM-A');
   // Another member typing the dotted version for Hetal is no change, so it is not refused; a different mailbox is
-  const body = { ...BASICS, name: 'Hetal Bharat Mange', relation: 'Sister', dob: entry.DOB, mobile: '9876500077' };
+  const body = { ...BASICS, gender: 'Female', name: 'Hetal Bharat Mange', relation: 'Sister', dob: entry.DOB, mobile: '9876500077' };
   assert.equal((await call('PUT', `/api/family/${entry.FamilyMemberID}`, { headers: asUser(1), body: { ...body, email: 'hetal.mange@gmail.com' } })).status, 200);
   assert.equal((await call('PUT', `/api/family/${entry.FamilyMemberID}`, { headers: asUser(1), body: { ...body, email: 'hetal.other@gmail.com' } })).status, 400);
   // The saver's own Gmail, typed with dots, counts as verified at once, and links Self

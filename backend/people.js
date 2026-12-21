@@ -11,6 +11,15 @@ function isAdult(dob, relation, today = new Date()) {
   return age >= 18;
 }
 
+// The gender a relation already says (Brother is Male, Cousin sister is Female); null when it says nothing (Self, Spouse,
+// Cousin, Guardian, Other...). Keep in step with genderForRelation in frontend/src/utils/family.js.
+function genderForRelation(relation) {
+  const r = String(relation || '').toLowerCase();
+  if (/^(son|father|brother|cousin brother|half-brother|grandfather|grandson|uncle|nephew)(?![a-z])/.test(r)) return 'Male';
+  if (/^(daughter|mother|sister|cousin sister|half-sister|grandmother|granddaughter|aunt|niece)(?![a-z])/.test(r)) return 'Female';
+  return null;
+}
+
 // A student is decided by occupation (spec R10); older records with only a school written in still count
 const isStudent = (person) => person.Occupation === 'Student' || Boolean(person.SchoolCollege) || /student/i.test(person.Occupation || '');
 
@@ -26,4 +35,4 @@ function emailKey(email) {
 }
 const keyOf = (row) => (row && (row.EmailKey || emailKey(row.Email))) || '';
 
-module.exports = { CHILD_RELATIONS, isAdult, isStudent, emailKey, keyOf };
+module.exports = { CHILD_RELATIONS, genderForRelation, isAdult, isStudent, emailKey, keyOf };

@@ -7,8 +7,8 @@ export const CHILD_RELATIONS = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
 // The gender a relation already says (Son is Male, Mother is Female); null when it says nothing (Self, Spouse, Cousin, Guardian...)
 export function genderForRelation(relation) {
   const r = String(relation || '').toLowerCase();
-  if (/^(son|father|brother|half-brother|grandfather|grandson|uncle|nephew)(?![a-z])/.test(r)) return 'Male';
-  if (/^(daughter|mother|sister|half-sister|grandmother|granddaughter|aunt|niece)(?![a-z])/.test(r)) return 'Female';
+  if (/^(son|father|brother|cousin brother|half-brother|grandfather|grandson|uncle|nephew)(?![a-z])/.test(r)) return 'Male';
+  if (/^(daughter|mother|sister|cousin sister|half-sister|grandmother|granddaughter|aunt|niece)(?![a-z])/.test(r)) return 'Female';
   return null;
 }
 
