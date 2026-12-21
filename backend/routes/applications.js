@@ -12,14 +12,107 @@ const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
 const { notifyStaff } = require('../notices');
 const { currentAcademicYear } = require('../budget');
+const { makeXlsx } = require('../xlsx');
+
+const REPORT_ROLES = new Set(['Verifier', 'Committee', 'Trustee', 'Admin']);
+const reportDay = (value, end = false) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
+  const date = new Date(`${value}T${end ? '23:59:59.999' : '00:00:00.000'}+05:30`);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+const reportPayment = (app) => {
+  if (!['Approved', 'Paid'].includes(app.Status) || Number(app.ApprovedAmount || 0) <= 0) return 'none';
+  if (Number(app.PaidAmount || 0) >= Number(app.ApprovedAmount || 0)) return 'paid';
+  return Number(app.PaidAmount || 0) > 0 ? 'part' : 'unpaid';
+};
+const reportTab = (app) => {
+  if (['Returned for corrections'].includes(app.Status)) return 'attention';
+  if (['Approved'].includes(app.Status)) return 'approved';
+  if (['Paid', 'Rejected', 'Withdrawn'].includes(app.Status)) return 'closed';
+  return 'progress';
+};
+
+async function matchingApplications(req) {
+  const params = req.query || {};
+  const query = REPORT_ROLES.has(req.user?.role) ? {} : { FamilyID: req.user.familyId };
+  if (params.type === 'loan') query.Category = 'Education Loan';
+  else if (params.type === 'scholarship') query.Category = 'Scholarship';
+  const min = params.minAmount === undefined || params.minAmount === '' ? null : Number(params.minAmount);
+  const max = params.maxAmount === undefined || params.maxAmount === '' ? null : Number(params.maxAmount);
+  if ((min !== null && Number.isFinite(min)) || (max !== null && Number.isFinite(max))) query.AmountRequested = { ...(min !== null && Number.isFinite(min) ? { $gte: Math.max(0, min) } : {}), ...(max !== null && Number.isFinite(max) ? { $lte: Math.max(0, max) } : {}) };
+  const now = new Date(); const today = new Date(now.getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
+  let from = reportDay(params.fromDate); let to = reportDay(params.toDate, true);
+  if (params.date === 'today') { from = reportDay(today); to = reportDay(today, true); }
+  if (params.date === '7' || params.date === '30') {
+    const start = new Date(`${today}T00:00:00+05:30`); start.setDate(start.getDate() - (Number(params.date) - 1));
+    from = start; to = reportDay(today, true);
+  }
+  if (params.date === 'month') { from = reportDay(`${today.slice(0, 7)}-01`); to = reportDay(today, true); }
+  if (from || to) query.SubmittedDate = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
+  if (/^\d+$/.test(String(params.student || ''))) query.StudentID = Number(params.student);
+
+  let apps = await Application.find(query).sort({ AppID: -1 });
+  const familyIds = [...new Set(apps.map((a) => a.FamilyID).filter(Boolean))];
+  let homes = await Household.find({ FamilyID: { $in: familyIds } }).select('FamilyID FamilyRef RegisteredByName').lean();
+  let people = await FamilyMember.find({ FamilyID: { $in: familyIds }, Relation: 'Self' }).select('FamilyID NameParts Name').lean();
+  const homeMap = new Map(homes.map((h) => [h.FamilyID, h]));
+  const surnameMap = new Map(people.map((p) => [p.FamilyID, p.NameParts?.Last || p.Name || '']));
+  const familyNeedle = String(params.familyName || '').trim().toLocaleLowerCase();
+  const needle = String(params.q || '').trim().toLocaleLowerCase();
+  const tab = ['all', 'attention', 'progress', 'approved', 'closed'].includes(params.tab) ? params.tab : 'all';
+  const paymentState = ['none', 'unpaid', 'part', 'paid'].includes(params.payment) ? params.payment : 'all';
+  apps = apps.filter((app) => {
+    const home = homeMap.get(app.FamilyID) || {}; const surname = surnameMap.get(app.FamilyID) || '';
+    if (familyNeedle && !`${surname} ${home.FamilyRef || ''} ${home.RegisteredByName || ''} ${app.FamilyID}`.toLocaleLowerCase().includes(familyNeedle)) return false;
+    if (needle && !`${app.AppUID || ''} ${app.ApplicantName || ''} ${app.FamilyID || ''} ${surname} ${home.FamilyRef || ''} ${home.RegisteredByName || ''}`.toLocaleLowerCase().includes(needle)) return false;
+    if (paymentState !== 'all' && reportPayment(app) !== paymentState) return false;
+    if (tab !== 'all' && reportTab(app) !== tab) return false;
+    return true;
+  });
+  return { apps, homeMap, surnameMap };
+}
 
 // Every application of the signed-in person's household, so a spouse sees what the other spouse sent in
 router.get('/', async (req, res) => {
   try {
-    const found = await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 });
+    const { apps: found } = await matchingApplications(req);
     const uploaded = await ApplicationDocument.find({ AppID: { $in: found.map((a) => a.AppID) } }).select('AppID DocType');
-    res.json({ success: true, applications: found.map((a) => forFamily(withDocumentCounts(a, uploaded))) });
+    res.json({ success: true, applications: found.map((a) => ({ ...forFamily(withDocumentCounts(a, uploaded)), PaymentState: reportPayment(a) })) });
   } catch(e) { serverError(res, e); }
+});
+
+// Excel export uses the same authenticated scope and filters as the list; request parameters cannot widen family access.
+router.get('/export.xlsx', async (req, res) => {
+  try {
+    const { apps, homeMap, surnameMap } = await matchingApplications(req);
+    if (!apps.length) return res.status(404).json({ success: false, message: 'No application records available to export.' });
+    const ids = apps.map((a) => a.AppID);
+    const payments = await Payment.find({ AppID: { $in: ids }, ...(REPORT_ROLES.has(req.user?.role) ? {} : { FamilyID: req.user.familyId }) }).sort({ PaidOn: 1 }).lean();
+    const paymentByApp = new Map();
+    for (const payment of payments) {
+      const summary = paymentByApp.get(payment.AppID) || { amount: 0, dates: [] };
+      summary.amount += Number(payment.Amount || 0);
+      if (payment.PaidOn) summary.dates.push(new Date(payment.PaidOn).toISOString().slice(0, 10));
+      paymentByApp.set(payment.AppID, summary);
+    }
+    const headers = ['Application ID', 'Family ID', 'Family Name', 'Applicant Name', 'Application Type', 'Application Date', 'Requested Amount', 'Approved Amount', 'Application Status', 'Payment Status', 'Payment Amount', 'Payment Date'];
+    const rows = [];
+    for (const app of apps) {
+      const visible = forFamily(app); const home = homeMap.get(app.FamilyID) || {};
+      const payment = paymentByApp.get(app.AppID);
+      rows.push([
+        app.AppUID || '', app.FamilyID || '', surnameMap.get(app.FamilyID) || home.FamilyRef || '', app.ApplicantName || '',
+        app.Category === 'Education Loan' ? 'Loan' : app.Category === 'Scholarship' ? 'Scholarship' : app.Category,
+        app.SubmittedDate ? new Date(app.SubmittedDate).toISOString().slice(0, 10) : '', Number(app.AmountRequested || 0),
+        Number(visible.ApprovedAmount || 0), app.Status || '', reportPayment(app), payment ? payment.amount : '',
+        payment ? payment.dates.join(', ') : '',
+      ]);
+    }
+    const file = await makeXlsx(headers, rows);
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Applications_Report_${stamp}.xlsx"`, 'Cache-Control': 'no-store' });
+    res.send(file);
+  } catch (e) { serverError(res, e); }
 });
 
 // ── The half-filled apply form, kept on the server so it follows the family to another device and is not left in

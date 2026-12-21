@@ -6513,3 +6513,62 @@ test('every kind of notice the server sends is one the database accepts', async 
     assert.equal(problem, null, `the database refuses the notice kind "${kind}"`);
   }
 });
+
+test('Applications filters and XLSX export retain staff-wide and family-only scope', async () => {
+  const ExcelJS = require('exceljs');
+  const JSZip = require('jszip');
+  const rows = [
+    { AppID: 910, AppUID: 'APP-910', MemberID: 1, StudentID: 10, FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Approved', AmountRequested: 1000, ApprovedAmount: 800, PaidAmount: 0, SubmittedDate: new Date('2026-12-10'), Details: { answers: {}, result: {} } },
+    { AppID: 911, AppUID: 'APP-911', MemberID: 2, StudentID: 20, FamilyID: 'FAM-B', ApplicantName: 'Bharat B', Category: 'Education Loan', Status: 'Paid', AmountRequested: 5000, ApprovedAmount: 4000, PaidAmount: 4000, SubmittedDate: new Date('2026-12-15'), Details: { answers: {}, result: {} } },
+  ];
+  const chain = (value) => ({ sort() { return this; }, select() { return this; }, lean: async () => value, then: (ok, fail) => Promise.resolve(value).then(ok, fail) });
+  mock.method(Application, 'find', (query) => chain(rows.filter((a) => (!query.FamilyID || a.FamilyID === query.FamilyID) && (!query.Category || a.Category === query.Category) && (!query.AmountRequested || (a.AmountRequested >= (query.AmountRequested.$gte ?? -Infinity) && a.AmountRequested <= (query.AmountRequested.$lte ?? Infinity))) && (!query.SubmittedDate || a.SubmittedDate >= (query.SubmittedDate.$gte ?? new Date(0)) && a.SubmittedDate <= (query.SubmittedDate.$lte ?? new Date(8640000000000000))))));
+  mock.method(ApplicationDocument, 'find', () => chain([]));
+  mock.method(Household, 'find', () => chain([{ FamilyID: 'FAM-A', FamilyRef: 'BPM-A-001', RegisteredByName: 'Asha A' }, { FamilyID: 'FAM-B', FamilyRef: 'BPM-B-002', RegisteredByName: 'Bharat B' }]));
+  mock.method(FamilyMember, 'find', () => chain([{ FamilyID: 'FAM-A', Relation: 'Self', NameParts: { Last: 'Alpha' } }, { FamilyID: 'FAM-B', Relation: 'Self', NameParts: { Last: 'Beta' } }]));
+  mock.method(Payment, 'find', () => chain([{ AppID: 911, Amount: 1500, PaidOn: new Date('2026-12-01') }, { AppID: 911, Amount: 2500, PaidOn: new Date('2026-12-20') }]));
+
+  const familyResult = await call('GET', '/api/applications?type=loan&familyName=Beta', { headers: asUser(1) });
+  assert.equal(familyResult.status, 200);
+  assert.equal(familyResult.json.applications.length, 0);
+  const staffResult = await call('GET', '/api/applications?type=loan&familyName=Beta', { headers: asUser(3) });
+  assert.deepEqual(staffResult.json.applications.map((a) => a.AppID), [911]);
+  assert.equal((await call('GET', '/api/applications?type=scholarship', { headers: asUser(3) })).json.applications.length, 1);
+  assert.equal((await call('GET', '/api/applications?type=all', { headers: asUser(3) })).json.applications.length, 2);
+  assert.deepEqual((await call('GET', '/api/applications?familyName=Alpha&minAmount=900&maxAmount=1500', { headers: asUser(3) })).json.applications.map((a) => a.AppID), [910]);
+  assert.deepEqual((await call('GET', '/api/applications?payment=paid', { headers: asUser(3) })).json.applications.map((a) => a.AppID), [911]);
+  assert.equal((await call('GET', '/api/applications?date=custom&fromDate=2026-12-01&toDate=2026-12-31', { headers: asUser(3) })).json.applications.length, 2);
+  const fileResponse = await fetch(`${base}/api/applications/export.xlsx?type=loan&familyName=Beta`, { headers: asUser(3) });
+  assert.equal(fileResponse.status, 200);
+  assert.match(fileResponse.headers.get('content-type'), /spreadsheetml\.sheet/);
+  const workbook = Buffer.from(await fileResponse.arrayBuffer());
+  assert.equal(workbook.readUInt32LE(0), 0x04034B50);
+  const archive = await JSZip.loadAsync(workbook);
+  const worksheet = await archive.file('xl/worksheets/sheet1.xml').async('string');
+  assert.equal((worksheet.match(/<row /g) || []).length, 2); // one header and one matching application row
+  assert.equal((worksheet.match(/<\?xml/g) || []).length, 1); // a single declaration keeps the sheet XML valid
+  const parsed = new ExcelJS.Workbook();
+  await parsed.xlsx.load(workbook);
+  const values = [];
+  parsed.getWorksheet('Applications').eachRow((row) => values.push(row.values.slice(1)));
+  assert.equal(values.length, 2);
+  assert.deepEqual(values[0], ['Application ID', 'Family ID', 'Family Name', 'Applicant Name', 'Application Type', 'Application Date', 'Requested Amount', 'Approved Amount', 'Application Status', 'Payment Status', 'Payment Amount', 'Payment Date']);
+  assert.ok(values[1].includes('APP-911') && values[1].includes('Beta') && values[1].includes('Bharat B'));
+  assert.equal(values[1][0], 'APP-911');
+  assert.equal(values[1][4], 'Loan');
+  assert.equal(values[1][10], 4000);
+  assert.equal(values[1][11], '2026-12-01, 2026-12-20');
+  const allExport = await fetch(`${base}/api/applications/export.xlsx`, { headers: asUser(3) });
+  const allWorkbook = new ExcelJS.Workbook();
+  await allWorkbook.xlsx.load(Buffer.from(await allExport.arrayBuffer()));
+  assert.equal(allWorkbook.getWorksheet('Applications').rowCount, 3); // header + both application records
+  const scholarshipExport = await fetch(`${base}/api/applications/export.xlsx?type=scholarship`, { headers: asUser(3) });
+  const scholarshipBook = new ExcelJS.Workbook();
+  await scholarshipBook.xlsx.load(Buffer.from(await scholarshipExport.arrayBuffer()));
+  assert.equal(scholarshipBook.getWorksheet('Applications').rowCount, 2);
+  const emptyExport = await call('GET', '/api/applications/export.xlsx?type=scholarship&familyName=not-a-family', { headers: asUser(3) });
+  assert.equal(emptyExport.status, 404);
+  assert.equal(emptyExport.json.message, 'No application records available to export.');
+  const scoped = await call('GET', '/api/applications?familyName=Beta&familyId=FAM-B&role=Admin', { headers: asUser(1) });
+  assert.equal(scoped.json.applications.length, 0);
+});
