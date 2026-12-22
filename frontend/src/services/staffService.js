@@ -103,6 +103,10 @@ export async function recordLoanTransfer(appId, transfer) {
   return apiRequest(`/api/officer/loan-disbursements/${appId}/transfers`, { method: 'POST', body: JSON.stringify(transfer) });
 }
 
+export async function retryLoanEmail(appId, kind) {
+  return apiRequest(`/api/officer/applications/${appId}/loan-email/retry`, { method: 'POST', body: JSON.stringify({ kind }) });
+}
+
 // One application as the signed-in staff member may see it
 export async function fetchStaffApplication(appId) {
   return apiRequest(`/api/officer/applications/${appId}`);

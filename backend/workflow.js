@@ -133,6 +133,14 @@ function viewFor(role, app) {
     RevisionConsentStatus: app.RevisionConsentStatus || '',
     AcademicYear: app.AcademicYear,
   };
+  if (role === 'Admin') Object.assign(view, {
+    LoanApprovalEmailStatus: app.LoanApprovalEmailStatus || '',
+    LoanApprovalEmailAt: app.LoanApprovalEmailAt || null,
+    LoanApprovalEmailError: app.LoanApprovalEmailError || '',
+    LoanDisbursementEmailStatus: app.LoanDisbursementEmailStatus || '',
+    LoanDisbursementEmailAt: app.LoanDisbursementEmailAt || null,
+    LoanDisbursementEmailError: app.LoanDisbursementEmailError || '',
+  });
   if (role === 'Verifier') return view;
 
   // The committee, trustees and administrators also see the course and what the rules say, but not the family's income

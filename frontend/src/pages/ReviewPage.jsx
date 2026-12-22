@@ -13,7 +13,7 @@ import { Spinner } from '../components/common/Spinner';
 import { SelectBox } from '../components/common/FormControls';
 import { useDocumentViewer } from '../hooks/useDocumentViewer';
 import { fetchDocuments, fetchDocumentFile } from '../services/applicationService';
-import { fetchStaffApplication, reviewApplication, checkDocument } from '../services/staffService';
+import { fetchStaffApplication, reviewApplication, checkDocument, retryLoanEmail } from '../services/staffService';
 import { HoldPanel } from '../components/review/HoldPanel';
 import { statusVariant, statusLabel, formatAmount, formatDate, isLoanApp, neededLabel } from '../utils/applications';
 import { formatSize } from '../utils/files';
@@ -453,6 +453,8 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
   // The server's warning that this approval goes over the year's budget; the person can still approve (spec R34)
   const [budgetWarning, setBudgetWarning] = useState(null);
   const [paidMessage, setPaidMessage] = useState(null);
+  const [emailRetrying, setEmailRetrying] = useState('');
+  const [emailRetryMessage, setEmailRetryMessage] = useState('');
   const [convertLoan, setConvertLoan] = useState(false);
   const [mode, setMode] = useState(null); // while a reason is being written: 'return', 'reject' or 'return_to_committee'
   // Sending back is one choice with a reason: what the family needs to do (owner, 19 Dec 2026)
@@ -469,6 +471,16 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
       setError(err.message || 'We could not load this application.');
     }
   }, [appId]);
+
+  const retryEmail = async (kind) => {
+    setEmailRetrying(kind); setEmailRetryMessage('');
+    try {
+      const result = await retryLoanEmail(appId, kind);
+      setEmailRetryMessage(result.message || 'Email retry finished.');
+      await load();
+    } catch (err) { setEmailRetryMessage(err.message || 'We could not retry this email.'); }
+    finally { setEmailRetrying(''); }
+  };
 
   useEffect(() => {
     load();
@@ -1078,6 +1090,20 @@ export function ReviewPage({ appId, onBack, onDone, backLabel = 'Back to the que
             On a phone it comes first, so the decision is not at the bottom of a long page. */}
         <div className="flex flex-col gap-4 min-w-0 order-1 lg:order-none lg:col-start-2 lg:row-start-1 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
           <aside className="rounded-xl glass-panel divide-y divide-slate-800" aria-label="Decide">
+            {role === 'Admin' && app.WorkflowVersion === 2 && app.Category === 'Education Loan' && (
+              <section className="p-5" aria-label="Email delivery status">
+                <h3 className="text-sm font-semibold text-white">Loan email delivery</h3>
+                {emailRetryMessage && <p className="mt-2 text-xs text-slate-300" role="status">{emailRetryMessage}</p>}
+                {[['approval', 'Final approval email', app.LoanApprovalEmailStatus, app.LoanApprovalEmailError, app.LoanApprovalEmailAt], ['disbursement', 'Full disbursement email', app.LoanDisbursementEmailStatus, app.LoanDisbursementEmailError, app.LoanDisbursementEmailAt]].map(([kind, label, status, failure, sentAt]) => (
+                  <div key={kind} className="mt-3 border-t border-slate-800 pt-3 text-xs">
+                    <div className="flex items-center justify-between gap-2"><span className="text-slate-300">{label}</span><span className={status === 'sent' ? 'text-success-300' : status === 'failed' || status === 'not_configured' ? 'text-warning-300' : 'text-slate-400'}>{status || 'Not sent yet'}</span></div>
+                    {sentAt && <p className="mt-1 text-slate-500">Updated {formatDate(sentAt)}</p>}
+                    {failure && <p className="mt-1 break-words text-warning-300">{failure}</p>}
+                    {['failed', 'not_configured'].includes(status) && <Button size="sm" variant="outline" className="mt-2" disabled={Boolean(emailRetrying)} isLoading={emailRetrying === kind} onClick={() => retryEmail(kind)}>Retry email</Button>}
+                  </div>
+                ))}
+              </section>
+            )}
             <div className="p-5">
               <p className="text-xs text-slate-500">{neededLabel(app)}</p>
               <p className="mt-0.5 text-2xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>

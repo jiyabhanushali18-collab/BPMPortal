@@ -825,7 +825,7 @@ test('the original form\'s questions: a scholarship says how it will help, tuiti
 });
 
 test('a loan is refused for school levels when Rule 15 does not apply', async () => {
-  const r = await submitApp(1, { studentId: 10, category: 'Loan', answers, requestedAmount: 20000 });
+  const r = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...answers, tuitionFees: 30000, feesPaid: false, studyingRemote: false, motherMonthlyIncome: 0, otherMonthlyIncome: 0, fatherOccupation: 'Business', motherOccupation: 'Homemaker', isMetroCity: false }, requestedAmount: 20000 });
   assert.equal(r.status, 400);
   assert.match(r.json.message, /Loan is not available for this education level/);
   assert.equal(createdApps.length, 0);
@@ -834,12 +834,16 @@ test('a loan is refused for school levels when Rule 15 does not apply', async ()
 test('a Rule 15 loan does not need the reason, and made-up list answers are dropped', async () => {
   const { reason, ...noReason } = answers;
   assert.ok(reason);
-  const r = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...noReason, fatherMonthlyIncome: 200000, board: 'Made up', fatherOccupation: 'Pirate', dependents: 4, siblingsInCollege: 1 }, requestedAmount: 20000 });
+  const common = { ...noReason, tuitionFees: 30000, feesPaid: false, studyingRemote: false, motherMonthlyIncome: 0, otherMonthlyIncome: 0, fatherMonthlyIncome: 200000, board: 'Made up', motherOccupation: 'Homemaker', dependents: 4, siblingsInCollege: 1 };
+  const invalidOccupation = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...common, fatherOccupation: 'Pirate' }, requestedAmount: 20000 });
+  assert.equal(invalidOccupation.status, 400);
+  assert.match(invalidOccupation.json.message, /occupations for both parents/);
+  const r = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...common, fatherOccupation: 'Business' }, requestedAmount: 20000 });
   assert.equal(r.status, 200);
   const saved = createdApps[createdApps.length - 1];
   assert.equal(saved.Category, 'Education Loan');
   assert.equal(saved.Details.answers.board, '');
-  assert.equal(saved.Details.answers.fatherOccupation, '');
+  assert.equal(saved.Details.answers.fatherOccupation, 'Business');
   assert.equal(saved.Details.answers.dependents, 4);
 });
 
@@ -882,7 +886,7 @@ test('the server takes the student and the result from its own records; a schola
 });
 
 test('a loan needs the amount to borrow, no more than the costs still to be covered, and a post-graduation loan at most ₹2,00,000', async () => {
-  const pg = { eduLevel: 'pg', totalExpenses: 200000, parentContrib: 50000, termAhead: true, bpmYears: 3, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true };
+  const pg = { eduLevel: 'pg', totalExpenses: 200000, tuitionFees: 150000, parentContrib: 50000, termAhead: true, bpmYears: 3, feesPaid: false, studyingRemote: false, fatherMonthlyIncome: 30000, motherMonthlyIncome: 0, otherMonthlyIncome: 0, fatherOccupation: 'Business', motherOccupation: 'Homemaker', isMetroCity: false, ownsFourWheeler: true, ownsHouseProperty: true, bigAgriculture: true };
   const ask = (requestedAmount, extra = {}) => submitApp(1, { studentId: 10, category: 'Loan', answers: { ...pg, ...extra }, requestedAmount });
   assert.equal((await ask(0)).status, 400);
   assert.match((await ask(undefined)).json.message, /borrow/);
@@ -6297,7 +6301,7 @@ test('Rule 1: a parent must have been a Mandal member for at least 2 years; miss
   const shortRes = await submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, bpmYears: 1 } });
   assert.equal(shortRes.status, 400);
   assert.match(shortRes.json.message, /Rule 1/);
-  const loanRes = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...answers, eduLevel: 'pg', totalExpenses: 300000, parentContrib: 75000, bpmYears: 0 }, requestedAmount: 100000 });
+  const loanRes = await submitApp(1, { studentId: 10, category: 'Loan', answers: { ...answers, eduLevel: 'pg', totalExpenses: 300000, tuitionFees: 200000, parentContrib: 75000, bpmYears: 0, feesPaid: false, studyingRemote: false, motherMonthlyIncome: 0, otherMonthlyIncome: 0, isMetroCity: false, fatherOccupation: 'Business', motherOccupation: 'Homemaker' }, requestedAmount: 100000 });
   assert.equal(loanRes.status, 400);
   assert.match(loanRes.json.message, /Rule 1/);
   assert.equal(createdApps.length, before);
@@ -6327,6 +6331,7 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
         lastResultPct: 82,
         bpmYears: 5,
         totalExpenses: isLoan ? 150000 : 120000,
+        tuitionFees: isLoan ? 80000 : 0,
         tuitionFees: 80000,
         parentContrib: isLoan ? 37500 : 30000,
         otherScholarship: 0,
@@ -6338,6 +6343,10 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
         ownsHouseProperty: false,
         bigAgriculture: false,
         feesPaid: false,
+        studyingRemote: false,
+        motherMonthlyIncome: 0,
+        otherMonthlyIncome: 0,
+        isMetroCity: false,
         termAhead: true,
         reason: 'Need support for higher education.',
         requestedAmount: isLoan ? 100000 : 15000,
@@ -6865,7 +6874,7 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     const finalApproval = await call('POST', '/api/officer/applications/990/review', { headers: asUser(5), body: { action: 'approve', approvedAmount: 46000, remarks: 'Approved amount under policy.' } });
     assert.equal(finalApproval.status, 200, JSON.stringify(finalApproval.json));
     assert.equal(application.Status, 'Loan Approved');
-    assert.equal(sentMail.filter((mail) => /loan application has been approved/i.test(mail.subject)).length, 1);
+    assert.equal(sentMail.filter((mail) => /loan application has received final approval/i.test(mail.subject)).length, 1);
     assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'approved').length, 1);
     assert.equal(application.History.filter((entry) => entry.Action === 'approved').length, 1);
     assert.equal((await call('POST', '/api/officer/applications/990/review', { headers: asUser(5), body: { action: 'approve', approvedAmount: 46000 } })).status, 409);

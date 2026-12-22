@@ -191,8 +191,13 @@ const ApplicationSchema = new mongoose.Schema({
   AssignedRole: { type: String, default: '' },
   LoanApprovalEmailStatus: { type: String, default: '', enum: ['', 'sending', 'sent', 'not_configured', 'failed'] },
   LoanApprovalEmailAt: { type: Date, default: null },
+  LoanApprovalEmailError: { type: String, default: '' },
   LoanSanctionEmailStatus: { type: String, default: '', enum: ['', 'sending', 'sent', 'not_configured', 'failed'] },
   LoanSanctionEmailAt: { type: Date, default: null },
+  LoanSanctionEmailError: { type: String, default: '' },
+  LoanDisbursementEmailStatus: { type: String, default: '', enum: ['', 'sending', 'sent', 'not_configured', 'failed'] },
+  LoanDisbursementEmailAt: { type: Date, default: null },
+  LoanDisbursementEmailError: { type: String, default: '' },
   ReturnToStep: { type: Number, default: null }, // step to resume on after family resubmits
   Remarks: { type: String, default: '' },
   CommitteeRemarks: { type: String, default: '' },

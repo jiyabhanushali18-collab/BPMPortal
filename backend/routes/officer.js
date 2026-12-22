@@ -75,6 +75,88 @@ async function sendLoanEmailOnce(app, kind) {
   }
 }
 
+// Final approval and completed disbursement emails use an atomic per-event claim. The registered portal account must
+// belong to the same family as the application. Email errors are retained for an Administrator and never undo a save.
+async function sendFinalLoanEmailOnce(app, kind, summary = null) {
+  const prefix = kind === 'approval' ? 'LoanApproval' : 'LoanDisbursement';
+  const statusField = `${prefix}EmailStatus`;
+  const dateField = `${prefix}EmailAt`;
+  const errorField = `${prefix}EmailError`;
+  const now = new Date();
+  let claimed;
+  try {
+    claimed = await Application.findOneAndUpdate(
+      { AppID: app.AppID, [statusField]: { $nin: ['sending', 'sent'] } },
+      { $set: { [statusField]: 'sending', [dateField]: now, [errorField]: '' } },
+      { new: true },
+    );
+  } catch (error) {
+    console.error(`Could not claim ${kind} email for ${app.AppUID}: ${error?.code || error?.name || 'Database error'}`);
+    return { status: 'failed' };
+  }
+  if (!claimed) return { status: 'already sent or in progress' };
+
+  const saveFailure = async (message, status = 'failed') => {
+    try { await Application.updateOne({ AppID: app.AppID }, { $set: { [statusField]: status, [dateField]: now, [errorField]: String(message).slice(0, 500) } }); }
+    catch (error) { console.error(`Could not save ${kind} email failure for ${app.AppUID}: ${error?.code || error?.name || 'Database error'}`); }
+  };
+  try {
+    const member = await Member.findOne({ MemberID: app.MemberID, FamilyID: app.FamilyID }).select('Name Email');
+    const email = String(member?.Email || '').trim().toLowerCase();
+    if (!member || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      const failure = 'The application family member has no valid registered email address.';
+      await saveFailure(failure);
+      console.error(`Final loan email recipient unavailable for ${app.AppUID}.`);
+      return { status: 'failed', error: failure };
+    }
+
+    const amount = `₹${Number(app.ApprovedAmount || 0).toLocaleString('en-IN')}`;
+    let subject;
+    let body;
+    if (kind === 'approval') {
+      subject = 'Your Loan Application Has Received Final Approval – Bharapar SETU';
+      body = `Your loan application ${app.AppUID} has received final approval from the Account Trustee for ${amount}. Next, submit your bank details. The Account Trustee will verify the bank details and PDC requirements before loan disbursement.`;
+    } else {
+      const total = `₹${Number(summary?.total || app.ApprovedAmount || 0).toLocaleString('en-IN')}`;
+      const date = summary?.date ? new Date(summary.date).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN');
+      const references = (summary?.references || []).join(', ') || 'recorded in Bharapar SETU';
+      subject = 'Your Loan Amount Has Been Successfully Disbursed – Bharapar SETU';
+      body = `The full sanctioned amount for loan ${app.AppUID} (${amount}) has been successfully disbursed. Total transferred: ${total}. Final disbursement date: ${date}. Transaction reference(s): ${references}.`;
+    }
+    const url = portalLoginUrl();
+    let result;
+    try {
+      result = await mailer.sendMail({
+        to: email,
+        subject,
+        text: `Dear ${member.Name || app.ApplicantName || 'Applicant'},\n\n${body}\n\nSign in securely: ${url}\n\nThank you,\nBharapar SETU Team`,
+        html: `<p>Dear ${htmlText(member.Name || app.ApplicantName || 'Applicant')},</p><p>${htmlText(body)}</p><p><a href="${htmlText(url)}">Log in to Bharapar SETU</a></p><p>Thank you,<br>Bharapar SETU Team</p>`,
+      });
+    } catch (error) {
+      const failure = `${error?.code || error?.name || 'Email delivery error'}: ${String(error?.message || 'Unable to send email').slice(0, 400)}`;
+      await saveFailure(failure);
+      console.error(`Final loan email failed for ${app.AppUID}: ${error?.code || error?.name || 'Error'}`);
+      return { status: 'failed', error: failure };
+    }
+
+    const status = String(result?.messageId || '').startsWith('console-') ? 'not_configured' : 'sent';
+    const errorText = status === 'sent' ? '' : 'SMTP is not configured.';
+    try {
+      await Application.updateOne({ AppID: app.AppID }, { $set: { [statusField]: status, [dateField]: now, [errorField]: errorText } });
+    } catch (error) {
+      // SMTP accepted the message. Keep the atomic claim as "sending" if MongoDB cannot record success, preventing a duplicate retry.
+      console.error(`Could not save accepted ${kind} email status for ${app.AppUID}: ${error?.code || error?.name || 'Database error'}`);
+      return { status: 'sending' };
+    }
+    return { status, error: errorText };
+  } catch (error) {
+    const failure = `${error?.code || error?.name || 'Email delivery error'}: ${String(error?.message || 'Unable to prepare email').slice(0, 400)}`;
+    await saveFailure(failure);
+    console.error(`Final loan email preparation failed for ${app.AppUID}: ${error?.code || error?.name || 'Error'}`);
+    return { status: 'failed', error: failure };
+  }
+}
+
 // What is waiting for each role. An Administrator can see everything that is open, but does not decide.
 const QUEUE_FILTER = {
   Verifier: { CurrentStep: 1, Status: 'Submitted' },
@@ -1368,7 +1450,17 @@ router.post('/loan-disbursements/:id/transfers', (req, res, next) => loanReceipt
     }
     const remaining = Math.max(0, Math.round((approved - Number(updated.TransferredAmount)) * 100) / 100);
     await notifyApplicant(app, 'loan transfer recorded', `${reference.slice(-4)}|${amount}|${remaining}`);
-    if (complete) await notifyApplicant(app, 'loan fully disbursed', `${reference.slice(-4)}|${amount}|0`);
+    if (complete) {
+      await notifyApplicant(app, 'loan fully disbursed', `${reference.slice(-4)}|${amount}|0`);
+      let successfulTransfers = [transfer];
+      try { successfulTransfers = await LoanFundTransfer.find({ AppID: appId, FamilyID: app.FamilyID }).sort({ TransferDate: 1, RecordedAt: 1 }); }
+      catch (error) { console.error(`Could not load transfer references for final email ${app.AppUID}: ${error?.code || error?.name || 'Database error'}`); }
+      await sendFinalLoanEmailOnce(app, 'disbursement', {
+        total: Number(updated.TransferredAmount),
+        date: transfer.TransferDate,
+        references: successfulTransfers.map((row) => row.TransactionReference),
+      });
+    }
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'loan fund transfer recorded', Target: app.AppUID || String(appId), Detail: { appId, amount, remaining, method: transfer.Method } });
     res.json({ success: true, message: complete ? 'The full sanctioned loan amount has been disbursed.' : 'Loan transfer recorded.', transfer: { Amount: transfer.Amount, TransferDate: transfer.TransferDate, TransactionReference: transfer.TransactionReference, Method: transfer.Method, Remarks: transfer.Remarks, EnteredByName: transfer.EnteredByName, RecordedAt: transfer.RecordedAt, ReceiptFileName: transfer.ReceiptFileName || '' }, TransferStatus: updated.TransferStatus, TransferredAmount: updated.TransferredAmount, RemainingAmount: remaining });
   } catch (error) { serverError(res, error); }
@@ -1432,6 +1524,40 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
     } else await notifyApplicant(app, action === 'return' ? 'bank details returned' : 'bank details rejected', comment);
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: actionText, Target: app.AppUID || String(app.AppID), Detail: { appId, pdcCount: record.PDCRequired } });
     res.json({ success: true, message: action === 'approve' ? 'Loan sanctioned. No transfer of funds has been recorded.' : action === 'return' ? 'Bank details returned to the applicant.' : 'Bank details rejected.', status: app.Status });
+  } catch (error) { serverError(res, error); }
+});
+
+router.post('/applications/:id/loan-email/retry', async (req, res) => {
+  try {
+    if (!isAdmin(req.user.role)) return res.status(403).json({ success: false, message: 'Only an Administrator can retry a loan email.' });
+    const appId = parseInt(req.params.id, 10);
+    const kind = String(req.body?.kind || '');
+    if (!Number.isInteger(appId) || !['approval', 'disbursement'].includes(kind)) return res.status(400).json({ success: false, message: 'Choose a valid loan email to retry.' });
+    const app = await Application.findOne({ AppID: appId, WorkflowVersion: 2, Category: 'Education Loan' });
+    if (!app) return res.status(404).json({ success: false, message: 'Loan application not found.' });
+    if (kind === 'approval') {
+      const approved = (app.History || []).some((event) => event.Stage === V2_STAGE_NAMES[4] && event.Action === 'approved');
+      if (!approved || !['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)) {
+        return res.status(409).json({ success: false, message: 'Final Account Trustee approval has not been recorded.' });
+      }
+      if (!['failed', 'not_configured'].includes(app.LoanApprovalEmailStatus)) return res.status(409).json({ success: false, message: 'Only a failed final approval email can be retried.' });
+      const result = await sendFinalLoanEmailOnce(app, 'approval');
+      const latest = await Application.findOne({ AppID: appId }).select('LoanApprovalEmailStatus LoanApprovalEmailError');
+      return res.json({ success: result.status === 'sent', message: result.status === 'sent' ? 'Final approval email sent.' : 'Final approval email retry finished.', status: latest?.LoanApprovalEmailStatus || result.status, error: latest?.LoanApprovalEmailError || '' });
+    }
+    const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app.FamilyID });
+    if (!record || record.TransferStatus !== 'Disbursed' || Number(record.TransferredAmount) < Number(app.ApprovedAmount)) {
+      return res.status(409).json({ success: false, message: 'The full sanctioned amount has not been transferred.' });
+    }
+    if (!['failed', 'not_configured'].includes(app.LoanDisbursementEmailStatus)) return res.status(409).json({ success: false, message: 'Only a failed final disbursement email can be retried.' });
+    const successfulTransfers = await LoanFundTransfer.find({ AppID: appId, FamilyID: app.FamilyID }).sort({ TransferDate: 1, RecordedAt: 1 });
+    const result = await sendFinalLoanEmailOnce(app, 'disbursement', {
+      total: Number(record.TransferredAmount),
+      date: successfulTransfers.at(-1)?.TransferDate,
+      references: successfulTransfers.map((row) => row.TransactionReference),
+    });
+    const latest = await Application.findOne({ AppID: appId }).select('LoanDisbursementEmailStatus LoanDisbursementEmailError');
+    res.json({ success: result.status === 'sent', message: result.status === 'sent' ? 'Final disbursement email sent.' : 'Final disbursement email retry finished.', status: latest?.LoanDisbursementEmailStatus || result.status, error: latest?.LoanDisbursementEmailError || '' });
   } catch (error) { serverError(res, error); }
 });
 
@@ -1719,7 +1845,7 @@ router.post('/applications/:id/review', async (req, res) => {
     for (const [number, update] of steps) await WorkflowStep.updateOne({ AppID: appId, StepNumber: number }, update);
     if (action === 'approve' && app.WorkflowVersion === 2 && step === 5 && app.Category === 'Education Loan') {
       await notifyApplicant(app, 'approved');
-      await sendLoanEmailOnce(app, 'approval');
+      await sendFinalLoanEmailOnce(app, 'approval');
     }
     // The applicant is told when it is sent back, decided, or approved in the end; and staff when forwarded/returned
     if (['return', 'request_docs', 'discrepancy', 'request_clarification'].includes(action)) {

@@ -50,6 +50,7 @@ function freePort() {
 
 function startSmtpSink() {
   const messages = [];
+  let rejectNext = false;
   const server = net.createServer((socket) => {
     socket.setEncoding('utf8');
     socket.write('220 loan-test.local ESMTP ready\r\n');
@@ -65,9 +66,14 @@ function startSmtpSink() {
         if (collecting) {
           if (line === '.') {
             collecting = false;
-            messages.push(body.replace(/\r\n\.\./g, '\r\n.'));
+            if (rejectNext) {
+              rejectNext = false;
+              socket.write('451 4.3.0 temporary test delivery failure\r\n');
+            } else {
+              messages.push(body.replace(/\r\n\.\./g, '\r\n.'));
+              socket.write('250 2.0.0 accepted by local test sink\r\n');
+            }
             body = '';
-            socket.write('250 2.0.0 accepted by local test sink\r\n');
           } else body += `${line}\r\n`;
           continue;
         }
@@ -83,7 +89,7 @@ function startSmtpSink() {
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve({ server, messages, port: server.address().port }));
+    server.listen(0, '127.0.0.1', () => resolve({ server, messages, port: server.address().port, failNext() { rejectNext = true; } }));
   });
 }
 
@@ -326,6 +332,7 @@ async function run() {
   const applicant = members[0];
   const familyBId = `IT-B-${crypto.randomBytes(8).toString('hex')}`;
   const applicantB = await Member.create({ MemberID: baseId + 6, FamilyID: familyBId, Name: 'Family B Applicant', Email: `family-b-${baseId}@example.test`, Role: 'Member' });
+  const admin = await Member.create({ MemberID: baseId + 7, FamilyID: `IT-ADMIN-${baseId}`, Name: 'Loan Test Admin', Email: `admin-${baseId}@example.test`, Role: 'Admin' });
   const trustees = { verifier: members[1], account: members[5] };
   await Household.create({ FamilyID: familyId, Status: 'Accepted', RegisteredBy: applicant.MemberID, RegisteredByName: applicant.Name });
   await Household.create({ FamilyID: familyBId, Status: 'Accepted', RegisteredBy: applicantB.MemberID, RegisteredByName: applicantB.Name });
@@ -351,15 +358,74 @@ async function run() {
   const token = (member) => jwt.sign({ memberID: member.MemberID, tv: 0, sid: crypto.randomBytes(12).toString('hex') }, process.env.JWT_SECRET, { expiresIn: '10m' });
   const applicantToken = token(applicant);
   const applicantBToken = token(applicantB);
+  const adminToken = token(admin);
   const staffTokens = members.slice(1).map(token);
+
+  let emailTestId = baseId + 100;
+  const createFinalLoanFor = async (person, family, uid) => {
+    emailTestId += 1;
+    const id = emailTestId;
+    await Application.create({
+      AppID: id, AppUID: uid, MemberID: person.MemberID, FamilyID: family, StudentID: baseId + 21,
+      ApplicantName: person.Name, Category: 'Education Loan', AmountRequested: 1000, ApprovedAmount: 0, PaidAmount: 0,
+      Status: 'In Review', WorkflowVersion: 2, CurrentStep: 5, AssignedRole: 'Account Trustee',
+      HeldBy: members[5].MemberID, HeldByName: members[5].Name, HeldSince: new Date(), HeldActiveAt: new Date(),
+      Details: { answers: {}, result: { eligibleAmount: 1000, loanOnly: true, loanMax: 1000 } },
+      History: ['Verifier', 'Education Committee review', 'Education Trustee review', 'Account Committee review'].map((stage) => ({ Stage: stage, Action: 'approved', At: new Date() })),
+    });
+    return id;
+  };
+  const missingEmailAppId = await createFinalLoanFor(applicantB, familyBId, `IT-MISSING-${baseId}`);
+  const originalFamilyBEmail = applicantB.Email;
+  await Member.updateOne({ MemberID: applicantB.MemberID, FamilyID: familyBId }, { $set: { Email: '' } });
+  const smtpBeforeMissing = smtp.messages.length;
+  const missingEmailApproval = await request(port, 'POST', `/api/officer/applications/${missingEmailAppId}/review`, staffTokens[4], { action: 'approve', approvedAmount: 1000 });
+  assert.equal(missingEmailApproval.status, 200);
+  let missingEmailApp = await Application.findOne({ AppID: missingEmailAppId });
+  assert.equal(missingEmailApp.LoanApprovalEmailStatus, 'failed');
+  assert.match(missingEmailApp.LoanApprovalEmailError, /no valid registered email/i);
+  assert.equal(smtp.messages.length, smtpBeforeMissing);
+  assert.match((await request(port, 'GET', `/api/officer/applications/${missingEmailAppId}`, adminToken)).data.application.LoanApprovalEmailError, /no valid registered email/i);
+  await Member.updateOne({ MemberID: applicantB.MemberID, FamilyID: familyBId }, { $set: { Email: originalFamilyBEmail } });
+  const recoveredMissingEmail = await request(port, 'POST', `/api/officer/applications/${missingEmailAppId}/loan-email/retry`, adminToken, { kind: 'approval' });
+  assert.equal(recoveredMissingEmail.status, 200);
+  assert.equal(recoveredMissingEmail.data.status, 'sent');
+  assert.match(smtp.messages.at(-1), new RegExp(originalFamilyBEmail, 'i'));
+  assert.equal((await Application.findOne({ AppID: missingEmailAppId })).History.filter((event) => event.Action === 'approved').length, 5);
+  assert.equal((await request(port, 'POST', `/api/officer/applications/${missingEmailAppId}/loan-email/retry`, adminToken, { kind: 'approval' })).status, 409);
+  assert.equal(smtp.messages.filter((message) => message.includes(originalFamilyBEmail)).length, 1);
+  pass('missing family email is recorded for Admin, then a successful retry emails the correct family once without repeating approval');
+
+  const invalidEmailAppId = await createFinalLoanFor(applicantB, familyBId, `IT-INVALID-${baseId}`);
+  await Member.updateOne({ MemberID: applicantB.MemberID, FamilyID: familyBId }, { $set: { Email: 'bad-address' } });
+  const invalidEmailApproval = await request(port, 'POST', `/api/officer/applications/${invalidEmailAppId}/review`, staffTokens[4], { action: 'approve', approvedAmount: 1000 });
+  assert.equal(invalidEmailApproval.status, 200);
+  assert.equal((await Application.findOne({ AppID: invalidEmailAppId })).LoanApprovalEmailStatus, 'failed');
+  await Member.updateOne({ MemberID: applicantB.MemberID, FamilyID: familyBId }, { $set: { Email: originalFamilyBEmail } });
+  pass('invalid family email fails safely without sending to another recipient');
+
+  const failedDeliveryAppId = await createFinalLoanFor(applicantB, familyBId, `IT-RETRY-${baseId}`);
+  smtp.failNext();
+  const failedDelivery = await request(port, 'POST', `/api/officer/applications/${failedDeliveryAppId}/review`, staffTokens[4], { action: 'approve', approvedAmount: 1000 });
+  assert.equal(failedDelivery.status, 200);
+  assert.equal((await Application.findOne({ AppID: failedDeliveryAppId })).LoanApprovalEmailStatus, 'failed');
+  const forbiddenRetry = await request(port, 'POST', `/api/officer/applications/${failedDeliveryAppId}/loan-email/retry`, staffTokens[4], { kind: 'approval' });
+  assert.equal(forbiddenRetry.status, 403);
+  const successfulRetry = await request(port, 'POST', `/api/officer/applications/${failedDeliveryAppId}/loan-email/retry`, adminToken, { kind: 'approval' });
+  assert.equal(successfulRetry.status, 200);
+  assert.equal(successfulRetry.data.status, 'sent');
+  assert.equal((await request(port, 'POST', `/api/officer/applications/${failedDeliveryAppId}/loan-email/retry`, adminToken, { kind: 'approval' })).status, 409);
+  assert.equal((await Application.findOne({ AppID: failedDeliveryAppId })).History.filter((event) => event.Action === 'approved').length, 5);
+  pass('SMTP failure is persisted; only Admin can retry after delivery recovers, and success cannot be duplicated');
   const familyAList = await request(port, 'GET', '/api/applications', applicantToken);
   const familyBList = await request(port, 'GET', '/api/applications', applicantBToken);
   assert.deepEqual(familyAList.data.applications.map((row) => row.AppID), [appId]);
-  assert.deepEqual(familyBList.data.applications.map((row) => row.AppID), [appBId]);
+  assert.deepEqual(new Set(familyBList.data.applications.map((row) => row.AppID)), new Set([appBId, missingEmailAppId, invalidEmailAppId, failedDeliveryAppId]));
   assert.equal((await request(port, 'GET', `/api/applications/${appBId}`, applicantToken)).status, 404);
   assert.equal((await request(port, 'GET', `/api/applications/${appId}`, applicantBToken)).status, 404);
-  assert.equal((await request(port, 'GET', `/api/applications?type=loan`, applicantBToken)).data.applications.length, 0);
+  assert.equal((await request(port, 'GET', `/api/applications?type=loan`, applicantBToken)).data.applications.length, 3);
   assert.equal((await request(port, 'GET', `/api/applications?type=loan`, applicantToken)).data.applications[0].AppID, appId);
+  const smtpBeforeMainApproval = smtp.messages.length;
   pass('real MongoDB Applications list, filters and detail remain family-scoped in both directions');
 
   const verifierQueueAtSubmit = await request(port, 'GET', '/api/officer/queue', staffTokens[0]);
@@ -409,8 +475,13 @@ async function run() {
   assert.equal((await request(port, 'POST', `/api/officer/applications/${appId}/review`, staffTokens[4], { action: 'approve', approvedAmount: 3000 })).status, 409);
   assert.equal(persisted.History.filter((event) => event.Action === 'approved').length, 5);
   assert.equal(persisted.LoanApprovalEmailStatus, 'sent');
-  assert.equal(smtp.messages.length, 1);
-  assert.match(smtp.messages[0], /approved/i);
+  assert.equal(smtp.messages.length, smtpBeforeMainApproval + 1);
+  const mainApprovalEmail = smtp.messages.at(-1);
+  assert.match(mainApprovalEmail, new RegExp(applicant.Email, 'i'));
+  assert.match(mainApprovalEmail, /final approval from the Account Trustee/i);
+  assert.match(mainApprovalEmail, new RegExp(appUid));
+  assert.match(mainApprovalEmail, /verify the bank details/i);
+  assert.match(mainApprovalEmail, /PDC requirements/i);
   pass('all five role approvals and exactly one approval email persisted through real MongoDB/SMTP');
 
   await stopWorker(backend); backend = null;
@@ -418,7 +489,7 @@ async function run() {
   persisted = await Application.findOne({ AppID: appId });
   assert.equal(persisted.Status, 'Loan Approved');
   assert.equal(persisted.History.length, 5);
-  assert.equal(smtp.messages.length, 1);
+  assert.equal(smtp.messages.length, smtpBeforeMainApproval + 1);
   pass('process restart preserved final application approval and did not repeat approval email');
 
   let browserRan = false;
@@ -481,6 +552,7 @@ async function run() {
   assert.equal(firstRecorded.data.RemainingAmount, 1000);
   assert.equal(firstRecorded.data.transfer.ReceiptFileName, 'transfer-proof.png');
   assert.equal((await request(port, 'POST', transferPath, staffTokens[4], { ...firstTransfer, amount: 500 })).status, 409);
+  assert.equal(smtp.messages.filter((message) => /full sanctioned amount/i.test(message)).length, 0, 'partial transfer must not send a completion email');
   const familyTransferView = await request(port, 'GET', `/api/applications/${appId}/loan-disbursement`, applicantToken);
   assert.equal(familyTransferView.data.loan.TransferredAmount, 2000);
   assert.equal(familyTransferView.data.loan.RemainingAmount, 1000);
@@ -490,10 +562,23 @@ async function run() {
   assert.equal(receiptResponse.headers.get('content-type'), 'image/png');
   assert.equal((await receiptResponse.arrayBuffer()).byteLength, 8);
   assert.equal((await request(port, 'GET', `/api/applications/${appId}/loan-disbursement`, applicantBToken)).status, 404);
+  smtp.failNext();
   const finalRecorded = await request(port, 'POST', transferPath, staffTokens[4], { ...firstTransfer, amount: 1000, transactionReference: `${appUid}-FINAL`, method: 'RTGS' });
   assert.equal(finalRecorded.status, 200, JSON.stringify(finalRecorded.data));
   assert.equal(finalRecorded.data.TransferStatus, 'Disbursed');
   assert.equal(finalRecorded.data.RemainingAmount, 0);
+  assert.equal((await Application.findOne({ AppID: appId })).LoanDisbursementEmailStatus, 'failed');
+  assert.equal((await request(port, 'POST', `/api/officer/applications/${appId}/loan-email/retry`, staffTokens[4], { kind: 'disbursement' })).status, 403);
+  assert.equal((await request(port, 'POST', `/api/officer/applications/${appId}/loan-email/retry`, adminToken, { kind: 'disbursement' })).data.status, 'sent');
+  const finalEmail = smtp.messages.find((message) => /full sanctioned amount/i.test(message));
+  assert.ok(finalEmail, 'full transfer sends a separate disbursement email');
+  assert.match(finalEmail, new RegExp(applicant.Email, 'i'));
+  assert.match(finalEmail, /successfully disbursed/i);
+  assert.match(finalEmail, new RegExp(`${appUid}-PARTIAL`));
+  assert.match(finalEmail, new RegExp(`${appUid}-FINAL`));
+  assert.equal(finalEmail.includes('987654321099'), false, 'email must not expose full account number');
+  assert.equal(await LoanFundTransfer.countDocuments({ AppID: appId, FamilyID: familyId }), 2, 'email retry must not repeat payment recording');
+  assert.equal((await request(port, 'POST', `/api/officer/applications/${appId}/loan-email/retry`, adminToken, { kind: 'disbursement' })).status, 409);
   pass('Account Trustee recorded partial and full transfers; duplicate, excess and unauthorized requests were refused');
 
   const duplicateSanction = await request(port, 'POST', `/api/officer/loan-disbursements/${appId}/decision`, staffTokens[4], { action: 'approve' });
@@ -511,7 +596,8 @@ async function run() {
   assert.equal((await Application.findOne({ AppID: appId })).Status, 'Loan Sanctioned');
   assert.equal((await Notice.find({ AppID: appId, MemberID: applicant.MemberID, Kind: 'loan transfer recorded' })).length, 2);
   assert.equal((await Notice.find({ AppID: appId, MemberID: applicant.MemberID, Kind: 'loan fully disbursed' })).length, 1);
-  assert.equal(smtp.messages.filter((message) => /sanctioned/i.test(message)).length, 1);
+  assert.equal(smtp.messages.filter((message) => /This confirms the sanction only/i.test(message)).length, 1);
+  assert.equal(smtp.messages.filter((message) => /full sanctioned amount/i.test(message)).length, 1);
   pass('sanction, encrypted bank data and one sanction email persisted in MongoDB');
 
   await stopWorker(backend); backend = null;
@@ -523,6 +609,7 @@ async function run() {
   assert.equal(loanAfterRestart.TransferStatus, 'Disbursed');
   assert.equal(loanAfterRestart.TransferredAmount, 3000);
   assert.equal(await LoanFundTransfer.countDocuments({ AppID: appId, FamilyID: familyId }), 2);
+  assert.equal(smtp.messages.filter((message) => /full sanctioned amount/i.test(message)).length, 1, 'restart must not repeat final email');
   pass('server process restart preserved the sanctioned application and bank decision');
 
   const dueAt = new Date(Date.now() + 30 * 86400000);
