@@ -13,6 +13,8 @@ import { Routes, Route, Navigate, useNavigate, useLocation, useParams, useSearch
 import { useAuth } from './hooks/useAuth';
 import { AuthLayout } from './components/layout/AuthLayout';
 import { Navbar } from './components/layout/Navbar';
+import { Sidebar } from './components/layout/Sidebar';
+import { useTheme } from './hooks/useTheme';
 import { LoginPage } from './pages/LoginPage';
 import { PortalLandingPage } from './pages/PortalLandingPage';
 import { PrivacyNoticePage, NOTICE_PATH } from './pages/PrivacyNoticePage';
@@ -255,9 +257,19 @@ function ReviewRoute({ ctx }) {
 }
 
 export default function App() {
+  useTheme();
   const { user, isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('bpm-sidebar-collapsed') === '1'; } catch { return false; }
+  });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const toggleSidebar = () => setSidebarCollapsed((prev) => {
+    const next = !prev;
+    try { localStorage.setItem('bpm-sidebar-collapsed', next ? '1' : '0'); } catch { /* ignore */ }
+    return next;
+  });
   // A message for the screen we go back to (for example "Riya was added to your family.")
   const [notice, setNotice] = useState(null);
   // Where the household stands (None, Pending, Accepted, Not accepted). null = still finding out.
@@ -335,16 +347,28 @@ export default function App() {
   const onlyStaff = (allowed, element) => (allowed ? element : <Navigate to="/" replace />);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      <Navbar
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex">
+      <Sidebar
         activeTab={accepted ? tabOfPath(location.pathname) : 'family'}
         refreshKey={location.pathname}
         onTabChange={goTab}
         limited={!accepted}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebar}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      {/* id="main-content" is the skip-link target from index.html */}
-      <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <Navbar
+          activeTab={accepted ? tabOfPath(location.pathname) : 'family'}
+          refreshKey={location.pathname}
+          onTabChange={goTab}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
+
+        {/* id="main-content" is the skip-link target from index.html */}
+        <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
         {waitingToKnow ? (
           <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>
         ) : closed ? (
@@ -418,7 +442,8 @@ export default function App() {
           </Suspense>
           </ScreenCouldNotLoad>
         )}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

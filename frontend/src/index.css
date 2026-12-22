@@ -59,23 +59,21 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  /* ── BRAND · Peacock teal — buttons, links, active──────────────── */
-  --brand-50: 238, 250, 249;   /* #eefaf9 */
-  --brand-100: 211, 241, 239;  /* #d3f1ef */
-  --brand-200: 169, 227, 223;  /* #a9e3df */
-  --brand-300: 116, 205, 200;  /* #74cdc8 */
-  --brand-400:   63, 176, 171;  /* #3fb0ab */
-  --brand-500:   31, 147, 143;  /* #1f938f */
-  --brand-600:   19, 119, 116;  /* #137774 ← PRIMARY — buttons in both modes */
-  --brand-700:   15,  95,  93;  /* #0f5f5d ← navbar (light mode) */
-  --brand-800:   14,  76,  75;  /* #0e4c4b */
-  --brand-900:    12,  62,  62;  /* #0c3e3e ← navbar (dark mode) */
-  --brand-950:     5,  38,  38;  /* #052626 */
+  /* ── BRAND · Ocean Blue — Premium Corporate ─────────────────────── */
+  --brand-50:  234, 243, 250;  /* #EAF3FA ← Ice Blue */
+  --brand-100: 214, 232, 246;  /* #D6E8F6 */
+  --brand-200: 176, 209, 236;  /* #B0D1EC */
+  --brand-300:  96, 165, 250;  /* #60A5FA ← Accent blue (dark mode) */
+  --brand-400:  59, 130, 184;  /* #3B82B8 ← Sky Blue */
+  --brand-500:  45, 114, 170;  /* #2D72AA */
+  --brand-600:  29,  78, 137;  /* #1D4E89 ← Royal Blue — primary buttons */
+  --brand-700:  22,  62, 110;  /* #163E6E */
+  --brand-800:  19,  51,  90;  /* #13335A */
+  --brand-900:  16,  42,  67;  /* #102A43 ← Deep Ocean — sidebar (light) */
+  --brand-950:   8,  19,  33;  /* #081321 ← Deepest Navy — sidebar (dark) */
 
-  /* ── INK — the navbar & login band color (never flips with the theme) ─
-     Points at the brand ramp. To give the frame its own color, add a new
-     ramp above and point these at it instead.                            */
-  --ink-50: var(--brand-50);
+  /* ── INK — fixed navy/ocean ramp (never flips with theme) ──────── */
+  --ink-50:  var(--brand-50);
   --ink-100: var(--brand-100);
   --ink-200: var(--brand-200);
   --ink-300: var(--brand-300);
@@ -87,25 +85,23 @@
   --ink-900: var(--brand-900);
   --ink-950: var(--brand-950);
 
-  /* ── BROWSER CHROME — mobile address bar & installed-app splash ──────
-     Not used by components; vite.config.js reads these at build time and
-     writes them into index.html and manifest.json.                        */
-  --chrome-light:  255, 255, 255;              /* the top bar, light mode */
-  --chrome-dark:   26, 26, 25;                 /* the top bar, dark mode  */
-  --chrome-splash: var(--color-slate-950);   /* resolved in light mode */
+  /* ── BROWSER CHROME — mobile address bar & installed-app splash ── */
+  --chrome-light:  255, 255, 255;            /* #FFFFFF */
+  --chrome-dark:   20,  38,  58;             /* #14263A */
+  --chrome-splash: var(--color-slate-950);
 
-  /* ── ACCENT · Saffron — hairlines, highlights  ──────────────────── */
-  --accent-50: 255, 247, 237;   /* #fff7ed */
-  --accent-100: 255, 236, 212;  /* #ffecd4 */
-  --accent-200: 255, 213, 168;  /* #ffd5a8 */
-  --accent-300: 255, 184, 112;  /* #ffb870 */
-  --accent-400:  251, 154,  60;  /* #fb9a3c ← saffron — accent on teal */
-  --accent-500:  240, 127,  26;  /* #f07f1a */
-  --accent-600:   209, 100,  14;  /* #d1640e */
-  --accent-700:   168,  75,  15;  /* #a84b0f */
-  --accent-800:   135,  61,  19;  /* #873d13 */
-  --accent-900:   110,  51,  19;  /* #6e3313 */
-  --accent-950:     60,  24,   7;  /* #3c1807 */
+  /* ── ACCENT · Sky / Ocean Highlight ─────────────────────────────── */
+  --accent-50:  234, 243, 250;  /* #EAF3FA */
+  --accent-100: 214, 232, 246;  /* #D6E8F6 */
+  --accent-200: 176, 209, 236;  /* #B0D1EC */
+  --accent-300:  96, 165, 250;  /* #60A5FA */
+  --accent-400:  59, 130, 184;  /* #3B82B8 */
+  --accent-500:  45, 114, 170;  /* #2D72AA */
+  --accent-600:  29,  78, 137;  /* #1D4E89 */
+  --accent-700:  22,  62, 110;  /* #163E6E */
+  --accent-800:  19,  51,  90;  /* #13335A */
+  --accent-900:  16,  42,  67;  /* #102A43 */
+  --accent-950:   8,  19,  33;  /* #081321 */
 
   /* ── SUCCESS · Green ──────────────────────────────────────────────── */
   --success-50: 236, 253, 243;   /* #ecfdf3 */
@@ -176,52 +172,67 @@
   --color-on-brand: 255, 255, 255;
 }
 
-/* ── NEUTRAL · DARK MODE (stone graphite) ───────────────────────────────── */
+/* ── NEUTRAL · DARK MODE (Layered Ocean-Blue Shades) ────────────────────── */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-slate-50:  250, 250, 249;  /* #fafaf9 */
-  --color-slate-100: 237, 237, 236;  /* #ededec ← primary text */
-  --color-slate-200: 222, 221, 219;  /* #dedddb */
-  --color-slate-300: 201, 199, 195;  /* #c9c7c3 ← body text */
-  --color-slate-400: 168, 162, 158;  /* #a8a29e ← secondary text */
-  --color-slate-500: 138, 133, 128;  /* #8a8580 ← muted, placeholder, icons */
-  --color-slate-600:  92,  88,  83;  /* #5c5853 */
-  --color-slate-700:  58,  56,  54;  /* #3a3836 ← strong border */
-  --color-slate-800:  41,  40,  39;  /* #292827 ← hairline, raised surface */
-  --color-slate-900:  26,  26,  25;  /* #1a1a19 ← card, top bar */
-  --color-slate-950:  18,  18,  17;  /* #121211 ← page background */
-  --color-white:     245, 245, 244;  /* #f5f5f4 ← headings */
+  --color-slate-50:  248, 251, 255;  /* #F8FBFF */
+  --color-slate-100: 241, 246, 252;  /* #F1F6FC ← primary text */
+  --color-slate-200: 227, 236, 245;  /* #E3ECF5 */
+  --color-slate-300: 207, 221, 235;  /* #CFDDEB ← body text */
+  --color-slate-400: 169, 190, 210;  /* #A9BED2 ← secondary text */
+  --color-slate-500: 134, 158, 181;  /* #869EB5 ← muted, placeholder, icons */
+  --color-slate-600:  82, 118, 150;  /* #527696 */
+  --color-slate-700:  56,  92, 125;  /* #385C7D ← strong border */
+  --color-slate-800:  41,  70,  97;  /* #294661 ← borders */
+  --color-slate-900:  23,  47,  73;  /* #172F49 ← main cards */
+  --color-slate-950:  11,  25,  41;  /* #0B1929 ← main background */
+  --color-white:     241, 246, 252;  /* #F1F6FC ← headings */
 
-  /* Depth in dark mode comes from surface steps and hairlines, not shadows */
-  --shadow-card:   none;
-  --shadow-raised: 0 8px 24px rgba(0, 0, 0, 0.40);
+  --sidebar-bg:          16,  42,  67;  /* #102A43 */
+  --topbar-bg:           20,  45,  70;  /* #142D46 */
+  --secondary-bg:        29,  59,  88;  /* #1D3B58 */
+  --highlight-bg:        32,  70, 106;  /* #20466A */
+  --btn-secondary-bg:    29,  59,  88;  /* #1D3B58 */
+  --btn-secondary-hover: 32,  70, 106;  /* #20466A */
+  --table-header-bg:     29,  59,  88;  /* #1D3B58 */
+  --table-hover-bg:      32,  70, 106;  /* #20466A */
+  --accent-icon:         96, 165, 250;  /* #60A5FA */
+  --shadow-card:   0 1px 3px rgba(4, 10, 18, 0.30);
+  --shadow-raised: 0 10px 28px rgba(4, 10, 18, 0.48);
 
-  /* The one colour of chart marks (bars, meters): the teal, checked for colour and contrast on the card */
-  --chart-mark: 63, 176, 171;  /* #3fb0ab, brand-400 */
+  --chart-mark: 96, 165, 250;           /* #60A5FA */
 }
 
-/* ── NEUTRAL · LIGHT MODE (stone & white) ────────────────────────────────── */
+/* ── NEUTRAL · LIGHT MODE (Ice Blue Depth & Crisp White Cards) ──────────── */
 [data-theme="light"] {
   color-scheme: light;
-  --color-slate-50:   12,  12,  11;  /* #0c0c0b */
-  --color-slate-100:  28,  27,  26;  /* #1c1b1a ← primary text */
-  --color-slate-200:  41,  37,  36;  /* #292524 */
-  --color-slate-300:  63,  59,  55;  /* #3f3b37 ← body text */
-  --color-slate-400:  87,  83,  78;  /* #57534e ← secondary text */
-  --color-slate-500: 112, 106, 101;  /* #706a65 ← muted, placeholder, icons (4.9:1 on the page) */
-  --color-slate-600: 168, 162, 158;  /* #a8a29e */
-  --color-slate-700: 214, 211, 209;  /* #d6d3d1 ← strong border */
-  --color-slate-800: 231, 229, 227;  /* #e7e5e3 ← hairline, raised surface */
-  --color-slate-900: 255, 255, 255;  /* #ffffff ← card, top bar */
-  --color-slate-950: 250, 250, 249;  /* #fafaf9 ← page background */
-  --color-white:      28,  27,  26;  /* #1c1b1a ← headings */
+  --color-slate-50:   16,  42,  67;  /* #102A43 */
+  --color-slate-100:  23,  50,  77;  /* #17324D ← primary text */
+  --color-slate-200:  35,  64,  92;  /* #23405C */
+  --color-slate-300:  51,  78, 104;  /* #334E68 ← body text */
+  --color-slate-400: 100, 123, 145;  /* #647B91 ← secondary text */
+  --color-slate-500: 100, 123, 145;  /* #647B91 ← muted, placeholder, icons */
+  --color-slate-600: 148, 173, 196;  /* #94ADC4 */
+  --color-slate-700: 184, 206, 226;  /* #B8CEE2 ← strong border */
+  --color-slate-800: 213, 227, 239;  /* #D5E3EF ← borders */
+  --color-slate-900: 255, 255, 255;  /* #FFFFFF ← main content cards */
+  --color-slate-950: 234, 243, 250;  /* #EAF3FA ← Ice Blue main background */
+  --color-white:      23,  50,  77;  /* #17324D ← headings */
 
-  --shadow-card:   0 1px 2px rgba(28, 27, 26, 0.04);
-  --shadow-raised: 0 8px 24px rgba(28, 27, 26, 0.08);
+  --sidebar-bg:          16,  42,  67;  /* #102A43 Deep Ocean */
+  --topbar-bg:          255, 255, 255;  /* #FFFFFF */
+  --secondary-bg:       241, 246, 251;  /* #F1F6FB */
+  --highlight-bg:       234, 243, 250;  /* #EAF3FA */
+  --btn-secondary-bg:   220, 234, 246;  /* #DCEAF6 */
+  --btn-secondary-hover:202, 222, 240;  /* #CADEF0 */
+  --table-header-bg:    234, 243, 250;  /* #EAF3FA */
+  --table-hover-bg:     241, 247, 252;  /* #F1F7FC */
+  --accent-icon:         59, 130, 184;  /* #3B82B8 Sky Blue */
+  --shadow-card:   0 1px 3px rgba(16, 42, 67, 0.06), 0 1px 2px rgba(16, 42, 67, 0.04);
+  --shadow-raised: 0 10px 25px -5px rgba(16, 42, 67, 0.10), 0 4px 10px -2px rgba(16, 42, 67, 0.05);
 
-  /* Chart marks on white: a brighter teal than brand-600, which reads as grey at chart sizes */
-  --chart-mark: 20, 163, 157;  /* #14a39d */
+  --chart-mark: 29, 78, 137;            /* #1D4E89 Royal Blue */
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -233,6 +244,7 @@
     @apply font-sans text-slate-100 min-h-screen antialiased;
     background-color: rgb(var(--color-slate-950));
     font-feature-settings: "kern";
+    transition: background-color 200ms ease, color 200ms ease;
   }
 
   ::selection {
@@ -265,6 +277,47 @@
     background-color: rgb(var(--color-slate-900));
     border: 1px solid rgb(var(--color-slate-800));
     box-shadow: var(--shadow-card);
+    transition: background-color 200ms ease, border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+  }
+
+  .ocean-sidebar {
+    background-color: rgb(var(--sidebar-bg));
+  }
+
+  .ocean-topbar {
+    background-color: rgba(var(--topbar-bg), 0.96);
+  }
+
+  .surface-secondary {
+    background-color: rgb(var(--secondary-bg));
+  }
+
+  .surface-highlight {
+    background-color: rgb(var(--highlight-bg));
+  }
+
+  .btn-secondary-ocean {
+    background-color: rgb(var(--btn-secondary-bg));
+  }
+  .btn-secondary-ocean:hover {
+    background-color: rgb(var(--btn-secondary-hover));
+  }
+
+  .accent-icon-badge {
+    background-color: rgba(var(--accent-icon), 0.14);
+    border: 1px solid rgba(var(--accent-icon), 0.25);
+    color: rgb(var(--accent-icon));
+  }
+
+  /* Consistent Ocean Blue table styling across every page */
+  table thead th {
+    background-color: rgb(var(--table-header-bg));
+  }
+  table tbody tr {
+    transition: background-color 150ms ease;
+  }
+  table tbody tr:hover {
+    background-color: rgb(var(--table-hover-bg));
   }
 
   .surface-card-hover,

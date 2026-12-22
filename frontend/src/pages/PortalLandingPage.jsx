@@ -10,10 +10,10 @@ import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
 import { getInitials, sortMembers, isStudentMember, relationOf } from '../utils/family';
 import { ApplicationProgress } from '../components/applications/ApplicationProgress';
-import { normalizeStatus, statusVariant, statusLabel, amountOf } from '../utils/applications';
+import { normalizeStatus, statusVariant, statusLabel, amountOf, formatAmount } from '../utils/applications';
 import { useReviewSummary } from '../hooks/useReviewSummary';
 import { ROLE_LABELS } from '../utils/roles';
-import { GraduationCap, ArrowRight, AlertTriangle, ChevronRight } from 'lucide-react';
+import { GraduationCap, ArrowRight, AlertTriangle, ChevronRight, FileText, Clock, CheckCircle2, Wallet } from 'lucide-react';
 
 const linkCls = 'inline-flex items-center gap-1 text-sm font-medium text-brand-300 hover:text-brand-200 cursor-pointer rounded transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 
@@ -59,6 +59,12 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
   const recent = apps ? [...apps].sort((a, b) => new Date(b.SubmittedDate || 0) - new Date(a.SubmittedDate || 0)) : [];
   // Sent back by the office: these need the family first
   const sentBack = recent.filter((a) => normalizeStatus(a.Status) === 'returned');
+  const inProgressCount = recent.filter((a) => ['submitted', 'review', 'returned'].includes(normalizeStatus(a.Status))).length;
+  const approvedCount = recent.filter((a) => ['approved', 'paid'].includes(normalizeStatus(a.Status))).length;
+  const sanctionedTotal = recent.reduce(
+    (sum, a) => sum + (['approved', 'paid'].includes(normalizeStatus(a.Status)) ? Number(a.ApprovedAmount || 0) : 0),
+    0
+  );
   const people = members ? sortMembers(members) : [];
 
   return (
@@ -74,10 +80,29 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
         }
       />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+        {/* Financial & Application Summary KPIs */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Summary">
+          {[
+            { label: 'Total applications', value: apps ? apps.length : '—', icon: <FileText className="w-5 h-5" strokeWidth={1.75} /> },
+            { label: 'In progress', value: apps ? inProgressCount : '—', icon: <Clock className="w-5 h-5" strokeWidth={1.75} /> },
+            { label: 'Approved / Paid', value: apps ? approvedCount : '—', icon: <CheckCircle2 className="w-5 h-5" strokeWidth={1.75} /> },
+            { label: 'Sanctioned amount', value: apps ? (formatAmount(sanctionedTotal) || '₹0') : '—', icon: <Wallet className="w-5 h-5" strokeWidth={1.75} /> },
+          ].map(({ label, value, icon }) => (
+            <div key={label} className="rounded-xl glass-panel surface-card-hover p-4 sm:p-5 flex items-center gap-3.5">
+              <span className="w-10 h-10 rounded-lg accent-icon-badge flex items-center justify-center flex-shrink-0" aria-hidden="true">
+                {icon}
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-slate-400 truncate">{label}</p>
+                <p className="mt-0.5 text-xl font-semibold text-white tabular-nums truncate">{value}</p>
+              </div>
+            </div>
+          ))}
+        </section>
         {/* For reviewers: what is waiting for them */}
         {summary && (
-          <section className="rounded-xl glass-panel px-5 py-4 flex flex-wrap items-center justify-between gap-4" aria-label="Waiting for you">
+          <section className="rounded-xl surface-highlight border border-brand-400/30 shadow-card px-5 py-4 flex flex-wrap items-center justify-between gap-4" aria-label="Waiting for you">
             <div className="flex items-baseline gap-3">
               <span className="text-[28px] leading-9 font-semibold text-white tabular-nums">{summary.waiting}</span>
               <div>
@@ -211,7 +236,7 @@ export function PortalLandingPage({ onNavigateTab, onStartApply, onOpenApplicati
                       onClick={() => go('family')}
                       className="w-full min-h-14 px-4 py-2 flex items-center gap-3 text-left cursor-pointer transition-colors duration-150 hover:bg-slate-800/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400"
                     >
-                      <span className="w-8 h-8 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0 text-xs font-medium" aria-hidden="true">
+                      <span className="w-8 h-8 rounded-full accent-icon-badge flex items-center justify-center flex-shrink-0 text-xs font-semibold" aria-hidden="true">
                         {getInitials(m.Name)}
                       </span>
                       <span className="min-w-0 flex-1">

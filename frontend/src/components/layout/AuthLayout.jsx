@@ -8,13 +8,23 @@ import { ThemeToggle } from '../common/ThemeToggle';
 export function AuthLayout({ children }) {
   return (
     <div className="min-h-screen flex flex-col bg-slate-950">
-      <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-end">
-        <ThemeToggle />
+      <div className="w-full border-b border-slate-800 ocean-topbar backdrop-blur">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center bg-brand-950/60 p-0.5 ring-1 ring-brand-800/40">
+              <img src="/LOGO.png" alt="" width={28} height={28} className="w-full h-full object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+            </span>
+            <span className="text-sm font-semibold text-white">
+              Bharapar <span className="text-brand-400">SETU</span>
+            </span>
+          </div>
+          <ThemeToggle />
+        </div>
       </div>
 
-      <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pb-12 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_26rem] gap-10 lg:gap-20 items-start">
+      <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-10 lg:py-16 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_26rem] gap-10 lg:gap-20 items-start">
         {/* On a computer the introduction stays in view beside a long card (the test accounts, in development) */}
-        <Header className="lg:sticky lg:top-12 lg:pt-12" />
+        <Header className="lg:sticky lg:top-12" />
         <main className="w-full max-w-md mx-auto lg:mx-0 animate-fade-in">
           {children}
         </main>
