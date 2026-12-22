@@ -1,3 +1,4 @@
+import { useTr } from "../i18n";
 // src/pages/LoginPage.jsx — Google-Only Sign-In Page
 
 import { Card, CardBody } from '../components/common/Card';
@@ -7,38 +8,31 @@ import { DemoAccounts } from '../components/auth/DemoAccounts';
 import { useAuth } from '../hooks/useAuth';
 import { Link } from 'react-router-dom';
 import { NOTICE_PATH } from './PrivacyNoticePage';
-
-export function LoginPage({ onLoginSuccess }) {
-  const { authError, setAuthError, signedOutNotice, setSignedOutNotice } = useAuth();
-
-  return (
-    <div className="w-full">
+export function LoginPage({
+  onLoginSuccess
+}) {
+  const tr = useTr();
+  const {
+    authError,
+    setAuthError,
+    signedOutNotice,
+    setSignedOutNotice
+  } = useAuth();
+  return <div className="w-full">
       <Card className="rounded-xl">
         <CardBody className="p-6 sm:p-8 flex flex-col gap-6">
           <div>
-            <h2 className="text-lg font-semibold text-white">Sign in</h2>
-            <p className="text-sm text-slate-400 mt-1">Use your Google account to continue.</p>
+            <h2 className="text-lg font-semibold text-white">{tr("Sign in")}</h2>
+            <p className="text-sm text-slate-400 mt-1">{tr("Use your Google account to continue.")}</p>
           </div>
 
-          {signedOutNotice && !authError && (
-            <Alert
-              type="info"
-              title="Signed out"
-              onDismiss={() => setSignedOutNotice(null)}
-            >
+          {signedOutNotice && !authError && <Alert type="info" title={tr("Signed out")} onDismiss={() => setSignedOutNotice(null)}>
               {signedOutNotice}
-            </Alert>
-          )}
+            </Alert>}
 
-          {authError && (
-            <Alert
-              type="error"
-              title="Could not sign you in"
-              onDismiss={() => setAuthError(null)}
-            >
+          {authError && <Alert type="error" title={tr("Could not sign you in")} onDismiss={() => setAuthError(null)}>
               {authError}
-            </Alert>
-          )}
+            </Alert>}
 
           <div className="flex flex-col items-center gap-4">
             <GoogleSignInButton onSuccess={onLoginSuccess} />
@@ -46,12 +40,10 @@ export function LoginPage({ onLoginSuccess }) {
 
           <DemoAccounts />
 
-          <p className="text-xs text-slate-500">
-            How we use your family’s information:{' '}
-            <Link to={NOTICE_PATH} className="font-medium text-brand-300 hover:underline underline-offset-2">Privacy notice</Link>
+          <p className="text-xs text-slate-500">{tr("How we use your family’s information:")}{' '}
+            <Link to={NOTICE_PATH} className="font-medium text-brand-300 hover:underline underline-offset-2">{tr("Privacy notice")}</Link>
           </p>
         </CardBody>
       </Card>
-    </div>
-  );
+    </div>;
 }

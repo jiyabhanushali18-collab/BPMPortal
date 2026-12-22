@@ -492,7 +492,7 @@ async function relationToFor(req, details) {
   return mine && !isSelf(mine.Relation) ? mine.FamilyMemberID : null;
 }
 
-const ROLE_TITLE = { Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
+const ROLE_TITLE = { Verifier: 'Verifier', Committee: 'Committee member', 'Education Committee Member': 'Education Committee Member', 'Account Committee Member': 'Account Committee Member', Trustee: 'Trustee / Treasurer', 'Education Trustee': 'Education Trustee', 'Account Trustee': 'Account Trustee', Admin: 'Administrator' };
 // Applications: only these actions carry a reason the family may read (same rule as the application history)
 const REASON_ACTIONS = ['sent back', 'not approved', 'withdrawn'];
 

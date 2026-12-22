@@ -3,7 +3,8 @@
 const express = require('express');
 const router  = express.Router();
 const multer = require('multer');
-const { Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, Member, WorkflowStep, Payment, getNextSequence, NOTICE_VERSION } = require('../models');
+const mongoose = require('mongoose');
+const { Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, Member, WorkflowStep, Payment, LoanDisbursement, LoanFundTransfer, getNextSequence, NOTICE_VERSION } = require('../models');
 const { isCheckDue } = require('../detailsCheck');
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
@@ -12,14 +13,198 @@ const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
 const { notifyStaff } = require('../notices');
 const { currentAcademicYear } = require('../budget');
+const { makeXlsx } = require('../xlsx');
+const loanRules = require('../loanDisbursement');
+
+router.get('/loan-banks', (req, res) => res.json({ success: true, banks: loanRules.BANKS }));
+
+router.get('/:id/loan-disbursement', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(appId)) return res.status(400).json({ success: false, message: 'Invalid application.' });
+    const app = await Application.findOne({ AppID: appId, FamilyID: req.user.familyId, MemberID: req.user.memberID });
+    if (!app || app.Category !== 'Education Loan' || app.WorkflowVersion !== 2) return res.status(404).json({ success: false, message: 'Loan application not found.' });
+    const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: req.user.familyId });
+    const details = record?.EncryptedBankDetails ? require('../loanDisbursement').decrypt(record.EncryptedBankDetails) : null;
+    const transfers = await LoanFundTransfer.find({ AppID: appId, FamilyID: req.user.familyId }).sort({ TransferDate: 1, RecordedAt: 1 });
+    const transferredAmount = Number(record?.TransferredAmount) || 0;
+    res.json({ success: true, loan: {
+      AppID: app.AppID, AppUID: app.AppUID, Status: app.Status, SubStatus: app.SubStatus,
+      ApprovedAmount: app.ApprovedAmount || 0,
+      PDCRequired: record?.PDCRequired || loanRules.pdcCount(app.ApprovedAmount || 0),
+      RepaymentTermMonths: record?.RepaymentTermMonths || Number(app.Details?.result?.repayMonths) || loanRules.LOAN_TENURE_MONTHS,
+      BankName: details?.BankName || '', AccountHolderName: details?.AccountHolderName || '',
+      MaskedAccountNumber: record?.AccountLast4 ? `••••${record.AccountLast4}` : '', IFSC: details?.IFSC || '',
+      SubmittedAt: record?.SubmittedAt || null, RepaymentStartDate: record?.RepaymentStartDate || null,
+      TrusteeComment: record?.TrusteeComment || '',
+      SanctionedAt: record?.SanctionedAt || null, RepaymentDeadline: record?.RepaymentDeadline || null,
+      RepaymentStatus: record?.RepaymentStatus || 'Not confirmed complete',
+      DisbursementStatus: record?.TransferStatus || (app.Status === 'Loan Sanctioned' ? 'Sanctioned - awaiting fund transfer' : ''),
+      TransferredAmount: transferredAmount,
+      RemainingAmount: Math.max(0, Number(app.ApprovedAmount || 0) - transferredAmount),
+      Transfers: transfers.map((transfer) => ({ TransferID: transfer._id, Amount: transfer.Amount, TransferDate: transfer.TransferDate, TransactionReference: `••••${String(transfer.TransactionReference).slice(-4)}`, Method: transfer.Method, Remarks: transfer.Remarks, EnteredByName: transfer.EnteredByName, RecordedAt: transfer.RecordedAt, ReceiptFileName: transfer.ReceiptFileName || '' })),
+      History: record?.History || [], LoanApprovalEmailStatus: app.LoanApprovalEmailStatus || '',
+      LoanApprovalEmailAt: app.LoanApprovalEmailAt || null, LoanSanctionEmailStatus: app.LoanSanctionEmailStatus || '',
+    } });
+  } catch (error) { serverError(res, error); }
+});
+
+router.get('/:id/loan-disbursement/transfers/:transferId/receipt', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(appId)) return res.status(400).json({ success: false, message: 'Invalid application.' });
+    if (!mongoose.isValidObjectId(req.params.transferId)) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+    const app = await Application.findOne({ AppID: appId, Category: 'Education Loan', WorkflowVersion: 2 });
+    const own = app && app.FamilyID === req.user.familyId;
+    if (!app || (!own && req.user.role !== 'Account Trustee')) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+    const transfer = await LoanFundTransfer.findOne({ _id: req.params.transferId, AppID: appId, FamilyID: app.FamilyID });
+    if (!transfer?.ReceiptStorageKey) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+    res.setHeader('Content-Type', transfer.ReceiptMimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${String(transfer.ReceiptFileName || 'receipt').replace(/["\\\r\n]/g, '_')}"`);
+    storage.open(transfer.ReceiptStorageKey).pipe(res);
+  } catch (error) { serverError(res, error); }
+});
+
+router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
+  try {
+    const appId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(appId)) return res.status(400).json({ success: false, message: 'Invalid application.' });
+    const app = await Application.findOne({ AppID: appId, FamilyID: req.user.familyId, MemberID: req.user.memberID });
+    if (!app || app.Category !== 'Education Loan' || app.WorkflowVersion !== 2) return res.status(404).json({ success: false, message: 'Loan application not found.' });
+    if (!['Loan Approved', 'Bank Details Returned'].includes(app.Status) || !(Number(app.ApprovedAmount) > 0)) {
+      return res.status(409).json({ success: false, message: 'Bank details can only be submitted for a finally approved loan.' });
+    }
+    const bankName = String(req.body?.bankName || '').trim();
+    const accountHolderName = String(req.body?.accountHolderName || '').trim();
+    const accountNumber = String(req.body?.accountNumber || '').trim();
+    const confirmAccountNumber = String(req.body?.confirmAccountNumber || '').trim();
+    const ifsc = String(req.body?.ifsc || '').trim().toUpperCase();
+    const repaymentStartDate = loanRules.dateValue(req.body?.repaymentStartDate);
+    if (!loanRules.BANKS.includes(bankName)) return res.status(400).json({ success: false, message: 'Please select a bank from the list.' });
+    if (accountHolderName.length < 2 || accountHolderName.length > 100) return res.status(400).json({ success: false, message: 'Enter the account holder name.' });
+    if (!/^\d{9,18}$/.test(accountNumber)) return res.status(400).json({ success: false, message: 'Enter a valid bank account number (9 to 18 digits).' });
+    if (accountNumber !== confirmAccountNumber) return res.status(400).json({ success: false, message: 'The account numbers do not match.' });
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return res.status(400).json({ success: false, message: 'Enter a valid IFSC code.' });
+    if (!repaymentStartDate || repaymentStartDate <= new Date(new Date().toISOString().slice(0, 10))) {
+      return res.status(400).json({ success: false, message: 'Enter a future first repayment date based on the Rule 16 repayment start condition.' });
+    }
+    const now = new Date();
+    const count = loanRules.pdcCount(app.ApprovedAmount);
+    const encrypted = loanRules.encrypt({ BankName: bankName, AccountHolderName: accountHolderName, AccountNumber: accountNumber, IFSC: ifsc });
+    app.Status = 'Bank Details Submitted';
+    app.SubStatus = 'Waiting for Account Trustee verification';
+    app.History = [...(app.History || []), { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Loan disbursement', Action: 'bank details submitted', From: 'Loan Approved', To: app.Status, Comment: '' }];
+    app.UpdatedAt = now;
+    await app.save();
+    await LoanDisbursement.findOneAndUpdate(
+      { AppID: appId, FamilyID: app.FamilyID },
+      { $set: { ApprovedAmount: app.ApprovedAmount, EncryptedBankDetails: encrypted, AccountLast4: accountNumber.slice(-4), PDCRequired: count, RepaymentTermMonths: Number(app.Details?.result?.repayMonths) || loanRules.LOAN_TENURE_MONTHS, RepaymentStartDate: repaymentStartDate, SubmittedAt: now, SubmittedBy: req.user.memberID, TrusteeDecision: '', TrusteeComment: '', VerifiedBy: null, VerifiedByName: '', VerifiedAt: null, SanctionedAt: null, RepaymentDeadline: null, UpdatedAt: now },
+        $push: { History: { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Action: 'bank details submitted', Comment: '' } } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+    await notifyStaff(['Account Trustee'], { familyId: app.FamilyID, kind: 'bank details submitted', app });
+    res.json({ success: true, message: 'Bank details submitted. The Account Trustee will verify them.', PDCRequired: count, ApprovedAmount: app.ApprovedAmount });
+  } catch (error) { serverError(res, error); }
+});
+const reportDay = (value, end = false) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
+  const date = new Date(`${value}T${end ? '23:59:59.999' : '00:00:00.000'}+05:30`);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+const reportPayment = (app) => {
+  if (!['Approved', 'Paid'].includes(app.Status) || Number(app.ApprovedAmount || 0) <= 0) return 'none';
+  if (Number(app.PaidAmount || 0) >= Number(app.ApprovedAmount || 0)) return 'paid';
+  return Number(app.PaidAmount || 0) > 0 ? 'part' : 'unpaid';
+};
+const reportTab = (app) => {
+  if (['Returned for corrections'].includes(app.Status)) return 'attention';
+  if (['Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)) return 'approved';
+  if (['Paid', 'Rejected', 'Withdrawn'].includes(app.Status)) return 'closed';
+  return 'progress';
+};
+
+async function matchingApplications(req) {
+  const params = req.query || {};
+  // Applications is the household's own tracking page for every role. Staff-wide access belongs to Review/Overview APIs.
+  const query = { FamilyID: req.user.familyId };
+  if (params.type === 'loan') query.Category = 'Education Loan';
+  else if (params.type === 'scholarship') query.Category = 'Scholarship';
+  const min = params.minAmount === undefined || params.minAmount === '' ? null : Number(params.minAmount);
+  const max = params.maxAmount === undefined || params.maxAmount === '' ? null : Number(params.maxAmount);
+  if ((min !== null && Number.isFinite(min)) || (max !== null && Number.isFinite(max))) query.AmountRequested = { ...(min !== null && Number.isFinite(min) ? { $gte: Math.max(0, min) } : {}), ...(max !== null && Number.isFinite(max) ? { $lte: Math.max(0, max) } : {}) };
+  const now = new Date(); const today = new Date(now.getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
+  let from = reportDay(params.fromDate); let to = reportDay(params.toDate, true);
+  if (params.date === 'today') { from = reportDay(today); to = reportDay(today, true); }
+  if (params.date === '7' || params.date === '30') {
+    const start = new Date(`${today}T00:00:00+05:30`); start.setDate(start.getDate() - (Number(params.date) - 1));
+    from = start; to = reportDay(today, true);
+  }
+  if (params.date === 'month') { from = reportDay(`${today.slice(0, 7)}-01`); to = reportDay(today, true); }
+  if (from || to) query.SubmittedDate = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
+  if (/^\d+$/.test(String(params.student || ''))) query.StudentID = Number(params.student);
+
+  let apps = await Application.find(query).sort({ AppID: -1 });
+  const familyIds = [...new Set(apps.map((a) => a.FamilyID).filter(Boolean))];
+  let homes = await Household.find({ FamilyID: { $in: familyIds } }).select('FamilyID FamilyRef RegisteredByName').lean();
+  let people = await FamilyMember.find({ FamilyID: { $in: familyIds }, Relation: 'Self' }).select('FamilyID NameParts Name').lean();
+  const homeMap = new Map(homes.map((h) => [h.FamilyID, h]));
+  const surnameMap = new Map(people.map((p) => [p.FamilyID, p.NameParts?.Last || p.Name || '']));
+  const familyNeedle = String(params.familyName || '').trim().toLocaleLowerCase();
+  const needle = String(params.q || '').trim().toLocaleLowerCase();
+  const tab = ['all', 'attention', 'progress', 'approved', 'closed'].includes(params.tab) ? params.tab : 'all';
+  const paymentState = ['none', 'unpaid', 'part', 'paid'].includes(params.payment) ? params.payment : 'all';
+  apps = apps.filter((app) => {
+    const home = homeMap.get(app.FamilyID) || {}; const surname = surnameMap.get(app.FamilyID) || '';
+    if (familyNeedle && !`${surname} ${home.FamilyRef || ''} ${home.RegisteredByName || ''} ${app.FamilyID}`.toLocaleLowerCase().includes(familyNeedle)) return false;
+    if (needle && !`${app.AppUID || ''} ${app.ApplicantName || ''} ${app.FamilyID || ''} ${surname} ${home.FamilyRef || ''} ${home.RegisteredByName || ''}`.toLocaleLowerCase().includes(needle)) return false;
+    if (paymentState !== 'all' && reportPayment(app) !== paymentState) return false;
+    if (tab !== 'all' && reportTab(app) !== tab) return false;
+    return true;
+  });
+  return { apps, homeMap, surnameMap };
+}
 
 // Every application of the signed-in person's household, so a spouse sees what the other spouse sent in
 router.get('/', async (req, res) => {
   try {
-    const found = await Application.find({ FamilyID: req.user.familyId }).sort({ AppID: -1 });
+    const { apps: found } = await matchingApplications(req);
     const uploaded = await ApplicationDocument.find({ AppID: { $in: found.map((a) => a.AppID) } }).select('AppID DocType');
-    res.json({ success: true, applications: found.map((a) => forFamily(withDocumentCounts(a, uploaded))) });
+    res.json({ success: true, applications: found.map((a) => ({ ...forFamily(withDocumentCounts(a, uploaded)), PaymentState: reportPayment(a) })) });
   } catch(e) { serverError(res, e); }
+});
+
+// Excel export uses the same authenticated scope and filters as the list; request parameters cannot widen family access.
+router.get('/export.xlsx', async (req, res) => {
+  try {
+    const { apps, homeMap, surnameMap } = await matchingApplications(req);
+    if (!apps.length) return res.status(404).json({ success: false, message: 'No application records available to export.' });
+    const ids = apps.map((a) => a.AppID);
+    const payments = await Payment.find({ AppID: { $in: ids }, FamilyID: req.user.familyId }).sort({ PaidOn: 1 }).lean();
+    const paymentByApp = new Map();
+    for (const payment of payments) {
+      const summary = paymentByApp.get(payment.AppID) || { amount: 0, dates: [] };
+      summary.amount += Number(payment.Amount || 0);
+      if (payment.PaidOn) summary.dates.push(new Date(payment.PaidOn).toISOString().slice(0, 10));
+      paymentByApp.set(payment.AppID, summary);
+    }
+    const headers = ['Application ID', 'Family ID', 'Family Name', 'Applicant Name', 'Application Type', 'Application Date', 'Requested Amount', 'Approved Amount', 'Application Status', 'Payment Status', 'Payment Amount', 'Payment Date'];
+    const rows = [];
+    for (const app of apps) {
+      const visible = forFamily(app); const home = homeMap.get(app.FamilyID) || {};
+      const payment = paymentByApp.get(app.AppID);
+      rows.push([
+        app.AppUID || '', app.FamilyID || '', surnameMap.get(app.FamilyID) || home.FamilyRef || '', app.ApplicantName || '',
+        app.Category === 'Education Loan' ? 'Loan' : app.Category === 'Scholarship' ? 'Scholarship' : app.Category,
+        app.SubmittedDate ? new Date(app.SubmittedDate).toISOString().slice(0, 10) : '', Number(app.AmountRequested || 0),
+        Number(visible.ApprovedAmount || 0), app.Status || '', reportPayment(app), payment ? payment.amount : '',
+        payment ? payment.dates.join(', ') : '',
+      ]);
+    }
+    const file = await makeXlsx(headers, rows);
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Applications_Report_${stamp}.xlsx"`, 'Cache-Control': 'no-store' });
+    res.send(file);
+  } catch (e) { serverError(res, e); }
 });
 
 // ── The half-filled apply form, kept on the server so it follows the family to another device and is not left in
@@ -94,11 +279,11 @@ function withDocumentCounts(app, uploaded) {
 // What the family may see of an application's history: what happened, when, and who decided (name and role, so the
 // family can open their profile). The reason is shown when it was sent back, not approved or withdrawn; the notes
 // staff make when approving stay inside the office.
-const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee member', Trustee: 'Trustee / Treasurer', Admin: 'Administrator' };
+const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee member', 'Education Committee Member': 'Education Committee Member', 'Account Committee Member': 'Account Committee Member', Trustee: 'Trustee / Treasurer', 'Education Trustee': 'Education Trustee', 'Account Trustee': 'Account Trustee', Admin: 'Administrator' };
 const { REASON_ACTIONS } = require('../workflow');
 // The figure is the family's only once the application is approved. Until then they are not shown what has been approved
 // at any stage, or what the policy allows or how it was worked out (those are for the committee and the Trustee).
-const FIGURE_SHOWN = ['Approved', 'Paid'];
+const FIGURE_SHOWN = ['Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned', 'Paid'];
 // The reviewers' notes, once it is decided (when it is sent back, the reason is shown on its own, as the Remarks)
 const NOTES_SHOWN = ['Approved', 'Paid', 'Rejected'];
 function forFamily(app) {
@@ -182,7 +367,9 @@ function stillToDo(app, uploaded, explanation) {
   return '';
 }
 
-const STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
+const LEGACY_STEPS = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
+const STEPS = ['Document check', 'Education Committee review', 'Education Trustee review', 'Account Committee review', 'Account Trustee final approval'];
+const V2_ROLES = ['Verifier', 'Education Committee Member', 'Education Trustee', 'Account Committee Member', 'Account Trustee'];
 
 // Checks the student and works out the result and the amount, on the server, from the answers given.
 // Used when an application is sent in and when a returned application is corrected.
@@ -201,6 +388,39 @@ async function computeApplication(body, familyId, { sentOn = null } = {}) {
   // Work out the result on the server, so it never depends on what the browser says it is
   const input = { ...cleanInput(answers), appType: category === 'Loan' ? 'Loan' : 'Scholarship' };
   const loanLevel = input.eduLevel === 'pg' || input.eduLevel === 'professional';
+  if (input.appType === 'Loan') {
+    const missingMoney = (key) => answers?.[key] === undefined || answers?.[key] === null || String(answers[key]).trim() === '';
+    if (missingMoney('tuitionFees')) return { error: { status: 400, message: 'Please enter the tuition fees, or enter 0 if there are none.' } };
+    if ((input.eduLevel === 'std1to8' || input.eduLevel === 'std9to12') && missingMoney('eligibleExpenses')) {
+      return { error: { status: 400, message: 'Please enter the eligible school costs, or enter 0 if there are none.' } };
+    }
+    if (['diploma', 'graduation', 'pg'].includes(input.eduLevel) && missingMoney('parentContrib')) {
+      return { error: { status: 400, message: 'Please enter the family contribution amount.' } };
+    }
+    const asksHostel = input.eduLevel && (input.eduLevel !== 'std1to8' || Number(input.currentStd) >= 7);
+    if (asksHostel && typeof answers?.studyingRemote !== 'boolean') return { error: { status: 400, message: 'Please say whether the student lives away from home to study.' } };
+    if (asksHostel && answers.studyingRemote && (missingMoney('hostelMonths') || missingMoney('hostelMonthlyCost'))) {
+      return { error: { status: 400, message: 'Please enter the number of months and monthly accommodation cost, or enter 0 if there is no cost.' } };
+    }
+    if (typeof answers?.feesPaid !== 'boolean') return { error: { status: 400, message: 'Please say whether the fees have already been paid.' } };
+    if (answers.feesPaid && missingMoney('feePaymentDate')) return { error: { status: 400, message: 'Please enter the date the fees were paid.' } };
+    for (const key of ['fatherMonthlyIncome', 'motherMonthlyIncome', 'otherMonthlyIncome']) {
+      if (answers?.[key] === undefined || answers?.[key] === null || String(answers[key]).trim() === '') {
+        return { error: { status: 400, message: 'Please complete all family income and household-count answers. Enter 0 where there is none.' } };
+      }
+    }
+    if (!input.fatherOccupation || !input.motherOccupation) {
+      return { error: { status: 400, message: 'Please choose the occupations for both parents.' } };
+    }
+    const monthlyIncome = input.fatherMonthlyIncome + input.motherMonthlyIncome + input.otherMonthlyIncome;
+    if (monthlyIncome < 75000) {
+      if (typeof answers?.isMetroCity !== 'boolean') return { error: { status: 400, message: 'Please say whether the family lives in a big city.' } };
+      const propertyThreshold = answers.isMetroCity ? 75000 : 50000;
+      if (monthlyIncome < propertyThreshold && ['ownsFourWheeler', 'ownsHouseProperty', 'bigAgriculture'].some((key) => typeof answers?.[key] !== 'boolean')) {
+        return { error: { status: 400, message: 'Please answer all family property and farming questions.' } };
+      }
+    }
+  }
   if (!(input.totalExpenses > 0)) return { error: { status: 400, message: 'Please enter the total yearly costs.' } };
   if (input.tuitionFees > input.totalExpenses) return { error: { status: 400, message: 'The tuition fees are part of the total costs, so they cannot be more than the total.' } };
   // Post-graduation is loan only, so the reason is asked only for a scholarship (spec §5.3)
@@ -343,6 +563,8 @@ router.post('/submit', readSubmission, async (req, res) => {
       ApprovedAmount: 0,
       Status: 'Submitted',
       CurrentStep: 1,
+      WorkflowVersion: 2,
+      AssignedRole: 'Verifier',
       Remarks: text(remarks, 500),
       Details: { answers: input, result, handIn },
       Consent: { ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date(), Version: NOTICE_VERSION },
@@ -415,7 +637,8 @@ router.post('/:id/resubmit', async (req, res) => {
     const since = sentBackAt(app);
     const newDocuments = uploaded.some((d) => d.UploadedAt && new Date(d.UploadedAt).getTime() > since);
     const changed = newDocuments || answersChanged(app);
-    const targetStep = !changed && [2, 3].includes(app.ReturnToStep) ? app.ReturnToStep : 1;
+    const resumable = app.WorkflowVersion === 2 ? [2, 3, 4, 5].includes(app.ReturnToStep) : [2, 3].includes(app.ReturnToStep);
+    const targetStep = !changed && resumable ? app.ReturnToStep : 1;
     const nextStatus = targetStep === 1 ? 'Submitted' : 'In Review';
     const nextRole = STAGE_ROLE[targetStep] || 'Verifier';
 
@@ -423,6 +646,7 @@ router.post('/:id/resubmit', async (req, res) => {
     app.Status = nextStatus;
     app.SubStatus = 'Resubmitted after corrections';
     app.CurrentStep = targetStep;
+    app.AssignedRole = app.WorkflowVersion === 2 ? V2_ROLES[targetStep - 1] : STAGE_ROLE[targetStep];
     app.ReturnToStep = null;
     app.MissingDocs = [];
     app.History = [
@@ -432,7 +656,7 @@ router.post('/:id/resubmit', async (req, res) => {
         By: req.user.name,
         ByMemberID: req.user.memberID,
         ByRole: 'Family',
-        Stage: STEPS[targetStep - 1] || 'Submitted',
+        Stage: (app.WorkflowVersion === 2 ? STEPS : LEGACY_STEPS)[targetStep - 1] || 'Submitted',
         Action: 'sent in again',
         From: from,
         To: nextStatus,
@@ -445,7 +669,7 @@ router.post('/:id/resubmit', async (req, res) => {
     await app.save();
     await WorkflowStep.updateMany({ AppID: appId, StepNumber: { $gt: targetStep } }, { Status: 'Pending' });
     await WorkflowStep.updateOne({ AppID: appId, StepNumber: targetStep }, { Status: 'In Progress', Comments: '' });
-    await notifyStaff([nextRole], { familyId: app.FamilyID, kind: 'sent in again', app });
+    await notifyStaff([app.WorkflowVersion === 2 ? app.AssignedRole : nextRole], { familyId: app.FamilyID, kind: 'sent in again', app });
 
     res.json({
       success: true,
@@ -520,7 +744,7 @@ router.post('/:id/withdraw', async (req, res) => {
     const reason = text(req.body?.reason, 300);
     const from = app.Status;
     app.Status = 'Withdrawn';
-    app.History = [...(app.History || []), { At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: STEPS[app.CurrentStep - 1] || '', Action: 'withdrawn', From: from, To: 'Withdrawn', Comment: reason }];
+    app.History = [...(app.History || []), { At: new Date(), By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: (app.WorkflowVersion === 2 ? STEPS : LEGACY_STEPS)[app.CurrentStep - 1] || '', Action: 'withdrawn', From: from, To: 'Withdrawn', Comment: reason }];
     app.UpdatedAt = new Date();
     await app.save();
     await WorkflowStep.updateOne({ AppID: appId, StepNumber: app.CurrentStep }, { Status: 'Withdrawn', Comments: reason });

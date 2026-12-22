@@ -1,5 +1,7 @@
 // src/utils/files.js — Getting a chosen file ready to upload
 
+import { i18nT } from '../i18n';
+
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED = ['application/pdf', 'image/jpeg', 'image/png'];
 // Photos from a phone are large; shrink them to something that is still easy to read
@@ -16,7 +18,7 @@ function loadImage(file) {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('We could not read this picture.')); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(i18nT('We could not read this picture.'))); };
     img.src = url;
   });
 }
@@ -39,13 +41,13 @@ async function shrinkPhoto(file) {
 
 /** Check a chosen file and shrink big photos. Returns a File, or throws an Error with a plain message. */
 export async function prepareFile(file) {
-  if (!ALLOWED.includes(file.type)) throw new Error('Please choose a PDF, JPG or PNG file.');
+  if (!ALLOWED.includes(file.type)) throw new Error(i18nT('Please choose a PDF, JPG or PNG file.'));
   let ready = file;
   if (file.type !== 'application/pdf' && file.size > PHOTO_LIMIT_BYTES) {
     try { ready = await shrinkPhoto(file); } catch { ready = file; }
   }
   if (ready.size > MAX_UPLOAD_BYTES) {
-    throw new Error(`This file is ${formatSize(ready.size)}. Please choose one under 5 MB.`);
+    throw new Error(i18nT('This file is {{size}}. Please choose one under 5 MB.', { size: formatSize(ready.size) }));
   }
   return ready;
 }

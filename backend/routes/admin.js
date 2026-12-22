@@ -14,15 +14,15 @@ const { serverError } = require('../serverError');
 const { notifyFamily } = require('../notices');
 const { statusOf } = require('../presence');
 
-const ROLES = ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'];
+const { ALL_ROLES: ROLES, STAFF_ROLES: STAFF_ROLE_NAMES } = require('../roles');
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const describe = (m) => ({ MemberID: m.MemberID, Name: m.Name, Email: m.Email, Role: m.Role, Designation: m.Designation || '', FamilyID: m.FamilyID });
 
 // Everyone who has signed in, 50 at a time. kind: 'staff' (any staff role) or 'family' (family members); q searches
 // names and emails as plain text. The counts say how many there are of each, so the list can say what it leaves out.
-const STAFF_ONLY = { Role: { $in: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
-const FAMILY_ONLY = { Role: { $nin: ['Verifier', 'Committee', 'Trustee', 'Admin'] } };
+const STAFF_ONLY = { Role: { $in: STAFF_ROLE_NAMES } };
+const FAMILY_ONLY = { Role: { $nin: STAFF_ROLE_NAMES } };
 const PEOPLE_PAGE = 10;
 router.get('/members', async (req, res) => {
   try {
@@ -579,7 +579,6 @@ router.get('/activity/export', async (req, res) => {
 // oldest, or apps (most applications first). 10 or 25 a page.
 const USER_SIZES = [10, 25];
 const USER_STATUSES = ['Accepted', 'Pending', 'Not accepted', 'none'];
-const STAFF_ROLE_NAMES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
 
 router.get('/users', async (req, res) => {
   try {

@@ -3,8 +3,7 @@ const jwt = require('jsonwebtoken');
 const { Member, Household, RevokedSession } = require('../models');
 const { noteActive } = require('../presence');
 
-const STAFF_ROLES = ['Verifier', 'Committee', 'Trustee', 'Admin'];
-const isStaff = (role) => STAFF_ROLES.includes(role);
+const { STAFF_ROLES, isStaff, isAdmin } = require('../roles');
 
 // Identity comes from the signed token only. Family and role are re-read from the
 // database, so nothing the browser sends can change who the caller is.
@@ -54,7 +53,7 @@ function requireStaff(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
-  if (req.user?.role !== 'Admin') {
+  if (!isAdmin(req.user?.role)) {
     return res.status(403).json({ success: false, message: 'You do not have access to this.' });
   }
   next();

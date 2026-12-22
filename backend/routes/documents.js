@@ -2,6 +2,7 @@
 // A family can add and remove its own documents while the application is open.
 // Staff can read documents of other families' applications (never their own family's).
 const express = require('express');
+const { isCommittee, isTrustee } = require('../roles');
 const multer = require('multer');
 const router = express.Router();
 const { Application, ApplicationDocument, AuditLog, getNextSequence } = require('../models');
@@ -12,6 +13,12 @@ const { isInPerson } = require('./eligibility');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
 const { serverError } = require('../serverError');
 const { holds, touch } = require('../holds');
+
+// A setting may name a base role (Committee or Trustee); the new named roles have the same access.
+function allowedForRole(role, allowed) {
+  if (!Array.isArray(allowed)) return false;
+  return allowed.some((r) => r === role || (r === 'Committee' && isCommittee(role)) || (r === 'Trustee' && isTrustee(role)));
+}
 
 // A submitted application is locked. Its documents can change only while the office has sent it back for corrections.
 const EDITABLE_STATUS = 'Returned for corrections';
@@ -137,7 +144,7 @@ router.get('/:id/documents/:docId/file', async (req, res) => {
     if (!found.own) {
       // Only the staff roles the Administrator allows may open documents (spec P18)
       const allowed = await getSetting(DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT);
-      if (!Array.isArray(allowed) || !allowed.includes(req.user.role)) {
+      if (!allowedForRole(req.user.role, allowed)) {
         return res.status(403).json({ success: false, message: 'Your role cannot open documents. Ask the Administrator if you need to.' });
       }
       await AuditLog.create({
@@ -187,7 +194,7 @@ router.patch('/:id/documents/:docId', async (req, res) => {
   try {
     const found = await loadApplication(req, res);
     if (!found) return;
-    if (found.own || !['Verifier', 'Committee', 'Trustee'].includes(req.user.role)) {
+    if (found.own || !(req.user.role === 'Verifier' || isCommittee(req.user.role) || isTrustee(req.user.role))) {
       return res.status(403).json({ success: false, message: 'Only the office can check documents.' });
     }
     if (!['Submitted', 'In Review'].includes(found.app.Status)) {
