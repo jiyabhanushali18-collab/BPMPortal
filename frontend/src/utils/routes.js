@@ -1,5 +1,7 @@
 // src/utils/routes.js — The address of each tab, and which tab an address belongs to
 
+import { i18nT } from '../i18n';
+
 export const TAB_PATHS = {
   home: '/',
   family: '/family',
@@ -32,7 +34,7 @@ const TITLES = {
   account: 'Settings',
 };
 
-export const titleOfPath = (pathname) => `${TITLES[tabOfPath(pathname)]} · Bharapar SETU`;
+export const titleOfPath = (pathname) => `${i18nT(TITLES[tabOfPath(pathname)])} · Bharapar SETU`;
 
 export const applicationPath = (appId) => `/applications/${appId}`;
 export const reviewPath = (appId) => `/review/${appId}`;

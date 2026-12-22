@@ -84,6 +84,29 @@ export async function fetchQueue() {
   return { applications: data.applications || [], held: data.held || 0, maxHeld: data.maxHeld || 0 };
 }
 
+export async function fetchLoanDisbursements() {
+  const data = await apiRequest('/api/officer/loan-disbursements');
+  return data.applications || [];
+}
+
+export async function decideLoanDisbursement(appId, action, comment = '') {
+  return apiRequest(`/api/officer/loan-disbursements/${appId}/decision`, { method: 'POST', body: JSON.stringify({ action, comment }) });
+}
+
+export async function recordLoanTransfer(appId, transfer) {
+  if (transfer.receipt) {
+    const form = new FormData();
+    Object.entries(transfer).forEach(([key, value]) => { if (key !== 'receipt' && value !== undefined) form.append(key, value); });
+    form.append('receipt', transfer.receipt, transfer.receipt.name);
+    return apiRequest(`/api/officer/loan-disbursements/${appId}/transfers`, { method: 'POST', body: form, timeout: 60000 });
+  }
+  return apiRequest(`/api/officer/loan-disbursements/${appId}/transfers`, { method: 'POST', body: JSON.stringify(transfer) });
+}
+
+export async function retryLoanEmail(appId, kind) {
+  return apiRequest(`/api/officer/applications/${appId}/loan-email/retry`, { method: 'POST', body: JSON.stringify({ kind }) });
+}
+
 // One application as the signed-in staff member may see it
 export async function fetchStaffApplication(appId) {
   return apiRequest(`/api/officer/applications/${appId}`);

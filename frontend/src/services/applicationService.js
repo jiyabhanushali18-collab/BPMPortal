@@ -3,9 +3,15 @@
 import { apiRequest, apiBlob } from './api';
 
 // Every application of the signed-in person's household
-export async function fetchApplications() {
-  const data = await apiRequest('/api/applications');
+export async function fetchApplications(filters = {}) {
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value !== undefined && value !== null));
+  const data = await apiRequest(`/api/applications${query.size ? `?${query}` : ''}`);
   return data.success ? data.applications || [] : [];
+}
+
+export async function exportApplications(filters = {}) {
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value !== undefined && value !== null));
+  return apiBlob(`/api/applications/export.xlsx${query.size ? `?${query}` : ''}`);
 }
 
 // The household's half-filled apply form, kept on the server (null when there is none)
@@ -69,6 +75,24 @@ export async function respondToRevision(appId, decision, remarks = '') {
 export async function fetchApplication(appId) {
   const data = await apiRequest(`/api/applications/${appId}`);
   return { ...data.application, Payments: data.payments || [] };
+}
+
+export async function fetchLoanBanks() {
+  const data = await apiRequest('/api/applications/loan-banks');
+  return data.banks || [];
+}
+
+export async function fetchLoanDisbursement(appId) {
+  const data = await apiRequest(`/api/applications/${appId}/loan-disbursement`);
+  return data.loan;
+}
+
+export async function submitLoanBankDetails(appId, body) {
+  return apiRequest(`/api/applications/${appId}/loan-disbursement/bank-details`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function fetchLoanTransferReceipt(appId, transferId) {
+  return apiBlob(`/api/applications/${appId}/loan-disbursement/transfers/${transferId}/receipt`);
 }
 
 // The checklist for an application and the files uploaded so far

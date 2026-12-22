@@ -28,6 +28,7 @@ Done when: a family can register, apply, and track an application end to end.
 ## Step 3 — Basic staff side
 Using the existing application and workflow data.
 - ☑ Staff roles that only an Administrator can give (Admin tab; the first Administrator is made with `scripts/make-admin.js`). Role and setting changes are logged.
+- ☑ Named staff roles (21 Dec 2026): Education Committee Member and Account Committee Member act as Committee member; Education Trustee and Account Trustee act as Trustee / Treasurer. They are assignable in Admin → People and Admin → Users and are included in queues, reports, notices and document access.
 - ☑ A work queue for each role, showing only what that role needs (never the family's income), oldest first.
 - ☑ A review page: check each document (accept, or "needs another look" with a note), then pass on, send back with a reason, or not approve with a reason. Each role acts only at its own stage.
 - ☑ Approval limit as an Administrator setting, with no default: with none set, every amount goes to the Trustee / Treasurer.

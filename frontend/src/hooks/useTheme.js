@@ -7,19 +7,22 @@ import { useState, useEffect, useCallback } from 'react';
 
 const STORAGE_KEY = 'bpm-theme';
 const CHANGED = 'bpm-theme-changed';
-const deviceTheme = () => (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+const deviceTheme = () => 'light'; // Light mode is the primary visual experience
 
 function readChoice() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved === 'light' || saved === 'dark') return saved;
   } catch { /* storage unavailable */ }
-  return 'system';
+  return 'light';
 }
 
 function apply(choice) {
   document.documentElement.dataset.theme = choice === 'system' ? deviceTheme() : choice;
 }
+
+// Ensure initial theme on mount matches Light Mode default when no preference is stored
+apply(readChoice());
 
 export function useTheme() {
   const [choice, setChoiceState] = useState(readChoice);

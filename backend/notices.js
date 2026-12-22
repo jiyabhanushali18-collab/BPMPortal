@@ -3,6 +3,17 @@
 // One place that makes the notices, so email (or WhatsApp) can later be sent from here too.
 const { Notice, Member } = require('./models');
 const { logError } = require('./serverError');
+const { COMMITTEE_ROLES, TRUSTEE_ROLES } = require('./roles');
+
+function expandRoles(roles) {
+  const out = new Set();
+  for (const r of roles || []) {
+    if (r === 'Committee') COMMITTEE_ROLES.forEach((x) => out.add(x));
+    else if (r === 'Trustee') TRUSTEE_ROLES.forEach((x) => out.add(x));
+    else out.add(r);
+  }
+  return [...out];
+}
 
 // A notice never stops the decision or the payment it is about: if it cannot be saved, that is logged and the work goes on
 async function notifyApplicant(app, kind, detail = '') {
@@ -28,7 +39,7 @@ async function notifyFamily(familyId, kind, detail = '') {
 // (for example the Committee member who handled an application); when none of them does, everyone with the role is told.
 async function notifyStaff(roles, { familyId, kind, app = null, detail = '', only = null }) {
   try {
-    const all = (await Member.find({ Role: { $in: roles } })).filter((m) => m.FamilyID !== familyId);
+    const all = (await Member.find({ Role: { $in: expandRoles(roles) } })).filter((m) => m.FamilyID !== familyId);
     const chosen = Array.isArray(only) ? all.filter((m) => only.includes(m.MemberID)) : [];
     const staff = chosen.length > 0 ? chosen : all;
     if (staff.length === 0) return;

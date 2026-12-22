@@ -12,7 +12,7 @@ const HOLD_DEFAULTS = { [HOLD_QUIET_DAYS]: 3, [HOLD_MAX]: 5 };
 const PRIVACY_CONTACT = 'privacyContact';
 // Which staff roles may open uploaded documents (spec P18). Until the Mandal decides (§7.1.1), every staff role may.
 const DOCUMENT_ROLES = 'documentRoles';
-const DOCUMENT_ROLES_DEFAULT = ['Verifier', 'Committee', 'Trustee', 'Admin'];
+const DOCUMENT_ROLES_DEFAULT = ['Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'];
 
 // How many days an application may wait at each stage before it is flagged as overdue (spec R30): { "1": 7, "2": 14, ... }
 // for Document check, Committee review, Financial approval and Disbursement. No defaults: the Mandal has not decided the

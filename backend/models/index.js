@@ -34,7 +34,7 @@ const MemberSchema = new mongoose.Schema({
   Mobile: { type: String, default: undefined, trim: true, sparse: true, unique: true },
   PasswordHash: { type: String, default: '' },
   // Family members are 'Member'. Staff roles are given only by an Administrator.
-  Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Trustee', 'Admin'] },
+  Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'] },
   // When this account joined a family that had added it, by its email and own mobile number (spec §4.1)
   JoinedByEmailAt: { type: Date, default: null },
   // Staff only: the latest time they used the portal, for "Online now" in the Team list (spec R74; presence.js)
@@ -183,9 +183,21 @@ const ApplicationSchema = new mongoose.Schema({
   PaidAmount: { type: Number, default: 0 }, // total of the payments recorded so far
   ExtraGrantAmt: { type: Number, default: 0 },
   ExtraGrantReason: { type: String, default: '' },
-  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'] },
+  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned', 'Paid', 'Rejected', 'Withdrawn'] },
   SubStatus: { type: String, default: '' }, // e.g. 'Forwarded to Trustee', 'Missing Documents', 'Document Discrepancy', 'Clarification Requested', 'Returned to Committee', 'Amount Revision Pending', 'Rejected by Committee', 'Rejected by Trustee'
   CurrentStep: { type: Number, default: 1 },
+  // New submissions use the explicit five-role sequential workflow. Missing / 1 remains the existing workflow.
+  WorkflowVersion: { type: Number, default: 1 },
+  AssignedRole: { type: String, default: '' },
+  LoanApprovalEmailStatus: { type: String, default: '', enum: ['', 'sending', 'sent', 'not_configured', 'failed'] },
+  LoanApprovalEmailAt: { type: Date, default: null },
+  LoanApprovalEmailError: { type: String, default: '' },
+  LoanSanctionEmailStatus: { type: String, default: '', enum: ['', 'sending', 'sent', 'not_configured', 'failed'] },
+  LoanSanctionEmailAt: { type: Date, default: null },
+  LoanSanctionEmailError: { type: String, default: '' },
+  LoanDisbursementEmailStatus: { type: String, default: '', enum: ['', 'sending', 'sent', 'not_configured', 'failed'] },
+  LoanDisbursementEmailAt: { type: Date, default: null },
+  LoanDisbursementEmailError: { type: String, default: '' },
   ReturnToStep: { type: Number, default: null }, // step to resume on after family resubmits
   Remarks: { type: String, default: '' },
   CommitteeRemarks: { type: String, default: '' },
@@ -277,7 +289,7 @@ const StaffNoteSchema = new mongoose.Schema({
   ByName: { type: String, default: '' },
   ByRole: { type: String, required: true }, // the role when it was written
   Text: { type: String, required: true },
-  AskRole: { type: String, default: '', enum: ['', 'Verifier', 'Committee', 'Trustee'] }, // the role asked to answer
+  AskRole: { type: String, default: '', enum: ['', 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee'] }, // the role asked to answer
   AnsweredAt: { type: Date },
   AnsweredByName: { type: String, default: '' },
   At: { type: Date, default: Date.now },
@@ -435,7 +447,7 @@ const NoticeSchema = new mongoose.Schema({
   Kind: {
     type: String, required: true,
     enum: ['returned', 'approved', 'not approved', 'paid', 'family accepted', 'family not accepted', 'request answered',
-      'new application', 'sent in again', 'new family', 'new request',
+      'new application', 'application forwarded', 'bank details submitted', 'bank details returned', 'bank details rejected', 'loan sanctioned', 'loan transfer recorded', 'loan fully disbursed', 'sent in again', 'new family', 'new request',
       // an accepted family changed something the Verifier checked, and the Verifier's answer (spec R73)
       'family changed', 'changes accepted', 'changes sent back',
       // someone the family had added signed in themselves and joined it (spec §4.1)
@@ -476,6 +488,54 @@ FamilyMemberSchema.index({ DOB: 1 });
 const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const Payment = mongoose.model('Payment', PaymentSchema);
+
+// Bank account details are stored only as an authenticated encrypted payload; the plaintext is never stored in history.
+const LoanDisbursementSchema = new mongoose.Schema({
+  AppID: { type: Number, required: true, unique: true, index: true },
+  FamilyID: { type: String, required: true, index: true },
+  ApprovedAmount: { type: Number, required: true },
+  EncryptedBankDetails: { type: String, default: '' },
+  AccountLast4: { type: String, default: '' },
+  PDCRequired: { type: Number, required: true },
+  RepaymentTermMonths: { type: Number, default: 36 },
+  RepaymentStartDate: { type: Date, default: null },
+  SubmittedAt: { type: Date, default: null },
+  SubmittedBy: { type: Number, default: null },
+  TrusteeDecision: { type: String, default: '' },
+  TrusteeComment: { type: String, default: '' },
+  VerifiedBy: { type: Number, default: null },
+  VerifiedByName: { type: String, default: '' },
+  VerifiedAt: { type: Date, default: null },
+  SanctionedAt: { type: Date, default: null },
+  TransferStatus: { type: String, default: '', enum: ['', 'Sanctioned - awaiting fund transfer', 'Partially Disbursed', 'Disbursed'] },
+  TransferredAmount: { type: Number, default: 0, min: 0 },
+  RepaymentDeadline: { type: Date, default: null },
+  RepaymentStatus: { type: String, default: 'Not confirmed complete', enum: ['Not confirmed complete', 'Completed'] },
+  ReminderHistory: { type: [{ _id: false, Kind: String, At: Date, EmailStatus: String }], default: [] },
+  History: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  UpdatedAt: { type: Date, default: Date.now },
+}, { optimisticConcurrency: true });
+const LoanDisbursement = mongoose.model('LoanDisbursement', LoanDisbursementSchema);
+
+const LoanFundTransferSchema = new mongoose.Schema({
+  AppID: { type: Number, required: true, index: true },
+  FamilyID: { type: String, required: true, index: true },
+  Amount: { type: Number, required: true, min: 0.01 },
+  TransferDate: { type: Date, required: true },
+  TransactionReference: { type: String, required: true },
+  ReferenceKey: { type: String, required: true, unique: true, index: true },
+  Method: { type: String, required: true, enum: ['NEFT', 'RTGS', 'IMPS', 'Other'] },
+  Remarks: { type: String, default: '' },
+  ReceiptFileName: { type: String, default: '' },
+  ReceiptStorageKey: { type: String, default: '' },
+  ReceiptMimeType: { type: String, default: '' },
+  ReceiptSize: { type: Number, default: 0 },
+  EnteredBy: { type: Number, required: true },
+  EnteredByName: { type: String, required: true },
+  RecordedAt: { type: Date, default: Date.now, required: true },
+}, { optimisticConcurrency: true });
+LoanFundTransferSchema.index({ AppID: 1, FamilyID: 1, TransferDate: 1 });
+const LoanFundTransfer = mongoose.model('LoanFundTransfer', LoanFundTransferSchema);
 const WorkflowStep = mongoose.model('WorkflowStep', WorkflowStepSchema);
 const ApplicationDocument = mongoose.model('ApplicationDocument', ApplicationDocumentSchema);
 const Setting = mongoose.model('Setting', SettingSchema);
@@ -553,6 +613,8 @@ module.exports = {
   Member,
   Household,
   Payment,
+  LoanDisbursement,
+  LoanFundTransfer,
   FamilyMember,
   Application,
   WorkflowStep,
