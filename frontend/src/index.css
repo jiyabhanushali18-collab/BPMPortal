@@ -236,6 +236,44 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   GUJARATI TYPOGRAPHY (html[lang="gu"], set by src/i18n.js)
+   Noto Sans Gujarati comes first for Gujarati glyphs; line height and spacing
+   leave room for matras ( ા િ ી ુ ૂ ે ૈ ો ૌ ં ઃ ) above and below the line.
+   ═══════════════════════════════════════════════════════════════════════════ */
+html[lang="gu"] body {
+  font-family: '"Noto Sans Gujarati"', '"Noto Sans"', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  line-height: 1.65;
+}
+
+html[lang="gu"] * {
+  /* Gujarati script must not be letter-spaced (it breaks conjuncts and matras) */
+  letter-spacing: 0 !important;
+}
+
+html[lang="gu"] .uppercase {
+  text-transform: none;
+}
+
+/* Room for taller Gujarati labels inside compact controls */
+html[lang="gu"] h1,
+html[lang="gu"] h2,
+html[lang="gu"] h3 {
+  line-height: 1.45;
+}
+
+html[lang="gu"] button,
+html[lang="gu"] label,
+html[lang="gu"] th,
+html[lang="gu"] td {
+  line-height: 1.5;
+}
+
+html[lang="gu"] input::placeholder,
+html[lang="gu"] textarea::placeholder {
+  line-height: 1.5;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    BASE STYLES
    ═══════════════════════════════════════════════════════════════════════════ */
 

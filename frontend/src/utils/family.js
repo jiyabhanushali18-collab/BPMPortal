@@ -1,6 +1,7 @@
 // src/utils/family.js — Family member helpers
 
 import { OCCUPATIONS } from './education';
+import { i18nT } from '../i18n';
 
 // Children need not have a date of birth recorded; adults do (the oldest adult is the family head)
 export const CHILD_RELATIONS = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
@@ -52,10 +53,10 @@ export function getAge(dob, today = new Date()) {
 export function ageLabel(dob, today = new Date()) {
   const age = getAge(dob, today);
   if (age === null) return null;
-  if (age >= 1) return `${age} ${age === 1 ? 'yr' : 'yrs'}`;
+  if (age >= 1) return i18nT(age === 1 ? '{{age}} yr' : '{{age}} yrs', { age });
   const b = dateParts(dob);
   const months = (today.getFullYear() - b.y) * 12 + (today.getMonth() + 1 - b.m) - (today.getDate() < b.d ? 1 : 0);
-  return `${Math.max(months, 0)} ${months === 1 ? 'month' : 'months'}`;
+  return i18nT(months === 1 ? '{{count}} month' : '{{count}} months', { count: Math.max(months, 0) });
 }
 
 // The family head is the oldest adult (18+). If no dates of birth are known yet,
@@ -97,11 +98,13 @@ const firstNameOf = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 export function relationOf(member, people = [], { short = false, me = null } = {}) {
   const relation = short ? (member?.Relation || '').replace(/\s*\(.*\)$/, '') : member?.Relation || '';
   const to = member?.RelationTo ? people.find((p) => p.FamilyMemberID === member.RelationTo) || null : null;
-  if (!me) return to ? `${relation} of ${firstNameOf(to.Name)}` : relation;
+  const relText = i18nT(relation);
+  const ofName = (name) => i18nT('{{relation}} of {{name}}', { relation: relText, name: firstNameOf(name) });
+  if (!me) return to ? ofName(to.Name) : relText;
   const whom = to || people.find((p) => isSelfRelation(p.Relation)) || null;
   const mine = myRecord(people, me);
-  if (!whom || isSelfRelation(member?.Relation) || whom.FamilyMemberID === mine?.FamilyMemberID) return relation;
-  return `${relation} of ${firstNameOf(whom.Name)}`;
+  if (!whom || isSelfRelation(member?.Relation) || whom.FamilyMemberID === mine?.FamilyMemberID) return relText;
+  return ofName(whom.Name);
 }
 
 // You first, then the family in the usual order; oldest first within each group, and people with no date of birth last.
@@ -131,11 +134,11 @@ function sortByRelation(members) {
 // What is missing that matters, in plain words. Used to nudge the family, never to block them.
 export function missingDetails(member) {
   const missing = [];
-  if (!member.DOB) missing.push('date of birth'); // required for everyone
-  if (!member.EducationLevel) missing.push('current level of education');
-  if (!member.Occupation || !OCCUPATIONS.includes(member.Occupation)) missing.push('occupation');
-  if (isAdultPerson(member.DOB, member.Relation) && !member.Mobile) missing.push('mobile number');
-  if (isStudentMember(member) && !member.SchoolCollege) missing.push('school or college');
+  if (!member.DOB) missing.push(i18nT('date of birth')); // required for everyone
+  if (!member.EducationLevel) missing.push(i18nT('current level of education'));
+  if (!member.Occupation || !OCCUPATIONS.includes(member.Occupation)) missing.push(i18nT('occupation'));
+  if (isAdultPerson(member.DOB, member.Relation) && !member.Mobile) missing.push(i18nT('mobile number'));
+  if (isStudentMember(member) && !member.SchoolCollege) missing.push(i18nT('school or college'));
   return missing;
 }
 

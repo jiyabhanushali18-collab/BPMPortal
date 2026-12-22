@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { i18nT, useTr } from "./i18n";
 // src/App.jsx — The signed-in app. Every screen has its own address, so Back, Refresh and shared links work.
 //
 //   /                              Dashboard
@@ -31,15 +33,17 @@ import { Button } from './components/common/Button';
 // The sign-in page, the privacy notice and the dashboard come with the first download.
 // If a new version went live while the portal was open, the old screen files are gone: reload once to get the new ones.
 const RELOADED = 'setu-reloaded-for-update';
-const page = (load, name) => lazy(() => load().then(
-  (m) => { sessionStorage.removeItem(RELOADED); return { default: m[name] }; },
-  (err) => {
-    if (sessionStorage.getItem(RELOADED)) throw err;
-    sessionStorage.setItem(RELOADED, '1');
-    window.location.reload();
-    return new Promise(() => {}); // the page is reloading
-  },
-));
+const page = (load, name) => lazy(() => load().then(m => {
+  sessionStorage.removeItem(RELOADED);
+  return {
+    default: m[name]
+  };
+}, err => {
+  if (sessionStorage.getItem(RELOADED)) throw err;
+  sessionStorage.setItem(RELOADED, '1');
+  window.location.reload();
+  return new Promise(() => {}); // the page is reloading
+}));
 const FamilyHubPage = page(() => import('./pages/FamilyHubPage'), 'FamilyHubPage');
 const ApplicationsHubPage = page(() => import('./pages/ApplicationsHubPage'), 'ApplicationsHubPage');
 const ApplyPage = page(() => import('./pages/ApplyPage'), 'ApplyPage');
@@ -61,213 +65,214 @@ const OverviewPage = page(() => import('./pages/OverviewPage'), 'OverviewPage');
 const TeamChatPage = page(() => import('./pages/TeamChatPage'), 'TeamChatPage');
 
 // Shown for the moment a screen is still downloading
-const ScreenLoading = () => <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>;
+const ScreenLoading = () => {
+  useTranslation();
+  return <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>;
+};
 
 // If a screen cannot be downloaded (no signal), say so instead of a blank page
 class ScreenCouldNotLoad extends Component {
   constructor(props) {
     super(props);
-    this.state = { failed: false };
+    this.state = {
+      failed: false
+    };
   }
-
   static getDerivedStateFromError() {
-    return { failed: true };
+    return {
+      failed: true
+    };
   }
-
   render() {
     if (!this.state.failed) return this.props.children;
-    return (
-      <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-10 flex flex-col gap-4 items-start">
-        <Alert type="error">This screen could not be loaded. Please check your internet connection and try again.</Alert>
-        <Button variant="secondary" onClick={() => window.location.reload()}>Try again</Button>
-      </div>
-    );
+    return <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-10 flex flex-col gap-4 items-start">
+        <Alert type="error">{i18nT("This screen could not be loaded. Please check your internet connection and try again.")}</Alert>
+        <Button variant="secondary" onClick={() => window.location.reload()}>{i18nT("Try again")}</Button>
+      </div>;
   }
 }
 
 // A record is loaded by its number from the address, so a refreshed or shared link works.
 // If it cannot be loaded (it does not exist, or it is not yours), say so and offer a way back.
 function useRecord(load, key) {
-  const [state, setState] = useState({ value: undefined, error: null });
+  const [state, setState] = useState({
+    value: undefined,
+    error: null
+  });
   useEffect(() => {
     let ignore = false;
-    setState({ value: undefined, error: null });
-    load()
-      .then((value) => { if (!ignore) setState({ value, error: null }); })
-      .catch((err) => { if (!ignore) setState({ value: null, error: err.message || 'We could not open this.' }); });
-    return () => { ignore = true; };
+    setState({
+      value: undefined,
+      error: null
+    });
+    load().then(value => {
+      if (!ignore) setState({
+        value,
+        error: null
+      });
+    }).catch(err => {
+      if (!ignore) setState({
+        value: null,
+        error: err.message || i18nT('We could not open this.')
+      });
+    });
+    return () => {
+      ignore = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return state;
 }
-
-function RecordMessage({ state, backTo, backLabel, children }) {
+function RecordMessage({
+  state,
+  backTo,
+  backLabel,
+  children
+}) {
+  const tr = useTr();
   const navigate = useNavigate();
   if (state.error) {
-    return (
-      <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-10 flex flex-col gap-4 items-start">
-        <Alert type="error">{state.error}</Alert>
+    return <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-10 flex flex-col gap-4 items-start">
+        <Alert type="error">{tr(state.error)}</Alert>
         <Button variant="secondary" onClick={() => navigate(backTo)}>{backLabel}</Button>
-      </div>
-    );
+      </div>;
   }
   if (state.value === undefined) {
     return <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>;
   }
   return children(state.value);
 }
-
-const asId = (value) => {
+const asId = value => {
   const n = parseInt(value, 10);
   return Number.isNaN(n) ? null : n;
 };
 
 // ── The screens that need something from the address ───────────────────────
 
-function MemberFormRoute({ ctx, editing }) {
+function MemberFormRoute({
+  ctx,
+  editing
+}) {
+  useTranslation();
   const navigate = useNavigate();
   const memberId = asId(useParams().memberId);
-  const record = useRecord(() => (editing ? fetchMemberProfile(memberId).then((d) => d.member) : Promise.resolve(null)), `${editing}-${memberId}`);
-  const done = (message) => {
+  const record = useRecord(() => editing ? fetchMemberProfile(memberId).then(d => d.member) : Promise.resolve(null), `${editing}-${memberId}`);
+  const done = message => {
     ctx.setNotice(message);
     ctx.onRegistrationChange?.(); // a change may now be waiting for the office (spec R73)
     navigate(editing ? memberPath(memberId) : TAB_PATHS.family);
   };
-  return (
-    <RecordMessage state={record} backTo={TAB_PATHS.family} backLabel="Back to the Family Hub">
-      {(member) => (
-        <MemberFormPage
-          familyId={ctx.user?.FamilyID}
-          me={ctx.user}
-          member={member}
-          accepted={ctx.registration?.status === 'Accepted'}
-          onCancel={() => navigate(editing ? memberPath(memberId) : TAB_PATHS.family)}
-          onSaved={done}
-        />
-      )}
-    </RecordMessage>
-  );
+  return <RecordMessage state={record} backTo={TAB_PATHS.family} backLabel="Back to the Family Hub">
+      {member => <MemberFormPage familyId={ctx.user?.FamilyID} me={ctx.user} member={member} accepted={ctx.registration?.status === 'Accepted'} onCancel={() => navigate(editing ? memberPath(memberId) : TAB_PATHS.family)} onSaved={done} />}
+    </RecordMessage>;
 }
-
-function PersonRoute({ ctx }) {
+function PersonRoute({
+  ctx
+}) {
+  useTranslation();
   const navigate = useNavigate();
   const memberId = asId(useParams().memberId);
-  return (
-    <MemberPage
-      key={memberId}
-      familyId={ctx.user?.FamilyID}
-      memberId={memberId}
-      notice={ctx.notice}
-      onBack={() => navigate(TAB_PATHS.family)}
-      onEdit={() => navigate(`${memberPath(memberId)}/edit`)}
-      onOpenApplication={(app) => navigate(applicationPath(app.AppID))}
-      onRemoved={(message) => { ctx.setNotice(message); ctx.onRegistrationChange?.(); navigate(TAB_PATHS.family); }}
-    />
-  );
+  return <MemberPage key={memberId} familyId={ctx.user?.FamilyID} memberId={memberId} notice={ctx.notice} onBack={() => navigate(TAB_PATHS.family)} onEdit={() => navigate(`${memberPath(memberId)}/edit`)} onOpenApplication={app => navigate(applicationPath(app.AppID))} onRemoved={message => {
+    ctx.setNotice(message);
+    ctx.onRegistrationChange?.();
+    navigate(TAB_PATHS.family);
+  }} />;
 }
-
-function ApplyRoute({ ctx }) {
+function ApplyRoute({
+  ctx
+}) {
+  useTranslation();
   const navigate = useNavigate();
   const [search] = useSearchParams();
-  return (
-    <ApplyPage
-      familyId={ctx.user?.FamilyID}
-      initialStudentId={asId(search.get('student'))}
-      onBack={() => navigate(TAB_PATHS.applications)}
-      onSubmitted={(application) => {
-        ctx.setNotice(`Application ${application?.AppUID || ''} has been sent to the office. You can follow its progress here.`);
-        navigate(applicationPath(application.AppID));
-      }}
-    />
-  );
+  return <ApplyPage familyId={ctx.user?.FamilyID} initialStudentId={asId(search.get('student'))} onBack={() => navigate(TAB_PATHS.applications)} onSubmitted={application => {
+    ctx.setNotice(i18nT('Application {{uid}} has been sent to the office. You can follow its progress here.', {
+      uid: application?.AppUID || ''
+    }));
+    navigate(applicationPath(application.AppID));
+  }} />;
 }
-
-function EditApplicationRoute({ ctx }) {
+function EditApplicationRoute({
+  ctx
+}) {
+  useTranslation();
   const navigate = useNavigate();
   const appId = asId(useParams().appId);
   const record = useRecord(() => fetchApplication(appId), appId);
-  return (
-    <RecordMessage state={record} backTo={TAB_PATHS.applications} backLabel="Back to applications">
-      {(application) => (
-        <ApplyPage
-          familyId={ctx.user?.FamilyID}
-          editApplication={application}
-          onBack={() => navigate(applicationPath(appId))}
-          onSubmitted={() => {
-            ctx.setNotice('Your changes are saved. Check the documents below, then send the application in again.');
-            navigate(applicationPath(appId));
-          }}
-        />
-      )}
-    </RecordMessage>
-  );
+  return <RecordMessage state={record} backTo={TAB_PATHS.applications} backLabel="Back to applications">
+      {application => <ApplyPage familyId={ctx.user?.FamilyID} editApplication={application} onBack={() => navigate(applicationPath(appId))} onSubmitted={() => {
+      ctx.setNotice(i18nT('Your changes are saved. Check the documents below, then send the application in again.'));
+      navigate(applicationPath(appId));
+    }} />}
+    </RecordMessage>;
 }
-
-function ApplicationRoute({ ctx }) {
+function ApplicationRoute({
+  ctx
+}) {
+  useTranslation();
   const navigate = useNavigate();
   const appId = asId(useParams().appId);
   // Opening an application marks its updates as read
-  useEffect(() => { if (appId) markNoticesRead(appId).catch(() => {}); }, [appId]);
-  return (
-    <ApplicationPage
-      key={appId}
-      appId={appId}
-      notice={ctx.notice}
-      onEditAnswers={() => navigate(`${applicationPath(appId)}/edit`)}
-      onOpenPerson={(memberId) => navigate(`${applicationPath(appId)}/people/${memberId}`)}
-      onBack={() => { ctx.setNotice(null); navigate(TAB_PATHS.applications); }}
-    />
-  );
+  useEffect(() => {
+    if (appId) markNoticesRead(appId).catch(() => {});
+  }, [appId]);
+  return <ApplicationPage key={appId} appId={appId} notice={ctx.notice} onEditAnswers={() => navigate(`${applicationPath(appId)}/edit`)} onOpenPerson={memberId => navigate(`${applicationPath(appId)}/people/${memberId}`)} onBack={() => {
+    ctx.setNotice(null);
+    navigate(TAB_PATHS.applications);
+  }} />;
 }
 
 // Who decided on an application (`appId` in the address), or who verified the household (no application)
-function ApproverRoute({ household }) {
+function ApproverRoute({
+  household
+}) {
+  useTranslation();
   const navigate = useNavigate();
   const params = useParams();
   const appId = household ? null : asId(params.appId);
   const memberId = asId(params.memberId);
-  return (
-    <ApproverProfilePage
-      key={`${appId || 'household'}-${memberId}`}
-      appId={appId}
-      memberId={memberId}
-      onBack={() => navigate(appId ? applicationPath(appId) : TAB_PATHS.family)}
-      onOpenApplication={(app) => navigate(applicationPath(app.AppID))}
-    />
-  );
+  return <ApproverProfilePage key={`${appId || 'household'}-${memberId}`} appId={appId} memberId={memberId} onBack={() => navigate(appId ? applicationPath(appId) : TAB_PATHS.family)} onOpenApplication={app => navigate(applicationPath(app.AppID))} />;
 }
-
-function ReviewRoute({ ctx }) {
+function ReviewRoute({
+  ctx
+}) {
+  useTranslation();
   const navigate = useNavigate();
   const appId = asId(useParams().appId);
   // Opening it marks this person's notices about it as read
-  useEffect(() => { if (appId) markNoticesRead(appId).catch(() => {}); }, [appId]);
+  useEffect(() => {
+    if (appId) markNoticesRead(appId).catch(() => {});
+  }, [appId]);
   // Back to the queue, or the Overview's list, as it was left: the same search, filter and page (only ever those addresses)
   const from = useLocation().state?.from;
   const queue = typeof from === 'string' && /^\/(review|overview)(\?|$)/.test(from) ? from : TAB_PATHS.review;
-  return (
-    <ReviewPage
-      key={appId}
-      appId={appId}
-      backLabel={queue.startsWith('/overview') ? 'Back to the Overview' : 'Back to the queue'}
-      onBack={() => navigate(queue)}
-      onDone={(message) => { ctx.setNotice(message); navigate(queue); }}
-    />
-  );
+  return <ReviewPage key={appId} appId={appId} backLabel={queue.startsWith('/overview') ? i18nT('Back to the Overview') : i18nT('Back to the queue')} onBack={() => navigate(queue)} onDone={message => {
+    ctx.setNotice(message);
+    navigate(queue);
+  }} />;
 }
-
 export default function App() {
+  const tr = useTr();
   useTheme();
-  const { user, isAuthenticated, isLoading } = useAuth();
+  const {
+    user,
+    isAuthenticated,
+    isLoading
+  } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try { return localStorage.getItem('bpm-sidebar-collapsed') === '1'; } catch { return false; }
+    try {
+      return localStorage.getItem('bpm-sidebar-collapsed') === '1';
+    } catch {
+      return false;
+    }
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const toggleSidebar = () => setSidebarCollapsed((prev) => {
+  const toggleSidebar = () => setSidebarCollapsed(prev => {
     const next = !prev;
-    try { localStorage.setItem('bpm-sidebar-collapsed', next ? '1' : '0'); } catch { /* ignore */ }
+    try {
+      localStorage.setItem('bpm-sidebar-collapsed', next ? '1' : '0');
+    } catch {/* ignore */}
     return next;
   });
   // A message for the screen we go back to (for example "Riya was added to your family.")
@@ -276,56 +281,63 @@ export default function App() {
   // A family sees only the Family Hub until the Mandal has accepted its household. Staff are not held back.
   const [registration, setRegistration] = useState(null);
   const staff = isStaffRole(user?.Role);
-
-  const loadRegistration = useCallback(
-    () => fetchRegistration().then(setRegistration).catch(() => setRegistration({ status: 'None', reason: '' })),
-    []
-  );
+  const loadRegistration = useCallback(() => fetchRegistration().then(setRegistration).catch(() => setRegistration({
+    status: 'None',
+    reason: ''
+  })), []);
   useEffect(() => {
     // Signed out: nothing of this person's is kept for whoever signs in next
-    if (!isAuthenticated) { setRegistration(null); setNotice(null); return; }
+    if (!isAuthenticated) {
+      setRegistration(null);
+      setNotice(null);
+      return;
+    }
     loadRegistration();
   }, [isAuthenticated, user?.MemberID, loadRegistration]);
 
   // Each screen says what it is in the browser tab, and starts at the top
+  const { i18n } = useTranslation();
   useEffect(() => {
     document.title = titleOfPath(location.pathname);
-    window.scrollTo({ top: 0 });
-  }, [location.pathname]);
-
+    window.scrollTo({
+      top: 0
+    });
+  }, [location.pathname, i18n.language]);
   const accepted = staff || registration?.status === 'Accepted';
   const waitingToKnow = !staff && registration === null;
-  const goTab = (tab) => navigate(TAB_PATHS[tab] || '/');
+  const goTab = tab => navigate(TAB_PATHS[tab] || '/');
   // Nobody can apply before their household is registered; the Family Hub explains what to do
-  const startApply = (student) => {
-    if (!accepted) { navigate(TAB_PATHS.family); return; }
+  const startApply = student => {
+    if (!accepted) {
+      navigate(TAB_PATHS.family);
+      return;
+    }
     navigate(student?.FamilyMemberID ? `/applications/new?student=${student.FamilyMemberID}` : '/applications/new');
   };
-  const ctx = { user, notice, setNotice, registration, onRegistrationChange: loadRegistration };
+  const ctx = {
+    user,
+    notice,
+    setNotice,
+    registration,
+    onRegistrationChange: loadRegistration
+  };
 
   // Initial loading state while verifying stored session
   if (isLoading) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
+    return <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
         <div className="flex flex-col items-center gap-4 animate-pulse">
           <div className="w-16 h-16 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center p-1 shadow-card overflow-hidden">
-            <img
-              src="/LOGO.png"
-              alt="Bharapar SETU"
-              width={56}
-              height={56}
-              className="w-full h-full object-contain"
-              onError={(e) => { e.currentTarget.style.display = 'none'; }}
-            />
+            <img src="/LOGO.png" alt={tr("Bharapar SETU")} width={56} height={56} className="w-full h-full object-contain" onError={e => {
+            e.currentTarget.style.display = 'none';
+          }} />
           </div>
           <div className="text-center">
-            <h1 className="text-xl font-bold font-display text-white">Bharapar SETU</h1>
-            <p className="text-xs text-slate-400 mt-1">Initializing secure session…</p>
+            <h1 className="text-xl font-bold font-display text-white">{tr("Bharapar SETU")}</h1>
+            <p className="text-xs text-slate-400 mt-1">{tr("Initializing secure session…")}</p>
           </div>
           <Spinner size="lg" className="text-brand-400 mt-2" />
         </div>
-      </div>
-    );
+      </div>;
   }
 
   // Signed out: the sign-in page. After signing in, the same address opens, so a shared link lands where it should.
@@ -334,81 +346,35 @@ export default function App() {
     if (location.pathname === NOTICE_PATH) {
       return <div className="min-h-screen bg-slate-950 text-slate-100"><PrivacyNoticePage /></div>;
     }
-    return (
-      <AuthLayout>
+    return <AuthLayout>
         <LoginPage />
-      </AuthLayout>
-    );
+      </AuthLayout>;
   }
 
   // Until the household is accepted, only the Family Hub (and the screens that build the household) are open
   // "Your data" stays open too: privacy rights do not wait for the family to be accepted
   const closed = !waitingToKnow && !accepted && !['family', 'privacy', 'account'].includes(tabOfPath(location.pathname));
-  const onlyStaff = (allowed, element) => (allowed ? element : <Navigate to="/" replace />);
-
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex">
-      <Sidebar
-        activeTab={accepted ? tabOfPath(location.pathname) : 'family'}
-        refreshKey={location.pathname}
-        onTabChange={goTab}
-        limited={!accepted}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={toggleSidebar}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-      />
+  const onlyStaff = (allowed, element) => allowed ? element : <Navigate to="/" replace />;
+  return <div className="min-h-screen bg-slate-950 text-slate-100 flex">
+      <Sidebar activeTab={accepted ? tabOfPath(location.pathname) : 'family'} refreshKey={location.pathname} onTabChange={goTab} limited={!accepted} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} mobileOpen={mobileMenuOpen} onCloseMobile={() => setMobileMenuOpen(false)} />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <Navbar
-          activeTab={accepted ? tabOfPath(location.pathname) : 'family'}
-          refreshKey={location.pathname}
-          onTabChange={goTab}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        />
+        <Navbar activeTab={accepted ? tabOfPath(location.pathname) : 'family'} refreshKey={location.pathname} onTabChange={goTab} onOpenMobileMenu={() => setMobileMenuOpen(true)} />
 
         {/* id="main-content" is the skip-link target from index.html */}
         <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
-        {waitingToKnow ? (
-          <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>
-        ) : closed ? (
-          <Navigate to={TAB_PATHS.family} replace />
-        ) : (
-          <ScreenCouldNotLoad key={location.pathname}>
+        {waitingToKnow ? <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div> : closed ? <Navigate to={TAB_PATHS.family} replace /> : <ScreenCouldNotLoad key={location.pathname}>
           <Suspense fallback={<ScreenLoading />}>
           <Routes>
-            <Route path="/" element={<PortalLandingPage onNavigateTab={goTab} onStartApply={startApply} onOpenApplication={(app) => navigate(applicationPath(app.AppID))} />} />
+            <Route path="/" element={<PortalLandingPage onNavigateTab={goTab} onStartApply={startApply} onOpenApplication={app => navigate(applicationPath(app.AppID))} />} />
 
-            <Route
-              path="/family"
-              element={
-                <FamilyHubPage
-                  registration={registration}
-                  onOpenVerifier={(memberId) => navigate(`/family/verified-by/${memberId}`)}
-                  onRegistrationChange={loadRegistration}
-                  onOpenMemberForm={(member) => navigate(member ? `${memberPath(member.FamilyMemberID)}/edit` : '/family/members/new')}
-                  onOpenPerson={(member) => navigate(memberPath(member.FamilyMemberID))}
-                  notice={notice}
-                  onNoticeShown={() => setNotice(null)}
-                />
-              }
-            />
+            <Route path="/family" element={<FamilyHubPage registration={registration} onOpenVerifier={memberId => navigate(`/family/verified-by/${memberId}`)} onRegistrationChange={loadRegistration} onOpenMemberForm={member => navigate(member ? `${memberPath(member.FamilyMemberID)}/edit` : '/family/members/new')} onOpenPerson={member => navigate(memberPath(member.FamilyMemberID))} notice={notice} onNoticeShown={() => setNotice(null)} />} />
             <Route path="/family/members/new" element={<MemberFormRoute ctx={ctx} editing={false} />} />
             <Route path="/family/members/:memberId" element={<PersonRoute ctx={ctx} />} />
             <Route path="/family/members/:memberId/edit" element={<MemberFormRoute ctx={ctx} editing />} />
             <Route path="/family/verified-by/:memberId" element={<ApproverRoute household />} />
 
-            <Route
-              path="/applications"
-              element={
-                <ApplicationsHubPage
-                  onStartApply={startApply}
-                  onOpenApplication={(app) => navigate(applicationPath(app.AppID))}
-                  notice={notice}
-                  onNoticeShown={() => setNotice(null)}
-                />
-              }
-            />
+            <Route path="/applications" element={<ApplicationsHubPage onStartApply={startApply} onOpenApplication={app => navigate(applicationPath(app.AppID))} notice={notice} onNoticeShown={() => setNotice(null)} />} />
             {/* "Your data and privacy" is in Settings now; the old address still leads there */}
             <Route path="/privacy" element={<Navigate to={TAB_PATHS.privacy} replace />} />
             <Route path="/account" element={<AccountPage />} />
@@ -420,10 +386,11 @@ export default function App() {
             <Route path="/applications/:appId/edit" element={<EditApplicationRoute ctx={ctx} />} />
             <Route path="/applications/:appId/people/:memberId" element={<ApproverRoute />} />
 
-            <Route
-              path="/review"
-              element={onlyStaff(staff, <ReviewQueuePage onOpen={(app) => navigate(reviewPath(app.AppID), { state: { from: location.pathname + location.search } })} notice={notice} onNoticeShown={() => setNotice(null)} />)}
-            />
+            <Route path="/review" element={onlyStaff(staff, <ReviewQueuePage onOpen={app => navigate(reviewPath(app.AppID), {
+                state: {
+                  from: location.pathname + location.search
+                }
+              })} notice={notice} onNoticeShown={() => setNotice(null)} />)} />
             <Route path="/review/:appId" element={onlyStaff(staff, <ReviewRoute ctx={ctx} />)} />
             <Route path="/review/loan-disbursements" element={onlyStaff(user?.Role === 'Account Trustee', <LoanDisbursementsPage />)} />
             <Route path="/families" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamiliesPage />)} />
@@ -440,10 +407,8 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           </Suspense>
-          </ScreenCouldNotLoad>
-        )}
+          </ScreenCouldNotLoad>}
         </main>
       </div>
-    </div>
-  );
+    </div>;
 }

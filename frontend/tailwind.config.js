@@ -97,8 +97,9 @@ export default {
       fontFamily: {
         // One family for the whole interface (it has a matching Gujarati face, Noto Sans Gujarati).
         // `display` is kept as a name so older markup still works; it is the same family.
-        sans:    ['"Noto Sans"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
-        display: ['"Noto Sans"', 'system-ui', 'sans-serif'],
+        // Gujarati text uses Noto Sans Gujarati (loaded in index.html); Latin text keeps Noto Sans.
+        sans:    ['"Noto Sans"', '"Noto Sans Gujarati"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
+        display: ['"Noto Sans"', '"Noto Sans Gujarati"', 'system-ui', 'sans-serif'],
         // Application IDs and stage dates only
         mono:    ['"IBM Plex Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },

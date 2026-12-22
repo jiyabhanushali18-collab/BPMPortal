@@ -1,19 +1,20 @@
 // src/utils/queue.js — How the staff work queue is grouped, filtered and sorted
 
 import { formatDate } from './applications';
+import { i18nT } from '../i18n';
 import { isCommitteeRole, isTrusteeRole } from './roles';
 
 // "2 hours ago", "yesterday", "3 days ago"
 export function timeAgo(date) {
   const minutes = Math.floor((Date.now() - new Date(date).getTime()) / 60000);
   if (!Number.isFinite(minutes)) return '';
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return i18nT('just now');
+  if (minutes < 60) return i18nT('{{count}} min ago', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
+  if (hours < 24) return i18nT(hours === 1 ? '{{count}} hour ago' : '{{count}} hours ago', { count: hours });
   const days = Math.floor(hours / 24);
-  if (days === 1) return 'yesterday';
-  if (days < 30) return `${days} days ago`;
+  if (days === 1) return i18nT('yesterday');
+  if (days < 30) return i18nT('{{count}} days ago', { count: days });
   return formatDate(date);
 }
 

@@ -1,15 +1,16 @@
 // src/utils/chat.js — Small helpers for the Team chat
 
 import { formatDate } from './applications';
+import i18n, { i18nT } from '../i18n';
 
-export const chatTime = (at) => new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+export const chatTime = (at) => new Date(at).toLocaleTimeString(i18n.language === 'gu' ? 'gu-IN' : 'en-IN', { hour: 'numeric', minute: '2-digit' });
 
 // "Today" and "Yesterday" read faster than a full date
 export function dayLabel(at) {
   const day = formatDate(at);
   const now = new Date();
-  if (day === formatDate(now)) return 'Today';
-  if (day === formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'Yesterday';
+  if (day === formatDate(now)) return i18nT('Today');
+  if (day === formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return i18nT('Yesterday');
   return day;
 }
 
