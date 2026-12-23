@@ -1494,7 +1494,7 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
     const appId = parseInt(req.params.id, 10);
     const action = String(req.body?.action || '');
     const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim().slice(0, 1000) : '';
-    if (!Number.isInteger(appId) || !['approve', 'return', 'reject'].includes(action)) return res.status(400).json({ success: false, message: 'Invalid request.' });
+    if (!Number.isInteger(appId) || !['approve', 'return'].includes(action)) return res.status(400).json({ success: false, message: 'Invalid request.' });
     if (action !== 'approve' && !comment) return res.status(400).json({ success: false, message: 'Give a reason the applicant can read.' });
     const app = await Application.findOne({ AppID: appId, WorkflowVersion: 2, Category: 'Education Loan' });
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app?.FamilyID });
@@ -1519,7 +1519,7 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
       record.TransferredAmount = 0;
       record.RepaymentDeadline = loanDisbursement.addMonths(record.RepaymentStartDate, record.RepaymentTermMonths || Number(app.Details?.result?.repayMonths) || loanDisbursement.LOAN_TENURE_MONTHS);
       record.RepaymentStatus = 'Not confirmed complete';
-    } else if (action === 'return') {
+    } else {
       app.Status = 'Bank Details Returned';
       app.SubStatus = 'Account Trustee asked for a correction';
       record.TrusteeDecision = 'returned';
@@ -1527,16 +1527,8 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
       record.VerifiedBy = req.user.memberID;
       record.VerifiedByName = req.user.name;
       record.VerifiedAt = now;
-    } else {
-      app.Status = 'Bank Details Rejected';
-      app.SubStatus = 'Bank details not accepted';
-      record.TrusteeDecision = 'rejected';
-      record.TrusteeComment = comment;
-      record.VerifiedBy = req.user.memberID;
-      record.VerifiedByName = req.user.name;
-      record.VerifiedAt = now;
     }
-    const actionText = action === 'approve' ? 'loan sanctioned' : action === 'return' ? 'bank details returned' : 'bank details rejected';
+    const actionText = action === 'approve' ? 'loan sanctioned' : 'bank details returned';
     record.History = [...(record.History || []), { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: req.user.role, Action: actionText, Comment: comment }];
     record.UpdatedAt = now;
     app.UpdatedAt = now;
@@ -1545,9 +1537,9 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
     if (action === 'approve') {
       await notifyApplicant(app, 'loan sanctioned');
       await sendLoanEmailOnce(app, 'sanction');
-    } else await notifyApplicant(app, action === 'return' ? 'bank details returned' : 'bank details rejected', comment);
+    } else await notifyApplicant(app, 'bank details returned', comment);
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: actionText, Target: app.AppUID || String(app.AppID), Detail: { appId, pdcCount: record.PDCRequired } });
-    res.json({ success: true, message: action === 'approve' ? 'Loan sanctioned. No transfer of funds has been recorded.' : action === 'return' ? 'Bank details returned to the applicant.' : 'Bank details rejected.', status: app.Status });
+    res.json({ success: true, message: action === 'approve' ? 'Loan sanctioned. No transfer of funds has been recorded.' : 'Bank details returned to the applicant.', status: app.Status });
   } catch (error) { serverError(res, error); }
 });
 
@@ -1561,7 +1553,7 @@ router.post('/applications/:id/loan-email/retry', async (req, res) => {
     if (!app) return res.status(404).json({ success: false, message: 'Loan application not found.' });
     if (kind === 'approval') {
       const approved = (app.History || []).some((event) => event.Stage === V2_STAGE_NAMES[4] && event.Action === 'approved');
-      if (!approved || !['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)) {
+      if (!approved || !['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status)) {
         return res.status(409).json({ success: false, message: 'Final Account Trustee approval has not been recorded.' });
       }
       if (!['failed', 'not_configured'].includes(app.LoanApprovalEmailStatus)) return res.status(409).json({ success: false, message: 'Only a failed final approval email can be retried.' });
@@ -1620,7 +1612,7 @@ router.post('/applications/:id/review', async (req, res) => {
     if (!canReviewStage(req.user.role, needed)) {
       return res.status(403).json({ success: false, message: `This application is waiting for the ${needed}.` });
     }
-    if (app.WorkflowVersion === 2 && app.CurrentStep === 5 && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)) {
+    if (app.WorkflowVersion === 2 && app.CurrentStep === 5 && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status)) {
       return res.status(409).json({ success: false, message: 'This application has final approval and is waiting for payment.' });
     }
     if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: notYours(app) });

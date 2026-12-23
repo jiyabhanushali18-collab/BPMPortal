@@ -297,7 +297,8 @@ export function ApplicationsHubPage({
         const amount = amountOf(app);
         const filed = formatDate(app.SubmittedDate);
         const status = normalizeStatus(app.Status);
-        const attention = status === 'returned';
+        const attention = filterOf(app) === 'attention';
+        const bankNeeded = attention && status !== 'returned'; // a loan waiting for new bank details
         const Icon = ICON[status] || Clock;
         const reason = status === 'returned' ? reasonOf(app) : '';
         const updated = app.UpdatedAt && new Date(app.UpdatedAt) > new Date(app.SubmittedDate) ? timeAgo(app.UpdatedAt) : null;
@@ -340,10 +341,10 @@ export function ApplicationsHubPage({
                 {/* Only when the family has to act: what the office asked, and the way to fix it */}
                 {attention && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-950/30 px-4 py-3">
                     <p className="min-w-0 text-sm text-slate-200">
-                      <span className="font-medium text-warning-300">{i18nT("Sent back.")}{" "}</span>
+                      <span className="font-medium text-warning-300">{bankNeeded ? i18nT("Bank details needed.") : i18nT("Sent back.")}{" "}</span>
                       {reason ? <>{i18nT("The office says: “")}{reason}”</> : progressMessage(app)}
                     </p>
-                    <Button size="sm" variant="primary" onClick={() => onOpenApplication?.(app)} className="relative z-10">{i18nT("Fix and send again")}</Button>
+                    <Button size="sm" variant="primary" onClick={() => onOpenApplication?.(app)} className="relative z-10">{bankNeeded ? i18nT("Send new bank details") : i18nT("Fix and send again")}</Button>
                   </div>}
 
                 <p className="text-xs text-slate-500">

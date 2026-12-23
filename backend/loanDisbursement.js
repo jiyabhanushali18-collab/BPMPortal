@@ -12,7 +12,17 @@ const LOAN_TENURE_MONTHS = 36;
 const REPAID_REMINDER_DAYS = 30;
 // A loan that has been approved, at any step after that. Money is owed or about to be, so the family's records and the
 // student stay (spec P12, R12).
-const APPROVED_LOAN_STATUSES = ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'];
+const APPROVED_LOAN_STATUSES = ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'];
+
+// Rejecting bank details was removed on 23 Dec 2026: the Account Trustee returns them instead. A loan rejected before
+// then is returned, so the family can send new ones. Safe to run on every start (db.js).
+async function returnRejected(Application) {
+  const result = await Application.updateMany(
+    { Status: 'Bank Details Rejected' },
+    { $set: { Status: 'Bank Details Returned', SubStatus: 'Account Trustee asked for a correction' }, $inc: { __v: 1 } },
+  );
+  return result.modifiedCount || 0;
+}
 
 // Bank details have a key of their own (BANK_DETAILS_KEY), so changing the sign-in key never makes them unreadable.
 // It is set once and a copy is kept: if it is lost or changed, saved details cannot be read again. Without it nothing
@@ -81,4 +91,4 @@ function addMonths(date, months) {
 }
 function maskAccount(account) { return account ? `••••${String(account).slice(-4)}` : ''; }
 
-module.exports = { APPROVED_LOAN_STATUSES, BANKS, PDC_INSTALLMENT, LOAN_TENURE_MONTHS, REPAID_REMINDER_DAYS, hasBankKey, encrypt, decrypt, readDetails, moveToBankKey, pdcCount, dateValue, addMonths, maskAccount };
+module.exports = { returnRejected, APPROVED_LOAN_STATUSES, BANKS, PDC_INSTALLMENT, LOAN_TENURE_MONTHS, REPAID_REMINDER_DAYS, hasBankKey, encrypt, decrypt, readDetails, moveToBankKey, pdcCount, dateValue, addMonths, maskAccount };

@@ -191,14 +191,13 @@ export function LoanDisbursementsPage() {
                 <ol className="mt-3 flex flex-col gap-2">{(app.History || []).map((event, index) => <li key={`${event.At}-${index}`} className="border-l border-slate-700 pl-3 text-xs text-slate-300"><span className="font-medium">{event.Stage || tr("Application")} · {event.Action}</span><span className="ml-2 text-slate-500">{formatDate(event.At)} · {event.ByRole}</span>{event.Comment && <p className="mt-1 text-slate-400">{event.Comment}</p>}</li>)}{(DisbursementHistory || []).map((event, index) => <li key={`d-${event.At}-${index}`} className="border-l border-slate-700 pl-3 text-xs text-slate-300"><span className="font-medium">{i18nT("Loan disbursement ·")}{" "}{event.Action}</span><span className="ml-2 text-slate-500">{formatDate(event.At)} · {event.ByRole}</span>{event.Comment && <p className="mt-1 text-slate-400">{event.Comment}</p>}</li>)}</ol>
               </details>
 
-              <label className="mt-4 block text-sm text-slate-300">{i18nT("Decision note")}{" "}<span className="text-slate-500">{i18nT("(required when returning or rejecting)")}</span><textarea rows={2} maxLength={1000} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500" value={comments[app.AppID] || ''} onChange={e => setComments(state => ({
+              <label className="mt-4 block text-sm text-slate-300">{i18nT("Decision note")}{" "}<span className="text-slate-500">{i18nT("(required when returning)")}</span><textarea rows={2} maxLength={1000} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500" value={comments[app.AppID] || ''} onChange={e => setComments(state => ({
                 ...state,
                 [app.AppID]: e.target.value
               }))} /></label>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button variant="primary" onClick={() => decide(app.AppID, 'approve')} isLoading={busy === `${app.AppID}:approve`} disabled={Boolean(busy) || BankUnreadable}>{i18nT("Verify and sanction loan")}</Button>
                 <Button variant="secondary" onClick={() => decide(app.AppID, 'return')} isLoading={busy === `${app.AppID}:return`} disabled={Boolean(busy)}>{i18nT("Return for correction")}</Button>
-                <Button variant="outline" onClick={() => decide(app.AppID, 'reject')} isLoading={busy === `${app.AppID}:reject`} disabled={Boolean(busy)} className="!text-danger-300">{i18nT("Reject bank details")}</Button>
               </div>
               <p className="mt-3 text-xs text-slate-500">{i18nT("Sanction records the Account Trustee’s approval only. It does not record or claim a money transfer.")}</p>
               </>}

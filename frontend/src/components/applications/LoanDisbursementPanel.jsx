@@ -4,7 +4,7 @@ import { Alert } from '../common/Alert';
 import { Button } from '../common/Button';
 import { fetchLoanBanks, fetchLoanDisbursement, fetchLoanTransferReceipt, submitLoanBankDetails } from '../../services/applicationService';
 import { formatAmount, formatDate } from '../../utils/applications';
-const TRACKED = ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'];
+const TRACKED = ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'];
 const inputClass = 'w-full h-11 px-3 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500';
 export function LoanDisbursementPanel({
   app,
@@ -46,7 +46,7 @@ export function LoanDisbursementPanel({
     };
   }, [active, app.AppID]);
   if (!active) return null;
-  const edit = app.Status === 'Loan Approved' || app.Status === 'Bank Details Returned';
+  const edit = ['Loan Approved', 'Bank Details Returned'].includes(app.Status);
   const submit = async event => {
     event.preventDefault();
     setBusy(true);
@@ -94,7 +94,7 @@ export function LoanDisbursementPanel({
       {error && <div className="mt-4"><Alert type="error">{tr(error)}</Alert></div>}
       {message && <div className="mt-4"><Alert type="success">{tr(message)}</Alert></div>}
 
-      {loan && ['Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status) && <div className="mt-4 rounded-lg border border-slate-800 p-4 text-sm">
+      {loan && ['Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status) && <div className="mt-4 rounded-lg border border-slate-800 p-4 text-sm">
           <div className="grid gap-3 sm:grid-cols-2">
             <p><span className="text-slate-500">{tr("Bank:")}</span> <span className="text-slate-200">{loan.BankName || '—'}</span></p>
             <p><span className="text-slate-500">{tr("Account:")}</span> <span className="font-mono text-slate-200">{loan.MaskedAccountNumber || '—'}</span></p>
@@ -110,7 +110,6 @@ export function LoanDisbursementPanel({
 
       {app.Status === 'Loan Approved' && <p className="mt-4 text-sm text-slate-300">{tr("Submit bank details for Account Trustee verification. The loan is not sanctioned yet.")}</p>}
       {app.Status === 'Bank Details Submitted' && <p className="mt-4 text-sm text-slate-300">{tr("Bank details are awaiting Account Trustee verification.")}</p>}
-      {app.Status === 'Bank Details Rejected' && <p className="mt-4 text-sm text-danger-300">{tr("These bank details were rejected. Contact the Mandal office if you need help.")}</p>}
       {app.Status === 'Loan Sanctioned' && loan && <div className="mt-4 rounded-lg border border-slate-800 p-4">
           <h3 className="font-semibold text-white">{tr("Loan disbursement")}</h3>
           <p className="mt-1 text-sm font-medium text-success-300">{loan.DisbursementStatus || tr("Sanctioned - awaiting fund transfer")}</p>

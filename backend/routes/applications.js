@@ -72,6 +72,7 @@ router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
     if (!Number.isInteger(appId)) return res.status(400).json({ success: false, message: 'Invalid application.' });
     const app = await Application.findOne({ AppID: appId, FamilyID: req.user.familyId, MemberID: req.user.memberID });
     if (!app || app.Category !== 'Education Loan' || app.WorkflowVersion !== 2) return res.status(404).json({ success: false, message: 'Loan application not found.' });
+    // Sent for the first time, or again after the Account Trustee returned them
     if (!['Loan Approved', 'Bank Details Returned'].includes(app.Status) || !(Number(app.ApprovedAmount) > 0)) {
       return res.status(409).json({ success: false, message: 'Bank details can only be submitted for a finally approved loan.' });
     }
@@ -91,12 +92,13 @@ router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
     if (!repaymentStartDate || repaymentStartDate <= new Date(isoDay(new Date()))) {
       return res.status(400).json({ success: false, message: 'Enter a future first repayment date based on the Rule 16 repayment start condition.' });
     }
+    const from = app.Status;
     const now = new Date();
     const count = loanRules.pdcCount(app.ApprovedAmount);
     const encrypted = loanRules.encrypt({ BankName: bankName, AccountHolderName: accountHolderName, AccountNumber: accountNumber, IFSC: ifsc });
     app.Status = 'Bank Details Submitted';
     app.SubStatus = 'Waiting for Account Trustee verification';
-    app.History = [...(app.History || []), { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Loan disbursement', Action: 'bank details submitted', From: 'Loan Approved', To: app.Status, Comment: '' }];
+    app.History = [...(app.History || []), { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Loan disbursement', Action: 'bank details submitted', From: from, To: app.Status, Comment: '' }];
     app.UpdatedAt = now;
     await app.save();
     await LoanDisbursement.findOneAndUpdate(
@@ -120,8 +122,8 @@ const reportPayment = (app) => {
   return Number(app.PaidAmount || 0) > 0 ? 'part' : 'unpaid';
 };
 const reportTab = (app) => {
-  if (['Returned for corrections'].includes(app.Status)) return 'attention';
-  if (['Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)) return 'approved';
+  if (['Returned for corrections', 'Bank Details Returned'].includes(app.Status)) return 'attention';
+  if (['Approved', 'Loan Approved', 'Bank Details Submitted', 'Loan Sanctioned'].includes(app.Status)) return 'approved';
   if (['Paid', 'Rejected', 'Withdrawn'].includes(app.Status)) return 'closed';
   return 'progress';
 };
@@ -286,7 +288,7 @@ const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee 
 const { REASON_ACTIONS } = require('../workflow');
 // The figure is the family's only once the application is approved. Until then they are not shown what has been approved
 // at any stage, or what the policy allows or how it was worked out (those are for the committee and the Trustee).
-const FIGURE_SHOWN = ['Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned', 'Paid'];
+const FIGURE_SHOWN = ['Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned', 'Paid'];
 // The reviewers' notes, once it is decided (when it is sent back, the reason is shown on its own, as the Remarks)
 const NOTES_SHOWN = ['Approved', 'Paid', 'Rejected'];
 function forFamily(app) {

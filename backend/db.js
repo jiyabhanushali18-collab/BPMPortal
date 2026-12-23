@@ -17,6 +17,10 @@ const connectDB = async () => {
       const count = await require('./workflow').repairSentBack(require('./models').Application);
       if (count) console.log(`Applications put back in front of the Education Committee: ${count}.`);
     } catch (e) { console.error('❌ Could not repair applications sent back to the Committee:', e.message); }
+    try {
+      const count = await require('./loanDisbursement').returnRejected(require('./models').Application);
+      if (count) console.log(`Rejected bank details returned for correction instead: ${count}.`);
+    } catch (e) { console.error('❌ Could not return rejected bank details:', e.message); }
     return conn;
   } catch (err) {
     console.error('❌ MongoDB Connection Error:', err.message);

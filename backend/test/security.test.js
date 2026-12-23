@@ -3935,7 +3935,7 @@ test('an approved loan, at any step after approval, stops the deletion and the r
   for (const [model, method] of [[Application, 'deleteMany'], [FamilyMember, 'deleteMany'], [Household, 'deleteOne'], [Member, 'deleteMany']]) {
     mock.method(model, method, async () => { deleted.push(method); return {}; });
   }
-  for (const status of ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned']) {
+  for (const status of ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned']) {
     allApps.forEach((a) => { if (a.FamilyID === 'FAM-A') { a.Status = status; a.Category = 'Education Loan'; } });
     const erase = await call('POST', '/api/admin/requests/6/decision', { headers: asUser(6), body: { decision: 'done' } });
     assert.equal(erase.status, 409, status);
@@ -7023,6 +7023,60 @@ test('"today" is the date in India, also between midnight and 5:30 am', async (t
   }
 });
 
+test('after bank details are returned, the family sends new ones and the loan is shown as needing them', async () => {
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const application = {
+    AppID: 996, AppUID: 'APP-26-0996', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10, ApplicantName: 'Child A', Category: 'Education Loan',
+    WorkflowVersion: 2, CurrentStep: 5, AssignedRole: 'Account Trustee', Status: 'Loan Approved', AmountRequested: 50000, ApprovedAmount: 46000,
+    PaidAmount: 0, SubmittedDate: new Date(), Details: { answers: {}, result: { loanOnly: true, loanMax: 46000 } }, History: [],
+    save: async () => application, toObject() { return { ...this }; },
+  };
+  allApps.push(application);
+  const repayment = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+  const send = (user, accountNumber) => call('POST', '/api/applications/996/loan-disbursement/bank-details', { headers: asUser(user), body: {
+    bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber, confirmAccountNumber: accountNumber, ifsc: 'SBIN0000123', repaymentStartDate: repayment,
+  } });
+  const decide = (body) => call('POST', '/api/officer/loan-disbursements/996/decision', { headers: asUser(5), body });
+  const inTab = async (tab) => (await call('GET', `/api/applications?tab=${tab}`, { headers: asUser(1) })).json.applications.some((a) => a.AppID === 996);
+  try {
+    trustee.Role = 'Account Trustee';
+    assert.equal((await send(1, '123456789012')).status, 200);
+    assert.equal((await decide({ action: 'return', comment: 'This is not your account.' })).status, 200);
+    assert.equal(application.Status, 'Bank Details Returned');
+    assert.equal(await inTab('attention'), true);
+    assert.equal(await inTab('approved'), false);
+    assert.equal((await send(2, '999999999999')).status, 404); // not another family
+    const again = await send(1, '210987654321');
+    assert.equal(again.status, 200, JSON.stringify(again.json));
+    assert.equal(application.Status, 'Bank Details Submitted');
+    assert.equal(application.History.at(-1).From, 'Bank Details Returned');
+    const record = loanStore.find((r) => r.AppID === 996);
+    assert.equal(record.AccountLast4, '4321');
+    assert.equal(record.TrusteeDecision, '');
+    assert.equal(record.TrusteeComment, '');
+    assert.equal((await decide({ action: 'approve' })).status, 200);
+    assert.equal(application.Status, 'Loan Sanctioned');
+    assert.equal((await send(1, '111111111111')).status, 409); // once sanctioned, they cannot be changed
+  } finally {
+    trustee.Role = oldRole;
+    allApps.splice(allApps.indexOf(application), 1);
+  }
+});
+
+test('a loan whose bank details were rejected before rejecting was removed is returned to the family', async () => {
+  const { returnRejected } = require('../loanDisbursement');
+  const stuck = { Status: 'Bank Details Rejected', SubStatus: 'Bank details not accepted' };
+  const model = { updateMany: async (filter, update) => {
+    if (stuck.Status !== filter.Status) return { modifiedCount: 0 };
+    Object.assign(stuck, update.$set);
+    return { modifiedCount: 1 };
+  } };
+  assert.equal(await returnRejected(model), 1);
+  assert.equal(stuck.Status, 'Bank Details Returned');
+  assert.equal(await returnRejected(model), 0); // safe to run on every start
+});
+
 test('loan bank details are encrypted, family-scoped, amount-locked, corrected, and sanctioned only by the Account Trustee', async () => {
   const trustee = MEMBERS.find((m) => m.MemberID === 5);
   const oldRole = trustee.Role;
@@ -7183,14 +7237,10 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     assert.equal((await call('POST', '/api/applications/991/loan-disbursement/bank-details', { headers: asUser(1), body: {
       bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
     } })).status, 200);
-    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(4), body: { action: 'reject', comment: 'Rejected by a non-Account Trustee.' } })).status, 403);
-    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'reject' } })).status, 400);
-    const rejected = await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'reject', comment: 'Bank proof does not match the applicant.' } });
-    assert.equal(rejected.status, 200);
-    assert.equal(rejectedApplication.Status, 'Bank Details Rejected');
-    assert.equal((await call('GET', '/api/applications/991/loan-disbursement', { headers: asUser(1) })).json.loan.TrusteeComment, 'Bank proof does not match the applicant.');
-    assert.equal((await call('POST', '/api/applications/991/loan-disbursement/bank-details', { headers: asUser(1), body: {
-      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
-    } })).status, 409);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(4), body: { action: 'return', comment: 'Returned by a non-Account Trustee.' } })).status, 403);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'return' } })).status, 400); // a reason is needed
+    // Rejecting bank details was removed: they are returned instead (owner asked, 23 Dec 2026)
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'reject', comment: 'No.' } })).status, 400);
+    assert.equal(rejectedApplication.Status, 'Bank Details Submitted');
   } finally { trustee.Role = oldRole; }
 });

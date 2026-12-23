@@ -19,7 +19,7 @@ export function normalizeStatus(status) {
   const s = (status || '').toLowerCase();
   if (s === 'loan approved' || s === 'loan sanctioned') return 'approved';
   if (s === 'bank details submitted') return 'review';
-  if (s === 'bank details returned' || s === 'bank details rejected') return 'review';
+  if (s === 'bank details returned') return 'review';
   if (s === 'paid') return 'paid';
   if (s === 'approved' || s === 'disbursed') return 'approved';
   if (s === 'rejected') return 'rejected';
@@ -39,7 +39,6 @@ export function statusLabel(status, step) {
   if (status === 'Loan Approved') return i18nT('Loan approved · bank details needed');
   if (status === 'Bank Details Submitted') return i18nT('Bank details awaiting verification');
   if (status === 'Bank Details Returned') return i18nT('Bank details need correction');
-  if (status === 'Bank Details Rejected') return i18nT('Bank details rejected');
   if (status === 'Loan Sanctioned') return i18nT('Loan Sanctioned');
   if (normal === 'review' && Number(step) === 2) return i18nT('Committee review');
   if (normal === 'review' && Number(step) === 3) return i18nT('Awaiting final approval');
@@ -58,7 +57,6 @@ export function progressMessage(app) {
   if (app.Status === 'Loan Approved') return i18nT('Your loan has final application approval. Submit bank details for Account Trustee verification; it is not sanctioned yet.');
   if (app.Status === 'Bank Details Submitted') return i18nT('Your bank details and repayment start date are awaiting Account Trustee verification.');
   if (app.Status === 'Bank Details Returned') return i18nT('The Account Trustee returned your bank details for correction. Review the note in Loan disbursement and submit them again.');
-  if (app.Status === 'Bank Details Rejected') return i18nT('The submitted bank details were not accepted. Contact the Mandal office for help.');
   if (app.Status === 'Loan Sanctioned') return i18nT('Your loan is sanctioned. No funds transfer or repayment completion has been recorded.');
   const sub = app.SubStatus || '';
   if (status === 'paid') return i18nT('Paid in full.');
@@ -110,6 +108,7 @@ export const FILTERS = [
 ];
 
 export function filterOf(app) {
+  if (app.Status === 'Bank Details Returned') return 'attention';
   const status = normalizeStatus(app.Status);
   if (status === 'returned') return 'attention';
   if (status === 'approved') return 'approved';
@@ -142,7 +141,7 @@ export const isLoanApp = (app) => app.Category === 'Education Loan';
 export const neededLabel = (app) => i18nT(isLoanApp(app) ? 'To borrow' : 'Costs still to cover');
 
 /** Can the family still withdraw it? Only before a decision. */
-export const canWithdraw = (app) => !['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)
+export const canWithdraw = (app) => !['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status)
   && ['submitted', 'review', 'returned'].includes(normalizeStatus(app.Status));
 
 // What the family still has to do before sending a sent-back application in again, by what the office asked for, counted
