@@ -101,6 +101,12 @@ if (require.main === module) {
   const { runLoanRepaymentReminders } = require('./loanReminders');
   const checkLoanReminders = () => runLoanRepaymentReminders().catch((e) => console.error('Loan repayment reminder check failed:', e.code || e.name));
   checkLoanReminders();
+  // Bank details have their own key: warn when it is missing, and move anything saved before it existed (loanDisbursement.js)
+  const loanDisbursement = require('./loanDisbursement');
+  if (!loanDisbursement.hasBankKey()) console.warn('⚠️ BANK_DETAILS_KEY is not set: families cannot send bank details for a loan (see README.md).');
+  else loanDisbursement.moveToBankKey(require('./models').LoanDisbursement)
+    .then(({ moved, unreadable }) => { if (moved || unreadable) console.log(`Bank details moved to the new key: ${moved}; could not be read: ${unreadable}.`); })
+    .catch((e) => console.error('Moving bank details to the new key failed:', e.code || e.name));
   setInterval(checkLoanReminders, 24 * 60 * 60 * 1000).unref();
 
   const PORT = process.env.PORT || 3000;

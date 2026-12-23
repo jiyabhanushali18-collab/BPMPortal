@@ -89,6 +89,12 @@ export async function fetchLoanDisbursements() {
   return data.applications || [];
 }
 
+// The full number for one loan, asked for only when the Account Trustee wants it: the list carries the last four digits
+export async function fetchLoanAccountNumber(appId) {
+  const data = await apiRequest(`/api/officer/loan-disbursements/${appId}/account-number`);
+  return data.AccountNumber;
+}
+
 export async function decideLoanDisbursement(appId, action, comment = '') {
   return apiRequest(`/api/officer/loan-disbursements/${appId}/decision`, { method: 'POST', body: JSON.stringify({ action, comment }) });
 }

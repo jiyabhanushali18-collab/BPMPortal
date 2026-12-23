@@ -2238,5 +2238,10 @@
   "Your rights": "તમારા અધિકારો",
   "Your status": "તમારી સ્થિતિ",
   "Your status and settings": "તમારી સ્થિતિ અને સેટિંગ્સ",
-  "Yours": "તમારું"
+  "Yours": "તમારું",
+  "Show full number": "પૂરો નંબર બતાવો",
+  "Hide number": "નંબર છુપાવો",
+  "We could not show the account number.": "અમે ખાતા નંબર બતાવી શક્યા નહીં.",
+  "The saved bank details cannot be read. Confirm the account with the family before transferring.": "સાચવેલી બેંક વિગતો વાંચી શકાતી નથી. રકમ ટ્રાન્સફર કરતા પહેલાં પરિવાર પાસે ખાતાની ખાતરી કરો.",
+  "The saved bank details cannot be read. Use “Return for correction” so the family sends them again.": "સાચવેલી બેંક વિગતો વાંચી શકાતી નથી. પરિવાર ફરી મોકલે તે માટે “સુધારણા માટે પાછા ફરો” વાપરો."
 }

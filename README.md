@@ -28,6 +28,7 @@ Fill in `backend/.env`:
 |---|---|
 | `MONGODB_URI` | Your MongoDB connection string |
 | `JWT_SECRET` | A long random text of your own, **at least 32 characters**. Make one with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. The server will not start without it, or with an example text |
+| `BANK_DETAILS_KEY` | A second long random text, at least 32 characters, made the same way. It locks loan bank details. **Set it once and keep a safe copy: if it is lost or changed, saved bank details cannot be read again.** Without it, families cannot send bank details |
 | `GOOGLE_CLIENT_ID` | From Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web). Add `http://localhost:5173` as an authorised origin |
 | `CORS_ORIGINS` | Websites allowed to call the API, comma separated. Include `http://localhost:5173` for local work and your Vercel address for production |
 | `PORT`, `NODE_ENV` | Optional. Defaults to 3000 |

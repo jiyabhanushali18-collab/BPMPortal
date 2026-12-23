@@ -1,6 +1,7 @@
 // Basic safety tests. They run without a database: the models are replaced with small in-memory fakes.
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-secret-that-is-long-enough-1234567890';
+process.env.BANK_DETAILS_KEY = 'test-bank-details-key-that-is-long-enough-123';
 process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
 // Tests must not depend on a developer's own settings: the test sign-in starts switched off
 process.env.DEV_LOGIN = 'false';
@@ -6953,6 +6954,40 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     assert.equal(queue.status, 200);
     assert.equal(queue.json.applications[0].bank.MaskedAccountNumber, '••••9012');
     assert.equal(queue.json.applications[0].bank.AccountNumber, undefined);
+    const numberRoute = '/api/officer/loan-disbursements/990/account-number';
+    const opened = () => auditStore.filter((e) => e.Action === 'bank account number opened');
+    for (const other of [1, 3, 4, 6]) assert.equal((await call('GET', numberRoute, { headers: asUser(other) })).status, 403, `member ${other}`);
+    assert.equal((await call('GET', numberRoute)).status, 401);
+    const ownFamily = trustee.FamilyID;
+    trustee.FamilyID = 'FAM-A'; // never their own household's
+    assert.equal((await call('GET', numberRoute, { headers: asUser(5) })).status, 404);
+    trustee.FamilyID = ownFamily;
+    assert.equal(opened().length, 0);
+    const full = await call('GET', numberRoute, { headers: asUser(5) });
+    assert.equal(full.status, 200, JSON.stringify(full.json));
+    assert.equal(full.json.AccountNumber, '123456789012');
+    assert.equal(opened().length, 1);
+    assert.equal(JSON.stringify(opened()).includes('123456789012'), false); // who and when, never the number
+    // Details that cannot be read: the list still opens, and the loan cannot be sanctioned
+    const bankKey = process.env.BANK_DETAILS_KEY;
+    process.env.BANK_DETAILS_KEY = 'a-different-key-that-is-long-enough-123456';
+    const unreadable = await call('GET', '/api/officer/loan-disbursements', { headers: asUser(5) });
+    assert.equal(unreadable.status, 200);
+    assert.equal(unreadable.json.applications[0].BankUnreadable, true);
+    assert.equal((await call('GET', numberRoute, { headers: asUser(5) })).status, 409);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'approve' } })).status, 409);
+    assert.equal((await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(1) })).status, 200);
+    // And with no key at all, nothing new is saved and the application does not move
+    delete process.env.BANK_DETAILS_KEY;
+    application.Status = 'Loan Approved';
+    const noKey = await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(1), body: {
+      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
+    } });
+    assert.equal(noKey.status, 503);
+    assert.equal(application.Status, 'Loan Approved');
+    application.Status = 'Bank Details Submitted';
+    process.env.BANK_DETAILS_KEY = bankKey;
+
     const noReason = await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'return' } });
     assert.equal(noReason.status, 400);
     const returned = await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'return', comment: 'Please check the IFSC.' } });
@@ -7004,6 +7039,8 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     assert.equal(fullTransfer.json.TransferStatus, 'Disbursed');
     assert.equal(fullTransfer.json.RemainingAmount, 0);
     assert.equal(loanStore[0].TransferStatus, 'Disbursed');
+    // Nothing left to send, so the full number is not shown any more
+    assert.equal((await call('GET', numberRoute, { headers: asUser(5) })).status, 409);
     assert.equal(loanStore[0].TransferredAmount, 46000);
     assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'loan transfer recorded').length, 2);
     assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'loan fully disbursed').length, 1);

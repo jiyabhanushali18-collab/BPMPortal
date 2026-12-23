@@ -1372,10 +1372,31 @@ router.get('/loan-disbursements', async (req, res) => {
     for (const transfer of transfers) transfersByApp.set(transfer.AppID, [...(transfersByApp.get(transfer.AppID) || []), transfer]);
     res.json({ success: true, applications: applications.map((app) => {
       const record = byApp.get(app.AppID);
-      const bank = record?.EncryptedBankDetails ? loanDisbursement.decrypt(record.EncryptedBankDetails) : null;
+      const bank = loanDisbursement.readDetails(record?.EncryptedBankDetails);
       const transferredAmount = Number(record?.TransferredAmount) || 0;
-      return { application: staffView(req.user.role, app), bank: bank && { BankName: bank.BankName, AccountHolderName: bank.AccountHolderName, MaskedAccountNumber: loanDisbursement.maskAccount(bank.AccountNumber), IFSC: bank.IFSC }, PDCRequired: record?.PDCRequired || loanDisbursement.pdcCount(app.ApprovedAmount), RepaymentTermMonths: record?.RepaymentTermMonths || Number(app.Details?.result?.repayMonths) || loanDisbursement.LOAN_TENURE_MONTHS, RepaymentStartDate: record?.RepaymentStartDate || null, SubmittedAt: record?.SubmittedAt || null, TransferStatus: record?.TransferStatus || (app.Status === 'Loan Sanctioned' ? 'Sanctioned - awaiting fund transfer' : ''), TransferredAmount: transferredAmount, RemainingAmount: Math.max(0, Number(app.ApprovedAmount) - transferredAmount), Transfers: (transfersByApp.get(app.AppID) || []).map((transfer) => ({ TransferID: transfer._id, Amount: transfer.Amount, TransferDate: transfer.TransferDate, TransactionReference: transfer.TransactionReference, Method: transfer.Method, Remarks: transfer.Remarks, EnteredByName: transfer.EnteredByName, RecordedAt: transfer.RecordedAt, ReceiptFileName: transfer.ReceiptFileName || '' })), DisbursementHistory: record?.History || [] };
+      return { application: staffView(req.user.role, app), BankUnreadable: Boolean(record?.EncryptedBankDetails) && !bank, bank: bank && { BankName: bank.BankName, AccountHolderName: bank.AccountHolderName, MaskedAccountNumber: loanDisbursement.maskAccount(bank.AccountNumber), IFSC: bank.IFSC }, PDCRequired: record?.PDCRequired || loanDisbursement.pdcCount(app.ApprovedAmount), RepaymentTermMonths: record?.RepaymentTermMonths || Number(app.Details?.result?.repayMonths) || loanDisbursement.LOAN_TENURE_MONTHS, RepaymentStartDate: record?.RepaymentStartDate || null, SubmittedAt: record?.SubmittedAt || null, TransferStatus: record?.TransferStatus || (app.Status === 'Loan Sanctioned' ? 'Sanctioned - awaiting fund transfer' : ''), TransferredAmount: transferredAmount, RemainingAmount: Math.max(0, Number(app.ApprovedAmount) - transferredAmount), Transfers: (transfersByApp.get(app.AppID) || []).map((transfer) => ({ TransferID: transfer._id, Amount: transfer.Amount, TransferDate: transfer.TransferDate, TransactionReference: transfer.TransactionReference, Method: transfer.Method, Remarks: transfer.Remarks, EnteredByName: transfer.EnteredByName, RecordedAt: transfer.RecordedAt, ReceiptFileName: transfer.ReceiptFileName || '' })), DisbursementHistory: record?.History || [] };
     }) });
+  } catch (error) { serverError(res, error); }
+});
+
+// The full account number, for the Account Trustee to check it and to pay (spec §7.1.1: bank details at the payment
+// stage). One loan at a time, only while it is being checked or still has money to send, never their own household's,
+// and each time is recorded (who and when, never the number; P15). The list above carries only the last four digits.
+router.get('/loan-disbursements/:id/account-number', async (req, res) => {
+  try {
+    if (req.user.role !== 'Account Trustee') return res.status(403).json({ success: false, message: 'Only the Account Trustee can see the full account number.' });
+    const appId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(appId)) return res.status(400).json({ success: false, message: 'Invalid request.' });
+    const app = await Application.findOne({ AppID: appId, WorkflowVersion: 2, Category: 'Education Loan' });
+    if (!app || app.FamilyID === req.user.familyId) return res.status(404).json({ success: false, message: 'Loan application not found.' });
+    const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app.FamilyID });
+    const needed = app.Status === 'Bank Details Submitted' || (app.Status === 'Loan Sanctioned' && record?.TransferStatus !== 'Disbursed');
+    if (!record || !needed) return res.status(409).json({ success: false, message: 'The full account number is shown only while the loan is being checked or still has money to send.' });
+    const bank = loanDisbursement.readDetails(record.EncryptedBankDetails);
+    if (!bank) return res.status(409).json({ success: false, message: 'The saved bank details cannot be read.' });
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'bank account number opened', Target: app.AppUID || String(appId), Detail: { appId } });
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, AccountNumber: bank.AccountNumber });
   } catch (error) { serverError(res, error); }
 });
 
@@ -1478,6 +1499,8 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app?.FamilyID });
     if (!app || app.Status !== 'Bank Details Submitted' || !record?.EncryptedBankDetails) return res.status(409).json({ success: false, message: 'This loan is not waiting for bank detail verification.' });
     if (record.ApprovedAmount !== app.ApprovedAmount || record.PDCRequired !== loanDisbursement.pdcCount(app.ApprovedAmount)) return res.status(409).json({ success: false, message: 'The saved amount or PDC requirement does not match this application.' });
+    // Never sanction details nobody can read: the family is asked to send them again instead
+    if (action === 'approve' && !loanDisbursement.readDetails(record.EncryptedBankDetails)) return res.status(409).json({ success: false, message: 'The saved bank details cannot be read. Return them for correction so the family sends them again.' });
     const from = app.Status;
     const now = new Date();
     if (action === 'approve') {

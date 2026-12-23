@@ -672,7 +672,7 @@ Staff never act on their own household (R25).
 
 ### 13.2 Data privacy [PROPOSED]
 - **P1** Each family sees only its own data. There is no way to search or list other families or members.
-- **P2** Sensitive fields (income, date of birth, blood group, Aadhaar documents, bank details) are shown to staff only at the stage that needs them.
+- **P2** Sensitive fields (income, date of birth, blood group, Aadhaar documents, bank details) are shown to staff only at the stage that needs them. **Loan bank details** (CONFIRMED, owner asked 23 Dec 2026): lists show only the last four digits of the account number. The Account Trustee may show the full number, one loan at a time, while the details are being checked or money is still to be sent, never for their own household; each look is recorded (P15). Bank details are stored encrypted with a key of their own (`BANK_DETAILS_KEY`), separate from the sign-in key, so changing the sign-in key never makes them unreadable. Without that key no new details are saved; details that cannot be read cannot be sanctioned.
 - **P3** Uploaded documents are private: they open only for the owning family and authorised staff, via short-lived links.
 - **P4** Every view of a sensitive document by staff is logged.
 - **P5** A user's identity always comes from their signed-in session, never from an ID sent by the browser.
@@ -912,6 +912,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-23:**
+- Fixed, owner asked: nobody could see a loan's full account number, so money could not be sent from the portal's records, and changing the sign-in key would have made saved bank details unreadable (P2).
 - Fixed, owner asked: a family with an approved or sanctioned loan could still be deleted, and the student removed, as the new loan steps were not counted as an application still going (P12, R12). Open: what closes a loan whose bank details were not accepted, or one fully repaid; until decided, those records are kept.
 
 **2026-12-21:**

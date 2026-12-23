@@ -25,7 +25,7 @@ router.get('/:id/loan-disbursement', async (req, res) => {
     const app = await Application.findOne({ AppID: appId, FamilyID: req.user.familyId, MemberID: req.user.memberID });
     if (!app || app.Category !== 'Education Loan' || app.WorkflowVersion !== 2) return res.status(404).json({ success: false, message: 'Loan application not found.' });
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: req.user.familyId });
-    const details = record?.EncryptedBankDetails ? require('../loanDisbursement').decrypt(record.EncryptedBankDetails) : null;
+    const details = loanRules.readDetails(record?.EncryptedBankDetails);
     const transfers = await LoanFundTransfer.find({ AppID: appId, FamilyID: req.user.familyId }).sort({ TransferDate: 1, RecordedAt: 1 });
     const transferredAmount = Number(record?.TransferredAmount) || 0;
     res.json({ success: true, loan: {
@@ -74,6 +74,8 @@ router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
     if (!['Loan Approved', 'Bank Details Returned'].includes(app.Status) || !(Number(app.ApprovedAmount) > 0)) {
       return res.status(409).json({ success: false, message: 'Bank details can only be submitted for a finally approved loan.' });
     }
+    // Checked before anything is saved, so the application never moves on without its details
+    if (!loanRules.hasBankKey()) return res.status(503).json({ success: false, message: 'Bank details cannot be saved yet. Please call the Mandal office.' });
     const bankName = String(req.body?.bankName || '').trim();
     const accountHolderName = String(req.body?.accountHolderName || '').trim();
     const accountNumber = String(req.body?.accountNumber || '').trim();

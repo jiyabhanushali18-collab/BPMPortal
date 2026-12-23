@@ -2238,5 +2238,10 @@
   "Your rights": "Your rights",
   "Your status": "Your status",
   "Your status and settings": "Your status and settings",
-  "Yours": "Yours"
+  "Yours": "Yours",
+  "Show full number": "Show full number",
+  "Hide number": "Hide number",
+  "We could not show the account number.": "We could not show the account number.",
+  "The saved bank details cannot be read. Confirm the account with the family before transferring.": "The saved bank details cannot be read. Confirm the account with the family before transferring.",
+  "The saved bank details cannot be read. Use “Return for correction” so the family sends them again.": "The saved bank details cannot be read. Use “Return for correction” so the family sends them again."
 }
