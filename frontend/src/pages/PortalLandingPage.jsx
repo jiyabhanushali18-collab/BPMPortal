@@ -12,10 +12,10 @@ import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
 import { getInitials, sortMembers, isStudentMember, relationOf } from '../utils/family';
 import { ApplicationProgress } from '../components/applications/ApplicationProgress';
-import { normalizeStatus, statusVariant, statusLabel, amountOf, formatAmount } from '../utils/applications';
+import { normalizeStatus, statusVariant, statusLabel, amountOf } from '../utils/applications';
 import { useReviewSummary } from '../hooks/useReviewSummary';
 import { ROLE_LABELS } from '../utils/roles';
-import { GraduationCap, ArrowRight, AlertTriangle, ChevronRight, FileText, Clock, CheckCircle2, Wallet } from 'lucide-react';
+import { GraduationCap, ArrowRight, AlertTriangle, ChevronRight, FileText, Users } from 'lucide-react';
 const linkCls = 'inline-flex items-center gap-1 text-sm font-medium text-brand-300 hover:text-brand-200 cursor-pointer rounded transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 
 // How many applications the dashboard shows; the rest are one click away
@@ -65,46 +65,51 @@ export function PortalLandingPage({
   const recent = apps ? [...apps].sort((a, b) => new Date(b.SubmittedDate || 0) - new Date(a.SubmittedDate || 0)) : [];
   // Sent back by the office: these need the family first
   const sentBack = recent.filter(a => normalizeStatus(a.Status) === 'returned');
-  const inProgressCount = recent.filter(a => ['submitted', 'review', 'returned'].includes(normalizeStatus(a.Status))).length;
-  const approvedCount = recent.filter(a => ['approved', 'paid'].includes(normalizeStatus(a.Status))).length;
-  const sanctionedTotal = recent.reduce((sum, a) => sum + (['approved', 'paid'].includes(normalizeStatus(a.Status)) ? Number(a.ApprovedAmount || 0) : 0), 0);
+  const latest = recent[0] || null;
   const people = members ? sortMembers(members) : [];
+  const studentCount = people.filter(isStudentMember).length;
   return <div className="w-full animate-fade-in">
       <PageHeader context={tr("Namaste, {{name}}", { name: firstName })} title={tr("Dashboard")} meta={user.FamilyID && <>{tr("Family ID")}{" "}<span className="font-mono text-slate-300">{user.FamilyID}</span></>} actions={applicationsOpen && <Button variant="primary" icon={GraduationCap} onClick={() => onStartApply?.(null)}>{tr("Apply for support")}{" "}</Button>} />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
         {!applicationsOpen && <Alert type="info">{tr("Scholarship and loan applications are not open yet. You can add your family members now.")}</Alert>}
-        {/* Financial & Application Summary KPIs */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4" aria-label={tr("Summary")}>
+        {/* Where things stand: each box opens the page it describes */}
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-label={tr("Summary")}>
           {[{
-          label: 'Total applications',
-          value: apps ? apps.length : '—',
-          icon: <FileText className="w-5 h-5" strokeWidth={1.75} />
+          label: 'Family members',
+          value: members ? members.length : '—',
+          note: members ? (members.length === 0 ? 'Add your family to get started' : 'People in your household') : '',
+          icon: <Users className="w-5 h-5" strokeWidth={1.75} />,
+          onClick: () => go('family')
         }, {
-          label: 'In progress',
-          value: apps ? inProgressCount : '—',
-          icon: <Clock className="w-5 h-5" strokeWidth={1.75} />
+          label: 'Students',
+          value: members ? studentCount : '—',
+          note: members ? (studentCount === 0 ? 'No student added yet' : 'Can apply for support') : '',
+          icon: <GraduationCap className="w-5 h-5" strokeWidth={1.75} />,
+          onClick: () => go('family')
         }, {
-          label: 'Approved / Paid',
-          value: apps ? approvedCount : '—',
-          icon: <CheckCircle2 className="w-5 h-5" strokeWidth={1.75} />
-        }, {
-          label: 'Sanctioned amount',
-          value: apps ? formatAmount(sanctionedTotal) || '₹0' : '—',
-          icon: <Wallet className="w-5 h-5" strokeWidth={1.75} />
+          label: 'Latest application',
+          value: apps ? (latest ? statusLabel(latest.Status, latest.CurrentStep) : 'None yet') : '—',
+          note: latest ? `${latest.ApplicantName} · ${latest.Category}` : '',
+          icon: <FileText className="w-5 h-5" strokeWidth={1.75} />,
+          onClick: () => latest ? onOpenApplication?.(latest) : go('applications')
         }].map(({
           label,
           value,
-          icon
-        }) => <div key={label} className="rounded-xl glass-panel surface-card-hover p-4 sm:p-5 flex items-center gap-3.5">
+          note,
+          icon,
+          onClick
+        }) => <button key={label} type="button" onClick={onClick} className="rounded-xl glass-panel surface-card-hover p-4 sm:p-5 flex items-center gap-3.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
               <span className="w-10 h-10 rounded-lg accent-icon-badge flex items-center justify-center flex-shrink-0" aria-hidden="true">
                 {icon}
               </span>
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-slate-400 truncate">{i18nT(label)}</p>
-                <p className="mt-0.5 text-xl font-semibold text-white tabular-nums truncate">{value}</p>
-              </div>
-            </div>)}
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-medium text-slate-400 truncate">{i18nT(label)}</span>
+                <span className="block mt-0.5 text-xl font-semibold text-white tabular-nums truncate">{i18nT(value)}</span>
+                {note && <span className="block text-xs text-slate-500 truncate">{i18nT(note)}</span>}
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-600 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            </button>)}
         </section>
         {/* For reviewers: what is waiting for them */}
         {summary && <section className="rounded-xl surface-highlight border border-brand-400/30 shadow-card px-5 py-4 flex flex-wrap items-center justify-between gap-4" aria-label={tr("Waiting for you")}>
