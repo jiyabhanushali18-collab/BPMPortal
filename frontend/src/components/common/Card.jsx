@@ -18,14 +18,6 @@ export function Card({
   );
 }
 
-export function CardHeader({ children, className = '' }) {
-  return (
-    <div className={`px-5 py-4 border-b border-slate-800 ${className}`}>
-      {children}
-    </div>
-  );
-}
-
 export function CardBody({ children, className = '' }) {
   return <div className={`p-5 ${className}`}>{children}</div>;
 }

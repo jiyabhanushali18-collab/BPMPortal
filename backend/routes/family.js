@@ -28,8 +28,6 @@ const BOARDS = [
   'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university', 'Other',
 ];
 
-const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 // A person as the family's own screens get them: without the office's same-person checks (whom in other families they
 // were compared with, what was decided, and by which Verifier), because a family is told nothing about other families
 // (spec §4.1, R17). "Registered in another family" (HeldAsDuplicate) stays: the family is meant to see that one.

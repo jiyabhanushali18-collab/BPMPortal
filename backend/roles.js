@@ -34,12 +34,6 @@ function canReviewStage(role, stageRole) {
   return hasRole(role, stageRole);
 }
 
-function baseRole(role) {
-  if (isCommittee(role)) return 'Committee';
-  if (isTrustee(role)) return 'Trustee';
-  return role;
-}
-
 module.exports = {
   ALL_ROLES,
   STAFF_ROLES,
@@ -52,5 +46,4 @@ module.exports = {
   isTrustee,
   isAdmin,
   canReviewStage,
-  baseRole,
 };

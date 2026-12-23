@@ -310,7 +310,7 @@ async function createDemo() {
 
   const same = await createAcc('same', 'Ira Rathod', 'DEMO-F10-SAME-PERSON', 'Families', 'Check the child whose spelling differs from Mira Patel but whose birthday is the same.');
   await addPerson(same.FamilyID, { name: same.Name, relation: 'Self', dob: '1983-10-10', gender: 'Female', occupation: 'Business', account: same, email: same.Email });
-  const doppel = await makeStudent(same.FamilyID, same, 'Myra Patel', '2008-05-09'); await createFamily(same, 'Pending');
+  await makeStudent(same.FamilyID, same, 'Myra Patel', '2008-05-09'); await createFamily(same, 'Pending');
 
   // Empty account, unverified family email, and two distinct sign-in states for Join.
   await createAcc('new', 'Eli Newbury', 'DEMO-F11-NEW', 'Not sent', 'Start registration from the first empty Family Hub screen.');
@@ -326,7 +326,7 @@ async function createDemo() {
 
   // Special cases: proposal awaiting a verifier, due yearly check, and Carl's own application.
   const change = await createAcc('change', 'Tia Mehta', 'DEMO-F19-CHANGE-WAITING', 'Special cases', 'Open the accepted family with a new person and a changed mobile number waiting for the Verifier.');
-  const changeSelf = await addPerson(change.FamilyID, { name: change.Name, relation: 'Self', dob: '1980-02-22', gender: 'Female', occupation: 'Business', account: change, email: change.Email });
+  await addPerson(change.FamilyID, { name: change.Name, relation: 'Self', dob: '1980-02-22', gender: 'Female', occupation: 'Business', account: change, email: change.Email });
   const changedNumber = await addPerson(change.FamilyID, { name: 'Uma Mehta', relation: 'Spouse (Husband / Wife)', dob: '1982-01-11', gender: 'Female', occupation: 'Business', email: 'uma.mehta@demo.test' });
   const proposalNewId = await getNextSequence('familyMemberId');
   const newPerson = { Name: 'Nia Mehta', Relation: 'Daughter', DOB: '2010-06-08', Gender: 'Female', Occupation: 'Student', UID: `DEMO-UID-${proposalNewId}`, GuardianConsent: { ByMemberID: change.MemberID, ByName: change.Name, At: daysAgo(3), Version: '2026-12-08' } };

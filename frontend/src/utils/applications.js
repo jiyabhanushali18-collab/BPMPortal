@@ -15,9 +15,6 @@ const STEP_MESSAGES = [
   'Payment is being arranged',
 ];
 
-// The four / five stages shown on the stage track, in the reader's language
-export const stepLabel = (step) => i18nT(step);
-
 export function normalizeStatus(status) {
   const s = (status || '').toLowerCase();
   if (s === 'loan approved' || s === 'loan sanctioned') return 'approved';
