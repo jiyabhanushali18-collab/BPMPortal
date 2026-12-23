@@ -304,12 +304,18 @@ export default function App() {
     });
   }, [location.pathname, i18n.language]);
   const accepted = staff || registration?.status === 'Accepted';
+  // Closed applications (spec R18a): the server refuses them; the screens say so rather than offering them
+  const applicationsOpen = registration?.applicationsOpen !== false;
   const waitingToKnow = !staff && registration === null;
   const goTab = tab => navigate(TAB_PATHS[tab] || '/');
   // Nobody can apply before their household is registered; the Family Hub explains what to do
   const startApply = student => {
     if (!accepted) {
       navigate(TAB_PATHS.family);
+      return;
+    }
+    if (!applicationsOpen) {
+      navigate(TAB_PATHS.applications);
       return;
     }
     navigate(student?.FamilyMemberID ? `/applications/new?student=${student.FamilyMemberID}` : '/applications/new');
@@ -366,7 +372,7 @@ export default function App() {
         {waitingToKnow ? <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div> : closed ? <Navigate to={TAB_PATHS.family} replace /> : <ScreenCouldNotLoad key={location.pathname}>
           <Suspense fallback={<ScreenLoading />}>
           <Routes>
-            <Route path="/" element={<PortalLandingPage onNavigateTab={goTab} onStartApply={startApply} onOpenApplication={app => navigate(applicationPath(app.AppID))} />} />
+            <Route path="/" element={<PortalLandingPage applicationsOpen={applicationsOpen} onNavigateTab={goTab} onStartApply={startApply} onOpenApplication={app => navigate(applicationPath(app.AppID))} />} />
 
             <Route path="/family" element={<FamilyHubPage registration={registration} onOpenVerifier={memberId => navigate(`/family/verified-by/${memberId}`)} onRegistrationChange={loadRegistration} onOpenMemberForm={member => navigate(member ? `${memberPath(member.FamilyMemberID)}/edit` : '/family/members/new')} onOpenPerson={member => navigate(memberPath(member.FamilyMemberID))} notice={notice} onNoticeShown={() => setNotice(null)} />} />
             <Route path="/family/members/new" element={<MemberFormRoute ctx={ctx} editing={false} />} />
@@ -374,16 +380,16 @@ export default function App() {
             <Route path="/family/members/:memberId/edit" element={<MemberFormRoute ctx={ctx} editing />} />
             <Route path="/family/verified-by/:memberId" element={<ApproverRoute household />} />
 
-            <Route path="/applications" element={<ApplicationsHubPage onStartApply={startApply} onOpenApplication={app => navigate(applicationPath(app.AppID))} notice={notice} onNoticeShown={() => setNotice(null)} />} />
+            <Route path="/applications" element={<ApplicationsHubPage applicationsOpen={applicationsOpen} onStartApply={startApply} onOpenApplication={app => navigate(applicationPath(app.AppID))} notice={notice} onNoticeShown={() => setNotice(null)} />} />
             {/* "Your data and privacy" is in Settings now; the old address still leads there */}
             <Route path="/privacy" element={<Navigate to={TAB_PATHS.privacy} replace />} />
             <Route path="/account" element={<AccountPage />} />
             <Route path="/account/:section" element={<AccountPage />} />
             <Route path={NOTICE_PATH} element={<PrivacyNoticePage />} />
 
-            <Route path="/applications/new" element={<ApplyRoute ctx={ctx} />} />
+            <Route path="/applications/new" element={applicationsOpen ? <ApplyRoute ctx={ctx} /> : <Navigate to={TAB_PATHS.applications} replace />} />
             <Route path="/applications/:appId" element={<ApplicationRoute ctx={ctx} />} />
-            <Route path="/applications/:appId/edit" element={<EditApplicationRoute ctx={ctx} />} />
+            <Route path="/applications/:appId/edit" element={applicationsOpen ? <EditApplicationRoute ctx={ctx} /> : <Navigate to={TAB_PATHS.applications} replace />} />
             <Route path="/applications/:appId/people/:memberId" element={<ApproverRoute />} />
 
             <Route path="/review" element={onlyStaff(staff, <ReviewQueuePage onOpen={app => navigate(reviewPath(app.AppID), {
@@ -398,8 +404,8 @@ export default function App() {
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
             <Route path="/entries" element={<Navigate to={`${TAB_PATHS.overview}?view=applications`} replace />} />
             <Route path="/overview" element={onlyStaff(canOverviewRole(user?.Role), <OverviewPage />)} />
-            <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
-            <Route path="/admin/:section" element={onlyStaff(user?.Role === 'Admin', <AdminPage />)} />
+            <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage onApplicationsChange={loadRegistration} />)} />
+            <Route path="/admin/:section" element={onlyStaff(user?.Role === 'Admin', <AdminPage onApplicationsChange={loadRegistration} />)} />
             <Route path="/admin/activity" element={onlyStaff(user?.Role === 'Admin', <ActivityLogPage />)} />
             <Route path="/admin/users" element={onlyStaff(user?.Role === 'Admin', <UsersPage />)} />
             <Route path="/admin/users/:memberId" element={onlyStaff(user?.Role === 'Admin', <UserDetailPage />)} />

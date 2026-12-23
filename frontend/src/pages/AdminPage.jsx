@@ -688,6 +688,55 @@ function ApprovalLimit({
     </section>;
 }
 
+// Scholarship and loan applications: closed until an Administrator opens them (spec R18a)
+function ApplicationsSwitch({
+  onSaved,
+  onChanged
+}) {
+  const tr = useTr();
+  const [open, setOpen] = useState(null);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    fetchSettings().then(s => setOpen(s.applicationsOpen === true)).catch(() => setError('We could not load this setting.'));
+  }, []);
+  const change = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveSettings({
+        applicationsOpen: !open
+      });
+      setOpen(res.settings.applicationsOpen);
+      setAsking(false);
+      onChanged?.();
+      onSaved(res.settings.applicationsOpen ? 'Scholarship and loan applications are now open.' : 'Scholarship and loan applications are now closed.');
+    } catch (err) {
+      setError(err.message || 'We could not save this.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <section className="rounded-xl glass-panel p-5 flex flex-col gap-3" aria-labelledby="applications-switch">
+      <div>
+        <h3 id="applications-switch" className="text-base font-semibold text-white">{tr("Scholarship and loan applications")}</h3>
+        {open !== null && <p className="mt-1 text-sm text-slate-400">
+            <span className="font-medium text-white">{open ? tr("Open now.") : tr("Closed now.")}</span>{" "}
+            {open ? tr("Families can apply.") : tr("Nobody can apply. Family registration works as usual.")}
+          </p>}
+      </div>
+      {error && <Alert type="error">{tr(error)}</Alert>}
+      {open !== null && (asking ? <div className="flex flex-wrap items-center gap-2">
+          <p className="w-full text-sm text-slate-200">{open ? tr("Close applications for everyone?") : tr("Open applications for everyone?")}</p>
+          <Button variant="primary" size="sm" onClick={change} disabled={busy}>{open ? tr("Yes, close them") : tr("Yes, open them")}</Button>
+          <Button variant="secondary" size="sm" onClick={() => setAsking(false)} disabled={busy}>{tr("Cancel")}</Button>
+        </div> : <div>
+          <Button variant="secondary" size="sm" onClick={() => setAsking(true)}>{open ? tr("Close applications") : tr("Open applications")}</Button>
+        </div>)}
+    </section>;
+}
+
 // ── The Mandal committee's current term (owner, 7 Dec 2026) ────
 // Terms last 3 years. Members choose from the current term and the three before it; this moves the list on.
 function CommitteeTermCard({
@@ -1440,7 +1489,9 @@ const SECTIONS = [{
   label: 'Downloads',
   about: 'Lists for Excel, for reports. Each download is recorded in the activity log.'
 }];
-export function AdminPage() {
+export function AdminPage({
+  onApplicationsChange
+}) {
   const tr = useTr();
   const {
     user
@@ -1472,6 +1523,7 @@ export function AdminPage() {
         <BudgetSettings onSaved={setMessage} />
       </>,
     work: <>
+        <ApplicationsSwitch onSaved={setMessage} onChanged={onApplicationsChange} />
         <StageDaysSettings onSaved={setMessage} />
         <WorkSettings onSaved={setMessage} />
         <CommitteeTermCard onSaved={setMessage} />

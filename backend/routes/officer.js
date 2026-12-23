@@ -30,6 +30,8 @@ const { looksSame, sameElsewhere } = require('../duplicates');
 const numbers = require('../numbers');
 const { presenceOf, statusFrom, statusOf } = require('../presence');
 const familyRoutes = require('./family');
+// Staff work on applications stops too while applications are closed (spec R18a); family checks carry on
+router.use(['/applications', '/loan-disbursements'], require('../middleware/applicationsOpen'));
 const loanReceiptUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_BYTES, files: 1, fields: 10 } });
 
 const LEGACY_STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];

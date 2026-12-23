@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchFamilyMembers } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
+import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -22,6 +23,7 @@ const SHOWN = 3;
 export function PortalLandingPage({
   onNavigateTab,
   onStartApply,
+  applicationsOpen,
   onOpenApplication
 }) {
   const tr = useTr();
@@ -68,9 +70,10 @@ export function PortalLandingPage({
   const sanctionedTotal = recent.reduce((sum, a) => sum + (['approved', 'paid'].includes(normalizeStatus(a.Status)) ? Number(a.ApprovedAmount || 0) : 0), 0);
   const people = members ? sortMembers(members) : [];
   return <div className="w-full animate-fade-in">
-      <PageHeader context={tr("Namaste, {{name}}", { name: firstName })} title={tr("Dashboard")} meta={user.FamilyID && <>{tr("Family ID")}{" "}<span className="font-mono text-slate-300">{user.FamilyID}</span></>} actions={<Button variant="primary" icon={GraduationCap} onClick={() => onStartApply?.(null)}>{tr("Apply for support")}{" "}</Button>} />
+      <PageHeader context={tr("Namaste, {{name}}", { name: firstName })} title={tr("Dashboard")} meta={user.FamilyID && <>{tr("Family ID")}{" "}<span className="font-mono text-slate-300">{user.FamilyID}</span></>} actions={applicationsOpen && <Button variant="primary" icon={GraduationCap} onClick={() => onStartApply?.(null)}>{tr("Apply for support")}{" "}</Button>} />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
+        {!applicationsOpen && <Alert type="info">{tr("Scholarship and loan applications are not open yet. You can add your family members now.")}</Alert>}
         {/* Financial & Application Summary KPIs */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4" aria-label={tr("Summary")}>
           {[{
@@ -177,7 +180,7 @@ export function PortalLandingPage({
             })}
               </ul> : <div className="rounded-xl glass-panel px-5 py-8">
                 <p className="text-base font-medium text-white">{apps ? tr("No applications yet") : tr("Loading your applications…")}</p>
-                {apps && <>
+                {apps && applicationsOpen && <>
                     <p className="mt-1 text-sm text-slate-400 max-w-md">{tr("Interest-free education loans and merit scholarships are available under Policy 2023–24.")}</p>
                     <Button variant="secondary" size="sm" onClick={() => onStartApply?.(null)} className="mt-4">{tr("Start an application")}</Button>
                   </>}

@@ -8,7 +8,7 @@ const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDra
 const signins = require('../signins');
 const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
-const { getSetting, PRIVACY_CONTACT } = require('../settings');
+const { getSetting, PRIVACY_CONTACT, applicationsOpen } = require('../settings');
 const { isAdult, genderForRelation, emailKey, keyOf } = require('../people');
 const { serverError } = require('../serverError');
 const { notifyStaff } = require('../notices');
@@ -521,6 +521,7 @@ router.get('/registration/status', async (req, res) => {
       status: household && household.Status !== 'Draft' ? household.Status : 'None',
       reason: household && household.Status === 'Not accepted' ? household.Reason : '',
       familyRef: household?.FamilyRef || '', // given when the family is accepted
+      applicationsOpen: await applicationsOpen(), // spec R18a
       joinedAt: household?.JoinedAt || null,
       // Who decided, and when, once it has been decided
       decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,

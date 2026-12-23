@@ -14,6 +14,7 @@ const { test, before, after, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
+const { isoDay } = require('../csv'); // the date in India
 const mongoose = require('mongoose');
 const { Member, RevokedSession, FamilyMember, Household, NumberRefusal, EmailCode, EmailOwner, Payment, LoanDisbursement, LoanFundTransfer, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
@@ -306,7 +307,7 @@ beforeEach(() => {
     return q && q.IsDemo ? MEMBERS.filter((m) => m.IsDemo) : q && q.FamilyID ? MEMBERS.filter((m) => m.FamilyID === q.FamilyID) : MEMBERS;
   };
   mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => membersFor(q), skip: (n) => ({ limit: async (m) => membersFor(q).slice(n, n + m) }) }), then: (ok, fail) => Promise.resolve(membersFor(q)).then(ok, fail) }));
-  settingsStore = {};
+  settingsStore = { applicationsOpen: true }; // closed by default (R18a); the application tests need them open
   auditStore = [];
   mock.method(Setting, 'findOne', async (q) => (q.Key in settingsStore ? { Key: q.Key, Value: settingsStore[q.Key] } : null));
   mock.method(Setting, 'updateOne', async (q, doc) => { settingsStore[q.Key] = doc.Value; return {}; });
@@ -5999,7 +6000,7 @@ test('Rules 4 and 5: nothing is accepted after 15 days of paying the fees, or fo
   // Through the server: a family that applied in time can save corrections weeks after paying
   const a4 = allApps.find((a) => a.AppID === 4);
   const before = { SubmittedDate: a4.SubmittedDate, Status: a4.Status };
-  const paidDay = new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10);
+  const paidDay = isoDay(new Date(Date.now() - 40 * 86400000)); // the date in India, as the server counts it
   Object.assign(a4, { Status: 'Returned for corrections', SubmittedDate: new Date(Date.now() - 31 * 86400000) }); // sent 9 days after paying
   const fix = (extra) => call('PUT', '/api/applications/4/answers', { headers: asUser(1), body: { category: 'Scholarship', answers: { ...answers, ...extra }, courseName: 'Class 11', institutionName: 'New School' } });
   const corrected = await fix({ feesPaid: true, feePaymentDate: paidDay });
@@ -6009,7 +6010,7 @@ test('Rules 4 and 5: nothing is accepted after 15 days of paying the fees, or fo
   assert.equal((await fix({ feesPaid: true, feePaymentDate: paidDay })).status, 400);
   Object.assign(a4, before);
 
-  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const day = (n) => isoDay(new Date(Date.now() - n * 86400000));
   const submit = (extra) => submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...extra } });
   assert.equal((await submit({ feesPaid: true, feePaymentDate: day(15) })).status, 200);
   const late = await submit({ feesPaid: true, feePaymentDate: day(16) });
@@ -7089,6 +7090,44 @@ const budgetLoan = (extra) => {
   allApps.push(app);
   return app;
 };
+
+test('applications are closed until an Administrator opens them; family registration carries on', async () => {
+  delete settingsStore.applicationsOpen; // as on a new server
+  const closed = async (method, url, user = 1) => {
+    const res = await call(method, url, { headers: asUser(user), body: {} });
+    assert.equal(res.status, 403, `${method} ${url}`);
+    assert.equal(res.json.code, 'APPLICATIONS_CLOSED', `${method} ${url}`);
+  };
+  await closed('POST', '/api/applications/submit');
+  await closed('PUT', '/api/applications/draft');
+  await closed('POST', '/api/applications/100/resubmit');
+  await closed('POST', '/api/applications/100/documents');
+  await closed('POST', '/api/applications/100/loan-disbursement/bank-details');
+  await closed('POST', '/api/eligibility/check-policy');
+  await closed('POST', '/api/officer/applications/100/review', 4);
+  await closed('POST', '/api/officer/applications/100/payments', 5);
+  await closed('POST', '/api/officer/loan-disbursements/100/decision', 5);
+  assert.equal(createdApps.length, 0);
+
+  // Reading still works, and so does the family's own registration
+  assert.equal((await call('GET', '/api/applications', { headers: asUser(1) })).status, 200);
+  const status = () => call('GET', '/api/family/registration/status', { headers: asUser(1) });
+  assert.equal((await status()).json.applicationsOpen, false);
+  assert.equal((await call('PUT', '/api/family/member-count', { headers: asUser(1), body: { memberCount: 4 } })).status, 200);
+
+  // Only an Administrator opens them, with a plain yes or no, and it is recorded
+  const open = (user, value) => call('PUT', '/api/admin/settings', { headers: asUser(user), body: { applicationsOpen: value } });
+  assert.equal((await open(1, true)).status, 403);
+  assert.equal((await open(5, true)).status, 403);
+  assert.equal((await open(6, 'true')).status, 400);
+  assert.equal(settingsStore.applicationsOpen, undefined);
+  const opened = await open(6, true);
+  assert.equal(opened.status, 200);
+  assert.equal(opened.json.settings.applicationsOpen, true);
+  assert.equal(auditStore.some((a) => a.Target === 'applicationsOpen' && a.Detail.to === true), true);
+  assert.equal((await status()).json.applicationsOpen, true);
+  assert.notEqual((await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: {} })).status, 403);
+});
 
 test('loans come off the loan budget from final approval, and move to paid as money is sent', async () => {
   const { budgetSummary, currentAcademicYear } = require('../budget');

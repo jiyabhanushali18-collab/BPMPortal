@@ -74,6 +74,10 @@ There are four staff roles: **Verifier** (checks documents), **Committee**, **Tr
 - **Everyone else:** an Administrator opens the **Admin** tab and picks a role for each person. A staff role can be given only once a Verifier has accepted that person's family. Every change is recorded.
 - **The approval limit** (Admin tab): the amount up to which the committee can approve on its own. Above it, the Trustee / Treasurer also approves. Leave it empty until the Mandal decides: every amount then goes to the Trustee / Treasurer.
 
+## Opening applications
+
+Scholarship and loan applications are **closed until an Administrator opens them** (Admin → How work moves). This is so on every server, your own computer too: to try applications locally, sign in as **Ada Admin** and open them once. Family registration works either way.
+
 ## Trying the portal with demo data
 You can try every screen and every role without Google accounts.
 

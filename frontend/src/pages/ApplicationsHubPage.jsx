@@ -3,7 +3,7 @@ import { i18nT, useTr } from "../i18n";
 
 import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { exportApplications, fetchApplications } from '../services/applicationService';
+import { fetchApplications } from '../services/applicationService';
 import { Card, CardBody } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -15,7 +15,6 @@ import { FileText, Plus, Clock, CheckCircle2, AlertTriangle, XCircle, MinusCircl
 import { timeAgo } from '../utils/queue';
 import { SelectBox } from '../components/common/FormControls';
 import { PageHeader } from '../components/layout/PageHeader';
-import { todayInIndia } from '../utils/formFields';
 
 // The icon beside each status. Colour belongs to the status badge, and to the one box that asks the family to act.
 const ICON = {
@@ -77,6 +76,7 @@ function FinishedRow({
 }
 export function ApplicationsHubPage({
   onStartApply,
+  applicationsOpen,
   onOpenApplication,
   notice,
   onNoticeShown
@@ -91,24 +91,11 @@ export function ApplicationsHubPage({
   const [successMsg, setSuccessMsg] = useState(null);
   const [filter, setFilter] = useState('all');
   const [student, setStudent] = useState('all');
-  const blankFilters = {
-    type: 'all',
-    date: 'all',
-    fromDate: '',
-    toDate: '',
-    familyName: '',
-    minAmount: '',
-    maxAmount: '',
-    payment: 'all'
-  };
-  const [filterDraft, setFilterDraft] = useState(blankFilters);
-  const [appliedFilters, setAppliedFilters] = useState(null);
-  const [isExporting, setIsExporting] = useState(false);
-  const loadApplications = useCallback(async (filters = {}) => {
+  const loadApplications = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      setApplications(await fetchApplications(filters));
+      setApplications(await fetchApplications());
     } catch (err) {
       setError(err.message || 'We could not load your applications.');
     } finally {
@@ -145,110 +132,22 @@ export function ApplicationsHubPage({
     return result;
   }, [applications]);
   const shown = sortApplications(applications.filter(a => (filter === 'all' || filterOf(a) === filter) && (student === 'all' || String(a.StudentID) === student)));
-  const filtered = filter !== 'all' || student !== 'all' || Boolean(appliedFilters);
-  const applyFilters = async event => {
-    event.preventDefault();
-    const next = {
-      ...filterDraft
-    };
-    setAppliedFilters(next);
-    setFilter('all');
-    setStudent('all');
-    await loadApplications(next);
-  };
-  const clearFilters = async () => {
-    setFilterDraft(blankFilters);
-    setAppliedFilters(null);
-    setFilter('all');
-    setStudent('all');
-    await loadApplications();
-  };
-  const downloadExcel = async () => {
-    setIsExporting(true);
-    try {
-      const values = appliedFilters || blankFilters;
-      const blob = await exportApplications({
-        ...values,
-        tab: filter,
-        student
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `Applications_Report_${todayInIndia()}.xlsx`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (err) {
-      setError(err.message || 'We could not export the applications.');
-    } finally {
-      setIsExporting(false);
-    }
-  };
+  const filtered = filter !== 'all' || student !== 'all';
   return <div className="w-full animate-fade-in">
       <PageHeader context={user?.FamilyID && <>{tr("Family ID")}{" "}<span className="font-mono text-slate-400">{user.FamilyID}</span></>} title={tr("Applications")} description={tr("Everyone in your family sees the same list.")} meta={!isLoading && counts.attention > 0 && <span className="inline-flex items-center gap-1.5 font-medium text-warning-300">
             <AlertTriangle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             {counts.attention === 1 ? tr("1 application needs your action") : `${counts.attention} applications need your action`}
-          </span>} actions={<Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)}>{tr("New application")}{" "}</Button>} />
+          </span>} actions={applicationsOpen && <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)}>{tr("New application")}{" "}</Button>} />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-4">
+        {!applicationsOpen && <Alert type="info">{tr("Scholarship and loan applications are not open yet.")}</Alert>}
         {successMsg && <Alert type="success" onDismiss={() => setSuccessMsg(null)}>{successMsg}</Alert>}
         {error && <Alert type="error" onDismiss={() => setError(null)}>
             {tr(error)}{' '}
             <button type="button" onClick={loadApplications} className="underline cursor-pointer font-medium">{tr("Try again")}</button>
           </Alert>}
 
-        <form onSubmit={applyFilters} className="glass-panel rounded-xl p-4 sm:p-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <label className="flex flex-col gap-1 text-xs text-slate-400">{tr("Application Type")}{" "}<SelectBox value={filterDraft.type} onChange={e => setFilterDraft(s => ({
-              ...s,
-              type: e.target.value
-            }))} className="control w-full h-10 px-3 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100">
-                <option value="all">{tr("All Types")}</option><option value="loan">{tr("Loan")}</option><option value="scholarship">{tr("Scholarship")}</option>
-              </SelectBox>
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-slate-400">{tr("Application Date")}{" "}<SelectBox value={filterDraft.date} onChange={e => setFilterDraft(s => ({
-              ...s,
-              date: e.target.value
-            }))} className="control w-full h-10 px-3 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100">
-                <option value="all">{tr("Any Date")}</option><option value="today">{tr("Today")}</option><option value="7">{tr("Last 7 Days")}</option><option value="30">{tr("Last 30 Days")}</option><option value="month">{tr("This Month")}</option><option value="custom">{tr("Custom Date Range")}</option>
-              </SelectBox>
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-slate-400">{tr("Family Name")}{" "}<input value={filterDraft.familyName} onChange={e => setFilterDraft(s => ({
-              ...s,
-              familyName: e.target.value
-            }))} placeholder={tr("Search family name")} className="control w-full h-10 px-3 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100 placeholder:text-slate-500" />
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-slate-400">{tr("Payment Status")}{" "}<SelectBox value={filterDraft.payment} onChange={e => setFilterDraft(s => ({
-              ...s,
-              payment: e.target.value
-            }))} className="control w-full h-10 px-3 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100">
-                <option value="all">{tr("All Payment States")}</option><option value="none">{tr("Not Applicable")}</option><option value="unpaid">{tr("Unpaid")}</option><option value="part">{tr("Partially Paid")}</option><option value="paid">{tr("Paid")}</option>
-              </SelectBox>
-            </label>
-            {filterDraft.date === 'custom' && <><label className="flex flex-col gap-1 text-xs text-slate-400">{tr("From Date")}<input type="date" value={filterDraft.fromDate} onChange={e => setFilterDraft(s => ({
-                ...s,
-                fromDate: e.target.value
-              }))} className="control w-full h-10 px-3 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100" /></label><label className="flex flex-col gap-1 text-xs text-slate-400">{tr("To Date")}<input type="date" value={filterDraft.toDate} onChange={e => setFilterDraft(s => ({
-                ...s,
-                toDate: e.target.value
-              }))} className="control w-full h-10 px-3 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100" /></label></>}
-            <label className="flex flex-col gap-1 text-xs text-slate-400">{tr("Minimum Amount (₹)")}<input type="number" min="0" value={filterDraft.minAmount} onChange={e => setFilterDraft(s => ({
-              ...s,
-              minAmount: e.target.value
-            }))} placeholder={tr("Min ₹")} className="control w-full h-10 px-3 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100" /></label>
-            <label className="flex flex-col gap-1 text-xs text-slate-400">{tr("Maximum Amount (₹)")}<input type="number" min="0" value={filterDraft.maxAmount} onChange={e => setFilterDraft(s => ({
-              ...s,
-              maxAmount: e.target.value
-            }))} placeholder={tr("Max ₹")} className="control w-full h-10 px-3 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100" /></label>
-          </div>
-          <div className="flex flex-wrap gap-2 mt-4">
-            <Button variant="primary" type="submit" disabled={isLoading}>{tr("Apply Filters")}</Button>
-            <Button variant="secondary" type="button" onClick={clearFilters} disabled={isLoading}>{tr("Clear All")}</Button>
-            <Button variant="secondary" type="button" onClick={downloadExcel} disabled={isExporting}>{isExporting ? tr("Preparing Excel…") : tr("Export Excel")}</Button>
-          </div>
-        </form>
-
-        {/* Preserve the existing application status tabs and student selector. */}
+        {/* Status tabs, and a student picker for a family with several */}
         {!isLoading && applications.length > 1 && <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1" role="group" aria-label={tr("Show applications")}>
               {FILTERS.filter(f => f.id === 'all' || counts[f.id] > 0).map(f => <button key={f.id} type="button" onClick={() => setFilter(f.id)} aria-pressed={filter === f.id} className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${filter === f.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}>
@@ -274,20 +173,20 @@ export function ApplicationsHubPage({
               <p className="text-sm text-slate-300">{tr("We could not load your applications. They have not been lost.")}</p>
               <Button variant="secondary" size="sm" onClick={loadApplications}>{tr("Try again")}</Button>
             </CardBody>
-          </Card> : applications.length === 0 && appliedFilters ? <Card glass className="rounded-xl py-10 px-6 text-center"><CardBody><p className="text-sm text-slate-300">{tr("No applications found matching your filters")}</p></CardBody></Card> : applications.length === 0 ? <Card glass className="rounded-xl py-14 px-6 text-center">
+          </Card> : applications.length === 0 ? <Card glass className="rounded-xl py-14 px-6 text-center">
             <CardBody className="max-w-md mx-auto flex flex-col items-center gap-4">
               <div className="w-12 h-12 rounded-xl bg-slate-800 text-slate-400 flex items-center justify-center" aria-hidden="true">
                 <FileText className="w-6 h-6" strokeWidth={1.5} aria-hidden="true" />
               </div>
               <div>
                 <h3 className="text-base font-semibold text-white mb-1 text-balance">{tr("No applications yet")}</h3>
-                <p className="text-sm text-slate-400 leading-relaxed">{tr("Apply for an education loan or a merit scholarship for any student in your family.")}{" "}</p>
+                <p className="text-sm text-slate-400 leading-relaxed">{applicationsOpen ? tr("Apply for an education loan or a merit scholarship for any student in your family.") : tr("Applications will open later.")}{" "}</p>
               </div>
-              <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)} className="mt-2">{tr("Start an application")}{" "}</Button>
+              {applicationsOpen && <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)} className="mt-2">{tr("Start an application")}{" "}</Button>}
             </CardBody>
           </Card> : shown.length === 0 ? <Card glass className="rounded-xl py-10 px-6 text-center">
             <CardBody className="flex flex-col items-center gap-3">
-              <p className="text-sm text-slate-300">{appliedFilters ? tr("No applications found matching your filters") : tr("No applications match this.")}</p>
+              <p className="text-sm text-slate-300">{tr("No applications match this.")}</p>
               {filtered && <Button variant="secondary" size="sm" onClick={() => {
             setFilter('all');
             setStudent('all');

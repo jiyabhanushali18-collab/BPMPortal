@@ -54,14 +54,16 @@ app.use('/api', perAddress);
 // Tests run without a database
 if (process.env.NODE_ENV !== 'test') connectDB();
 
+const requireApplicationsOpen = require('./middleware/applicationsOpen');
+
 // Everything except sign-in and the health check needs a signed-in user.
 app.use('/api/auth',         require('./routes/auth'));   // /me checks the session itself
 app.use('/api/family',       verifyToken, perUser, require('./routes/family'));
 app.use('/api/notices',      verifyToken, perUser, require('./routes/notices'));
 // Applications and their documents share one address, so the sign-in, the request count and the household check run
 // once per request (two separate mounts ran them twice for every document request)
-app.use('/api/applications', verifyToken, perUser, requireAcceptedHousehold, require('./routes/applications'), require('./routes/documents'));
-app.use('/api/eligibility',  verifyToken, perUser, requireAcceptedHousehold, require('./routes/eligibility'));
+app.use('/api/applications', verifyToken, perUser, requireAcceptedHousehold, requireApplicationsOpen, require('./routes/applications'), require('./routes/documents'));
+app.use('/api/eligibility',  verifyToken, perUser, requireAcceptedHousehold, requireApplicationsOpen, require('./routes/eligibility'));
 app.use('/api/officer',      verifyToken, perUser, requireStaff, require('./routes/officer'));
 app.use('/api/entries',      verifyToken, perUser, require('./routes/entries'));
 app.use('/api/admin',        verifyToken, perUser, requireAdmin, require('./routes/admin'));

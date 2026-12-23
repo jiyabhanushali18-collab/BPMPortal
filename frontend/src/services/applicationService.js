@@ -3,15 +3,9 @@
 import { apiRequest, apiBlob } from './api';
 
 // Every application of the signed-in person's household
-export async function fetchApplications(filters = {}) {
-  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value !== undefined && value !== null));
-  const data = await apiRequest(`/api/applications${query.size ? `?${query}` : ''}`);
+export async function fetchApplications() {
+  const data = await apiRequest('/api/applications');
   return data.success ? data.applications || [] : [];
-}
-
-export async function exportApplications(filters = {}) {
-  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value !== undefined && value !== null));
-  return apiBlob(`/api/applications/export.xlsx${query.size ? `?${query}` : ''}`);
 }
 
 // The household's half-filled apply form, kept on the server (null when there is none)
