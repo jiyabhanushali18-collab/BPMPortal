@@ -330,6 +330,7 @@ router.get('/activity', async (req, res) => {
 });
 
 // ── Families' requests about their data (spec P11 to P14) ──────
+const { APPROVED_LOAN_STATUSES } = require('../loanDisbursement');
 const OPEN_APPLICATION = ['Submitted', 'In Review', 'Returned for corrections', 'Approved'];
 const describeRequest = (r, appUid = '') => ({
   RequestID: r.RequestID, FamilyID: r.FamilyID, ByName: r.ByName, Kind: r.Kind, AppID: r.AppID, AppUID: appUid, Text: r.Text,
@@ -350,6 +351,7 @@ router.get('/requests', async (req, res) => {
 async function erasureBlock(familyId) {
   const apps = await Application.find({ FamilyID: familyId });
   if (apps.some((a) => OPEN_APPLICATION.includes(a.Status))) return 'An application of this family is still going. Finish or withdraw it first.';
+  if (apps.some((a) => APPROVED_LOAN_STATUSES.includes(a.Status))) return 'A loan has been approved for this family, so its records must be kept.';
   if (apps.some((a) => a.Category === 'Education Loan' && a.Status === 'Paid')) return 'A loan has been paid out to this family, so its records must be kept.';
   const accounts = await Member.find({ FamilyID: familyId });
   if (accounts.some((m) => m.FamilyID === familyId && (m.Role || 'Member') !== 'Member')) return 'Someone in this family has a staff role. Change their role to Member first.';

@@ -103,7 +103,7 @@ const isCollegeLevel = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_L
 const EARNERS = OCCUPATIONS.filter((o) => !['Student', 'Homemaker', 'Not working'].includes(o));
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 // Applications that are still going: a person with one of these cannot be removed
-const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Approved'];
+const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Approved', ...require('../loanDisbursement').APPROVED_LOAN_STATUSES];
 
 const MOBILE = /^[6-9]\d{9}$/;
 const PINCODE = /^\d{6}$/;

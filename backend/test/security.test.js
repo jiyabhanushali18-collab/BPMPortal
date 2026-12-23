@@ -3924,6 +3924,26 @@ test('a paid-out loan, or a staff member in the family, stops the deletion', asy
   assert.match(staff.json.message, /staff role/);
 });
 
+test('an approved loan, at any step after approval, stops the deletion and the removal of the student', async () => {
+  const rows = privacyStore();
+  rows.push({ RequestID: 6, FamilyID: 'FAM-A', Kind: 'erasure', Text: 'Delete', Status: 'Open', save: async () => {} });
+  const deleted = [];
+  for (const [model, method] of [[Application, 'deleteMany'], [FamilyMember, 'deleteMany'], [Household, 'deleteOne'], [Member, 'deleteMany']]) {
+    mock.method(model, method, async () => { deleted.push(method); return {}; });
+  }
+  for (const status of ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned']) {
+    allApps.forEach((a) => { if (a.FamilyID === 'FAM-A') { a.Status = status; a.Category = 'Education Loan'; } });
+    const erase = await call('POST', '/api/admin/requests/6/decision', { headers: asUser(6), body: { decision: 'done' } });
+    assert.equal(erase.status, 409, status);
+    assert.match(erase.json.message, /loan has been approved/, status);
+    const remove = await call('DELETE', '/api/family/10', { headers: asUser(1) });
+    assert.equal(remove.status, 409, status);
+    assert.ok(familyStore.some((m) => m.FamilyMemberID === 10), status);
+  }
+  assert.deepEqual(deleted, []);
+  assert.equal(rows[0].Status, 'Open');
+});
+
 test('the privacy contact is set by an Administrator only, and families see it', async () => {
   privacyStore();
   const put = (user, body) => call('PUT', '/api/admin/settings', { headers: asUser(user), body });

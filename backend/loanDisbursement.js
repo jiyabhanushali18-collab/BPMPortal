@@ -10,6 +10,9 @@ const BANKS = [
 const PDC_INSTALLMENT = 3000;
 const LOAN_TENURE_MONTHS = 36;
 const REPAID_REMINDER_DAYS = 30;
+// A loan that has been approved, at any step after that. Money is owed or about to be, so the family's records and the
+// student stay (spec P12, R12).
+const APPROVED_LOAN_STATUSES = ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'];
 
 function encryptionKey() {
   const secret = process.env.JWT_SECRET;
@@ -49,4 +52,4 @@ function addMonths(date, months) {
 }
 function maskAccount(account) { return account ? `••••${String(account).slice(-4)}` : ''; }
 
-module.exports = { BANKS, PDC_INSTALLMENT, LOAN_TENURE_MONTHS, REPAID_REMINDER_DAYS, encrypt, decrypt, pdcCount, dateValue, addMonths, maskAccount };
+module.exports = { APPROVED_LOAN_STATUSES, BANKS, PDC_INSTALLMENT, LOAN_TENURE_MONTHS, REPAID_REMINDER_DAYS, encrypt, decrypt, pdcCount, dateValue, addMonths, maskAccount };
