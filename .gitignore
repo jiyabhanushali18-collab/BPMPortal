@@ -72,3 +72,8 @@ backend/uploads/
 # Impeccable design-review output: its cache and the dated review reports (a shared ignore list, if one is added later, stays tracked)
 .impeccable/hook.cache.json
 .impeccable/critique/20*.md
+
+# Vercel local link (project and team IDs)
+.vercel
+**/.vercel
+
