@@ -57,7 +57,7 @@ export function progressMessage(app) {
   if (app.Status === 'Loan Approved') return i18nT('Your loan has final application approval. Submit bank details for Account Trustee verification; it is not sanctioned yet.');
   if (app.Status === 'Bank Details Submitted') return i18nT('Your bank details and repayment start date are awaiting Account Trustee verification.');
   if (app.Status === 'Bank Details Returned') return i18nT('The Account Trustee returned your bank details for correction. Review the note in Loan disbursement and submit them again.');
-  if (app.Status === 'Loan Sanctioned') return i18nT('Your loan is sanctioned. No funds transfer or repayment completion has been recorded.');
+  if (app.Status === 'Loan Sanctioned' && !(Number(app.PaidAmount) > 0)) return i18nT('Your loan is sanctioned. No funds transfer or repayment completion has been recorded.');
   const sub = app.SubStatus || '';
   if (status === 'paid') return i18nT('Paid in full.');
   if (status === 'approved') {

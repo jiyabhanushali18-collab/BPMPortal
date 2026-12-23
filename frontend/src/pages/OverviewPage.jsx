@@ -78,7 +78,7 @@ function BudgetRow({
       </Stats>
     </div>;
 }
-const STATUS_ORDER = ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Paid', 'Rejected', 'Withdrawn'];
+const STATUS_ORDER = ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned', 'Paid', 'Rejected', 'Withdrawn'];
 function Summary({
   data,
   onSeeList

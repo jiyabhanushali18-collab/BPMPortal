@@ -24,6 +24,17 @@ async function returnRejected(Application) {
   return result.modifiedCount || 0;
 }
 
+// Until 23 Dec 2026 a recorded transfer stayed on the loan's own record, so budgets and totals never saw it. Puts what
+// was sent on each application. Only ever raises the figure, so it is safe to run on every start (db.js).
+async function recordPaidOnApplications(LoanDisbursement, Application) {
+  let count = 0;
+  for (const record of await LoanDisbursement.find({ TransferredAmount: { $gt: 0 } })) {
+    const result = await Application.updateOne({ AppID: record.AppID, FamilyID: record.FamilyID }, { $max: { PaidAmount: record.TransferredAmount } });
+    count += result.modifiedCount || 0;
+  }
+  return count;
+}
+
 // Bank details have a key of their own (BANK_DETAILS_KEY), so changing the sign-in key never makes them unreadable.
 // It is set once and a copy is kept: if it is lost or changed, saved details cannot be read again. Without it nothing
 // new is saved. What was saved before it existed is sealed with the sign-in key, and is moved across at start-up.
@@ -91,4 +102,4 @@ function addMonths(date, months) {
 }
 function maskAccount(account) { return account ? `••••${String(account).slice(-4)}` : ''; }
 
-module.exports = { returnRejected, APPROVED_LOAN_STATUSES, BANKS, PDC_INSTALLMENT, LOAN_TENURE_MONTHS, REPAID_REMINDER_DAYS, hasBankKey, encrypt, decrypt, readDetails, moveToBankKey, pdcCount, dateValue, addMonths, maskAccount };
+module.exports = { returnRejected, recordPaidOnApplications, APPROVED_LOAN_STATUSES, BANKS, PDC_INSTALLMENT, LOAN_TENURE_MONTHS, REPAID_REMINDER_DAYS, hasBankKey, encrypt, decrypt, readDetails, moveToBankKey, pdcCount, dateValue, addMonths, maskAccount };

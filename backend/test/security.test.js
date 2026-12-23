@@ -416,6 +416,7 @@ beforeEach(() => {
   const applyUpdate = (a, update) => {
     if (update.$set) Object.assign(a, update.$set);
     for (const [key, n] of Object.entries(update.$inc || {})) a[key] = (a[key] || 0) + n;
+    for (const [key, n] of Object.entries(update.$max || {})) a[key] = Math.max(a[key] || 0, n);
   };
   mock.method(Application, 'updateOne', async (q, update) => {
     const a = applicationsFor(q)[0];
@@ -7075,6 +7076,98 @@ test('a loan whose bank details were rejected before rejecting was removed is re
   assert.equal(await returnRejected(model), 1);
   assert.equal(stuck.Status, 'Bank Details Returned');
   assert.equal(await returnRejected(model), 0); // safe to run on every start
+});
+
+const budgetLoan = (extra) => {
+  const year = require('../budget').currentAcademicYear();
+  const app = {
+    AppID: 997, AppUID: 'APP-26-0997', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10, ApplicantName: 'Child A', Category: 'Education Loan',
+    WorkflowVersion: 2, CurrentStep: 5, AssignedRole: 'Account Trustee', Status: 'Loan Approved', AmountRequested: 50000, ApprovedAmount: 46000,
+    PaidAmount: 0, AcademicYear: year, SubmittedDate: new Date(), Details: { answers: {}, result: { loanOnly: true, loanMax: 46000 } }, History: [],
+    save: async () => app, toObject() { return { ...this }; }, ...extra,
+  };
+  allApps.push(app);
+  return app;
+};
+
+test('loans come off the loan budget from final approval, and move to paid as money is sent', async () => {
+  const { budgetSummary, currentAcademicYear } = require('../budget');
+  settingsStore.budget = { [currentAcademicYear()]: { loan: 500000 } };
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const application = budgetLoan();
+  const loan = async () => (await budgetSummary()).loan;
+  const entry = async () => (await call('GET', '/api/entries?q=APP-26-0997', { headers: asUser(6) })).json;
+  const overview = async () => (await call('GET', '/api/officer/overview', { headers: asUser(6) })).json;
+  const mine = async () => (await call('GET', '/api/applications', { headers: asUser(1) })).json.applications.find((a) => a.AppID === 997);
+  try {
+    for (const status of ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned']) {
+      application.Status = status;
+      assert.deepEqual(await loan(), { budget: 500000, committed: 46000, paid: 0, remaining: 454000 }, status);
+      assert.equal((await entry()).totals.approved, 46000, status);
+      assert.equal((await mine()).PaymentState, 'unpaid', status);
+    }
+
+    trustee.Role = 'Account Trustee';
+    loanStore.push({ AppID: 997, FamilyID: 'FAM-A', ApprovedAmount: 46000, TrusteeDecision: 'approved', TransferStatus: 'Sanctioned - awaiting fund transfer', TransferredAmount: 0, History: [], save: async () => {} });
+    const send = (amount, ref) => call('POST', '/api/officer/loan-disbursements/997/transfers', { headers: asUser(5), body: { amount, transferDate: '2026-12-01', transactionReference: ref, method: 'NEFT' } });
+    assert.equal((await send(20000, 'UTR-BUDGET-1')).status, 200);
+    assert.equal(application.PaidAmount, 20000);
+    assert.deepEqual(await loan(), { budget: 500000, committed: 26000, paid: 20000, remaining: 454000 });
+    const totals = (await entry()).totals;
+    assert.deepEqual([totals.approved, totals.paid, totals.stillToPay], [46000, 20000, 26000]);
+    const o = await overview();
+    assert.deepEqual([o.kinds.loan.approved >= 46000, o.kinds.loan.paid >= 20000, o.budget.loan.paid], [true, true, 20000]);
+    assert.equal(o.months.find((m) => m.month === '2026-12').paid >= 20000, true); // the month the money went
+    assert.equal((await mine()).PaymentState, 'part');
+
+    assert.equal((await send(26000, 'UTR-BUDGET-2')).status, 200);
+    assert.deepEqual(await loan(), { budget: 500000, committed: 0, paid: 46000, remaining: 454000 });
+    assert.equal((await mine()).PaymentState, 'paid');
+  } finally {
+    trustee.Role = oldRole;
+    allApps.splice(allApps.indexOf(application), 1);
+  }
+});
+
+test('approving a loan over the budget warns first, and a loan already given this year is shown', async () => {
+  const { currentAcademicYear } = require('../budget');
+  settingsStore.budget = { [currentAcademicYear()]: { loan: 40000 } };
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const now = new Date();
+  const application = budgetLoan({ Status: 'In Review', HeldBy: 5, HeldByName: trustee.Name, HeldSince: now, HeldActiveAt: now });
+  const second = budgetLoan({ AppID: 998, AppUID: 'APP-26-0998', Status: 'In Review', CurrentStep: 2, AssignedRole: 'Education Committee Member' });
+  try {
+    trustee.Role = 'Account Trustee';
+    const approve = (more) => call('POST', '/api/officer/applications/997/review', { headers: asUser(5), body: { action: 'approve', approvedAmount: 46000, remarks: 'Under policy.', ...more } });
+    const warned = await approve();
+    assert.equal(warned.status, 409, JSON.stringify(warned.json));
+    assert.equal(warned.json.code, 'OVER_BUDGET');
+    assert.equal(application.Status, 'In Review');
+    assert.equal((await approve({ overBudget: true })).status, 200);
+    assert.equal(application.Status, 'Loan Approved');
+    const view = await call('GET', '/api/officer/applications/998', { headers: asUser(6) });
+    assert.equal(view.json.application.GivenThisYear.Amount, 46000, JSON.stringify(view.json.application.GivenThisYear));
+  } finally {
+    trustee.Role = oldRole;
+    for (const app of [application, second]) allApps.splice(allApps.indexOf(app), 1);
+  }
+});
+
+test('transfers recorded before loans counted are put on their applications', async () => {
+  const { recordPaidOnApplications } = require('../loanDisbursement');
+  const app = { AppID: 1, FamilyID: 'F', PaidAmount: 0 };
+  const loans = { find: async () => [{ AppID: 1, FamilyID: 'F', TransferredAmount: 20000 }] };
+  const apps = { updateOne: async (q, update) => {
+    const next = Math.max(app.PaidAmount, update.$max.PaidAmount);
+    const changed = next !== app.PaidAmount && q.AppID === app.AppID && q.FamilyID === app.FamilyID;
+    if (changed) app.PaidAmount = next;
+    return { modifiedCount: changed ? 1 : 0 };
+  } };
+  assert.equal(await recordPaidOnApplications(loans, apps), 1);
+  assert.equal(app.PaidAmount, 20000);
+  assert.equal(await recordPaidOnApplications(loans, apps), 0); // safe to run on every start
 });
 
 test('loan bank details are encrypted, family-scoped, amount-locked, corrected, and sanctioned only by the Account Trustee', async () => {

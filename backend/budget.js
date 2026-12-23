@@ -3,6 +3,13 @@
 // so until a year's amount is set nothing is compared against it and nothing warns.
 const { Application } = require('./models');
 const { getSetting, BUDGET } = require('./settings');
+const { APPROVED_LOAN_STATUSES } = require('./loanDisbursement');
+
+// Money the Mandal has agreed to give: a scholarship approved or paid, and a loan from its final approval at every later
+// step (R33). What has been sent is in PaidAmount, for a loan as for a scholarship.
+const APPROVED_STATUSES = ['Approved', 'Paid', ...APPROVED_LOAN_STATUSES];
+const approvedOf = (a) => (APPROVED_STATUSES.includes(a.Status) ? a.ApprovedAmount || 0 : 0);
+const stillToPay = (a) => Math.max(0, approvedOf(a) - (a.PaidAmount || 0));
 
 const KINDS = ['scholarship', 'loan'];
 const kindOf = (category) => (category === 'Education Loan' ? 'loan' : 'scholarship');
@@ -18,7 +25,7 @@ function currentAcademicYear(now = new Date()) {
 async function budgetSummary(year = currentAcademicYear()) {
   const set = ((await getSetting(BUDGET, null)) || {})[year] || {};
   // Only the four fields the sums need
-  const apps = await Application.find({ AcademicYear: year, Status: { $in: ['Approved', 'Paid'] } }).select('Category Status ApprovedAmount PaidAmount');
+  const apps = await Application.find({ AcademicYear: year, Status: { $in: APPROVED_STATUSES } }).select('Category Status ApprovedAmount PaidAmount');
   const summary = { year };
   for (const kind of KINDS) {
     const budget = Number.isFinite(set[kind]) ? set[kind] : null;
@@ -26,7 +33,7 @@ async function budgetSummary(year = currentAcademicYear()) {
     let paid = 0;
     for (const a of apps.filter((x) => kindOf(x.Category) === kind)) {
       paid += a.PaidAmount || 0;
-      if (a.Status === 'Approved') committed += Math.max(0, (a.ApprovedAmount || 0) - (a.PaidAmount || 0));
+      committed += stillToPay(a);
     }
     summary[kind] = { budget, committed, paid, remaining: budget === null ? null : budget - committed - paid };
   }
@@ -39,4 +46,4 @@ async function remainingFor(app) {
   return summary[kindOf(app.Category)].remaining;
 }
 
-module.exports = { KINDS, kindOf, currentAcademicYear, budgetSummary, remainingFor };
+module.exports = { APPROVED_STATUSES, approvedOf, stillToPay, KINDS, kindOf, currentAcademicYear, budgetSummary, remainingFor };

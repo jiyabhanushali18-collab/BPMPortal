@@ -13,7 +13,7 @@ const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
 const { isoDay } = require('../csv'); // the date in India
 const { notifyStaff } = require('../notices');
-const { currentAcademicYear } = require('../budget');
+const { currentAcademicYear, approvedOf } = require('../budget');
 const { makeXlsx } = require('../xlsx');
 const loanRules = require('../loanDisbursement');
 
@@ -117,7 +117,7 @@ const reportDay = (value, end = false) => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 const reportPayment = (app) => {
-  if (!['Approved', 'Paid'].includes(app.Status) || Number(app.ApprovedAmount || 0) <= 0) return 'none';
+  if (Number(approvedOf(app)) <= 0) return 'none';
   if (Number(app.PaidAmount || 0) >= Number(app.ApprovedAmount || 0)) return 'paid';
   return Number(app.PaidAmount || 0) > 0 ? 'part' : 'unpaid';
 };
@@ -185,8 +185,10 @@ router.get('/export.xlsx', async (req, res) => {
     if (!apps.length) return res.status(404).json({ success: false, message: 'No application records available to export.' });
     const ids = apps.map((a) => a.AppID);
     const payments = await Payment.find({ AppID: { $in: ids }, FamilyID: req.user.familyId }).sort({ PaidOn: 1 }).lean();
+    // A loan's money is recorded as transfers, not payments
+    const transfers = await LoanFundTransfer.find({ AppID: { $in: ids }, FamilyID: req.user.familyId }).sort({ TransferDate: 1 }).lean();
     const paymentByApp = new Map();
-    for (const payment of payments) {
+    for (const payment of [...payments, ...transfers.map((t) => ({ AppID: t.AppID, Amount: t.Amount, PaidOn: t.TransferDate }))]) {
       const summary = paymentByApp.get(payment.AppID) || { amount: 0, dates: [] };
       summary.amount += Number(payment.Amount || 0);
       if (payment.PaidOn) summary.dates.push(isoDay(payment.PaidOn));

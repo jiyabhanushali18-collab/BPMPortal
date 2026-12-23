@@ -21,6 +21,11 @@ const connectDB = async () => {
       const count = await require('./loanDisbursement').returnRejected(require('./models').Application);
       if (count) console.log(`Rejected bank details returned for correction instead: ${count}.`);
     } catch (e) { console.error('❌ Could not return rejected bank details:', e.message); }
+    try {
+      const { LoanDisbursement, Application } = require('./models');
+      const count = await require('./loanDisbursement').recordPaidOnApplications(LoanDisbursement, Application);
+      if (count) console.log(`Loan transfers added to their applications: ${count}.`);
+    } catch (e) { console.error('❌ Could not add loan transfers to their applications:', e.message); }
     return conn;
   } catch (err) {
     console.error('❌ MongoDB Connection Error:', err.message);

@@ -14,7 +14,7 @@ const { isAdult, isStudent } = require('../people');
 const { isInPerson, POLICY } = require('./eligibility');
 const { RETURNED, V2_STAGE_ROLE, V2_STAGE_NAMES, roleWaitedFor, afterApproval, viewFor, historyFor, changesFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD, STAGE_DAYS } = require('../settings');
-const { remainingFor, budgetSummary } = require('../budget');
+const { remainingFor, budgetSummary, APPROVED_STATUSES, approvedOf, stillToPay } = require('../budget');
 const { STAFF_ROLES, COMMITTEE_ROLES, TRUSTEE_ROLES, isCommittee, isTrustee, isAdmin, canReviewStage } = require('../roles');
 const mailer = require('../mailer');
 const loanDisbursement = require('../loanDisbursement');
@@ -246,9 +246,9 @@ async function sameStudent(app) {
 // application (spec R75). The rulebook's limits are per year, so staff deciding the amount see it.
 async function givenThisYear(app) {
   if (!app.StudentID) return { Amount: 0, Applications: [] };
-  const others = (await Application.find({ FamilyID: app.FamilyID, StudentID: app.StudentID, Category: app.Category, Status: { $in: ['Approved', 'Paid'] } }))
+  const others = (await Application.find({ FamilyID: app.FamilyID, StudentID: app.StudentID, Category: app.Category, Status: { $in: APPROVED_STATUSES } }))
     .filter((a) => a.AppID !== app.AppID && a.FamilyID === app.FamilyID && a.StudentID === app.StudentID && a.Category === app.Category
-      && ['Approved', 'Paid'].includes(a.Status) && (a.AcademicYear || null) === (app.AcademicYear || null));
+      && APPROVED_STATUSES.includes(a.Status) && (a.AcademicYear || null) === (app.AcademicYear || null));
   return {
     Amount: others.reduce((sum, a) => sum + (Number(a.ApprovedAmount) || 0), 0),
     Applications: others.map((a) => ({ AppID: a.AppID, AppUID: a.AppUID, Status: a.Status, Amount: Number(a.ApprovedAmount) || 0 })),
@@ -1470,6 +1470,8 @@ router.post('/loan-disbursements/:id/transfers', (req, res, next) => loanReceipt
       if (receipt) await storage.remove(receipt.StorageKey).catch(() => {});
       return res.status(409).json({ success: false, message: 'The disbursement changed while saving. Reload and try again.' });
     }
+    // What has been sent goes on the application too, where budgets and totals read it. $max: a slower request never lowers it.
+    await Application.updateOne({ AppID: appId, FamilyID: app.FamilyID }, { $max: { PaidAmount: updated.TransferredAmount } });
     const remaining = Math.max(0, Math.round((approved - Number(updated.TransferredAmount)) * 100) / 100);
     await notifyApplicant(app, 'loan transfer recorded', `${reference.slice(-4)}|${amount}|${remaining}`);
     if (complete) {
@@ -1715,7 +1717,7 @@ router.post('/applications/:id/review', async (req, res) => {
       const next = afterApproval(app, amount, threshold);
       // A final approval that goes over what is left of this year's budget is warned about, never blocked (R34).
       // The person approving confirms, and that is recorded. Nothing is compared while no budget is set.
-      if (next.Status === 'Approved' && step !== 1) {
+      if (APPROVED_STATUSES.includes(next.Status) && step !== 1) {
         const left = await remainingFor(app);
         overBudget = left !== null && amount > left;
         if (overBudget && req.body.overBudget !== true) {
@@ -2070,15 +2072,15 @@ router.get('/overview', async (req, res) => {
     for (const a of applications) {
       byStatus[a.Status] = (byStatus[a.Status] || 0) + 1;
       paid += a.PaidAmount || 0;
-      if (a.Status === 'Approved') committed += Math.max(0, (a.ApprovedAmount || 0) - (a.PaidAmount || 0));
+      committed += stillToPay(a);
       const k = a.Category === 'Education Loan' ? kinds.loan : a.Category === 'Scholarship' ? kinds.scholarship : null;
       if (k) {
-        const approved = ['Approved', 'Paid'].includes(a.Status) ? a.ApprovedAmount || 0 : 0;
+        const approved = approvedOf(a);
         k.count += 1;
         k.requested += a.AmountRequested || 0;
         k.approved += approved;
         k.paid += a.PaidAmount || 0;
-        k.stillToPay += Math.max(0, approved - (a.PaidAmount || 0));
+        k.stillToPay += stillToPay(a);
       }
       const m = monthOf(a.SubmittedDate);
       if (m) m.sent += 1;
@@ -2089,6 +2091,10 @@ router.get('/overview', async (req, res) => {
       if (!known.has(p.AppID)) continue;
       const m = monthOf(p.PaidOn);
       if (m) m.paid += p.Amount || 0;
+    }
+    for (const t of await LoanFundTransfer.find({ AppID: { $in: [...known] } }).select('AppID Amount TransferDate')) {
+      const m = monthOf(t.TransferDate);
+      if (m) m.paid += t.Amount || 0;
     }
 
     res.json({
