@@ -6987,6 +6987,42 @@ test('a test account stops working as soon as test sign-in is off, even if it is
   }
 });
 
+test('"today" is the date in India, also between midnight and 5:30 am', async (t) => {
+  // 00:30 on 24 December in India, which is still 23 December in UTC
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-23T19:00:00Z') });
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const application = {
+    AppID: 994, AppUID: 'APP-26-0994', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10, ApplicantName: 'Child A', Category: 'Scholarship',
+    CurrentStep: 4, Status: 'Approved', AmountRequested: 10000, ApprovedAmount: 10000, PaidAmount: 0, SubmittedDate: new Date('2026-12-01T10:00:00Z'),
+    HeldBy: 5, HeldByName: trustee.Name, HeldSince: new Date(), HeldActiveAt: new Date(), History: [],
+    save: async () => application, toObject() { return { ...this }; },
+  };
+  allApps.push(application);
+  try {
+    // A scholarship payment dated today is taken; tomorrow is still the future
+    const pay = (paidOn) => call('POST', '/api/officer/applications/994/payments', { headers: asUser(5), body: { amount: 100, method: 'Cheque', paidOn, reference: 'CHQ-994', paidTo: 'School' } });
+    assert.match((await pay('2026-12-25')).json.message, /future/);
+    const paid = await pay('2026-12-24');
+    assert.ok(paid.status < 300, JSON.stringify(paid.json));
+
+    // A loan transfer dated today passes the date check (there is no such loan, so it is refused for that instead)
+    trustee.Role = 'Account Trustee';
+    const transfer = (transferDate) => call('POST', '/api/officer/loan-disbursements/995/transfers', { headers: asUser(5), body: { amount: 100, transferDate, transactionReference: 'UTR-994-AA', method: 'NEFT' } });
+    assert.equal((await transfer('2026-12-25')).status, 400);
+    assert.notEqual((await transfer('2026-12-24')).status, 400);
+
+    const { feeDeadlineError } = require('../routes/eligibility');
+    assert.equal(feeDeadlineError({ feesPaid: true, feePaymentDate: '2026-12-24' }), '');
+    assert.match(feeDeadlineError({ feesPaid: true, feePaymentDate: '2026-12-25' }), /future/);
+    assert.equal(feeDeadlineError({ feesPaid: true, feePaymentDate: '2026-12-09' }), ''); // 15 days before today in India
+    assert.match(feeDeadlineError({ feesPaid: true, feePaymentDate: '2026-12-08' }), /15 days/);
+  } finally {
+    trustee.Role = oldRole;
+    allApps.splice(allApps.indexOf(application), 1);
+  }
+});
+
 test('loan bank details are encrypted, family-scoped, amount-locked, corrected, and sanctioned only by the Account Trustee', async () => {
   const trustee = MEMBERS.find((m) => m.MemberID === 5);
   const oldRole = trustee.Role;

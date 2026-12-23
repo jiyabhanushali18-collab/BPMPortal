@@ -14,3 +14,6 @@ export function isRealDate(value) {
   const date = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
   return date.getUTCFullYear() === +match[1] && date.getUTCMonth() === +match[2] - 1 && date.getUTCDate() === +match[3];
 }
+
+/** Today's date in India as YYYY-MM-DD, the day the server checks typed dates against. */
+export const todayInIndia = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);

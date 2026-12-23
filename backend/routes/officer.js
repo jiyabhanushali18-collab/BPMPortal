@@ -22,6 +22,7 @@ const storage = require('../storage');
 const { MAX_BYTES, sniffType } = require('../documentRules');
 const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
+const { isoDay } = require('../csv'); // the date in India
 const H = require('../holds');
 const { notifyApplicant, notifyFamily, notifyStaff } = require('../notices');
 const R = require('../recheck');
@@ -1413,7 +1414,7 @@ router.post('/loan-disbursements/:id/transfers', (req, res, next) => loanReceipt
     const method = String(req.body?.method || '').trim().toUpperCase();
     const remarks = typeof req.body?.remarks === 'string' ? req.body.remarks.trim().slice(0, 1000) : '';
     if (!Number.isInteger(appId) || !(amount > 0) || !Number.isFinite(amount) || Math.round(amount * 100) !== amount * 100
-      || !transferDate || transferDate > new Date(new Date().toISOString().slice(0, 10))
+      || !transferDate || transferDate > new Date(isoDay(new Date()))
       || !/^[A-Z0-9/-]{6,40}$/.test(reference) || !['NEFT', 'RTGS', 'IMPS', 'OTHER'].includes(method)) {
       return res.status(400).json({ success: false, message: 'Enter a valid amount, transfer date, transaction reference and payment method.' });
     }
@@ -1953,10 +1954,10 @@ router.post('/applications/:id/payments', async (req, res) => {
     if (!paidOn || paidOn.getUTCFullYear() !== +dateMatch[1] || paidOn.getUTCMonth() !== +dateMatch[2] - 1 || paidOn.getUTCDate() !== +dateMatch[3]) {
       return res.status(400).json({ success: false, message: 'Please enter the date it was paid.' });
     }
-    if (paidOn.getTime() > Date.now()) {
+    if (paidOn.getTime() > Date.parse(isoDay(new Date()))) {
       return res.status(400).json({ success: false, message: 'The date paid cannot be in the future.' });
     }
-    if (paidOn.getTime() < new Date(app.SubmittedDate).setUTCHours(0, 0, 0, 0)) {
+    if (paidOn.getTime() < Date.parse(isoDay(app.SubmittedDate))) {
       return res.status(400).json({ success: false, message: 'The date paid cannot be before the application was sent.' });
     }
     const reference = typeof req.body.reference === 'string' ? req.body.reference.trim().slice(0, 60) : '';

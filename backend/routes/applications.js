@@ -11,6 +11,7 @@ const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
+const { isoDay } = require('../csv'); // the date in India
 const { notifyStaff } = require('../notices');
 const { currentAcademicYear } = require('../budget');
 const { makeXlsx } = require('../xlsx');
@@ -87,7 +88,7 @@ router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
     if (!/^\d{9,18}$/.test(accountNumber)) return res.status(400).json({ success: false, message: 'Enter a valid bank account number (9 to 18 digits).' });
     if (accountNumber !== confirmAccountNumber) return res.status(400).json({ success: false, message: 'The account numbers do not match.' });
     if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return res.status(400).json({ success: false, message: 'Enter a valid IFSC code.' });
-    if (!repaymentStartDate || repaymentStartDate <= new Date(new Date().toISOString().slice(0, 10))) {
+    if (!repaymentStartDate || repaymentStartDate <= new Date(isoDay(new Date()))) {
       return res.status(400).json({ success: false, message: 'Enter a future first repayment date based on the Rule 16 repayment start condition.' });
     }
     const now = new Date();
@@ -186,7 +187,7 @@ router.get('/export.xlsx', async (req, res) => {
     for (const payment of payments) {
       const summary = paymentByApp.get(payment.AppID) || { amount: 0, dates: [] };
       summary.amount += Number(payment.Amount || 0);
-      if (payment.PaidOn) summary.dates.push(new Date(payment.PaidOn).toISOString().slice(0, 10));
+      if (payment.PaidOn) summary.dates.push(isoDay(payment.PaidOn));
       paymentByApp.set(payment.AppID, summary);
     }
     const headers = ['Application ID', 'Family ID', 'Family Name', 'Applicant Name', 'Application Type', 'Application Date', 'Requested Amount', 'Approved Amount', 'Application Status', 'Payment Status', 'Payment Amount', 'Payment Date'];
@@ -197,13 +198,13 @@ router.get('/export.xlsx', async (req, res) => {
       rows.push([
         app.AppUID || '', app.FamilyID || '', surnameMap.get(app.FamilyID) || home.FamilyRef || '', app.ApplicantName || '',
         app.Category === 'Education Loan' ? 'Loan' : app.Category === 'Scholarship' ? 'Scholarship' : app.Category,
-        app.SubmittedDate ? new Date(app.SubmittedDate).toISOString().slice(0, 10) : '', Number(app.AmountRequested || 0),
+        isoDay(app.SubmittedDate), Number(app.AmountRequested || 0),
         Number(visible.ApprovedAmount || 0), app.Status || '', reportPayment(app), payment ? payment.amount : '',
         payment ? payment.dates.join(', ') : '',
       ]);
     }
     const file = await makeXlsx(headers, rows);
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = isoDay(new Date());
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Applications_Report_${stamp}.xlsx"`, 'Cache-Control': 'no-store' });
     res.send(file);
   } catch (e) { serverError(res, e); }

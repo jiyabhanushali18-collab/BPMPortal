@@ -15,6 +15,7 @@ import { FileText, Plus, Clock, CheckCircle2, AlertTriangle, XCircle, MinusCircl
 import { timeAgo } from '../utils/queue';
 import { SelectBox } from '../components/common/FormControls';
 import { PageHeader } from '../components/layout/PageHeader';
+import { todayInIndia } from '../utils/formFields';
 
 // The icon beside each status. Colour belongs to the status badge, and to the one box that asks the family to act.
 const ICON = {
@@ -174,7 +175,7 @@ export function ApplicationsHubPage({
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `Applications_Report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      link.download = `Applications_Report_${todayInIndia()}.xlsx`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {

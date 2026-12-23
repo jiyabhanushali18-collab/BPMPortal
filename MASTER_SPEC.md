@@ -912,6 +912,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-23:**
+- Fixed, owner asked: "today" for a typed date (fees paid, scholarship payment, loan transfer, first repayment) is now the date in India. Between midnight and 5:30 am it was taken as the day before. The family's Excel report shows Indian dates too.
 - Fixed, owner asked: when test sign-in (`DEV_LOGIN`) is off, test accounts no longer work at all, including anyone already signed in to one. Before, that sign-in could be renewed indefinitely.
 - Fixed, owner asked: on the five-step path, "Send back to the Committee" now goes to the Education Committee Member (it went to nobody), and the note stays inside the office as decided on 19 Dec 2026 (§21). Applications already lost this way are put back when the server starts.
 - Fixed, owner asked: nobody could see a loan's full account number, so money could not be sent from the portal's records, and changing the sign-in key would have made saved bank details unreadable (P2).
