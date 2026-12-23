@@ -9,7 +9,7 @@ const signins = require('../signins');
 const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
 const { getSetting, PRIVACY_CONTACT } = require('../settings');
-const { isAdult, emailKey, keyOf } = require('../people');
+const { isAdult, genderForRelation, emailKey, keyOf } = require('../people');
 const { serverError } = require('../serverError');
 const { notifyStaff } = require('../notices');
 const { isCheckDue, lastChecked } = require('../detailsCheck');
@@ -46,7 +46,7 @@ const RELATIONS = [
   'Self', 'Spouse (Husband / Wife)', 'Son', 'Daughter', 'Father', 'Mother', 'Brother', 'Sister',
   'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter',
   'Son-in-law', 'Daughter-in-law', 'Father-in-law', 'Mother-in-law', 'Brother-in-law', 'Sister-in-law',
-  'Uncle', 'Aunt', 'Nephew', 'Niece', 'Cousin', 'Guardian',
+  'Uncle', 'Aunt', 'Nephew', 'Niece', 'Cousin', 'Cousin brother', 'Cousin sister', 'Guardian',
   // the rest of the original form's list
   'Grandfather (father\'s side)', 'Grandmother (father\'s side)', 'Grandfather (mother\'s side)', 'Grandmother (mother\'s side)',
   'Uncle (Kaka)', 'Aunt (Kaki)', 'Uncle (Mama)', 'Aunt (Mami)', 'Uncle (Fua)', 'Aunt (Foi)', 'Ward', 'Other',
@@ -161,6 +161,12 @@ function cleanIdentity(body, currentRelation = null) {
 
   const gender = typeof body.gender === 'string' ? body.gender : ''; // never assumed
   if (!GENDERS.includes(gender)) return { error: 'Please choose Male, Female or Other.' };
+  // A relation that says the gender (Brother, Cousin sister, Mother...) must agree with the one chosen, so a slip in
+  // either is caught before it is saved. "Other" is never refused.
+  const said = genderForRelation(relation);
+  if (said && gender !== 'Other' && gender !== said) {
+    return { error: `${relation} is ${said.toLowerCase()}, but the gender chosen is ${gender.toLowerCase()}. Please check the relation and the gender.` };
+  }
 
   const bloodGroup = body.bloodGroup || '';
   if (bloodGroup && !BLOOD_GROUPS.includes(bloodGroup)) return { error: 'Please choose a blood group from the list.' };

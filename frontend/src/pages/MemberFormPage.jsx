@@ -27,15 +27,50 @@ function ageFrom(dob) {
 }
 
 // The number of people in the family is the first question on the first person's form (spec R55a)
-const EMPTY_FAMILY = {
-  memberCount: '',
-  businessType: '',
-  businessAddress: '',
-  rationCard: ''
-};
-const RELATIONS = ['Self', 'Spouse (Husband / Wife)', 'Son', 'Daughter', 'Father', 'Mother', 'Brother', 'Sister', 'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter', 'Son-in-law', 'Daughter-in-law', 'Father-in-law', 'Mother-in-law', 'Brother-in-law', 'Sister-in-law', 'Uncle', 'Aunt', 'Nephew', 'Niece', 'Cousin', 'Guardian',
-// the rest of the original form's list
-"Grandfather (father's side)", "Grandmother (father's side)", "Grandfather (mother's side)", "Grandmother (mother's side)", 'Uncle (Kaka)', 'Aunt (Kaki)', 'Uncle (Mama)', 'Aunt (Mami)', 'Uncle (Fua)', 'Aunt (Foi)', 'Ward', 'Other'];
+const EMPTY_FAMILY = { memberCount: '', businessType: '', businessAddress: '', rationCard: '' };
+
+const RELATIONS = [
+  'Self',
+  'Spouse (Husband / Wife)',
+  'Son',
+  'Daughter',
+  'Father',
+  'Mother',
+  'Brother',
+  'Sister',
+  'Grandfather',
+  'Grandmother',
+  'Grandson',
+  'Granddaughter',
+  'Son-in-law',
+  'Daughter-in-law',
+  'Father-in-law',
+  'Mother-in-law',
+  'Brother-in-law',
+  'Sister-in-law',
+  'Uncle',
+  'Aunt',
+  'Nephew',
+  'Niece',
+  'Cousin',
+  'Cousin brother',
+  'Cousin sister',
+  'Guardian',
+  // the rest of the original form's list
+  "Grandfather (father's side)",
+  "Grandmother (father's side)",
+  "Grandfather (mother's side)",
+  "Grandmother (mother's side)",
+  'Uncle (Kaka)',
+  'Aunt (Kaki)',
+  'Uncle (Mama)',
+  'Aunt (Mami)',
+  'Uncle (Fua)',
+  'Aunt (Foi)',
+  'Ward',
+  'Other',
+];
+
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 const GENDERS = ['Male', 'Female', 'Other'];
 const emptyForm = {
@@ -645,6 +680,13 @@ export function MemberFormPage({
   const validate = () => {
     const found = {};
     if (!GENDERS.includes(formData.gender)) found.gender = 'Please choose the gender.';
+    else {
+      // A relation that says the gender must agree with it (as the server checks); "Other" is never refused
+      const said = genderForRelation(formData.relation);
+      if (said && formData.gender !== 'Other' && formData.gender !== said) {
+        found.gender = `${formData.relation} is ${said.toLowerCase()}, but ${formData.gender.toLowerCase()} is chosen. Please check the relation and the gender.`;
+      }
+    }
     const firstWord = formData.firstName.trim();
     const surnameWords = [...SURNAMES, formData.lastName.trim()].filter(Boolean).map(s => s.toLowerCase());
     if (!firstWord) found.firstName = 'Please enter the first name.';else if (!/\s/.test(firstWord) && !ONLY_LETTERS.test(firstWord)) found.firstName = 'Please use letters only. A hyphen or apostrophe must be between letters.';else if (/\s/.test(firstWord)) found.firstName = 'Please enter the first name only. Put the father’s name in Middle name and the family name in Surname.';else if (NOT_A_SURNAME.test(firstWord)) found.firstName = 'Please enter the first name, not Bhanushali.';else if (surnameWords.includes(firstWord.toLowerCase())) found.firstName = 'This is a surname. Please enter the first name only, and choose the surname below.';
