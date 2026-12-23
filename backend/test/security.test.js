@@ -6897,6 +6897,65 @@ test('family members still have no staff or admin access after the named roles w
   }
 });
 
+test('five-step path: sent back to the Committee, it waits for the Education Committee and the note stays in the office', async () => {
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const committee = MEMBERS.find((m) => m.MemberID === 4);
+  const before = [trustee.Role, committee.Role];
+  const now = new Date();
+  const application = {
+    AppID: 992, AppUID: 'APP-26-0992', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10,
+    ApplicantName: 'Child A', Category: 'Scholarship', WorkflowVersion: 2, CurrentStep: 3,
+    AssignedRole: 'Education Trustee', Status: 'In Review', HeldBy: 5, HeldByName: trustee.Name, HeldSince: now, HeldActiveAt: now,
+    AmountRequested: 20000, ApprovedAmount: 15000, PaidAmount: 0, SubmittedDate: now, Remarks: '', TrusteeRemarks: '',
+    Details: { answers: {}, result: { eligibleAmount: 20000 } },
+    History: [{ At: now, ByMemberID: 4, ByRole: 'Education Committee Member', Stage: 'Education Committee review', Action: 'approved', Amount: 15000 }],
+    save: async () => application, toObject() { return { ...this }; },
+  };
+  allApps.push(application);
+  try {
+    trustee.Role = 'Education Trustee';
+    committee.Role = 'Education Committee Member';
+    const sent = await call('POST', '/api/officer/applications/992/review', { headers: asUser(5), body: { action: 'return_to_committee', remarks: 'OFFICE ONLY: check the marksheet.' } });
+    assert.equal(sent.status, 200, JSON.stringify(sent.json));
+    assert.equal(application.CurrentStep, 2);
+    assert.equal(application.AssignedRole, 'Education Committee Member');
+    assert.equal(application.HeldBy, null);
+    assert.ok(noticeStore.some((n) => n.MemberID === 4 && n.Kind === 'returned_to_committee' && n.AppID === 992));
+    // The family is not shown the note; the office reads it in the history
+    const family = await call('GET', '/api/applications/992', { headers: asUser(1) });
+    assert.equal(family.status, 200);
+    assert.equal(JSON.stringify(family.json).includes('OFFICE ONLY'), false);
+    assert.ok(application.History.some((h) => h.Action === 'returned to committee' && h.Comment.startsWith('OFFICE ONLY')));
+    // The Committee finds it, takes it and passes it on again
+    const queue = await call('GET', '/api/officer/queue', { headers: asUser(4) });
+    assert.ok(queue.json.applications.some((a) => a.AppID === 992));
+    assert.equal((await call('POST', '/api/officer/applications/992/take', { headers: asUser(4) })).status, 200);
+    assert.equal((await call('POST', '/api/officer/applications/992/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 15000, remarks: 'Checked again.' } })).status, 200);
+    assert.equal(application.CurrentStep, 3);
+    assert.equal(application.AssignedRole, 'Education Trustee');
+  } finally {
+    [trustee.Role, committee.Role] = before;
+    allApps.splice(allApps.indexOf(application), 1);
+  }
+});
+
+test('applications already lost by the old send-back are put back in front of the Education Committee', async () => {
+  const { repairSentBack, roleWaitedFor } = require('../workflow');
+  const lost = { AppID: 993, WorkflowVersion: 2, CurrentStep: 2, Status: 'In Review', AssignedRole: 'Education Trustee', Remarks: 'note', TrusteeRemarks: 'note', __v: 0 };
+  const calls = [];
+  const model = { updateMany: async (filter, update) => {
+    calls.push(filter);
+    if (Object.entries(filter).every(([k, v]) => lost[k] === v)) { Object.assign(lost, update.$set); return { modifiedCount: 1 }; }
+    return { modifiedCount: 0 };
+  } };
+  assert.equal(roleWaitedFor(lost), null);
+  assert.equal(await repairSentBack(model), 1);
+  assert.equal(roleWaitedFor(lost), 'Education Committee Member');
+  assert.equal(lost.Remarks, '');
+  assert.equal(lost.TrusteeRemarks, '');
+  assert.equal(await repairSentBack(model), 0); // safe to run on every start
+});
+
 test('loan bank details are encrypted, family-scoped, amount-locked, corrected, and sanctioned only by the Account Trustee', async () => {
   const trustee = MEMBERS.find((m) => m.MemberID === 5);
   const oldRole = trustee.Role;

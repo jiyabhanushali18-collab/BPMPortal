@@ -26,6 +26,17 @@ function roleWaitedFor(app) {
   return WAITING_STATUS[app.CurrentStep] === app.Status ? STAGE_ROLE[app.CurrentStep] : null;
 }
 
+// Until 23 Dec 2026 "Send back to the Committee" on the five-step path left the application at step 2 still assigned to
+// the Education Trustee, so nobody could act on it, and put the office's note where the family reads it. Puts those
+// back in front of the Education Committee; the note stays in the history. Safe to run on every start (db.js).
+async function repairSentBack(Application) {
+  const result = await Application.updateMany(
+    { WorkflowVersion: 2, CurrentStep: 2, Status: 'In Review', AssignedRole: V2_STAGE_ROLE[3] },
+    { $set: { AssignedRole: V2_STAGE_ROLE[2], Remarks: '', TrusteeRemarks: '' }, $inc: { __v: 1 } },
+  );
+  return result.modifiedCount || 0;
+}
+
 // Where an approved application goes next. `threshold` is null until the Mandal sets it.
 function afterApproval(app, amount, threshold) {
   if (app.WorkflowVersion === 2) {
@@ -245,4 +256,4 @@ function changesFor(role, app) {
   return changes;
 }
 
-module.exports = { STAGE_ROLE, V2_STAGE_ROLE, V2_STAGE_NAMES, RETURNED, REASON_ACTIONS, roleWaitedFor, afterApproval, viewFor, historyFor, changesFor };
+module.exports = { STAGE_ROLE, V2_STAGE_ROLE, V2_STAGE_NAMES, RETURNED, REASON_ACTIONS, roleWaitedFor, repairSentBack, afterApproval, viewFor, historyFor, changesFor };

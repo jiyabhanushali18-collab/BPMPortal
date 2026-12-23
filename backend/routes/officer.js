@@ -1789,7 +1789,7 @@ router.post('/applications/:id/review', async (req, res) => {
       app.Status = 'In Review';
       app.SubStatus = 'Returned to Committee';
       app.CurrentStep = 2;
-      app.TrusteeRemarks = remarks;
+      if (app.WorkflowVersion === 2) app.AssignedRole = V2_STAGE_ROLE[2]; // without it nobody is asked to act on it
       outcome = 'returned to committee';
       steps.push([3, { Status: 'Pending', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
       steps.push([2, { Status: 'In Progress' }]);
@@ -1837,9 +1837,10 @@ router.post('/applications/:id/review', async (req, res) => {
       steps.push([step, { Status: 'Rejected', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     }
 
-    // Always the reason the family sees, whether the application was sent back or not approved
+    // Always the reason the family sees, whether the application was sent back or not approved. A note handing it back to
+    // the Committee is the office's own (spec §21, 19 Dec 2026): it is kept in the history only, never where the family reads.
     const effectiveRemarks = extraHistory.Comment || remarks;
-    if (effectiveRemarks) app.Remarks = effectiveRemarks;
+    if (effectiveRemarks && outcome !== 'returned to committee') app.Remarks = effectiveRemarks;
     app.History = [
       ...(app.History || []),
       {
@@ -1877,8 +1878,10 @@ router.post('/applications/:id/review', async (req, res) => {
       await notifyApplicant(app, 'amount_revision', String(app.RevisedAmount));
     } else if (action === 'return_to_committee') {
       // Told to the Committee member who approved it, not the whole Committee; it waits on the shared list as before
-      const handled = [...(app.History || [])].reverse().find((h) => h.Stage === 'Committee review' && h.Action === 'approved' && h.ByMemberID);
-      await notifyStaff(['Committee'], { familyId: app.FamilyID, kind: 'returned_to_committee', app, only: handled ? [handled.ByMemberID] : null });
+      const v2 = app.WorkflowVersion === 2;
+      const committeeStage = (v2 ? STEP_NAMES : LEGACY_STEP_NAMES)[1];
+      const handled = [...(app.History || [])].reverse().find((h) => h.Stage === committeeStage && h.Action === 'approved' && h.ByMemberID);
+      await notifyStaff([v2 ? app.AssignedRole : 'Committee'], { familyId: app.FamilyID, kind: 'returned_to_committee', app, only: handled ? [handled.ByMemberID] : null });
     } else if (action === 'reject') {
       await notifyApplicant(app, 'not approved', req.user.role);
     } else if (app.Status === 'Approved') {
