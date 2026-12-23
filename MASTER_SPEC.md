@@ -912,6 +912,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-23:**
+- Fixed, owner asked: when test sign-in (`DEV_LOGIN`) is off, test accounts no longer work at all, including anyone already signed in to one. Before, that sign-in could be renewed indefinitely.
 - Fixed, owner asked: on the five-step path, "Send back to the Committee" now goes to the Education Committee Member (it went to nobody), and the note stays inside the office as decided on 19 Dec 2026 (§21). Applications already lost this way are put back when the server starts.
 - Fixed, owner asked: nobody could see a loan's full account number, so money could not be sent from the portal's records, and changing the sign-in key would have made saved bank details unreadable (P2).
 - Fixed, owner asked: a family with an approved or sanctioned loan could still be deleted, and the student removed, as the new loan steps were not counted as an application still going (P12, R12). Open: what closes a loan whose bank details were not accepted, or one fully repaid; until decided, those records are kept.

@@ -33,7 +33,8 @@ const MEMBERS = [
   { MemberID: 5, Name: 'Tara Trustee', FamilyID: 'FAM-T', Role: 'Trustee' },
   { MemberID: 6, Name: 'Ada Admin', FamilyID: 'FAM-AD', Role: 'Admin' },
   { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
-].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
+].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: false, DemoNote: 'A test account.', save: async () => {} }));
+const testAccounts = () => MEMBERS.forEach((m) => { m.IsDemo = [1, 3, 6].includes(m.MemberID); });
 // Each test starts with the accounts in their own families (joining and leaving move them)
 const HOME_FAMILY = Object.fromEntries(MEMBERS.map((m) => [m.MemberID, m.FamilyID]));
 const NEW_ROLES = [...COMMITTEE_ROLES.slice(1), ...TRUSTEE_ROLES.slice(1)];
@@ -112,7 +113,7 @@ beforeEach(() => {
   mock.restoreAll();
   resetLimits();
   MEMBERS.length = 7; // accounts a test added are gone
-  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; delete m.Status; });
+  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; delete m.Status; m.IsDemo = false; });
   // Ended Busy or Away statuses are removed, like the database (routes/officer.js dropEndedStatuses)
   mock.method(Member, 'updateMany', async (q) => {
     const until = q?.['Status.Until']?.$lte;
@@ -1837,6 +1838,7 @@ test('the server refuses to start with a missing, short or example sign-in key, 
 });
 
 test('with the test sign-in on, only test accounts can be listed and used', async () => {
+  testAccounts();
   process.env.DEV_LOGIN = 'true';
   try {
     const list = await call('GET', '/api/auth/dev-accounts');
@@ -1856,6 +1858,7 @@ test('with the test sign-in on, only test accounts can be listed and used', asyn
 });
 
 test('a test sign-in gives the same session as Google, so the permission rules still apply', async () => {
+  testAccounts();
   process.env.DEV_LOGIN = 'true';
   try {
     const family = await devLogin(1);
@@ -4054,6 +4057,7 @@ test('sign out ends that sign-in on the server at once, refreshed passes include
   const named = await call('POST', '/api/auth/refresh', { headers: older });
   assert.match(jwt.decode(named.json.token).sid, /^[a-f0-9]{32}$/);
   // Signing in twice gives two different sign-ins
+  testAccounts();
   process.env.DEV_LOGIN = 'true';
   try {
     const [x, y] = [await devLogin(1), await devLogin(1)];
@@ -4150,6 +4154,7 @@ test('a sign-in pass lasts about 30 minutes, is renewed only while it still work
   assert.equal((await call('GET', '/api/auth/me', { headers: { Authorization: `Bearer ${expired}` } })).status, 401);
 
   // The test sign-in gives the same short pass
+  testAccounts();
   process.env.DEV_LOGIN = 'true';
   try {
     const demo = await call('POST', '/api/auth/dev-login', { body: { memberId: 1 }, headers: { 'Content-Type': 'application/json' } });
@@ -6954,6 +6959,32 @@ test('applications already lost by the old send-back are put back in front of th
   assert.equal(lost.Remarks, '');
   assert.equal(lost.TrusteeRemarks, '');
   assert.equal(await repairSentBack(model), 0); // safe to run on every start
+});
+
+test('a test account stops working as soon as test sign-in is off, even if it is already signed in', async () => {
+  const demo = MEMBERS.find((m) => m.MemberID === 5);
+  const oldDemo = demo.IsDemo;
+  const oldEnv = [process.env.DEV_LOGIN, process.env.NODE_ENV];
+  const set = (name, value) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
+  try {
+    demo.IsDemo = true;
+    process.env.DEV_LOGIN = 'true';
+    const signedIn = await call('POST', '/api/auth/dev-login', { headers: { 'Content-Type': 'application/json' }, body: { memberId: 5 } });
+    assert.equal(signedIn.status, 200, JSON.stringify(signedIn.json));
+    const headers = { Authorization: `Bearer ${signedIn.json.token}`, 'Content-Type': 'application/json' };
+    assert.equal((await call('GET', '/api/auth/me', { headers })).status, 200);
+    for (const [devLogin, nodeEnv] of [['false', oldEnv[1]], [undefined, oldEnv[1]], ['true', 'production']]) {
+      set('DEV_LOGIN', devLogin);
+      set('NODE_ENV', nodeEnv);
+      assert.equal((await call('GET', '/api/auth/me', { headers })).status, 401, `DEV_LOGIN=${devLogin} NODE_ENV=${nodeEnv}`);
+      assert.equal((await call('POST', '/api/auth/refresh', { headers })).status, 401, `DEV_LOGIN=${devLogin} NODE_ENV=${nodeEnv}`);
+      assert.equal((await call('GET', '/api/auth/me', { headers: asUser(1) })).status, 200); // real accounts are not touched
+    }
+  } finally {
+    demo.IsDemo = oldDemo;
+    set('DEV_LOGIN', oldEnv[0]);
+    set('NODE_ENV', oldEnv[1]);
+  }
 });
 
 test('loan bank details are encrypted, family-scoped, amount-locked, corrected, and sanctioned only by the Account Trustee', async () => {
