@@ -153,7 +153,8 @@ export function FamilyReviewPage() {
   const back = typeof from === 'string' && /^\/families(\?|$)/.test(from) ? from : '/families';
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [mode, setMode] = useState(null); // 'send back' while the reason is written
+  const [mode, setMode] = useState(null); // 'accept' while asking "Are you sure?", 'send back' while the reason is written
+  const choices = useRef(null); // the two decision buttons, so Cancel can put the keyboard back where it was
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -339,17 +340,31 @@ export function FamilyReviewPage() {
           <div className="flex flex-col gap-4 min-w-0 order-1 lg:order-none lg:sticky lg:top-20">
             <section className="rounded-xl glass-panel p-5" aria-labelledby="decide-title">
               <h2 id="decide-title" className="text-base font-semibold text-white">{canDecide ? tr("Your decision") : tr("Decision")}</h2>
-              {canDecide ? mode !== 'send back' ? <>
+              {canDecide ? !mode ? <>
                     <p className="mt-1 text-sm text-slate-400">{tr("Call the family, check who they are and that everyone in the home is listed.")}</p>
                     {actionError && <p role="alert" className="mt-3 text-sm text-danger-400">{actionError}</p>}
-                    <div className="mt-4 flex flex-col gap-2">
-                      <Button variant="primary" onClick={() => decide('accept')} isLoading={busy === 'accept'} disabled={Boolean(busy)}>{tr("Accept family")}</Button>
+                    <div ref={choices} className="mt-4 flex flex-col gap-2">
+                      <Button variant="primary" onClick={() => {
+                  setMode('accept');
+                  setActionError(null);
+                }}>{tr("Accept family")}</Button>
                       <Button variant="secondary" onClick={() => {
                   setMode('send back');
                   setActionError(null);
-                }} disabled={Boolean(busy)}>{tr("Send back…")}</Button>
+                }}>{tr("Send back…")}</Button>
                     </div>
-                  </> : <div className="mt-3 flex flex-col gap-3">
+                  </> : mode === 'accept' ? <div role="group" aria-labelledby="accept-ask" className="mt-3 flex flex-col gap-3">
+                    <p id="accept-ask" className="text-sm text-slate-200">{tr("Are you sure you want to accept this family? This cannot be undone.")}</p>
+                    {actionError && <p role="alert" className="text-sm text-danger-400">{actionError}</p>}
+                    <div className="flex flex-col gap-2">
+                      <Button variant="primary" onClick={() => decide('accept')} isLoading={busy === 'accept'} disabled={Boolean(busy)}>{tr("Yes, accept")}</Button>
+                      <Button autoFocus variant="ghost" onClick={() => {
+                  setMode(null);
+                  setActionError(null);
+                  setTimeout(() => choices.current?.querySelector('button')?.focus(), 0);
+                }} disabled={Boolean(busy)}>{tr("Cancel")}</Button>
+                    </div>
+                  </div> : <div className="mt-3 flex flex-col gap-3">
                     <div>
                       <label htmlFor="sendback-reason" className={labelCls}>{tr("What does the family need to fix?")}</label>
                       <textarea id="sendback-reason" ref={reasonRef} rows={3} maxLength={300} value={reason} onChange={e => {

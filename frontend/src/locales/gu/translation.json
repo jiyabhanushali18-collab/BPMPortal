@@ -2226,5 +2226,7 @@
   "Open {{name}}’s details": "{{name}}ની વિગતો ખોલો",
   "Discard": "કાઢી નાખો",
   "Delete what you typed? This cannot be undone.": "તમે લખેલું કાઢી નાખવું છે? તે પાછું નહીં મળે.",
-  "Yes, delete it": "હા, કાઢી નાખો"
+  "Yes, delete it": "હા, કાઢી નાખો",
+  "Are you sure you want to accept this family? This cannot be undone.": "શું તમે ખરેખર આ પરિવાર સ્વીકારવા માગો છો? તે પાછું બદલી શકાશે નહીં.",
+  "Yes, accept": "હા, સ્વીકારો"
 }

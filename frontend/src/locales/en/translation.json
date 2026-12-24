@@ -2226,5 +2226,7 @@
   "Open {{name}}’s details": "Open {{name}}’s details",
   "Discard": "Discard",
   "Delete what you typed? This cannot be undone.": "Delete what you typed? This cannot be undone.",
-  "Yes, delete it": "Yes, delete it"
+  "Yes, delete it": "Yes, delete it",
+  "Are you sure you want to accept this family? This cannot be undone.": "Are you sure you want to accept this family? This cannot be undone.",
+  "Yes, accept": "Yes, accept"
 }
