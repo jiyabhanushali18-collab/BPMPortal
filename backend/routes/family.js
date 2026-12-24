@@ -143,13 +143,6 @@ function cleanIdentity(body, currentRelation = null) {
   // Letters only, with a space, hyphen or apostrophe between them (owner, 6 Dec 2026)
   if (!ONLY_LETTERS.test(name)) return { error: 'A name can have only letters, with a space, hyphen or apostrophe between them.' };
   if (NOT_A_SURNAME.test(name)) return { error: 'Please use the family surname (for example Mange or Mav), not Bhanushali.' };
-  const aadhaarParts = partsOf(body.aadhaarFirst, body.aadhaarMiddle, body.aadhaarLast);
-  if (aadhaarParts && !(aadhaarParts.First && aadhaarParts.Middle && aadhaarParts.Last)) return { error: 'Please give the first, middle and last name as on the Aadhaar card.' };
-  const aadhaarName = aadhaarParts ? joinParts(aadhaarParts) : plainName(text(body.aadhaarName, 100));
-  if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
-  // First, middle and last name, all needed (owner, 7 Dec 2026)
-  if (aadhaarName && aadhaarName.split(' ').length < 3) return { error: 'Please give the first, middle and last name as on the Aadhaar card.' };
-
   const relation = typeof body.relation === 'string' ? body.relation : '';
   if (!RELATIONS.includes(relation) && relation !== currentRelation) {
     return { error: 'Please choose a relation from the list.' };
@@ -177,7 +170,16 @@ function cleanIdentity(body, currentRelation = null) {
     if (date.getTime() > Date.now()) return { error: 'The date of birth cannot be in the future.' };
     dob = `${match[1]}-${match[2]}-${match[3]}`;
   }
-  return { value: { name, nameParts, aadhaarName, aadhaarParts, relation, gender, bloodGroup, dob } };
+  // A child may not have an Aadhaar card yet; then there is no name to copy from it (owner, 24 Dec 2026)
+  const noAadhaar = body.noAadhaar === true && !isAdult(dob, relation);
+  const aadhaarParts = noAadhaar ? null : partsOf(body.aadhaarFirst, body.aadhaarMiddle, body.aadhaarLast);
+  const aadhaarName = noAadhaar ? '' : aadhaarParts ? joinParts(aadhaarParts) : plainName(text(body.aadhaarName, 100));
+  if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
+  // First and last name are needed; many cards have no middle name (owner, 24 Dec 2026)
+  if ((aadhaarParts && !(aadhaarParts.First && aadhaarParts.Last)) || (aadhaarName && aadhaarName.split(' ').length < 2)) {
+    return { error: 'Please give the first and last name as on the Aadhaar card.' };
+  }
+  return { value: { name, nameParts, aadhaarName, aadhaarParts, noAadhaar, relation, gender, bloodGroup, dob } };
 }
 
 // The date of birth against the level of education and the occupation, or null when they fit
@@ -191,7 +193,7 @@ function ageProblem(dob, educationLevel, occupation) {
 function cleanDetails(body, currentRelation = null, terms = []) {
   const who = cleanIdentity(body, currentRelation);
   if (who.error) return who;
-  const { name, nameParts, aadhaarName, aadhaarParts, relation, gender, bloodGroup, dob } = who.value;
+  const { name, nameParts, aadhaarName, aadhaarParts, noAadhaar, relation, gender, bloodGroup, dob } = who.value;
 
   const educationLevel = typeof body.educationLevel === 'string' ? body.educationLevel : '';
   if (!EDUCATION_LEVELS.includes(educationLevel)) return { error: 'Please choose the current level of education.' };
@@ -271,6 +273,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
     value: {
       Name: name,
       AadhaarName: aadhaarName,
+      NoAadhaar: noAadhaar,
       // Without the boxes (an older form), the parts are cleared so they never disagree with the name
       NameParts: nameParts || NO_PARTS,
       AadhaarParts: aadhaarParts || NO_PARTS,

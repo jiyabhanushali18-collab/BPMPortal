@@ -22,6 +22,7 @@
 - **RevokedSession:** a sign-in ended with "Sign out" on one device (spec P17): `Sid`, the random number every pass of that sign-in carries, and `ExpiresAt`, after which the database removes it (a TTL index; the passes have run out by then). Nothing about the person.
 
 ## A person's details (FamilyMember)
+- **Aadhaar name:** `AadhaarName` / `AadhaarParts` (never the number; middle part optional), or `NoAadhaar` for a child with no card yet.
 - **Always:** name, relation, date of birth, gender, blood group (optional, never guessed), current level of education (`EducationLevel`, one list from "1st Std" to "Doctorate"), faculty or field of study (`Stream`, optional, from the 11th Std up; the typed name when "Others"), occupation, `LifeStatus` (optional), medical insurance (`MedInsurance`, Yes or No only; the old policy and life insurance amount fields are no longer asked or shown), interests (`Hobby`, `Ambition`; `Suggestions` is no longer asked and is cleared when saved).
 - **Adults only:** `Mobile` (or another family member's, `MobileShared`; `MobileOwned` once the family is sent to the office, `backend/numbers.js`), `Email` (required), `MaritalStatus` (`IsMarried` is kept in step for older screens).
 - **Students only:** `SchoolCollege`, `Education` (studying now), and optional `Board`, `ResultStatus`, `LastResultPct` (empty stays empty), `InHostel`.

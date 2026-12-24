@@ -468,7 +468,7 @@ router.get('/families/:familyId', async (req, res) => {
         homeReasons: HOME_REASONS, states: familyRoutes.STATES, businessTypes: familyRoutes.BUSINESS_TYPES,
       } : null,
       people: people.map((p) => ({
-        FamilyMemberID: p.FamilyMemberID, Name: p.Name, NameParts: p.NameParts || null, AadhaarName: p.AadhaarName || '', AadhaarParts: p.AadhaarParts || null, Relation: p.Relation, RelationTo: p.RelationTo ?? null, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
+        FamilyMemberID: p.FamilyMemberID, Name: p.Name, NameParts: p.NameParts || null, AadhaarName: p.AadhaarName || '', NoAadhaar: Boolean(p.NoAadhaar), AadhaarParts: p.AadhaarParts || null, Relation: p.Relation, RelationTo: p.RelationTo ?? null, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
         Mobile: p.Mobile || '', MobileShared: Boolean(p.MobileShared), MobileInOtherHousehold: Boolean(p.Mobile && elsewhere.has(p.Mobile)), Email: p.Email || '',
         RegisteredElsewhere: Boolean(p.HeldAsDuplicate),
         EducationLevel: p.EducationLevel || '', Education: p.Education || '', SchoolCollege: p.SchoolCollege || '', CurrentClass: p.CurrentClass || '',
@@ -551,6 +551,7 @@ router.put('/families/:familyId/people/:personId/correction', async (req, res) =
 
     const set = {
       Name: v.name, NameParts: v.nameParts || { First: '', Middle: '', Last: '' }, AadhaarName: v.aadhaarName, AadhaarParts: v.aadhaarParts || { First: '', Middle: '', Last: '' },
+      NoAadhaar: v.aadhaarName ? false : Boolean(person.NoAadhaar),
       Relation: v.relation, DOB: v.dob, Gender: v.gender, BloodGroup: v.bloodGroup, ...phone,
       ...(/^self$/i.test(v.relation) ? { RelationTo: null } : {}),
     };

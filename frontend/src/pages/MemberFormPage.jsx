@@ -82,8 +82,10 @@ const emptyForm = {
   // The name as printed on the Aadhaar card, in three parts like the name above (saved together as one name)
   aadhaarFirst: '',
   aadhaarMiddle: '',
-  // required, like the name above (owner, 7 Dec 2026)
+  // may be left blank: many cards have no middle name (owner, 24 Dec 2026)
   aadhaarLast: '',
+  noAadhaar: false,
+  // under 18 only
   relation: 'Son',
   dob: '',
   gender: '',
@@ -164,6 +166,7 @@ function formFromMember(member) {
     lastName: name.last,
     surnamePick: name.last ? SURNAMES.includes(name.last) ? name.last : 'Other' : '',
     ...aadhaarParts(member.AadhaarName, member.AadhaarParts),
+    noAadhaar: Boolean(member.NoAadhaar),
     relation: member.Relation || 'Son',
     dob: (member.DOB || '').slice(0, 10),
     gender: member.Gender || '',
@@ -458,6 +461,9 @@ export function MemberFormPage({
   // The age shown under the date of birth: "14 years", "1 year", or "8 months" for a baby; none for a date in the future
   const shownAge = age === null ? '' : age >= 1 ? `${age} ${age === 1 ? 'year' : 'years'}` : ageLabel(formData.dob) || '';
   const isStudent = !tooYoung && formData.studying === true;
+  // A child may not have a card yet: ticked, nothing is asked or saved (owner, 24 Dec 2026)
+  const mayLackAadhaar = age !== null && !needsMobile;
+  const noAadhaar = mayLackAadhaar && formData.noAadhaar;
   // A gentle check, never a block: the Aadhaar name usually has the first name or the surname in it
   const aadhaarFull = [formData.aadhaarFirst, formData.aadhaarMiddle, formData.aadhaarLast].map(p => p.trim()).filter(Boolean).join(' ');
   const aadhaarWords = aadhaarFull.toLowerCase();
@@ -630,7 +636,7 @@ export function MemberFormPage({
       top: 0
     });
   };
-  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'dob', 'bloodGroup', 'memberCount', 'businessType', ...ADDRESS_PARTS.map(n => `address-${n}`), ...ADDRESS_PARTS.map(n => `own-${n}`), 'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'mobile', 'email', 'maritalStatus', 'medInsurance', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
+  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'dob', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'bloodGroup', 'memberCount', 'businessType', ...ADDRESS_PARTS.map(n => `address-${n}`), ...ADDRESS_PARTS.map(n => `own-${n}`), 'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'mobile', 'email', 'maritalStatus', 'medInsurance', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
   const firstProblem = (found, onlyStep = null) => problemFields.find(k => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
   // Next: check this step only, so a mistake shows up where it was made
   const goNext = () => {
@@ -661,12 +667,14 @@ export function MemberFormPage({
     const firstWord = formData.firstName.trim();
     const surnameWords = [...SURNAMES, formData.lastName.trim()].filter(Boolean).map(s => s.toLowerCase());
     if (!firstWord) found.firstName = 'Please enter the first name.';else if (!/\s/.test(firstWord) && !ONLY_LETTERS.test(firstWord)) found.firstName = 'Please use letters only. A hyphen or apostrophe must be between letters.';else if (/\s/.test(firstWord)) found.firstName = 'Please enter the first name only. Put the father’s name in Middle name and the family name in Surname.';else if (NOT_A_SURNAME.test(firstWord)) found.firstName = 'Please enter the first name, not Bhanushali.';else if (surnameWords.includes(firstWord.toLowerCase())) found.firstName = 'This is a surname. Please enter the first name only, and choose the surname below.';
-    // Name as on Aadhaar: first, middle and last name, all needed (owner, 7 Dec 2026)
+    // Name as on Aadhaar: first and last name; many cards have no middle name (owner, 24 Dec 2026)
     const lettersOnly = 'Please use letters only, as on the card. A hyphen or apostrophe must be between letters.';
     const tidy = v => v.trim().replace(/\s+/g, ' ');
-    if (!tidy(formData.aadhaarFirst)) found.aadhaarFirst = 'Please enter the first name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarFirst))) found.aadhaarFirst = lettersOnly;
-    if (!tidy(formData.aadhaarMiddle)) found.aadhaarMiddle = 'Please enter the middle name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarMiddle))) found.aadhaarMiddle = lettersOnly;
-    if (!tidy(formData.aadhaarLast)) found.aadhaarLast = 'Please enter the last name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarLast))) found.aadhaarLast = lettersOnly;
+    if (!noAadhaar) {
+      if (!tidy(formData.aadhaarFirst)) found.aadhaarFirst = 'Please enter the first name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarFirst))) found.aadhaarFirst = lettersOnly;
+      if (tidy(formData.aadhaarMiddle) && !ONLY_LETTERS.test(tidy(formData.aadhaarMiddle))) found.aadhaarMiddle = lettersOnly;
+      if (!tidy(formData.aadhaarLast)) found.aadhaarLast = 'Please enter the last name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarLast))) found.aadhaarLast = lettersOnly;
+    }
     if (!formData.middleName.trim()) found.middleName = 'Please enter the middle name.';else if (!ONLY_LETTERS.test(formData.middleName.trim().replace(/\s+/g, ' '))) found.middleName = 'Please use letters only. A hyphen or apostrophe must be between letters.';else if (NOT_A_SURNAME.test(formData.middleName)) found.middleName = 'Please enter the middle name, not Bhanushali.';
     if (!formData.surnamePick) found.surnamePick = 'Please choose the surname, or choose Other.';else if (!formData.lastName.trim()) found.lastName = 'Please type the surname.';else if (!ONLY_LETTERS.test(formData.lastName.trim().replace(/\s+/g, ' '))) found.lastName = 'Please use letters only. A hyphen or apostrophe must be between letters.';else if (NOT_A_SURNAME.test(formData.lastName)) found.lastName = 'Please type your family surname (for example Mange or Mav), not Bhanushali.';
     if (!formData.dob) {
@@ -768,9 +776,10 @@ export function MemberFormPage({
         firstName: formData.firstName.trim(),
         middleName: formData.middleName.trim().replace(/\s+/g, ' '),
         lastName: surname,
-        aadhaarFirst: formData.aadhaarFirst.trim().replace(/\s+/g, ' '),
-        aadhaarMiddle: formData.aadhaarMiddle.trim().replace(/\s+/g, ' '),
-        aadhaarLast: formData.aadhaarLast.trim().replace(/\s+/g, ' '),
+        noAadhaar,
+        aadhaarFirst: noAadhaar ? '' : formData.aadhaarFirst.trim().replace(/\s+/g, ' '),
+        aadhaarMiddle: noAadhaar ? '' : formData.aadhaarMiddle.trim().replace(/\s+/g, ' '),
+        aadhaarLast: noAadhaar ? '' : formData.aadhaarLast.trim().replace(/\s+/g, ' '),
         relation: formData.relation,
         dob: formData.dob,
         gender: formData.gender,
@@ -926,32 +935,38 @@ export function MemberFormPage({
                 </Field>}
             </div>
 
-            {/* Name as on Aadhaar card: three boxes like the name above, saved together as one name */}
-            <fieldset className="sm:col-span-2" aria-labelledby="aadhaar-title">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-2">
-                <span id="aadhaar-title" className="text-sm font-medium text-slate-200">{tr("Name as on Aadhaar card")}</span>
-                <Button size="sm" variant="secondary" onClick={copyNameToAadhaar} disabled={!formData.firstName.trim()}>{tr("Same as the name above")}</Button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-5">
-                <Field id="aadhaarFirst" label={tr("First name")} error={errors.aadhaarFirst}>
-                  <input id="aadhaarFirst" type="text" name="aadhaarFirst" required aria-required="true" aria-invalid={Boolean(errors.aadhaarFirst)} aria-describedby={errors.aadhaarFirst ? 'aadhaarFirst-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarFirst} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarFirst ? errorCls : ''}`} />
-                </Field>
-                <Field id="aadhaarMiddle" label={tr("Middle name")} error={errors.aadhaarMiddle}>
-                  <input id="aadhaarMiddle" type="text" name="aadhaarMiddle" required aria-required="true" aria-invalid={Boolean(errors.aadhaarMiddle)} aria-describedby={errors.aadhaarMiddle ? 'aadhaarMiddle-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarMiddle} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarMiddle ? errorCls : ''}`} />
-                </Field>
-                <Field id="aadhaarLast" label={tr("Last name")} error={errors.aadhaarLast}>
-                  <input id="aadhaarLast" type="text" name="aadhaarLast" required aria-required="true" aria-invalid={Boolean(errors.aadhaarLast)} aria-describedby={errors.aadhaarLast ? 'aadhaarLast-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarLast} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarLast ? errorCls : ''}`} />
-                </Field>
-              </div>
-              <p id="aadhaar-hint" className="mt-1.5 text-xs text-slate-400">{aadhaarHint}</p>
-            </fieldset>
-
             <Field id="dob" label={tr("Date of birth")} error={errors.dob} hint={shownAge ? undefined : tr("The oldest adult is shown as the family head.")}>
               <DateInput id="dob" value={formData.dob} onChange={v => setField('dob', v)} error={errors.dob} describedBy={errors.dob ? 'dob-error' : shownAge ? 'dob-age' : undefined} />
               {/* The age, as soon as a whole, real date is chosen: in months for a baby */}
               {shownAge && !errors.dob && <p id="dob-age" aria-live="polite" className="mt-2 text-sm text-slate-300">{tr("Age:")}{" "}<span className="font-medium text-white">{shownAge}</span>
                 </p>}
             </Field>
+
+            {/* Name as on Aadhaar card: three boxes like the name above, saved together as one name */}
+            <fieldset className="sm:col-span-2" aria-labelledby="aadhaar-title">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-2">
+                <span id="aadhaar-title" className="text-sm font-medium text-slate-200">{tr("Name as on Aadhaar card")}</span>
+                {!noAadhaar && <Button size="sm" variant="secondary" onClick={copyNameToAadhaar} disabled={!formData.firstName.trim()}>{tr("Same as the name above")}</Button>}
+              </div>
+              {mayLackAadhaar && <label className="mb-3 flex items-center gap-3 text-sm text-slate-200 cursor-pointer select-none">
+                  <input id="noAadhaar" type="checkbox" name="noAadhaar" checked={formData.noAadhaar} onChange={handleChange} className="w-4 h-4 rounded accent-brand-600 cursor-pointer" />
+                  {tr("No Aadhaar card yet")}
+                </label>}
+              {!noAadhaar && <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-5">
+                <Field id="aadhaarFirst" label={tr("First name")} error={errors.aadhaarFirst}>
+                  <input id="aadhaarFirst" type="text" name="aadhaarFirst" required aria-required="true" aria-invalid={Boolean(errors.aadhaarFirst)} aria-describedby={errors.aadhaarFirst ? 'aadhaarFirst-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarFirst} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarFirst ? errorCls : ''}`} />
+                </Field>
+                <Field id="aadhaarMiddle" label={tr("Middle name")} optional error={errors.aadhaarMiddle} hint={tr("Leave blank if the card has none.")}>
+                  <input id="aadhaarMiddle" type="text" name="aadhaarMiddle" aria-invalid={Boolean(errors.aadhaarMiddle)} aria-describedby={errors.aadhaarMiddle ? 'aadhaarMiddle-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarMiddle} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarMiddle ? errorCls : ''}`} />
+                </Field>
+                <Field id="aadhaarLast" label={tr("Last name")} error={errors.aadhaarLast}>
+                  <input id="aadhaarLast" type="text" name="aadhaarLast" required aria-required="true" aria-invalid={Boolean(errors.aadhaarLast)} aria-describedby={errors.aadhaarLast ? 'aadhaarLast-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarLast} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarLast ? errorCls : ''}`} />
+                </Field>
+              </div>
+              <p id="aadhaar-hint" className="mt-1.5 text-xs text-slate-400">{aadhaarHint}</p>
+              </>}
+            </fieldset>
 
             <Field id="bloodGroup" label={tr("Blood group")} optional error={errors.bloodGroup}>
               <SelectBox id="bloodGroup" name="bloodGroup" aria-invalid={Boolean(errors.bloodGroup)} value={formData.bloodGroup} onChange={handleChange} className={`${fieldCls}${errors.bloodGroup ? errorCls : ''}`}>

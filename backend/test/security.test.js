@@ -4800,11 +4800,11 @@ test('the Verifier sees when an accepted family last confirmed its details, besi
   assert.equal(new Date(r.json.family.LastConfirmedAt).toISOString().slice(0, 10), '2027-02-10');
 });
 
-test('the name as on Aadhaar needs a first, middle and last name', async () => {
+test('the name as on Aadhaar needs a first and last name; the middle name may be missing from the card', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const kid = { gender: 'Female', relation: 'Daughter', dob: '2015-01-01', educationLevel: '5th Std', occupation: 'Not working', guardianConsent: true };
   const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...kid, ...extra } });
-  assert.equal((await add({ name: 'Nita B Mange', aadhaarName: 'Nita Mange' })).status, 400);
+  assert.equal((await add({ name: 'Nita B Mange', aadhaarName: 'Nita' })).status, 400);
   assert.equal((await add({ name: 'Nita B Mange', aadhaarName: 'Nita Bharat Mange' })).status, 200);
 });
 
@@ -5774,7 +5774,7 @@ test('a correction follows the family form: names, Aadhaar name, age, someone al
   await refused({ firstName: 'Het4l' });
   await refused({ lastName: 'Bhanushali' });
   await refused({ aadhaarFirst: '', aadhaarMiddle: '', aadhaarLast: '' }, 'aadhaarName'); // cannot be removed
-  await refused({ aadhaarMiddle: '' }); // all three parts
+  await refused({ aadhaarLast: '' }); // first and last are needed
   await refused({ dob: '2014-01-01' }, 'dob'); // 12th Std is not possible at that age
   await refused({ firstName: 'Child', middleName: '', lastName: 'B', aadhaarFirst: 'Child', aadhaarMiddle: 'X', aadhaarLast: 'B' }, 'name'); // already in the family
   familyStore.push({ FamilyMemberID: 611, FamilyID: 'FAM-C', Name: 'Other Person', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500072', MobileOwned: true });
@@ -7131,6 +7131,24 @@ test('the account takes the name its owner gave themselves as Self, not the Goog
   assert.deepEqual(renamed, [[1, 'Devansh Amrit Mav']]); // saved once, on their own account only
   await me();
   assert.equal(renamed.length, 1);
+});
+
+test('a child with no Aadhaar card yet needs no name from it; anyone with a card gives first and last, middle if any', async () => {
+  registering(); // these save at once; an accepted family's changes wait for a Verifier
+  const y = new Date().getFullYear();
+  const child = { relation: 'Son', dob: `${y - 3}-01-01`, guardianConsent: true, educationLevel: 'No schooling', occupation: 'Not working' };
+  const none = await addMember(1, { ...child, name: 'Baby Kiran Mav', noAadhaar: true, aadhaarFirst: 'Typed', aadhaarLast: 'Earlier' });
+  assert.equal(none.status, 200, none.json.message);
+  const saved = familyStore.find((m) => m.Name === 'Baby Kiran Mav');
+  assert.deepEqual([saved.NoAadhaar, saved.AadhaarName], [true, '']);
+  const two = await addMember(1, { ...child, name: 'Twin Kiran Mav', dob: `${y - 4}-02-02`, aadhaarFirst: 'Twin', aadhaarLast: 'Mav' });
+  assert.equal(two.status, 200, two.json.message);
+  assert.equal(familyStore.find((m) => m.Name === 'Twin Kiran Mav').AadhaarName, 'Twin Mav'); // no middle name on the card
+  assert.equal((await addMember(1, { ...child, name: 'Half Kiran Mav', dob: `${y - 5}-03-03`, aadhaarFirst: 'Half' })).status, 400);
+  // an adult cannot say there is no card to get past the name
+  const adult = await addMember(1, { name: 'Grown Kiran Mav', relation: 'Brother', dob: '1990-01-01', mobile: '9876500093', noAadhaar: true, aadhaarFirst: 'Grown' });
+  assert.equal(adult.status, 400);
+  assert.equal(adult.json.message, 'Please give the first and last name as on the Aadhaar card.');
 });
 
 test('loans come off the loan budget from final approval, and move to paid as money is sent', async () => {

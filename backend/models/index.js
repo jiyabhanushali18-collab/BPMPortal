@@ -97,6 +97,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   },
   Name: { type: String, required: true, trim: true },
   AadhaarName: { type: String, default: '', trim: true }, // the name as printed on the Aadhaar card (never the number)
+  NoAadhaar: { type: Boolean, default: false }, // under 18 only: said to have no card yet, so no name is expected
   // The three name boxes as typed, so a two-word middle name or surname comes back as it was typed. `Name` and
   // `AadhaarName` are these joined. Older records have none; the form splits their name instead.
   NameParts: { First: { type: String, default: '' }, Middle: { type: String, default: '' }, Last: { type: String, default: '' } },
