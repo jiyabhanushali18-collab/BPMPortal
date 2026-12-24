@@ -197,7 +197,7 @@ Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), whic
 | School or college | Required, **only for a Student** | Not shown, and not saved, for anyone else |
 | Course name | Required, **only for a Student from a diploma upwards** [changed by the owner, 6 Dec 2026] | For example "B.Com", "B.Tech Civil" or "ITI Electrician". At school the class is the current level of education itself, so no course is asked. The application form asks for the current class again, because it changes every year |
 | Yearly income | **Optional** [owner, 19 Dec 2026; was required], **only asked of someone who earns** | Salaried job, Business, Farming, Daily wage or labour, or Retired (pension). Not asked for a Student, Homemaker or Not working, so the household total counts earners only. Left blank, nothing is shown (saved as 0, "not given"). The application asks its own income questions, so eligibility never uses this. Sensitive (see §13) |
-| Marital status | Asked for adults only | Unmarried, Married, Divorced or Widowed [CONFIRMED, from the original form] |
+| Marital status | Asked for adults only; **required, and never filled in for them** (a spouse starts as Married) | Unmarried, Married, Divorced or Widowed [CONFIRMED, from the original form; required by the owner, 24 Dec 2026] |
 | Medical insurance | Yes or No | If Yes, the type (Ayushman Bharat, other government scheme, or private policy) and the insurance company or scheme are required, and the amount covered is optional [CONFIRMED, from the original form]. None of it is asked, or saved, when the answer is No. **For everyone, babies included, and never pre-answered** [owner, 6 Dec 2026]: it starts unanswered and Yes or No must be chosen. For someone under 18, when another person in the family already has medical insurance, the form offers **"Same policy as Ravi"**, which fills in the type, company or scheme and amount from that person; they can still be changed |
 | Student details | Optional, **only for a Student** [CONFIRMED, from the original form] | Education board (not for Playgroup, Nursery or KG), last result % (0 to 100), and whether they stay in a hostel away from home (asked from the 7th Std, as on the application form) (the class or year and the stream are now the current level of education and the faculty above) |
 | Interests | Optional, for everyone **3 and over** [CONFIRMED, from the original form; not asked under 3, owner 6 Dec 2026] | Hobby or interest, and what they want to become. "Suggestions for Bharapar" was removed by the owner on 6 Dec 2026; an earlier answer is cleared when the person is next saved |
@@ -911,6 +911,9 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-12-24:**
+- Owner asked: marital status is no longer filled in as "Unmarried". Adults choose it, and it is required; a spouse starts as Married and can be changed. Members already saved keep what was recorded.
 
 **2026-12-23:**
 - Owner decided: scholarship and loan applications are closed until an Administrator opens them (R18a). The launch on 27 December is for family registration.

@@ -259,9 +259,10 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   if (bpmCommittee === true && !terms.includes(bpmTerm)) return { error: 'Please choose the term.' };
   let maritalStatus = '';
   if (adult) {
-    maritalStatus = typeof body.maritalStatus === 'string' && body.maritalStatus
-      ? body.maritalStatus
-      : (body.isMarried ? 'Married' : 'Unmarried'); // an older form sends only Yes or No
+    maritalStatus = typeof body.maritalStatus === 'string' ? body.maritalStatus : '';
+    // Never guessed (owner, 24 Dec 2026). An older form sends only Yes or No, which is still an answer.
+    if (!maritalStatus && typeof body.isMarried === 'boolean') maritalStatus = body.isMarried ? 'Married' : 'Unmarried';
+    if (!maritalStatus) return { error: 'Please choose the marital status.' };
     if (!MARITAL_STATUSES.includes(maritalStatus)) return { error: 'Please choose the marital status from the list.' };
   }
   // Required for everyone 18 and over (owner, 22 Nov 2026); family members may share one

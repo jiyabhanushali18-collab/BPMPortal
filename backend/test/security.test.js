@@ -506,7 +506,7 @@ test('family A cannot delete a member of family B', async () => {
 
 test('a new family member always goes into the signed-in user\'s own family', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
-  const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', ...{ educationLevel: '5th Std', occupation: 'Not working' }, familyId: 'FAM-B', name: 'Sneaky', relation: 'Son', guardianConsent: true } });
+  const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', ...{ educationLevel: '5th Std', occupation: 'Not working' }, familyId: 'FAM-B', name: 'Sneaky', relation: 'Son', guardianConsent: true } });
   assert.equal(r.status, 200);
   const added = familyStore.find((m) => m.Name === 'Sneaky');
   assert.equal(added.FamilyID, 'FAM-A');
@@ -514,18 +514,18 @@ test('a new family member always goes into the signed-in user\'s own family', as
 
 test("anyone in the household can edit a member, but not another family's", async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
-  const ok = await call('PUT', '/api/family/10', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', educationLevel: '5th Std', occupation: 'Not working', name: 'Child A Renamed', relation: 'Son', dob: '2010-01-01' } });
+  const ok = await call('PUT', '/api/family/10', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', educationLevel: '5th Std', occupation: 'Not working', name: 'Child A Renamed', relation: 'Son', dob: '2010-01-01' } });
   assert.equal(ok.status, 200);
   assert.equal(familyStore.find((m) => m.FamilyMemberID === 10).Name, 'Child A Renamed');
 
-  const other = await call('PUT', '/api/family/20', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', name: 'Hacked', relation: 'Son' } });
+  const other = await call('PUT', '/api/family/20', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', name: 'Hacked', relation: 'Son' } });
   assert.equal(other.status, 404);
   assert.equal(familyStore.find((m) => m.FamilyMemberID === 20).Name, 'Child B');
 
-  const signedOut = await call('PUT', '/api/family/10', { body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', name: 'X', relation: 'Son' } });
+  const signedOut = await call('PUT', '/api/family/10', { body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', name: 'X', relation: 'Son' } });
   assert.equal(signedOut.status, 401);
 
-  const bad = await call('PUT', '/api/family/10', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', name: { $ne: null }, relation: 'Son' } });
+  const bad = await call('PUT', '/api/family/10', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', name: { $ne: null }, relation: 'Son' } });
   assert.equal(bad.status, 400);
 });
 
@@ -564,7 +564,7 @@ test('an edit to a checked detail is held whole, the verified details stay, and 
   // One set at a time, and it cannot be undone by editing again
   assert.equal((await editChild(7, { name: 'Child A' })).status, 409);
   assert.equal((await editChild(1, { education: 'Class 9' })).status, 409); // the person waiting is not edited meanwhile
-  const add = await call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, educationLevel: 'No schooling', occupation: 'Not working', name: 'New Baby', relation: 'Son', dob: '2025-01-01', gender: 'Male', guardianConsent: true } });
+  const add = await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, educationLevel: 'No schooling', occupation: 'Not working', name: 'New Baby', relation: 'Son', dob: '2025-01-01', gender: 'Male', guardianConsent: true } });
   assert.equal(add.status, 409);
   assert.equal((await call('PUT', '/api/family/member-count', { headers: asUser(1), body: { memberCount: 4 } })).status, 409);
   // The family still applies, on its verified details
@@ -575,7 +575,7 @@ test('requests of one save join one set; adding and removing people also wait', 
   households['FAM-A'].MemberCount = 1;
   const set = { changeSet: 'save-1' };
   assert.equal((await call('PUT', '/api/family/member-count', { headers: asUser(1), body: { memberCount: 2, ...set } })).json.pending, true);
-  const add = await call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, educationLevel: 'No schooling', occupation: 'Not working', name: 'New Baby', relation: 'Son', dob: '2025-01-01', gender: 'Male', guardianConsent: true, ...set } });
+  const add = await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, educationLevel: 'No schooling', occupation: 'Not working', name: 'New Baby', relation: 'Son', dob: '2025-01-01', gender: 'Male', guardianConsent: true, ...set } });
   assert.equal(add.json.pending, true);
   assert.equal(familyStore.some((m) => m.Name === 'New Baby'), false);
   assert.equal(households['FAM-A'].MemberCount, 1);
@@ -652,11 +652,11 @@ test('household changes are recorded and shown only to that household, under "Re
     sort: () => ({ limit: async (n) => auditStore.filter((e) => e.FamilyID === q.FamilyID && q.Action.$in.includes(e.Action)).reverse().slice(0, n) }),
   }));
   const kid = { educationLevel: '5th Std', occupation: 'Not working', relation: 'Son', guardianConsent: true };
-  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', ...kid, name: 'New Baby', familyId: 'FAM-B' } })).status, 200);
-  assert.equal((await call('PUT', '/api/family/10', { headers: asUser(7), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...kid, name: 'Child A', dob: '2010-01-01' } })).status, 200);
+  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', ...kid, name: 'New Baby', familyId: 'FAM-B' } })).status, 200);
+  assert.equal((await call('PUT', '/api/family/10', { headers: asUser(7), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...kid, name: 'Child A', dob: '2010-01-01' } })).status, 200);
   assert.equal((await call('PUT', '/api/family/address', { headers: asUser(7), body: HOME })).status, 200);
   // A change that is refused is not recorded
-  assert.equal((await call('PUT', '/api/family/20', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Male', ...kid, name: 'Hacked' } })).status, 404);
+  assert.equal((await call('PUT', '/api/family/20', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Male', ...kid, name: 'Hacked' } })).status, 404);
 
   const seen = await call('GET', '/api/family/changes', { headers: asUser(1) });
   assert.equal(seen.status, 200);
@@ -673,7 +673,7 @@ test('household changes are recorded and shown only to that household, under "Re
 });
 
 test('a name cannot be sent as a query operator', async () => {
-  const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', name: { $ne: null }, relation: 'Son' } });
+  const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '2015-01-01', gender: 'Male', name: { $ne: null }, relation: 'Son' } });
   assert.equal(r.status, 400);
 });
 
@@ -1901,14 +1901,14 @@ test('the reviewer is told how many applications are waiting, and for how long',
 // ── Family members: viewing one, removing one safely, and checking what is entered ──
 
 // Everyone needs a highest education level and an occupation; tests that do not care about them get these
-const BASICS = { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', educationLevel: '5th Std', occupation: 'Not working', email: 'family@example.com', guardianConsent: true }; // email: adults must give one; consent: for a child
+const BASICS = { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', educationLevel: '5th Std', occupation: 'Not working', email: 'family@example.com', guardianConsent: true }; // email: adults must give one; consent: for a child
 const CHILDREN = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
 // Each test person gets their own date of birth, a few days after `base`: two different people in one family with the
 // same first name and date of birth would be the same person (spec §4.1), which real families never are
 let dobSeq = 0;
 const uniqueDob = (base) => { const d = new Date(`${base}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + (dobSeq++ % 300)); return d.toISOString().slice(0, 10); };
 // A date of birth is required for everyone: a child's or an adult's, by relation, unless the test gives one
-const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, ...BASICS, gender: genderForRelation(body.relation) || 'Male', dob: uniqueDob(CHILDREN.includes(body.relation) ? '2015-01-01' : '1990-01-01'), ...body } });
+const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, ...BASICS, gender: genderForRelation(body.relation) || 'Male', dob: uniqueDob(CHILDREN.includes(body.relation) ? '2015-01-01' : '1990-01-01'), ...body } });
 
 test('cousin brother and cousin sister can be chosen, and the relation and the gender must agree', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
@@ -2011,7 +2011,7 @@ test('a family has only one person marked Self', async () => {
   assert.equal(second.status, 400);
   assert.match(second.json.message, /already marked as Self/);
   // and an existing person cannot be changed into a second Self
-  const change = await call('PUT', '/api/family/10', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Male', educationLevel: '5th Std', occupation: 'Not working', name: 'Child A', relation: 'Self', mobile: '9876543213', email: 'family@example.com' } });
+  const change = await call('PUT', '/api/family/10', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Male', educationLevel: '5th Std', occupation: 'Not working', name: 'Child A', relation: 'Self', mobile: '9876543213', email: 'family@example.com' } });
   assert.equal(change.status, 400);
   assert.match(change.json.message, /already marked as Self/);
 });
@@ -2088,7 +2088,7 @@ test('two saves at the same moment cannot make two people Self: the database ref
 
 test('an older saved relation can stay when a person is edited, but cannot be chosen for someone else', async () => {
   familyStore.push({ FamilyMemberID: 13, FamilyID: 'FAM-A', Name: 'Old Record', Relation: 'Wife' });
-  const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Male', educationLevel: '11th Std', occupation: 'Homemaker', name: 'Old Record', relation: 'Wife', mobile: '9876543211', email: 'family@example.com' } });
+  const keep = await call('PUT', '/api/family/13', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Male', educationLevel: '11th Std', occupation: 'Homemaker', name: 'Old Record', relation: 'Wife', mobile: '9876543211', email: 'family@example.com' } });
   assert.equal(keep.status, 200);
   const other = await addMember(1, { name: 'New One', relation: 'Wife' });
   assert.equal(other.status, 400);
@@ -2542,7 +2542,7 @@ test('the Verifier summary counts households waiting', async () => {
 
 test('everyone needs a highest education level and an occupation, chosen from the lists', async () => {
   const base = { name: 'Edu A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500010', email: 'family@example.com' };
-  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...base, ...extra } });
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...base, ...extra } });
   assert.equal((await add({ occupation: 'Not working' })).status, 400); // no education level
   assert.equal((await add({ educationLevel: 'Graduation - 3rd year' })).status, 400); // no occupation
   assert.equal((await add({ educationLevel: 'PhD in everything', occupation: 'Not working' })).status, 400);
@@ -2553,18 +2553,18 @@ test('everyone needs a highest education level and an occupation, chosen from th
 test('only a student has a school or college, and from a diploma up the course name', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { name: 'Stu A', relation: 'Brother', dob: '2005-01-01', mobile: '9876500011', educationLevel: 'Graduation - 1st year', email: 'family@example.com' };
-  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...base, ...extra } });
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...base, ...extra } });
   assert.equal((await add({ occupation: 'Student' })).status, 400); // a student needs both
   assert.equal((await add({ occupation: 'Student', schoolCollege: 'City College' })).status, 400);
   assert.equal((await add({ occupation: 'Student', schoolCollege: 'City College', education: 'B.Com 1st year' })).status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Stu A').SchoolCollege, 'City College');
   // At school the class is the level itself, so only the school is needed and no course is kept
-  const school = await call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...base, name: 'Stu B', dob: '2005-02-02', educationLevel: '11th Std', occupation: 'Student', schoolCollege: 'City School', education: 'Class 11 Science' } });
+  const school = await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...base, name: 'Stu B', dob: '2005-02-02', educationLevel: '11th Std', occupation: 'Student', schoolCollege: 'City School', education: 'Class 11 Science' } });
   assert.equal(school.status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Stu B').Education, '');
 
   // for anyone else the school and course are not kept, even if sent
-  const other = await call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...base, name: 'Working A', occupation: 'Business', annualIncome: 120000, schoolCollege: 'Old School', education: 'Old course' } });
+  const other = await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...base, name: 'Working A', occupation: 'Business', annualIncome: 120000, schoolCollege: 'Old School', education: 'Old course' } });
   assert.equal(other.status, 200);
   const saved = familyStore.find((m) => m.Name === 'Working A');
   assert.equal(saved.SchoolCollege, '');
@@ -2574,7 +2574,7 @@ test('only a student has a school or college, and from a diploma up the course n
 test('yearly income is asked only of someone who earns, is optional, and is zero for everyone else', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { dob: '1985-01-01', mobile: '9876500012', educationLevel: 'Graduation - 3rd year', email: 'family@example.com' };
-  const add = (name, extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name, relation: 'Brother', ...base, dob: uniqueDob(base.dob), ...extra } });
+  const add = (name, extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name, relation: 'Brother', ...base, dob: uniqueDob(base.dob), ...extra } });
   // Left blank, it is saved as 0, "not given" (owner, 19 Dec 2026: optional)
   assert.equal((await add('Earner blank', { occupation: 'Business', annualIncome: '' })).status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Earner blank').AnnualIncome, 0);
@@ -2692,7 +2692,7 @@ test('a person lives at the household address unless the family gives another, a
   assert.equal(saved.Address.House, 'Room 4, Hostel B');
 
   // saying Yes again clears the other address
-  const back = await call('PUT', `/api/family/${saved.FamilyMemberID}`, { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...BASICS, ...base, dob: saved.DOB, name: 'Away C', sameAddress: true } });
+  const back = await call('PUT', `/api/family/${saved.FamilyMemberID}`, { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...BASICS, ...base, dob: saved.DOB, name: 'Away C', sameAddress: true } });
   assert.equal(back.status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Away C').Address.House, '');
 });
@@ -2721,7 +2721,7 @@ test('the original form\'s details are checked, and only what applies to the per
   assert.equal(a.Email, 'orig.a@example.com');
   assert.equal(a.Hobby, 'Cricket');
   assert.equal(a.Board, ''); // student details are for students only
-  assert.equal((await addMember(1, { ...adult, name: 'Orig M', mobile: '9876500041', isMarried: true })).status, 200); // an older form
+  assert.equal((await addMember(1, { ...adult, name: 'Orig M', mobile: '9876500041', maritalStatus: '', isMarried: true })).status, 200); // an older form
   assert.equal(familyStore.find((m) => m.Name === 'Orig M').MaritalStatus, 'Married');
 
   // A child is not asked for marital status or email, so none is kept
@@ -2749,7 +2749,7 @@ test('the original form\'s details of a person cannot be changed by another fami
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   await addMember(1, { name: 'Orig P', relation: 'Aunt', dob: '1975-01-01', mobile: '9876500042', email: 'p@example.com' });
   const p = familyStore.find((m) => m.Name === 'Orig P');
-  const r = await call('PUT', `/api/family/${p.FamilyMemberID}`, { headers: asUser(2), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...BASICS, name: 'Orig P', relation: 'Aunt', dob: '1975-01-01', mobile: '9876500042', email: 'other@example.com' } });
+  const r = await call('PUT', `/api/family/${p.FamilyMemberID}`, { headers: asUser(2), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...BASICS, name: 'Orig P', relation: 'Aunt', dob: '1975-01-01', mobile: '9876500042', email: 'other@example.com' } });
   assert.equal(r.status, 404);
   assert.equal(familyStore.find((m) => m.Name === 'Orig P').Email, 'p@example.com');
 });
@@ -2824,7 +2824,7 @@ test('a temporary or correspondence address is optional, but needs every part wh
   assert.equal((await addMember(1, { name: 'Head T', relation: 'Self', dob: '1980-01-01', mobile: '9876500031', hasTempAddress: true, tempAddress: temp })).status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Head T').TempAddress.Pincode, '380001');
 
-  const back = await call('PUT', `/api/family/${saved.FamilyMemberID}`, { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...BASICS, ...base, dob: saved.DOB, name: 'Temp C', hasTempAddress: false } });
+  const back = await call('PUT', `/api/family/${saved.FamilyMemberID}`, { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', ...BASICS, ...base, dob: saved.DOB, name: 'Temp C', hasTempAddress: false } });
   assert.equal(back.status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Temp C').HasTempAddress, false);
   assert.equal(familyStore.find((m) => m.Name === 'Temp C').TempAddress.House, '');
@@ -4265,7 +4265,7 @@ test('a child is saved only with a parent or guardian consent, recorded from the
   const given = saved.GuardianConsent.At;
 
   // Editing later does not ask again, and does not change who agreed or when
-  const edit = await call('PUT', `/api/family/${saved.FamilyMemberID}`, { headers: asUser(7), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Male', ...BASICS, ...child, name: 'Little A', guardianConsent: false } });
+  const edit = await call('PUT', `/api/family/${saved.FamilyMemberID}`, { headers: asUser(7), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Male', ...BASICS, ...child, name: 'Little A', guardianConsent: false } });
   assert.equal(edit.status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Little A').GuardianConsent.At, given);
 
@@ -4655,7 +4655,7 @@ test('the Family Hub reminder lists only the family\'s own half-filled forms, by
 
 test('the level of education is one list from school to a doctorate, and the faculty is asked from the 11th Std up', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
-  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name: `${Math.random().toString(36).replace(/[^a-z]/g, '').slice(0, 6) || 'kid'} Bharat Mange`, relation: 'Son', dob: '1980-01-01', mobile: '9876500055', email: 'family@example.com', occupation: 'Not working', ...extra } }); // an adult, so any level is possible
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name: `${Math.random().toString(36).replace(/[^a-z]/g, '').slice(0, 6) || 'kid'} Bharat Mange`, relation: 'Son', dob: '1980-01-01', mobile: '9876500055', email: 'family@example.com', occupation: 'Not working', ...extra } }); // an adult, so any level is possible
   for (const level of ['No schooling', 'Playgroup or Nursery', 'Junior KG', 'Senior KG', '1st Std', '2nd Std', '3rd Std', '11th Std', '12th Std', 'Diploma or ITI - 3rd year', 'Graduation - 5th year', 'Masters - 2nd year', 'Doctorate']) {
     assert.equal((await add({ educationLevel: level })).status, 200, level);
   }
@@ -4679,7 +4679,7 @@ test('the level of education is one list from school to a doctorate, and the fac
 
 test('no numbers in a name, half-brother and half-sister are no longer offered, and Playgroup to KG keep no results', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
-  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', relation: 'Son', dob: '2020-01-01', occupation: 'Student', schoolCollege: 'Little Steps', educationLevel: 'Junior KG', guardianConsent: true, ...extra } });
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', relation: 'Son', dob: '2020-01-01', occupation: 'Student', schoolCollege: 'Little Steps', educationLevel: 'Junior KG', guardianConsent: true, ...extra } });
   assert.equal((await add({ name: 'Ra2j B Mange' })).status, 400);
   assert.equal((await add({ name: 'Raj B4 Mange' })).status, 400);
   assert.equal((await add({ name: 'Ravi B Mange', relation: 'Half-brother' })).status, 400);
@@ -4693,7 +4693,7 @@ test('no numbers in a name, half-brother and half-sister are no longer offered, 
 test('gender is never assumed; a level or Retired the person is too young for is refused; no board or hostel for small children', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const kid = { name: 'Diya B Mange', relation: 'Daughter', dob: `${new Date().getFullYear() - 4}-01-01`, occupation: 'Student', schoolCollege: 'Little Steps', educationLevel: 'Junior KG', guardianConsent: true };
-  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Female', ...kid, ...extra } });
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', gender: 'Female', ...kid, ...extra } });
   assert.equal((await add({ gender: undefined })).status, 400); // no gender sent: refused, never saved as Male
   assert.equal((await add({ educationLevel: 'Masters - 2nd year' })).status, 400); // a 4-year-old in Masters
   assert.equal((await add({ board: 'CBSE', inHostel: true })).status, 200);
@@ -4701,7 +4701,7 @@ test('gender is never assumed; a level or Retired the person is too young for is
   assert.equal(diya.Board, '');
   assert.equal(diya.InHostel, false);
   const adult = { name: 'Ravi B Mange', relation: 'Brother', dob: `${new Date().getFullYear() - 25}-01-01`, mobile: '9876500077', email: 'family@example.com', educationLevel: '12th Std', gender: 'Male' };
-  const addAdult = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', ...adult, ...extra } });
+  const addAdult = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, dob: '1990-01-01', ...adult, ...extra } });
   assert.equal((await addAdult({ occupation: 'Retired' })).status, 400); // retired at 25
   assert.equal((await addAdult({ occupation: 'Business', annualIncome: 100000 })).status, 200);
   assert.equal((await addAdult({ name: 'Ravi C Mange', aadhaarName: 'Ravi 2 Mange', occupation: 'Business', annualIncome: 1 })).status, 400);
@@ -4711,7 +4711,7 @@ test('gender is never assumed; a level or Retired the person is too young for is
 test('a date of birth is required for everyone, and names have only letters', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const kid = { gender: 'Female', relation: 'Daughter', dob: '2015-01-01', educationLevel: '5th Std', occupation: 'Not working', guardianConsent: true };
-  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, ...kid, ...extra } });
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, ...kid, ...extra } });
   assert.equal((await add({ name: 'Nita B Mange', dob: '' })).status, 400); // even for a child
   for (const name of ['Ni.ta B Mange', 'Nita_B Mange', 'Nita B Mange!', "Nita B Mange'", 'Nita B -Mange', 'Nita2 B Mange']) assert.equal((await add({ name })).status, 400, name);
   // A hyphen or apostrophe between letters is fine, and a phone's curly apostrophe is kept as a plain one
@@ -4726,17 +4726,17 @@ test('a date of birth is required for everyone, and names have only letters', as
 test('life insurance is kept only from 18', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const y = new Date().getFullYear();
-  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name: 'Om B Mange', relation: 'Son', dob: `${y - 10}-01-01`, educationLevel: '4th Std', occupation: 'Not working', guardianConsent: true, lifeInsuranceAmount: 500000 } })).status, 200);
+  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name: 'Om B Mange', relation: 'Son', dob: `${y - 10}-01-01`, educationLevel: '4th Std', occupation: 'Not working', guardianConsent: true, lifeInsuranceAmount: 500000 } })).status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Om B Mange').LifeInsuranceAmount, 0);
-  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name: 'Ravi B Mange', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500066', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000, lifeInsuranceAmount: 500000 } })).status, 200);
+  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name: 'Ravi B Mange', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500066', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000, lifeInsuranceAmount: 500000 } })).status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Ravi B Mange').LifeInsuranceAmount, 500000);
 });
 
 test('an occupation of Other needs it typed in, and it is kept only then', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const y = new Date().getFullYear();
-  const adult = { gender: 'Male', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500044', email: 'family@example.com', educationLevel: '12th Std', annualIncome: 100000 };
-  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, ...adult, ...extra } });
+  const adult = { maritalStatus: 'Unmarried', gender: 'Male', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500044', email: 'family@example.com', educationLevel: '12th Std', annualIncome: 100000 };
+  const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, ...adult, ...extra } });
   assert.equal((await add({ name: 'Ravi B Mange', occupation: 'Other' })).status, 400);
   assert.equal((await add({ name: 'Ravi B Mange', occupation: 'Other', occupationOther: '   ' })).status, 400);
   assert.equal((await add({ name: 'Ravi B Mange', occupation: 'Other', occupationOther: ' Electrician ' })).status, 200);
@@ -4752,7 +4752,7 @@ test('adults answer the membership question; children are never asked; a change 
   const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...adult, ...extra } });
   assert.equal((await add({})).status, 400); // the question must be answered
   assert.equal((await add({ bpmMember: 'yes' })).status, 400); // a real Yes or No
-  const member = { bpmMember: true, bpmDepartment: 'Accounts', bpmCommittee: false, bhanuLifeMember: false };
+  const member = { maritalStatus: 'Unmarried', bpmMember: true, bpmDepartment: 'Accounts', bpmCommittee: false, bhanuLifeMember: false };
   // the BPM Lifetime question must be answered too, with a real Yes or No, never assumed
   let r = await add(member);
   assert.equal(r.status, 400);
@@ -4762,7 +4762,7 @@ test('adults answer the membership question; children are never asked; a change 
   const ravi = familyStore.find((m) => m.Name === 'Ravi B Mange');
   assert.deepEqual([ravi.BpmMember, ravi.BhanuLifeMember, ravi.BpmLifetimeMember], [true, null, true]); // Bhanu Samaj is no longer kept
   // A child is not asked, and nothing sent for them is kept
-  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { gender: 'Male', name: 'Om B Mange', relation: 'Son', dob: `${y - 10}-01-01`, educationLevel: '4th Std', occupation: 'Not working', guardianConsent: true, bpmMember: true, bhanuLifeMember: true, bpmLifetimeMember: true } })).status, 200);
+  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', gender: 'Male', name: 'Om B Mange', relation: 'Son', dob: `${y - 10}-01-01`, educationLevel: '4th Std', occupation: 'Not working', guardianConsent: true, bpmMember: true, bhanuLifeMember: true, bpmLifetimeMember: true } })).status, 200);
   const om = familyStore.find((m) => m.Name === 'Om B Mange');
   assert.deepEqual([om.BpmMember, om.BhanuLifeMember, om.BpmLifetimeMember], [null, null, null]);
 });
@@ -4770,7 +4770,7 @@ test('adults answer the membership question; children are never asked; a change 
 test('a Mandal member chooses a department from the list; Bhanushali is never a name part, but may be on the Aadhaar name', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const y = new Date().getFullYear();
-  const adult = { gender: 'Male', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500022', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000, bhanuLifeMember: false, bpmLifetimeMember: false };
+  const adult = { maritalStatus: 'Unmarried', gender: 'Male', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500022', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000, bhanuLifeMember: false, bpmLifetimeMember: false };
   const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...adult, ...extra } });
   assert.equal((await add({ name: 'Ravi B Mange', bpmMember: true })).status, 400); // a member needs a department
   assert.equal((await add({ name: 'Ravi B Mange', bpmMember: true, bpmDepartment: 'Magic' })).status, 400);
@@ -4785,7 +4785,7 @@ test('a Mandal member chooses a department from the list; Bhanushali is never a 
 test('a committee member gives a position and a term from the lists; the term list follows the Administrator; too many claims are flagged', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const y = new Date().getFullYear();
-  const adult = { gender: 'Male', relation: 'Brother', dob: `${y - 40}-01-01`, mobile: '9876500011', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000, bhanuLifeMember: false, bpmLifetimeMember: false, bpmMember: true, bpmDepartment: 'Education' };
+  const adult = { maritalStatus: 'Unmarried', gender: 'Male', relation: 'Brother', dob: `${y - 40}-01-01`, mobile: '9876500011', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000, bhanuLifeMember: false, bpmLifetimeMember: false, bpmMember: true, bpmDepartment: 'Education' };
   const add = (extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { ...adult, ...extra } });
   // The form's lists
   const lists = await call('GET', '/api/family/committee', { headers: asUser(1) });
@@ -5502,7 +5502,7 @@ test('when a family is sent, its numbers are checked again; one not accepted giv
 test('a person cannot be added twice to a family; in another family a matching name and birthday is saved and nothing is said', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   const y = new Date().getFullYear();
-  const person = { gender: 'Female', relation: 'Sister', dob: '1995-04-04', mobile: '9876500088', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Homemaker', bpmMember: false, bpmLifetimeMember: false };
+  const person = { maritalStatus: 'Unmarried', gender: 'Female', relation: 'Sister', dob: '1995-04-04', mobile: '9876500088', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Homemaker', bpmMember: false, bpmLifetimeMember: false };
   const add = (user, extra) => call('POST', '/api/family/add', { headers: asUser(user), body: { ...person, ...extra } });
   assert.equal((await add(1, { name: 'Hetal Bharat Mange' })).status, 200);
   let r = await add(1, { name: 'hetal bharat mange' }); // the same name, other capitals
@@ -7127,6 +7127,19 @@ test('applications are closed until an Administrator opens them; family registra
   assert.equal(auditStore.some((a) => a.Target === 'applicationsOpen' && a.Detail.to === true), true);
   assert.equal((await status()).json.applicationsOpen, true);
   assert.notEqual((await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: {} })).status, 403);
+});
+
+test('marital status is never guessed: an adult has to say it, a child is not asked', async () => {
+  const adult = { bpmMember: false, bpmLifetimeMember: false, bhanuLifeMember: false, gender: 'Male', educationLevel: '12th Std', occupation: 'Business', name: 'Ravi B Mange', relation: 'Brother', dob: '1990-01-01', mobile: '9876500088', email: 'family@example.com', changeSet: 'marital' };
+  const add = (body) => call('POST', '/api/family/add', { headers: asUser(1), body });
+  const missing = await add(adult);
+  assert.equal(missing.status, 400);
+  assert.equal(missing.json.message, 'Please choose the marital status.');
+  assert.equal((await add({ ...adult, maritalStatus: 'Complicated' })).status, 400);
+  const saved = await add({ ...adult, maritalStatus: 'Widowed' });
+  assert.equal(saved.status, 200, saved.json.message);
+  const child = await add({ ...adult, name: 'Om B Mange', relation: 'Son', dob: '2018-01-01', educationLevel: '3rd Std', occupation: 'Not working', guardianConsent: true, mobile: '', email: '' });
+  assert.equal(child.status, 200, child.json.message);
 });
 
 test('loans come off the loan budget from final approval, and move to paid as money is sent', async () => {

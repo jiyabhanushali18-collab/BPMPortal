@@ -107,7 +107,7 @@ const emptyForm = {
   // typed in when the occupation is "Other"
   annualIncome: '',
   // someone who earns only
-  maritalStatus: 'Unmarried',
+  maritalStatus: '',
   // adults only
   email: '',
   // adults only, optional
@@ -185,7 +185,7 @@ function formFromMember(member) {
     education: member.Education || '',
     schoolCollege: member.SchoolCollege || '',
     annualIncome: member.AnnualIncome ? String(member.AnnualIncome) : '',
-    maritalStatus: MARITAL_STATUSES.includes(member.MaritalStatus) ? member.MaritalStatus : member.IsMarried ? 'Married' : 'Unmarried',
+    maritalStatus: MARITAL_STATUSES.includes(member.MaritalStatus) ? member.MaritalStatus : member.IsMarried ? 'Married' : '',
     email: member.Email || '',
     lifeStatus: member.LifeStatus === 'Studying' ? '' : member.LifeStatus || '',
     // a student's status is Studying, so it is not asked
@@ -225,7 +225,7 @@ const ADDRESS_PARTS = ['house', 'street', 'area', 'landmark', 'city', 'state', '
 function stepOf(key) {
   if (key === 'memberCount' || key === 'businessType' || key === 'rationCard' || key.startsWith('address-') || key.startsWith('own-')) return 2;
   if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome'].includes(key)) return 3;
-  if (['medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'].includes(key)) return 4;
+  if (['medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm', 'maritalStatus'].includes(key)) return 4;
   return 1;
 }
 
@@ -436,6 +436,8 @@ export function MemberFormPage({
 
   // A mobile number is asked for adults only. Children use the household's number.
   const needsMobile = isAdultPerson(formData.dob, formData.relation);
+  // Never filled in for them, except that a spouse is married until they say otherwise (owner, 24 Dec 2026)
+  const maritalStatus = formData.maritalStatus || (formData.relation.startsWith('Spouse') ? 'Married' : '');
   // A child under 18 needs a parent's or guardian's consent, given once (spec P21). Once given, it is shown, not asked again.
   const consentGiven = member?.GuardianConsent?.At ? member.GuardianConsent : null;
   const needsConsent = !needsMobile && formData.relation !== 'Self' && !consentGiven;
@@ -659,7 +661,7 @@ export function MemberFormPage({
       top: 0
     });
   };
-  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'dob', 'bloodGroup', 'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map(n => `address-${n}`), ...ADDRESS_PARTS.map(n => `own-${n}`), 'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome', 'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
+  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'dob', 'bloodGroup', 'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map(n => `address-${n}`), ...ADDRESS_PARTS.map(n => `own-${n}`), 'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome', 'mobile', 'email', 'maritalStatus', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
   const firstProblem = (found, onlyStep = null) => problemFields.find(k => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
   // Next: check this step only, so a mistake shows up where it was made
   const goNext = () => {
@@ -717,6 +719,7 @@ export function MemberFormPage({
     if (isStudent && !formData.schoolCollege.trim()) found.schoolCollege = 'Please enter the school or college.';
     if (isStudent && isCollegeLevel(formData.educationLevel) && !formData.education.trim()) found.education = 'Please enter the course name.';
     if (formData.medInsurance === null) found.medInsurance = 'Please choose Yes or No.';
+    if (needsMobile && !maritalStatus) found.maritalStatus = 'Please choose the marital status.';
     if (needsMobile && formData.bpmMember === null) found.bpmMember = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmLifetimeMember === null) found.bpmLifetimeMember = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmMember === true && !formData.bpmDepartment) found.bpmDepartment = 'Please choose the department.';
@@ -812,7 +815,7 @@ export function MemberFormPage({
         education: isStudent && isCollegeLevel(formData.educationLevel) ? formData.education.trim() : '',
         schoolCollege: isStudent ? formData.schoolCollege : '',
         annualIncome: earns ? formData.annualIncome : '',
-        maritalStatus: needsMobile ? formData.maritalStatus : '',
+        maritalStatus: needsMobile ? maritalStatus : '',
         email: needsMobile ? formData.email.trim() : '',
         medInsurance: formData.medInsurance === true,
         medInsuranceType: formData.medInsurance ? formData.medInsuranceType : '',
@@ -1162,8 +1165,9 @@ export function MemberFormPage({
 
         <div className={stepCls(4)}>
           <FormSection title={tr("Other details")}>
-            {needsMobile && <Field id="maritalStatus" label={tr("Marital status")}>
-                <SelectBox id="maritalStatus" name="maritalStatus" value={formData.maritalStatus} onChange={handleChange} className={fieldCls}>
+            {needsMobile && <Field id="maritalStatus" label={tr("Marital status")} error={errors.maritalStatus}>
+                <SelectBox id="maritalStatus" name="maritalStatus" aria-invalid={Boolean(errors.maritalStatus)} value={maritalStatus} onChange={handleChange} className={fieldCls}>
+                  <option value="" disabled>{tr("Choose one")}</option>
                   {MARITAL_STATUSES.map(m => <option key={m} value={m}>{tr(m)}</option>)}
                 </SelectBox>
               </Field>}
