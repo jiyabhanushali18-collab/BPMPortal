@@ -37,7 +37,7 @@ export async function fetchHouseholdPerson(memberId) {
   return apiRequest(`/api/family/people/${memberId}`);
 }
 
-// The home address together with the family details given with it (business, ration card, number of members)
+// The home address together with the family details given with it (business, number of members)
 export async function fetchAddressAndFamily() {
   const data = await apiRequest('/api/family/address');
   return { address: data.address || null, family: data.family || {} };

@@ -1982,8 +1982,6 @@ test('what is entered for a person is checked on the server', async () => {
     ['a date long before anyone was born', { dob: '1500-01-01' }],
     ['an unknown blood group', { bloodGroup: 'Z+' }],
     ['an unknown gender', { gender: 'Robot' }],
-    ['a negative income', { occupation: 'Business', annualIncome: -5 }],
-    ['an income that is not a number', { occupation: 'Business', annualIncome: 'lots' }],
     ['no name', { name: '   ' }],
   ]) {
     const r = await addMember(1, { ...good, name: `Test ${why}`.slice(0, 40), ...change });
@@ -2496,9 +2494,9 @@ test('the Verifier sees one family in full, including income (owner, 29 Nov 2026
   assert.equal(r.status, 200);
   assert.equal(r.json.canDecide, true);
   assert.equal(r.json.family.Address.Street, 'Main Road');
-  assert.equal(r.json.family.RationCard, 'Yellow (APL)');
+  assert.equal(r.json.family.RationCard, undefined); // stored before; no longer shown
   const person = r.json.people[0];
-  assert.deepEqual([person.Name, person.AnnualIncome, person.Occupation, person.BloodGroup, person.Mobile], ['Wita W', 999111, 'Secret job', 'O+', '9876500002']);
+  assert.deepEqual([person.Name, person.AnnualIncome, person.Occupation, person.BloodGroup, person.Mobile], ['Wita W', undefined, 'Secret job', 'O+', '9876500002']);
   assert.equal(person.MobileInOtherHousehold, true); // worth a second look
   assert.ok(r.json.concerns.some((c) => /another family/.test(c)));
   assert.ok(r.json.concerns.some((c) => /address is incomplete/.test(c))); // no city or state
@@ -2571,22 +2569,15 @@ test('only a student has a school or college, and from a diploma up the course n
   assert.equal(saved.Education, '');
 });
 
-test('yearly income is asked only of someone who earns, is optional, and is zero for everyone else', async () => {
+test('the family form asks no income: none is kept, and an older one is cleared and never shown', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
-  const base = { dob: '1985-01-01', mobile: '9876500012', educationLevel: 'Graduation - 3rd year', email: 'family@example.com' };
-  const add = (name, extra) => call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name, relation: 'Brother', ...base, dob: uniqueDob(base.dob), ...extra } });
-  // Left blank, it is saved as 0, "not given" (owner, 19 Dec 2026: optional)
-  assert.equal((await add('Earner blank', { occupation: 'Business', annualIncome: '' })).status, 200);
-  assert.equal(familyStore.find((m) => m.Name === 'Earner blank').AnnualIncome, 0);
-  for (const occupation of ['Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Retired']) {
-    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: -5 })).status, 400, occupation); // a given number must make sense
-    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: 'lots' })).status, 400);
-    assert.equal((await add(`Earner ${occupation}`, { occupation, annualIncome: 250000 })).status, 200);
-    assert.equal(familyStore.find((m) => m.Name === `Earner ${occupation}`).AnnualIncome, 250000);
-  }
-  // a homemaker's income is not counted, whatever was sent
-  assert.equal((await add('Home A', { occupation: 'Homemaker', annualIncome: 900000 })).status, 200);
-  assert.equal(familyStore.find((m) => m.Name === 'Home A').AnnualIncome, 0);
+  const r = await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bpmLifetimeMember: false, gender: 'Male', name: 'Earner A', relation: 'Brother', dob: '1985-01-01', mobile: '9876500012', educationLevel: 'Graduation - 3rd year', email: 'family@example.com', occupation: 'Business', annualIncome: 250000 } });
+  assert.equal(r.status, 200, r.json.message);
+  const saved = familyStore.find((m) => m.Name === 'Earner A');
+  assert.equal(saved.AnnualIncome, 0);
+  saved.AnnualIncome = 999111; // saved before this change
+  const list = await call('GET', `/api/family/${saved.FamilyID}`, { headers: asUser(1) });
+  assert.equal(/999111|AnnualIncome/.test(JSON.stringify(list.json)), false);
 });
 
 test('a household cannot be sent to the office while someone is missing their education level or occupation', async () => {
@@ -2602,25 +2593,20 @@ test('a household cannot be sent to the office while someone is missing their ed
   assert.equal((await register(1)).status, 200);
 });
 
-test('medical insurance needs the company or scheme when it is Yes, and keeps nothing when it is No', async () => {
+test('medical insurance is only Yes or No: no policy details are kept, and older ones are cleared and never shown', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { name: 'Cover A', relation: 'Brother', dob: '1990-01-01', mobile: '9876500020' };
-  const cover = { medInsurance: true, medInsuranceType: 'Private policy' };
-  assert.equal((await addMember(1, { ...base, ...cover })).status, 400); // Yes needs the details
-  assert.equal((await addMember(1, { ...base, ...cover, medInsuranceDetails: '   ' })).status, 400);
-  assert.equal((await addMember(1, { ...base, medInsurance: true, medInsuranceDetails: 'Star Health' })).status, 400); // and the type
-  assert.equal((await addMember(1, { ...base, ...cover, medInsuranceType: 'Something else', medInsuranceDetails: 'Star Health' })).status, 400);
-  assert.equal((await addMember(1, { ...base, ...cover, medInsuranceDetails: 'Star Health', medInsuranceAmount: 'lots' })).status, 400);
-  assert.equal((await addMember(1, { ...base, ...cover, medInsuranceDetails: 'Star Health', medInsuranceAmount: '500000' })).status, 200);
+  const details = { medInsuranceType: 'Private policy', medInsuranceDetails: 'Star Health', medInsuranceAmount: '500000', lifeInsuranceAmount: '1000000' };
+  const r = await addMember(1, { ...base, medInsurance: true, ...details });
+  assert.equal(r.status, 200);
   const saved = familyStore.find((m) => m.Name === 'Cover A');
-  assert.equal(saved.MedInsuranceDetails, 'Star Health');
-  assert.equal(saved.MedInsuranceType, 'Private policy');
-  assert.equal(saved.MedInsuranceAmount, 500000);
-  const none = await addMember(1, { ...base, name: 'No Cover A', mobile: '9876500021', medInsurance: false, medInsuranceType: 'Private policy', medInsuranceDetails: 'Leftover', medInsuranceAmount: 9 });
-  assert.equal(none.status, 200);
-  assert.equal(familyStore.find((m) => m.Name === 'No Cover A').MedInsuranceDetails, '');
-  assert.equal(familyStore.find((m) => m.Name === 'No Cover A').MedInsuranceType, '');
-  assert.equal(familyStore.find((m) => m.Name === 'No Cover A').MedInsuranceAmount, 0);
+  assert.equal(saved.MedInsurance, true);
+  assert.deepEqual([saved.MedInsuranceType, saved.MedInsuranceDetails, saved.MedInsuranceAmount, saved.LifeInsuranceAmount], ['', '', 0, 0]);
+  assert.equal(JSON.stringify(r.json).includes('Star Health'), false);
+  Object.assign(saved, { MedInsuranceDetails: 'Old Policy', LifeInsuranceAmount: 777 }); // saved before this change
+  const list = await call('GET', `/api/family/${saved.FamilyID}`, { headers: asUser(1) });
+  assert.equal(list.status, 200);
+  assert.equal(/Old Policy|MedInsuranceDetails|LifeInsuranceAmount/.test(JSON.stringify(list.json)), false);
 });
 
 // ── The family sees who verified its household ──────────────────
@@ -2754,34 +2740,32 @@ test('the original form\'s details of a person cannot be changed by another fami
   assert.equal(familyStore.find((m) => m.Name === 'Orig P').Email, 'p@example.com');
 });
 
-test('status and life insurance are optional and checked, and the family form never keeps an Aadhaar number', async () => {
+test('status is optional and checked, and the family form never keeps an Aadhaar number', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const base = { name: 'Aad A', relation: 'Uncle', dob: '1980-01-01', mobile: '9876500050' };
   assert.equal((await addMember(1, { ...base, lifeStatus: 'Sleeping' })).status, 400);
-  assert.equal((await addMember(1, { ...base, lifeInsuranceAmount: 'a lot' })).status, 400);
-  const r = await addMember(1, { ...base, aadhaarNumber: '123456789012', aadhaarFirstName: 'Aad', lifeStatus: 'Earning', lifeInsuranceAmount: '1000000' });
+  const r = await addMember(1, { ...base, aadhaarNumber: '123456789012', aadhaarFirstName: 'Aad', lifeStatus: 'Earning' });
   assert.equal(r.status, 200);
   const saved = familyStore.find((m) => m.Name === 'Aad A');
   assert.equal(saved.AadhaarNumber, undefined); // removed from the family form (owner, 22 Nov 2026)
   assert.equal(saved.AadhaarFirstName, undefined);
   assert.equal(JSON.stringify(saved).includes('123456789012'), false);
   assert.equal(saved.LifeStatus, 'Earning');
-  assert.equal(saved.LifeInsuranceAmount, 1000000);
 });
 
 test('the family details are saved with the home address, checked, and only for that family', async () => {
   registering(); // these edits save at once; an accepted family's wait for a Verifier (spec R73)
   const put = (user, body) => call('PUT', '/api/family/address', { headers: asUser(user), body });
-  assert.equal((await put(1, { ...HOME, rationCard: 'Purple' })).status, 400);
   assert.equal((await put(1, { ...HOME, businessType: 'Space travel' })).status, 400);
   assert.equal((await put(1, { ...HOME, memberCount: '0' })).status, 400);
   assert.equal((await put(1, { ...HOME, rationCard: 'Green (BPL)', businessType: 'Farming', businessAddress: 'Field near the river', memberCount: '5' })).status, 200);
-  assert.equal(households['FAM-A'].RationCard, 'Green (BPL)');
+  assert.equal(households['FAM-A'].RationCard, ''); // no longer asked (owner, 24 Dec 2026)
   assert.equal(households['FAM-A'].MemberCount, 5);
   const mine = await call('GET', '/api/family/address', { headers: asUser(1) });
   assert.equal(mine.json.family.businessType, 'Farming');
   const other = await call('GET', '/api/family/address', { headers: asUser(2) });
-  assert.notEqual(other.json.family.rationCard, 'Green (BPL)'); // another family never sees it
+  assert.equal(mine.json.family.rationCard, undefined);
+  assert.notEqual(other.json.family.businessType, 'Farming'); // another family never sees it
 });
 
 test('an address needs the city and the state from the list', async () => {
@@ -4723,14 +4707,6 @@ test('a date of birth is required for everyone, and names have only letters', as
   assert.equal(nita.AadhaarName, 'Nita Bharat Mange');
 });
 
-test('life insurance is kept only from 18', async () => {
-  registering(); // these save at once; an accepted family's changes wait for a Verifier
-  const y = new Date().getFullYear();
-  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name: 'Om B Mange', relation: 'Son', dob: `${y - 10}-01-01`, educationLevel: '4th Std', occupation: 'Not working', guardianConsent: true, lifeInsuranceAmount: 500000 } })).status, 200);
-  assert.equal(familyStore.find((m) => m.Name === 'Om B Mange').LifeInsuranceAmount, 0);
-  assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, gender: 'Male', name: 'Ravi B Mange', relation: 'Brother', dob: `${y - 30}-01-01`, mobile: '9876500066', email: 'family@example.com', educationLevel: '12th Std', occupation: 'Business', annualIncome: 100000, lifeInsuranceAmount: 500000 } })).status, 200);
-  assert.equal(familyStore.find((m) => m.Name === 'Ravi B Mange').LifeInsuranceAmount, 500000);
-});
 
 test('an occupation of Other needs it typed in, and it is kept only then', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
@@ -5843,7 +5819,7 @@ test('the family page offers the correction form only to a Verifier, only while 
   assert.equal((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(6) })).json.correction, null); // an Administrator can look, not correct
 });
 
-test('the household: the address spelling needs no reason; city, PIN, business, ration card and size need one; the family is told', async () => {
+test('the household: the address spelling needs no reason; city, PIN, business and size need one; the family is told', async () => {
   const home = { House: '12, Shivam Society', Street: 'Station Rd', Area: 'Bharapar', Landmark: 'Near the temple', City: 'Bharapar', State: 'Gujarat', Pincode: '370165' };
   households['FAM-B'] = { FamilyID: 'FAM-B', Status: 'Pending', Address: { ...home }, RationCard: 'Green (BPL)', BusinessType: '', MemberCount: 3 };
   const body = { house: home.House, street: home.Street, area: home.Area, landmark: home.Landmark, city: home.City, state: home.State, pincode: home.Pincode, rationCard: 'Green (BPL)', memberCount: 3 };
@@ -5856,31 +5832,30 @@ test('the household: the address spelling needs no reason; city, PIN, business, 
   households['FAM-B'].Status = 'Pending';
   // The family address form's rules
   assert.equal((await fix(3, { pincode: '3701' })).status, 400);
-  assert.equal((await fix(3, { rationCard: 'Purple' })).status, 400);
   assert.equal((await fix(3, { memberCount: 40, reason: 'Confirmed with the family on the call' })).status, 400);
   // A spelling fix in the street: no reason
   assert.equal((await fix(3, { street: 'Station Road' })).status, 200);
   assert.equal(households['FAM-B'].Address.Street, 'Station Road');
-  // The number of people and the ration card: a reason is needed
-  let r = await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)' });
+  // The number of people and the business: a reason is needed
+  let r = await fix(3, { street: 'Station Road', memberCount: 4, businessType: 'Farming' });
   assert.equal(r.status, 400);
   assert.equal(r.json.field, 'reason');
   assert.equal(households['FAM-B'].MemberCount, 3);
-  r = await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)', reason: 'Checked on the ration card' });
+  r = await fix(3, { street: 'Station Road', memberCount: 4, businessType: 'Farming', reason: 'Checked on the ration card' });
   assert.equal(r.status, 200);
-  assert.deepEqual([households['FAM-B'].MemberCount, households['FAM-B'].RationCard], [4, 'Yellow (APL)']);
+  assert.deepEqual([households['FAM-B'].MemberCount, households['FAM-B'].BusinessType, households['FAM-B'].RationCard], [4, 'Farming', 'Green (BPL)']);
   // Kept with the family, old and new; the log has no values; the family is told
-  assert.deepEqual(households['FAM-B'].Corrections.at(-1).Changes.map((c) => [c.What, c.Old, c.New]), [['Ration card', 'Green (BPL)', 'Yellow (APL)'], ['Number of people in the family', '3', '4']]);
+  assert.deepEqual(households['FAM-B'].Corrections.at(-1).Changes.map((c) => [c.What, c.Old, c.New]), [['Business or work', '', 'Farming'], ['Number of people in the family', '3', '4']]);
   const logged = auditStore.filter((e) => e.Action === 'household corrected by Verifier');
   assert.equal(logged.length, 2);
-  assert.equal(/Yellow|Green|Station/.test(JSON.stringify(logged)), false);
+  assert.equal(/Farming|Station/.test(JSON.stringify(logged)), false);
   assert.ok(noticeStore.some((n) => n.MemberID === 2 && n.Kind === 'details corrected' && n.Detail === ''));
   const changes = (await call('GET', '/api/family/changes', { headers: asUser(2) })).json.changes.filter((c) => c.Action === 'details corrected by the office');
   assert.equal(changes[0].Person, '');
-  assert.match(changes[0].Detail, /Ration card: Green \(BPL\) → Yellow \(APL\); Number of people in the family: 3 → 4 \(checked on the ration card\)/);
+  assert.match(changes[0].Detail, /Business or work: not given → Farming; Number of people in the family: 3 → 4 \(checked on the ration card\)/);
   assert.match(changes[1].Detail, /Street: Station Rd → Station Road/);
   // Nothing changed
-  assert.equal((await fix(3, { street: 'Station Road', memberCount: 4, rationCard: 'Yellow (APL)' })).status, 400);
+  assert.equal((await fix(3, { street: 'Station Road', memberCount: 4, businessType: 'Farming' })).status, 400);
 });
 
 // ── Who is around (spec R74) ──

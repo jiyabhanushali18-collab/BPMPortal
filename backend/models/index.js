@@ -121,9 +121,10 @@ const FamilyMemberSchema = new mongoose.Schema({
   ResultStatus: { type: String, default: '' }, // a student: result known, awaited, or first year
   UID: { type: String, default: '' },
   MedInsurance: { type: Boolean, default: false },
-  MedInsuranceType: { type: String, default: '' }, // Ayushman Bharat, other government scheme or private policy
+  // Type, details and amounts (and LifeInsuranceAmount above) are no longer asked (owner, 24 Dec 2026)
+  MedInsuranceType: { type: String, default: '' },
   MedInsuranceDetails: { type: String, default: '' },
-  MedInsuranceAmount: { type: Number, default: 0 }, // amount covered, optional
+  MedInsuranceAmount: { type: Number, default: 0 },
   Occupation: { type: String, default: '' },
   OccupationOther: { type: String, default: '' }, // typed in when the occupation is "Other"
   // Adults only: their own answer, Yes (true) or No (false); null when not asked. Checked by the Verifier (spec R15).
@@ -379,7 +380,7 @@ const HouseholdSchema = new mongoose.Schema({
   // From the original form: given with the home address by the person marked Self
   BusinessType: { type: String, default: '' },
   BusinessAddress: { type: String, default: '' },
-  RationCard: { type: String, default: '' }, // the colour of the ration card
+  RationCard: { type: String, default: '' }, // the colour; no longer asked or shown (owner, 24 Dec 2026)
   MemberCount: { type: Number, default: 0 }, // how many people the family says it has
   // Who agreed to the privacy notice when the family was sent to the office, when, and which version (spec P22)
   Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },

@@ -33,7 +33,7 @@ export async function correctPerson(familyId, personId, body) {
   return apiRequest(`/api/officer/families/${encodeURIComponent(familyId)}/people/${personId}/correction`, { method: 'PUT', body: JSON.stringify(body) });
 }
 
-// The Verifier corrects the household's own details (address, business, ration card, number of people; spec §4.5)
+// The Verifier corrects the household's own details (address, business, number of people; spec §4.5)
 export async function correctHousehold(familyId, body) {
   return apiRequest(`/api/officer/families/${encodeURIComponent(familyId)}/household/correction`, { method: 'PUT', body: JSON.stringify(body) });
 }

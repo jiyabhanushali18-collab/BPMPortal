@@ -1,22 +1,22 @@
 import { useTr } from "../../i18n";
 // src/components/family/DetailsCheck.jsx — The yearly check-up (spec R14)
 // Once every 12 months, before the next application is sent, someone in the household confirms that
-// everyone's class, school or college, job and income are still correct, or fixes what changed first.
+// everyone's class, school or college, job are still correct, or fixes what changed first.
 
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../common/Button';
 import { confirmFamilyDetails } from '../../services/familyService';
+import { formatDate } from '../../utils/applications';
 import { isStudentMember, sortMembers, occupationText, relationOf, myRecord } from '../../utils/family';
 import { useAuth } from '../../hooks/useAuth';
-import { formatAmount, formatDate } from '../../utils/applications';
 import { TAB_PATHS } from '../../utils/routes';
 import { Check, ClipboardCheck } from 'lucide-react';
 
 // What may have changed in a year, for one person, in plain words
 function personLine(m) {
   const student = isStudentMember(m);
-  return [student && (m.EducationLevel || m.CurrentClass || m.Education) && `studying ${m.EducationLevel || m.CurrentClass || m.Education}`, student && m.SchoolCollege, !student && occupationText(m), m.AnnualIncome > 0 && `earns ${formatAmount(m.AnnualIncome)} a year`].filter(Boolean).join(', ') || 'No class, school, job or income given';
+  return [student && (m.EducationLevel || m.CurrentClass || m.Education) && `studying ${m.EducationLevel || m.CurrentClass || m.Education}`, student && m.SchoolCollege, !student && occupationText(m)].filter(Boolean).join(', ') || 'No class, school or job given';
 }
 
 // `members`: show each person (the Apply form). Without them, the people listed on the page are meant (the Family Hub).
@@ -46,7 +46,7 @@ export function DetailsCheck({
   return <section aria-labelledby="details-check-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-3">
       <h3 id="details-check-title" className="flex items-center gap-2 text-base font-semibold text-white">
         <ClipboardCheck className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Please check your family’s details")}{" "}</h3>
-      <p className="text-sm text-slate-300">{tr("Once a year, before the next application is sent, please check that everyone’s class, school or college, job and income are still correct. The Mandal decides support on today’s facts. It takes about a minute.")}{" "}{lastCheckedAt && <>{" "}{tr("Last checked")}{" "}{formatDate(lastCheckedAt)}.</>}
+      <p className="text-sm text-slate-300">{tr("Once a year, before the next application is sent, please check that everyone’s class, school or college and job are still correct. The Mandal decides support on today’s facts. It takes about a minute.")}{" "}{lastCheckedAt && <>{" "}{tr("Last checked")}{" "}{formatDate(lastCheckedAt)}.</>}
       </p>
 
       {members && <ul className="rounded-lg border border-slate-800 divide-y divide-slate-800">

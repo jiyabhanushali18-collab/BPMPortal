@@ -14,7 +14,7 @@ import { isAdultPerson, getFamilyHead, genderForRelation, ageLabel, isSelfRelati
 import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
-import { EDUCATION_LEVELS, FACULTIES, needsFaculty, isCollegeLevel, isPreSchool, legacyLevel, minAgeFor, MIN_RETIRED_AGE, asksHostel, tidySurname, BPM_DEPARTMENTS, NOT_A_SURNAME, OCCUPATIONS, isEarner, SURNAMES, MARITAL_STATUSES, INSURANCE_TYPES, BOARDS, LIFE_STATUSES, RESULT_STATUSES, RATION_CARDS, BUSINESS_TYPES } from '../utils/education';
+import { EDUCATION_LEVELS, FACULTIES, needsFaculty, isCollegeLevel, isPreSchool, legacyLevel, minAgeFor, MIN_RETIRED_AGE, asksHostel, tidySurname, BPM_DEPARTMENTS, NOT_A_SURNAME, OCCUPATIONS, SURNAMES, MARITAL_STATUSES, BOARDS, LIFE_STATUSES, RESULT_STATUSES, BUSINESS_TYPES } from '../utils/education';
 
 // Whole years from a date of birth ("YYYY-MM-DD"), or null while it is not a full date
 function ageFrom(dob) {
@@ -27,7 +27,7 @@ function ageFrom(dob) {
 }
 
 // The number of people in the family is the first question on the first person's form (spec R55a)
-const EMPTY_FAMILY = { memberCount: '', businessType: '', businessAddress: '', rationCard: '' };
+const EMPTY_FAMILY = { memberCount: '', businessType: '', businessAddress: '' };
 
 const RELATIONS = [
   'Self',
@@ -105,21 +105,16 @@ const emptyForm = {
   // what a student is studying now
   occupationOther: '',
   // typed in when the occupation is "Other"
-  annualIncome: '',
   // someone who earns only
   maritalStatus: '',
   // adults only
   email: '',
   // adults only, optional
   lifeStatus: '',
-  lifeInsuranceAmount: '',
   resultStatus: '',
   // a student only
   medInsurance: null,
   // Yes or No must be chosen; never assumed
-  medInsuranceType: '',
-  medInsuranceDetails: '',
-  medInsuranceAmount: '',
   board: '',
   // a student only, all optional
   lastResultPct: '',
@@ -184,17 +179,12 @@ function formFromMember(member) {
     // an older typed-in one has to be chosen again
     education: member.Education || '',
     schoolCollege: member.SchoolCollege || '',
-    annualIncome: member.AnnualIncome ? String(member.AnnualIncome) : '',
     maritalStatus: MARITAL_STATUSES.includes(member.MaritalStatus) ? member.MaritalStatus : member.IsMarried ? 'Married' : '',
     email: member.Email || '',
     lifeStatus: member.LifeStatus === 'Studying' ? '' : member.LifeStatus || '',
     // a student's status is Studying, so it is not asked
-    lifeInsuranceAmount: member.LifeInsuranceAmount ? String(member.LifeInsuranceAmount) : '',
     resultStatus: member.ResultStatus || '',
     medInsurance: Boolean(member.MedInsurance),
-    medInsuranceType: member.MedInsuranceType || '',
-    medInsuranceDetails: member.MedInsuranceDetails || '',
-    medInsuranceAmount: member.MedInsuranceAmount ? String(member.MedInsuranceAmount) : '',
     board: member.Board || '',
     lastResultPct: member.LastResultPct === null || member.LastResultPct === undefined ? '' : String(member.LastResultPct),
     inHostel: Boolean(member.InHostel),
@@ -223,9 +213,9 @@ const STEPS = ['About', 'Home', 'Studies', 'Extras'];
 const ADDRESS_PARTS = ['house', 'street', 'area', 'landmark', 'city', 'state', 'pincode'];
 // Which step a box is on
 function stepOf(key) {
-  if (key === 'memberCount' || key === 'businessType' || key === 'rationCard' || key.startsWith('address-') || key.startsWith('own-')) return 2;
-  if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome'].includes(key)) return 3;
-  if (['medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm', 'maritalStatus'].includes(key)) return 4;
+  if (key === 'memberCount' || key === 'businessType' || key.startsWith('address-') || key.startsWith('own-')) return 2;
+  if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct'].includes(key)) return 3;
+  if (['medInsurance', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm', 'maritalStatus'].includes(key)) return 4;
   return 1;
 }
 
@@ -304,7 +294,7 @@ export function MemberFormPage({
   // The household has one home address. It is asked here only while it is still missing.
   const [addressKnown, setAddressKnown] = useState(null); // null = still finding out
   const [address, setAddress] = useState(EMPTY_ADDRESS);
-  // Given with the home address: nature of business, ration card colour and how many are in the family
+  // Given with the home address: nature of business and how many are in the family
   const [familyDetails, setFamilyDetails] = useState(EMPTY_FAMILY);
   const setFamilyField = (name, value) => {
     setFamilyDetails(prev => ({
@@ -467,26 +457,6 @@ export function MemberFormPage({
   const noJobAsked = age !== null && age < 14;
   // The age shown under the date of birth: "14 years", "1 year", or "8 months" for a baby; none for a date in the future
   const shownAge = age === null ? '' : age >= 1 ? `${age} ${age === 1 ? 'year' : 'years'}` : ageLabel(formData.dob) || '';
-  // Someone under 18 can copy the medical insurance of a family member who has one (owner, 6 Dec 2026)
-  const sharedPolicies = age !== null && age < 18 ? family.filter(m => m.MedInsurance && m.MedInsuranceType && m.MedInsuranceDetails).slice(0, 3) : [];
-  const samePolicyAs = p => {
-    setFormData(prev => ({
-      ...prev,
-      medInsurance: true,
-      medInsuranceType: p.MedInsuranceType,
-      medInsuranceDetails: p.MedInsuranceDetails,
-      medInsuranceAmount: p.MedInsuranceAmount ? String(p.MedInsuranceAmount) : ''
-    }));
-    setErrors(prev => ({
-      ...prev,
-      medInsurance: undefined,
-      medInsuranceType: undefined,
-      medInsuranceDetails: undefined
-    }));
-    touched.current = true; // a button is not typing, but it is a change worth keeping
-  };
-  // Life insurance is asked only from 18 (owner, 6 Dec 2026)
-  const asksLifeInsurance = age !== null && age >= 18;
   const isStudent = !tooYoung && formData.studying === true;
   // A gentle check, never a block: the Aadhaar name usually has the first name or the surname in it
   const aadhaarFull = [formData.aadhaarFirst, formData.aadhaarMiddle, formData.aadhaarLast].map(p => p.trim()).filter(Boolean).join(' ');
@@ -511,7 +481,6 @@ export function MemberFormPage({
     touched.current = true;
   };
   const asksJob = !tooYoung && formData.studying === false && !noJobAsked;
-  const earns = asksJob && isEarner(formData.occupation);
   const setStudying = yes => {
     setFormData(prev => ({
       ...prev,
@@ -661,7 +630,7 @@ export function MemberFormPage({
       top: 0
     });
   };
-  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'dob', 'bloodGroup', 'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map(n => `address-${n}`), ...ADDRESS_PARTS.map(n => `own-${n}`), 'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome', 'mobile', 'email', 'maritalStatus', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
+  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'dob', 'bloodGroup', 'memberCount', 'businessType', ...ADDRESS_PARTS.map(n => `address-${n}`), ...ADDRESS_PARTS.map(n => `own-${n}`), 'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'mobile', 'email', 'maritalStatus', 'medInsurance', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
   const firstProblem = (found, onlyStep = null) => problemFields.find(k => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
   // Next: check this step only, so a mistake shows up where it was made
   const goNext = () => {
@@ -726,12 +695,9 @@ export function MemberFormPage({
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === null) found.bpmCommittee = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === true && !formData.bpmPosition) found.bpmPosition = 'Please choose the position.';
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === true && !formData.bpmTerm) found.bpmTerm = 'Please choose the term.';
-    if (formData.medInsurance && !formData.medInsuranceType) found.medInsuranceType = 'Please choose the type of insurance.';
-    if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
     if (needsMobile && !formData.email.trim()) found.email = 'Please enter an email address. Family members can share one.';else if (needsMobile && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) found.email = 'Please enter a correct email address.';
     if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please enter how many people are in your family.';else if (showAddress && !(Number(familyDetails.memberCount) >= 1 && Number(familyDetails.memberCount) <= 30)) found.memberCount = 'Please enter a number from 1 to 30.';
     if (showAddress && !familyDetails.businessType) found.businessType = 'Please choose the nature of business.';
-    if (showAddress && !familyDetails.rationCard) found.rationCard = 'Please choose the colour of the ration card.';
     if (isStudent && !isPreSchool(formData.educationLevel) && formData.lastResultPct !== '' && !(Number(formData.lastResultPct) >= 0 && Number(formData.lastResultPct) <= 100)) found.lastResultPct = 'Please enter a number from 0 to 100.';
     if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose a blood group from the list, or choose Not known.';
     if (needsMobile && !/^[6-9]\d{9}$/.test(formData.mobile.replace(/\s+/g, ''))) {
@@ -814,13 +780,9 @@ export function MemberFormPage({
         occupationOther: asksJob && formData.occupation === 'Other' ? formData.occupationOther.trim().replace(/\s+/g, ' ') : '',
         education: isStudent && isCollegeLevel(formData.educationLevel) ? formData.education.trim() : '',
         schoolCollege: isStudent ? formData.schoolCollege : '',
-        annualIncome: earns ? formData.annualIncome : '',
         maritalStatus: needsMobile ? maritalStatus : '',
         email: needsMobile ? formData.email.trim() : '',
         medInsurance: formData.medInsurance === true,
-        medInsuranceType: formData.medInsurance ? formData.medInsuranceType : '',
-        medInsuranceDetails: formData.medInsurance ? formData.medInsuranceDetails : '',
-        medInsuranceAmount: formData.medInsurance ? formData.medInsuranceAmount : '',
         board: isStudent && !isPreSchool(formData.educationLevel) ? formData.board : '',
         stream: !tooYoung && needsFaculty(formData.educationLevel) ? formData.stream : '',
         streamOther: !tooYoung && needsFaculty(formData.educationLevel) && formData.stream === 'Others' ? formData.streamOther.trim() : '',
@@ -828,7 +790,6 @@ export function MemberFormPage({
         inHostel: isStudent && asksHostel(formData.educationLevel) && formData.inHostel,
         lifeStatus: isStudent ? 'Studying' : '',
         // "Status" is no longer asked (owner, 6 Dec 2026); a student is Studying
-        lifeInsuranceAmount: asksLifeInsurance ? formData.lifeInsuranceAmount : '',
         resultStatus: isStudent && !isPreSchool(formData.educationLevel) ? formData.resultStatus : '',
         hobby: tooYoung ? '' : formData.hobby,
         ambition: tooYoung ? '' : formData.ambition,
@@ -1060,12 +1021,6 @@ export function MemberFormPage({
                   {BUSINESS_TYPES.map(b => <option key={b} value={b}>{tr(b)}</option>)}
                 </SelectBox>
               </Field>
-              <Field id="rationCard" label={tr("Colour of the ration card")} error={errors.rationCard}>
-                <SelectBox id="rationCard" name="rationCard" aria-invalid={Boolean(errors.rationCard)} value={familyDetails.rationCard} onChange={e => setFamilyField('rationCard', e.target.value)} className={`${fieldCls}${errors.rationCard ? errorCls : ''}`}>
-                  <option value="">{tr("Choose one")}</option>
-                  {RATION_CARDS.map(c => <option key={c} value={c}>{tr(c)}</option>)}
-                </SelectBox>
-              </Field>
               <Field id="businessAddress" label={tr("Business address")} optional wide>
                 <input id="businessAddress" type="text" name="businessAddress" maxLength={300} value={familyDetails.businessAddress} onChange={e => setFamilyField('businessAddress', e.target.value)} className={fieldCls} />
               </Field>
@@ -1154,9 +1109,6 @@ export function MemberFormPage({
                   {formData.occupation === 'Other' && <Field id="occupationOther" label={tr("Type the occupation")} error={errors.occupationOther} hint={tr("For example Electrician or Tailor.")}>
                       <input id="occupationOther" type="text" name="occupationOther" required aria-required="true" aria-invalid={Boolean(errors.occupationOther)} aria-describedby={errors.occupationOther ? 'occupationOther-error' : undefined} maxLength={80} autoComplete="off" value={formData.occupationOther} onChange={handleChange} className={`${fieldCls}${errors.occupationOther ? errorCls : ''}`} />
                     </Field>}
-                  {earns && <Field id="annualIncome" label={tr("Yearly income")} optional error={errors.annualIncome}>
-                      <MoneyInput id="annualIncome" value={formData.annualIncome} error={errors.annualIncome} onChange={v => setField('annualIncome', v)} />
-                    </Field>}
                 </>}
             </>}
           </FormSection>
@@ -1171,32 +1123,11 @@ export function MemberFormPage({
                   {MARITAL_STATUSES.map(m => <option key={m} value={m}>{tr(m)}</option>)}
                 </SelectBox>
               </Field>}
-            {asksLifeInsurance && <Field id="lifeInsuranceAmount" label={tr("Life insurance amount")} optional hint={tr("Enter 0 if there is none.")}>
-                <MoneyInput id="lifeInsuranceAmount" placeholder="" value={formData.lifeInsuranceAmount} onChange={v => setField('lifeInsuranceAmount', v)} />
-              </Field>}
             <div>
               <span id="medInsurance-label" className={labelCls}>{tr("Has medical insurance")}</span>
               <YesNo id="medInsurance" name="medInsurance" labelledBy="medInsurance-label" describedBy={errors.medInsurance ? 'medInsurance-error' : undefined} value={formData.medInsurance} onChange={v => setField('medInsurance', v)} />
               {errors.medInsurance && <p id="medInsurance-error" role="alert" className="mt-1.5 text-sm text-danger-400">{errors.medInsurance}</p>}
-              {/* A child is often on a parent's policy: one tap copies it, and it can still be changed */}
-              {sharedPolicies.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-slate-400">{tr("Or:")}</span>
-                  {sharedPolicies.map(p => <Button key={p.FamilyMemberID} size="sm" variant="secondary" onClick={() => samePolicyAs(p)}>{i18nT("Same policy as")}{" "}{firstNameOf(p.Name)}
-                    </Button>)}
-                </div>}
             </div>
-            {formData.medInsurance && <Field id="medInsuranceType" label={tr("Type of insurance")} error={errors.medInsuranceType}>
-                <SelectBox id="medInsuranceType" name="medInsuranceType" aria-invalid={Boolean(errors.medInsuranceType)} value={formData.medInsuranceType} onChange={handleChange} className={`${fieldCls}${errors.medInsuranceType ? errorCls : ''}`}>
-                  <option value="">{tr("Choose one")}</option>
-                  {INSURANCE_TYPES.map(t => <option key={t} value={t}>{tr(t)}</option>)}
-                </SelectBox>
-              </Field>}
-            {formData.medInsurance && <Field id="medInsuranceAmount" label={tr("Amount covered")} optional>
-                <MoneyInput id="medInsuranceAmount" value={formData.medInsuranceAmount} onChange={v => setField('medInsuranceAmount', v)} />
-              </Field>}
-            {formData.medInsurance && <Field id="medInsuranceDetails" label={tr("Insurance company or scheme")} error={errors.medInsuranceDetails} wide>
-                <input id="medInsuranceDetails" type="text" name="medInsuranceDetails" required aria-required="true" aria-invalid={Boolean(errors.medInsuranceDetails)} maxLength={200} value={formData.medInsuranceDetails} onChange={handleChange} className={`${fieldCls}${errors.medInsuranceDetails ? errorCls : ''}`} />
-              </Field>}
           </FormSection>
 
           {!needsMobile && formData.relation !== 'Self' && <FormSection title={tr("Parent or guardian consent")}>
