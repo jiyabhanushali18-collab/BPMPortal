@@ -27,9 +27,9 @@ export function Alert({
       iconColor: 'text-success-400'
     },
     info: {
-      bg: 'bg-info-950 border-info-900 text-info-200',
+      bg: 'bg-brand-950 border-brand-900 text-brand-200',
       icon: Info,
-      iconColor: 'text-info-400'
+      iconColor: 'text-brand-400'
     }
   };
   const cfg = configs[type] || configs.info;

@@ -33,7 +33,7 @@ const FILE_STATE = {
   },
   Uploaded: {
     label: 'Not checked yet',
-    variant: 'brand'
+    variant: 'info'
   }
 };
 

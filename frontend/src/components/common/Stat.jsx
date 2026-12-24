@@ -1,6 +1,6 @@
 import { useTr } from "../../i18n";
 // src/components/common/Stat.jsx — One figure in a card: what it counts, the number, and a short note.
-// ink: the navy card, for the one figure that matters most on the page. Never more than one.
+// ink: the soft green card, for the one figure that matters most on the page. Never more than one.
 
 export function Stat({
   label,

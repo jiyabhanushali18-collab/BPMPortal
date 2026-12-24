@@ -79,7 +79,7 @@ export function PortalLandingPage({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4">
         {!applicationsOpen && <Alert type="info">{tr("Scholarship and loan applications are not open yet. You can add your family members now.")}</Alert>}
 
-        {/* For reviewers: what is waiting for them, with the queue as the one navy figure */}
+        {/* For reviewers: what is waiting for them, with the queue as the one highlighted figure */}
         {summary && <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))]" aria-label={tr("Waiting for you")}>
             <Stat ink label={summary.canDecide ? "Applications waiting for you" : "Applications open"} value={summary.waiting} note={summary.waiting === 0 ? tr("Nothing needs you right now, {{role}}.", { role: tr(ROLE_LABELS[user.Role]) }) : summary.oldestWaitingDays === 1 ? "The oldest has been waiting 1 day." : summary.oldestWaitingDays > 0 ? tr("The oldest has been waiting {{days}} days.", { days: summary.oldestWaitingDays }) : "All of them arrived today."}>
               <button type="button" onClick={() => go('review')} className={onInk}>{summary.waiting > 0 ? tr("Open the queue") : tr("See the queue")}</button>

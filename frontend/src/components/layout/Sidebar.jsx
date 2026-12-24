@@ -1,5 +1,5 @@
 import { i18nT, useTr } from "../../i18n";
-// src/components/layout/Sidebar.jsx — The menu: navy, with the page you are on as one solid block. Your name, role and
+// src/components/layout/Sidebar.jsx — The menu: pale green, with the page you are on as one solid block. Your name, role and
 // family ID are at the foot, with Sign out.
 
 import { LayoutDashboard, Users, FileText, ClipboardCheck, Building2, MessageSquare, BarChart3, ShieldCheck, PanelLeftClose, PanelLeftOpen, X, LogOut } from 'lucide-react';

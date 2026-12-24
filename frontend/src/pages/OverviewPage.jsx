@@ -84,7 +84,7 @@ function Summary({
   const about = 'mt-0.5 text-[13px] leading-5 text-slate-500 max-w-2xl';
   const h = data.households;
   return <>
-      {/* The money at a glance, for every application so far: what is still owed is the one navy figure */}
+      {/* The money at a glance, for every application so far: what is still owed is the one highlighted figure */}
       {k && <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <Stat ink className="col-span-2 sm:col-span-1" label="Still to pay" value={rupees(both('stillToPay'))} note="Approved, and not paid out yet" />
           <Stat className="col-span-2 sm:col-span-1" label="Paid" value={rupees(both('paid'))} note="Scholarships and loans together" />

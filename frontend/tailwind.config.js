@@ -76,7 +76,7 @@ export default {
       white:       token('--color-white'),
       'on-brand':  token('--color-on-brand'),
 
-      brand:   scale('brand'),    // Navy to sky blue — links, selection, progress
+      brand:   scale('brand'),    // Sage green — links, selection, progress
       accent:  scale('accent'),   // The same family — "needs you" markers
       success: scale('success'),  // Approved / verified / online
       warning: scale('warning'),  // Pending / attention / offline
@@ -86,7 +86,7 @@ export default {
       slate:   scale('slate'),    // Neutral surfaces & text
 
       // Fixed in both modes — for solid colored blocks (navbar, hero)
-      ink:          fixedScale('ink'),     // Navy surfaces (the menu)
+      ink:          fixedScale('ink'),     // The menu and the key figure card
       'ink-accent': fixedScale('accent'),  // Same family, fixed
     },
 

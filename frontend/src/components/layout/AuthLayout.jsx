@@ -1,5 +1,5 @@
 import { useTr } from "../../i18n";
-// src/components/layout/AuthLayout.jsx — The sign-in page: on a computer, a navy panel with who the portal is for and how
+// src/components/layout/AuthLayout.jsx — The sign-in page: on a computer, a pale green panel with who the portal is for and how
 // it works, and the sign-in card beside it; on a phone, the name, one line, then the card.
 
 import { Header } from './Header';

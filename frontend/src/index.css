@@ -6,10 +6,11 @@
    DESIGN TOKENS — THE SINGLE SOURCE OF TRUTH FOR COLOUR
    The rules for using them are in docs/DESIGN_SYSTEM.md.
 
-   Identity: "Navy & Sky". White cards on a cool near-white page, hairline
-   borders, almost no shadow, small corners. Navy is ink: the menu, the main
-   button and at most one key figure on a page. Light blue marks what is
-   selected or linked. Every other colour means a status, always with a word.
+   Identity: "Sage". White cards on a near-white page, a pale green menu,
+   hairline borders, almost no shadow, small corners. Soft green marks what is
+   selected and at most one key figure on a page; the main button is the one
+   strong green. Blue, amber, red and the brighter green are statuses, always
+   with a word.
 
    Type: Source Serif 4 for headings and figures (.page-title, .card-title,
    .figure), Noto Sans for everything else (it has a matching Gujarati face),
@@ -31,32 +32,34 @@
      slate-300 body text · slate-100 primary text · white headings
 
    Class → family (hues):
-     brand-*, accent-*  sky blue: links, the selected thing, progress, focus
+     brand-*, accent-*  sage green: links, the selected thing, progress, focus
      success-* approved / verified / paid     warning-* sent back, needs you
      danger-*  errors, not approved, delete   info-*    in progress
      royal-*   the administrator role
-     on-brand  text on navy, blue or red (always white)
-     ink-*     the brand ramp that does NOT flip, for the navy surfaces
+     on-brand  text on solid green or red (white)
+     ink-*     the brand ramp that does NOT flip
+     On the menu and the key figure card, on-brand and ink-50 … 300 give the
+     text colours for that surface instead (see --on-surface).
 
    Format: R, G, B (no hash), so opacity modifiers work.
    Never use raw Tailwind colours (blue-500 …): they do not exist here.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  /* ── BRAND · Navy to sky ─────────────────────────────────────────── */
-  --brand-50:     238, 245, 251;  /* #EEF5FB */
-  --brand-100:    220, 234, 246;  /* #DCEAF6 */
-  --brand-200:    187, 215, 237;  /* #BBD7ED */
-  --brand-300:    147, 193, 228;  /* #93C1E4 */
-  --brand-400:     94, 157, 206;  /* #5E9DCE */
-  --brand-500:     58, 127, 180;  /* #3A7FB4 */
-  --brand-600:     34,  99, 150;  /* #226396 */
-  --brand-700:     29,  84, 128;  /* #1D5480 */
-  --brand-800:     22,  63,  98;  /* #163F62 */
-  --brand-900:     17,  48,  76;  /* #11304C */
-  --brand-950:     11,  31,  51;  /* #0B1F33 */
+  /* ── BRAND · Sage ────────────────────────────────────────────────── */
+  --brand-50:     245, 250, 244;  /* #F5FAF4 */
+  --brand-100:    233, 243, 231;  /* #E9F3E7 */
+  --brand-200:    211, 229, 208;  /* #D3E5D0 */
+  --brand-300:    179, 208, 175;  /* #B3D0AF */
+  --brand-400:    141, 180, 138;  /* #8DB48A */
+  --brand-500:    108, 152, 107;  /* #6C986B */
+  --brand-600:     82, 124,  83;  /* #527C53 */
+  --brand-700:     68, 105,  69;  /* #446945 */
+  --brand-800:     56,  85,  57;  /* #385539 */
+  --brand-900:     45,  67,  46;  /* #2D432E */
+  --brand-950:     30,  46,  31;  /* #1E2E1F */
 
-  /* ── INK · the same ramp, never flipped, for navy surfaces ───────── */
+  /* ── INK · the same ramp, never flipped ─────────────────────────── */
   --ink-50: var(--brand-50);
   --ink-100: var(--brand-100);
   --ink-200: var(--brand-200);
@@ -143,12 +146,12 @@
   --royal-900:     46,  41,  75;  /* #2E294B */
   --royal-950:     30,  27,  50;  /* #1E1B32 */
 
-  /* Text on navy, blue or red fills: the same in both modes */
+  /* Text on solid green or red fills: the same in both modes */
   --color-on-brand: 255, 255, 255;
 
   /* ── BROWSER CHROME · mobile address bar and installed-app splash ── */
-  --chrome-light:        245, 247, 250;  /* #F5F7FA */
-  --chrome-dark:          10,  21,  33;  /* #0A1521 */
+  --chrome-light:        250, 252, 249;  /* #FAFCF9 */
+  --chrome-dark:          15,  22,  16;  /* #0F1610 */
   --chrome-splash: var(--color-slate-950);
 }
 
@@ -156,29 +159,31 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-slate-50:      247, 250, 252;  /* #F7FAFC */
-  --color-slate-100:     228, 235, 242;  /* #E4EBF2 — primary text */
-  --color-slate-200:     211, 221, 231;  /* #D3DDE7 */
-  --color-slate-300:     190, 203, 216;  /* #BECBD8 — body text */
-  --color-slate-400:     159, 176, 193;  /* #9FB0C1 — secondary text */
-  --color-slate-500:     138, 156, 175;  /* #8A9CAF — muted text, placeholders, icons */
-  --color-slate-600:      92, 113, 135;  /* #5C7187 — faint icons only, never text */
-  --color-slate-700:      53,  73,  94;  /* #35495E — strong border: inputs */
-  --color-slate-800:      31,  49,  67;  /* #1F3143 — hairline border, hover */
-  --color-slate-900:      17,  30,  44;  /* #111E2C — cards */
-  --color-slate-950:      10,  21,  33;  /* #0A1521 — page */
-  --color-white:         244, 248, 251;  /* #F4F8FB — headings */
+  --color-slate-50:     247, 251, 247;  /* #F7FBF7 */
+  --color-slate-100:    227, 236, 227;  /* #E3ECE3 — primary text */
+  --color-slate-200:    210, 222, 210;  /* #D2DED2 */
+  --color-slate-300:    189, 203, 189;  /* #BDCBBD — body text */
+  --color-slate-400:    160, 177, 161;  /* #A0B1A1 — secondary text */
+  --color-slate-500:    140, 158, 141;  /* #8C9E8D — muted text, placeholders, icons */
+  --color-slate-600:     94, 113,  96;  /* #5E7160 — faint icons only, never text */
+  --color-slate-700:     58,  75,  60;  /* #3A4B3C — strong border: inputs */
+  --color-slate-800:     36,  49,  38;  /* #243126 — hairline border, hover */
+  --color-slate-900:     23,  32,  24;  /* #172018 — cards */
+  --color-slate-950:     15,  22,  16;  /* #0F1610 — page */
+  --color-white:        242, 247, 242;  /* #F2F7F2 — headings */
 
-  --sidebar-bg:           13,  25,  37;  /* #0D1925 */
-  --nav-active-bg:        29,  52,  73;  /* #1D3449 */
-  --nav-active-fg:       255, 255, 255;  /* #FFFFFF */
-  --surface-ink:          23,  50,  76;  /* #17324C — the one key figure */
-  --segment-on:           43,  63,  84;  /* #2B3F54 — the chosen option in a small set */
-  --subtle-bg:            22,  38,  54;  /* #162636 — table headers, tracks */
-  --btn-primary-bg:      169, 208, 236;  /* #A9D0EC */
-  --btn-primary-hover:   194, 223, 243;  /* #C2DFF3 */
-  --btn-primary-fg:       11,  31,  51;  /* #0B1F33 */
-  --chart-mark:           94, 157, 206;  /* #5E9DCE */
+  --sidebar-bg:          20,  29,  21;  /* #141D15 — the menu */
+  --nav-active-bg:       42,  61,  44;  /* #2A3D2C */
+  --nav-active-fg:      255, 255, 255;  /* #FFFFFF */
+  --surface-ink:         40,  64,  43;  /* #28402B — the one key figure */
+  --on-surface:         255, 255, 255;  /* #FFFFFF — text on the menu and the key figure */
+  --on-surface-quiet:   211, 229, 208;  /* #D3E5D0 — its quieter text */
+  --segment-on:          46,  64,  50;  /* #2E4032 — the chosen option in a small set */
+  --subtle-bg:           28,  39,  30;  /* #1C271E — table headers, tracks */
+  --btn-primary-bg:     179, 208, 175;  /* #B3D0AF */
+  --btn-primary-hover:  198, 221, 195;  /* #C6DDC3 */
+  --btn-primary-fg:      30,  46,  31;  /* #1E2E1F */
+  --chart-mark:         127, 170, 125;  /* #7FAA7D */
   --shadow-card:   none;
   --shadow-raised: 0 16px 40px rgba(0, 0, 0, 0.45);
 }
@@ -186,31 +191,33 @@
 /* ── NEUTRAL · LIGHT MODE ────────────────────────────────────────────── */
 [data-theme="light"] {
   color-scheme: light;
-  --color-slate-50:       11,  31,  51;  /* #0B1F33 */
-  --color-slate-100:      19,  40,  61;  /* #13283D — primary text */
-  --color-slate-200:      33,  55,  76;  /* #21374C */
-  --color-slate-300:      52,  74,  95;  /* #344A5F — body text */
-  --color-slate-400:      81, 102, 122;  /* #51667A — secondary text */
-  --color-slate-500:      93, 113, 133;  /* #5D7185 — muted text, placeholders, icons */
-  --color-slate-600:     145, 163, 180;  /* #91A3B4 — faint icons only, never text */
-  --color-slate-700:     195, 206, 218;  /* #C3CEDA — strong border: inputs */
-  --color-slate-800:     225, 231, 238;  /* #E1E7EE — hairline border, hover */
-  --color-slate-900:     255, 255, 255;  /* #FFFFFF — cards */
-  --color-slate-950:     245, 247, 250;  /* #F5F7FA — page */
-  --color-white:          11,  31,  51;  /* #0B1F33 — headings */
+  --color-slate-50:      30,  46,  31;  /* #1E2E1F */
+  --color-slate-100:     43,  60,  44;  /* #2B3C2C — primary text */
+  --color-slate-200:     60,  77,  61;  /* #3C4D3D */
+  --color-slate-300:     73,  91,  74;  /* #495B4A — body text */
+  --color-slate-400:     84, 102,  85;  /* #546655 — secondary text */
+  --color-slate-500:     91, 109,  92;  /* #5B6D5C — muted text, placeholders, icons */
+  --color-slate-600:    152, 169, 152;  /* #98A998 — faint icons only, never text */
+  --color-slate-700:    197, 211, 195;  /* #C5D3C3 — strong border: inputs */
+  --color-slate-800:    227, 236, 225;  /* #E3ECE1 — hairline border, hover */
+  --color-slate-900:    255, 255, 255;  /* #FFFFFF — cards */
+  --color-slate-950:    250, 252, 249;  /* #FAFCF9 — page */
+  --color-white:         30,  46,  31;  /* #1E2E1F — headings */
 
-  --sidebar-bg:           11,  31,  51;  /* #0B1F33 */
-  --nav-active-bg:       255, 255, 255;  /* #FFFFFF */
-  --nav-active-fg:        11,  31,  51;  /* #0B1F33 */
-  --surface-ink:          11,  31,  51;  /* #0B1F33 — the one key figure */
-  --segment-on:          255, 255, 255;  /* #FFFFFF — the chosen option in a small set */
-  --subtle-bg:           245, 247, 250;  /* #F5F7FA — table headers, tracks */
-  --btn-primary-bg:       11,  31,  51;  /* #0B1F33 */
-  --btn-primary-hover:    27,  58,  87;  /* #1B3A57 */
-  --btn-primary-fg:      255, 255, 255;  /* #FFFFFF */
-  --chart-mark:           34,  99, 150;  /* #226396 */
-  --shadow-card:   0 1px 2px rgba(11, 31, 51, 0.03);
-  --shadow-raised: 0 16px 40px -8px rgba(11, 31, 51, 0.18), 0 2px 6px rgba(11, 31, 51, 0.06);
+  --sidebar-bg:         234, 242, 232;  /* #EAF2E8 — the menu */
+  --nav-active-bg:      207, 225, 204;  /* #CFE1CC */
+  --nav-active-fg:       30,  46,  31;  /* #1E2E1F */
+  --surface-ink:        220, 234, 217;  /* #DCEAD9 — the one key figure */
+  --on-surface:          30,  46,  31;  /* #1E2E1F — text on the menu and the key figure */
+  --on-surface-quiet:    30,  46,  31;  /* #1E2E1F — its quieter text */
+  --segment-on:         255, 255, 255;  /* #FFFFFF — the chosen option in a small set */
+  --subtle-bg:          245, 249, 244;  /* #F5F9F4 — table headers, tracks */
+  --btn-primary-bg:      74, 115,  76;  /* #4A734C */
+  --btn-primary-hover:   61,  97,  63;  /* #3D613F */
+  --btn-primary-fg:     255, 255, 255;  /* #FFFFFF */
+  --chart-mark:         111, 157, 110;  /* #6F9D6E */
+  --shadow-card:   0 1px 2px rgba(30, 46, 31, 0.03);
+  --shadow-raised: 0 16px 40px -8px rgba(30, 46, 31, 0.18), 0 2px 6px rgba(30, 46, 31, 0.06);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -310,7 +317,17 @@ html[lang="gu"] textarea::placeholder {
   .surface-subtle {
     background-color: rgb(var(--subtle-bg));
   }
-  /* Navy card for the one figure that matters most on a page */
+  /* The menu and the key figure card carry their own text colours, so the same classes read well on both modes */
+  .ocean-sidebar,
+  .surface-ink {
+    --color-on-brand: var(--on-surface);
+    --ink-50: var(--on-surface);
+    --ink-100: var(--on-surface-quiet);
+    --ink-200: var(--on-surface-quiet);
+    --ink-300: var(--color-brand-400);
+    --ink-900: var(--color-slate-800);
+  }
+  /* The soft green card for the one figure that matters most on a page */
   .surface-ink {
     background-color: rgb(var(--surface-ink));
     border: 1px solid rgb(var(--surface-ink));
@@ -390,7 +407,7 @@ html[lang="gu"] textarea::placeholder {
     @apply bg-brand-900 text-brand-200 font-medium;
   }
 
-  /* Initials: a light-blue disc */
+  /* Initials: a pale green disc */
   .avatar {
     @apply inline-flex items-center justify-center rounded-full flex-shrink-0 font-semibold text-brand-300;
     background-color: rgb(var(--color-brand-900));

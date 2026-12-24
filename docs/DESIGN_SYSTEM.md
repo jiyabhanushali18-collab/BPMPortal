@@ -1,13 +1,13 @@
-# Design system: Navy & Sky
+# Design system: Sage
 
 How every page of the portal looks, and which ready-made piece to use. Agreed by the owner on 24 Dec 2026 (spec U3, U3a).
-Modelled on the calm, editorial AUREL dashboard, in the Mandal's navy, white and light blue.
+Modelled on the calm, editorial AUREL dashboard, in soft greens and white. The owner chose this palette over navy, brown and other greens.
 
 ## The idea
-A well-kept account book: white cards on a cool, near-white page, thin lines, plenty of order and very little colour.
+A well-kept account book: white cards on a near-white page beside a pale green menu, thin lines, plenty of order and very little strong colour.
 
-1. **Navy is ink, so it is used sparingly.** The menu, the main button, and at most **one** key figure on a page.
-2. **Colour means something.** Light blue is a link, the selected thing, or data. Green, amber, red and the rest are statuses, always with a word.
+1. **Strong green is for the main button only.** The menu, the selected thing and at most **one** key figure on a page are soft green.
+2. **Colour means something.** Sage is a link, the selected thing, or data. The brighter green (done), blue (in progress), amber and red are statuses, always with a word.
 3. **Lines, not shadows.** Cards have a hairline border. Only things that float (menus, dialogs) have a shadow.
 4. **The serif speaks, the sans works.** Headings and figures in the serif at normal weight; everything you read, press or fill in is in the sans.
 5. **One main action per screen.** The rest are white buttons or links.
@@ -27,7 +27,12 @@ Every colour lives in `frontend/src/index.css`, and nowhere else. Its opening co
 | Selected row in a list | `row-on` |
 | Bar, meter, progress | `chart-mark` on `chart-track` |
 
-Two traps: `slate-600` is for faint icons, never text; and `brand-600` is too dark for a bar in dark mode, so use `chart-mark`.
+Three traps:
+- `slate-600` is for faint icons, never text.
+- `brand-600` is too dark for a bar in dark mode, so use `chart-mark`.
+- Sage and the "done" green are close, so never show a status with `brand`. Something still in progress (Submitted, not checked yet) is `info`, which is blue.
+
+On the menu and the key figure card, `text-on-brand` and `text-ink-200` give the right text for that surface: dark in light mode, light in dark mode. Everywhere else `on-brand` is white.
 
 ## Type
 | Piece | Class | Size |
@@ -66,7 +71,7 @@ Fonts: Source Serif 4, Noto Sans, IBM Plex Mono, with Noto Serif Gujarati and No
 
 **Tables** live in one card: search and filters, a line of column names (`table-head`), rows of two short lines, then "Showing 1–10 of 19" and the pages. On a phone each row becomes a short list with its own words. The whole row opens.
 
-**Charts** use one blue. Hairline grid, a small scale at the side, the number on hover or keyboard focus, and the same numbers as a table.
+**Charts** use one green. Hairline grid, a small scale at the side, the number on hover or keyboard focus, and the same numbers as a table.
 
 **Movement** only answers something the person did: a page fading in, a menu opening. Nothing loops, and it stops for anyone who has asked their device for less motion.
 

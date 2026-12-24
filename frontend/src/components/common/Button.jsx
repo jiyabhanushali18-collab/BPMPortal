@@ -15,7 +15,7 @@ export function Button({
 }) {
   const baseStyles = 'inline-flex items-center justify-center text-center font-medium rounded-lg transition-[color,background-color,border-color,transform] duration-150' + ' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950' + ' active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer select-none';
   const variants = {
-    // The one main action on a screen: solid navy (light blue in dark mode)
+    // The one main action on a screen: solid green (pale green in dark mode)
     primary: 'btn-primary focus-visible:ring-brand-400',
     // Everything else: a white button with a hairline
     secondary: 'bg-slate-900 hover:bg-slate-800/60 text-slate-100 border border-slate-700 focus-visible:ring-brand-400',

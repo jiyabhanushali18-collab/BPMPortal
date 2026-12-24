@@ -25,7 +25,7 @@ function documentState(files, addedLabel) {
   };
   return {
     label: addedLabel,
-    variant: 'brand'
+    variant: 'info'
   };
 }
 
