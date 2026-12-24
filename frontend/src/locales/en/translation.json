@@ -2221,5 +2221,10 @@
   "Please choose the marital status.": "Please choose the marital status.",
   "No class, school or job given": "No class, school or job given",
   "No Aadhaar card yet": "No Aadhaar card yet",
-  "Leave blank if the card has none.": "Leave blank if the card has none."
+  "Leave blank if the card has none.": "Leave blank if the card has none.",
+  "{{name}} is already in your family. Open their profile to change their details.": "{{name}} is already in your family. Open their profile to change their details.",
+  "Open {{name}}’s details": "Open {{name}}’s details",
+  "Discard": "Discard",
+  "Delete what you typed? This cannot be undone.": "Delete what you typed? This cannot be undone.",
+  "Yes, delete it": "Yes, delete it"
 }

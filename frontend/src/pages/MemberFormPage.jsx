@@ -257,7 +257,8 @@ function Field({
   hint,
   error,
   wide,
-  children
+  children,
+  after
 }) {
   const tr = useTr();
   return <div className={wide ? 'sm:col-span-2' : undefined}>
@@ -268,6 +269,7 @@ function Field({
       {children}
       {error && <p id={`${id}-error`} role="alert" className="mt-1.5 text-sm text-danger-400">{tr(error)}</p>}
       {hint && !error && <p className="mt-1.5 text-xs text-slate-400">{tr(hint)}</p>}
+      {after}
     </div>;
 }
 export function MemberFormPage({
@@ -275,8 +277,10 @@ export function MemberFormPage({
   me = null,
   member = null,
   accepted = false,
+  openAt = null,
   onCancel,
-  onSaved
+  onSaved,
+  onOpenPerson
 }) {
   const tr = useTr();
   const isEdit = Boolean(member);
@@ -407,6 +411,15 @@ export function MemberFormPage({
     setSuggestedFrom('');
     setRestoredAt(draft.UpdatedAt);
   }, [draft, loadsDone]);
+
+  // Opened to change one answer (the Family page's "Correct the number"): go to its step, even over a kept draft's
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!openAt || jumped.current || loadsDone < 2 || draft === undefined) return;
+    jumped.current = true;
+    setStep(stepOf(openAt));
+    setTimeout(() => document.getElementById(openAt)?.focus(), 0);
+  }, [openAt, draft, loadsDone]);
   const saveNow = useCallback(() => {
     clearTimeout(saveTimer.current);
     saveTimer.current = null;
@@ -638,6 +651,24 @@ export function MemberFormPage({
   };
   const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'dob', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'bloodGroup', 'memberCount', 'businessType', ...ADDRESS_PARTS.map(n => `address-${n}`), ...ADDRESS_PARTS.map(n => `own-${n}`), 'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'mobile', 'email', 'maritalStatus', 'medInsurance', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
   const firstProblem = (found, onlyStep = null) => problemFields.find(k => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
+  // This person, if already in the family: the same full name, or the same first name and date of birth
+  // (the server's rule, spec §4.1; it checks again when saving)
+  const twin = (() => {
+    const plain = name => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const typed = tidySurname(formData.lastName);
+    const surname = SURNAMES.find(n => n.toLowerCase() === typed.toLowerCase()) || typed;
+    const name = plain([formData.firstName, formData.middleName, surname].join(' '));
+    if (!plain(formData.firstName)) return null;
+    return family.find(m => plain(m.Name) === name || formData.dob && (m.DOB || '').slice(0, 10) === formData.dob && plain(m.Name).split(' ')[0] === plain(formData.firstName).split(' ')[0]) || null;
+  })();
+  // The half-filled form was for someone who is already listed, so it goes with them
+  const openTwin = async () => {
+    finished.current = true;
+    await stopSaving();
+    if (!isEdit) await deleteMemberDraft(personId).catch(() => {/* the Family page can discard it */});
+    onOpenPerson(twin);
+  };
+
   // Next: check this step only, so a mistake shows up where it was made
   const goNext = () => {
     const found = validate();
@@ -650,6 +681,20 @@ export function MemberFormPage({
       document.getElementById(first)?.focus();
       return;
     }
+    if (step === 1 && twin) {
+      setErrors(prev => ({
+        ...prev,
+        firstName: i18nT('{{name}} is already in your family. Open their profile to change their details.', {
+          name: twin.Name
+        })
+      }));
+      document.getElementById('firstName')?.focus();
+      return;
+    }
+    if (step === 1) setErrors(prev => ({
+      ...prev,
+      firstName: undefined
+    }));
     goTo(step + 1);
   };
 
@@ -899,7 +944,9 @@ export function MemberFormPage({
             </fieldset>
 
             <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-5">
-              <Field id="firstName" label={tr("First name")} error={errors.firstName}>
+              <Field id="firstName" label={tr("First name")} error={errors.firstName} after={errors.firstName && twin && onOpenPerson && <button type="button" onClick={openTwin} className="mt-2 text-sm font-medium text-brand-300 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{i18nT('Open {{name}}’s details', {
+                name: firstNameOf(twin.Name)
+              })}</button>}>
                 <input ref={firstInputRef} id="firstName" type="text" name="firstName" required aria-required="true" aria-invalid={Boolean(errors.firstName)} aria-describedby={errors.firstName ? 'firstName-error' : undefined} autoComplete="given-name" value={formData.firstName} onChange={handleNameChange} className={`${fieldCls}${errors.firstName ? errorCls : ''}`} />
               </Field>
               <Field id="middleName" label={tr("Middle name")} error={errors.middleName} hint={tr("Usually the father's name.")}>

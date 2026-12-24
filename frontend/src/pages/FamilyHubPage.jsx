@@ -3,7 +3,7 @@ import { i18nT, useTr } from "../i18n";
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers, fetchMemberDrafts, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
+import { fetchFamilyMembers, fetchMemberDrafts, deleteMemberDraft, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
@@ -333,6 +333,8 @@ export function FamilyHubPage({
   const [members, setMembers] = useState([]);
   const [changes, setChanges] = useState([]);
   const [drafts, setDrafts] = useState([]); // half-filled member forms kept for the family
+  const [discarding, setDiscarding] = useState(null); // the half-filled form we are asking about, by PersonID
+  const [discardError, setDiscardError] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
@@ -439,7 +441,7 @@ export function FamilyHubPage({
 
   // The number lives in the details of the person marked Self, so that is where it is corrected
   const selfMember = members.find(m => isSelfRelation(m.Relation));
-  const countCheck = <MemberCountCheck said={said} listed={members.length} onAdd={() => onOpenMemberForm?.(null)} onChangeNumber={selfMember ? () => onOpenMemberForm?.(selfMember) : null} />;
+  const countCheck = <MemberCountCheck said={said} listed={members.length} onAdd={() => onOpenMemberForm?.(null)} onChangeNumber={selfMember ? () => onOpenMemberForm?.(selfMember, 'memberCount') : null} />;
   return <div className="w-full animate-fade-in">
       <PageHeader context={familyId && (registration?.familyRef ? <>{tr("Family reference")}{" "}<span className="font-mono text-slate-400">{registration.familyRef}</span>
             {/* The year sits beside the reference, never inside it: the reference people quote stays the same */}
@@ -484,8 +486,31 @@ export function FamilyHubPage({
         const person = d.PersonID ? members.find(m => m.FamilyMemberID === d.PersonID) : null;
         if (d.PersonID && !person) return null;
         const who = person ? person.Name : d.Name || 'a new family member';
-        return <Alert key={d.PersonID} type="info" title={i18nT("You have a half-filled form")}>{i18nT("We kept what you typed for")}{" "}{who}{d.UpdatedAt ? ` on ${formatDate(d.UpdatedAt)}` : ''}.{' '}
-              <button type="button" onClick={() => onOpenMemberForm?.(person)} className="font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{i18nT("Carry on")}</button>
+        const linkBtn = 'font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
+        const discard = async () => {
+          setDiscardError(null);
+          try {
+            await deleteMemberDraft(d.PersonID);
+            setDrafts(list => list.filter(x => x.PersonID !== d.PersonID));
+            setDiscarding(null);
+          } catch (err) {
+            setDiscardError(err.message || 'Something went wrong. Please try again.');
+          }
+        };
+        return <Alert key={d.PersonID} type="info" title={i18nT("You have a half-filled form")}>{i18nT("We kept what you typed for")}{" "}{who}{d.UpdatedAt ? ` on ${formatDate(d.UpdatedAt)}` : ''}.
+              {discarding === d.PersonID ? <span className="mt-2 block">{i18nT("Delete what you typed? This cannot be undone.")}
+                  <span className="mt-1 flex flex-wrap gap-4">
+                    <button type="button" autoFocus onClick={() => setDiscarding(null)} className={linkBtn}>{i18nT("Keep it")}</button>
+                    <button type="button" onClick={discard} className={linkBtn}>{i18nT("Yes, delete it")}</button>
+                  </span>
+                  {discardError && <span className="mt-1 block text-danger-400">{i18nT(discardError)}</span>}
+                </span> : <span className="mt-1 flex flex-wrap gap-4">
+                  <button type="button" onClick={() => onOpenMemberForm?.(person)} className={linkBtn}>{i18nT("Carry on")}</button>
+                  <button type="button" onClick={() => {
+                setDiscardError(null);
+                setDiscarding(d.PersonID);
+              }} className={linkBtn}>{i18nT("Discard")}</button>
+                </span>}
             </Alert>;
       })}
 

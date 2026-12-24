@@ -2221,5 +2221,10 @@
   "Please choose the marital status.": "કૃપા કરીને વૈવાહિક સ્થિતિ પસંદ કરો.",
   "No class, school or job given": "કોઈ વર્ગ, શાળા કે નોકરી આપવામાં આવી નથી",
   "No Aadhaar card yet": "હજુ આધાર કાર્ડ નથી",
-  "Leave blank if the card has none.": "કાર્ડ પર ન હોય તો ખાલી રાખો."
+  "Leave blank if the card has none.": "કાર્ડ પર ન હોય તો ખાલી રાખો.",
+  "{{name}} is already in your family. Open their profile to change their details.": "{{name}} પહેલેથી તમારા પરિવારમાં છે. તેમની વિગતો બદલવા તેમની પ્રોફાઇલ ખોલો.",
+  "Open {{name}}’s details": "{{name}}ની વિગતો ખોલો",
+  "Discard": "કાઢી નાખો",
+  "Delete what you typed? This cannot be undone.": "તમે લખેલું કાઢી નાખવું છે? તે પાછું નહીં મળે.",
+  "Yes, delete it": "હા, કાઢી નાખો"
 }

@@ -159,6 +159,7 @@ function MemberFormRoute({
   } = useAuth();
   const navigate = useNavigate();
   const memberId = asId(useParams().memberId);
+  const openAt = useLocation().state?.openAt; // one box to start at, when a button asked for it
   const record = useRecord(() => editing ? fetchMemberProfile(memberId).then(d => d.member) : Promise.resolve(null), `${editing}-${memberId}`);
   const done = message => {
     ctx.setNotice(message);
@@ -167,7 +168,7 @@ function MemberFormRoute({
     navigate(editing ? memberPath(memberId) : TAB_PATHS.family);
   };
   return <RecordMessage state={record} backTo={TAB_PATHS.family} backLabel="Back to the Family Hub">
-      {member => <MemberFormPage familyId={ctx.user?.FamilyID} me={ctx.user} member={member} accepted={ctx.registration?.status === 'Accepted'} onCancel={() => navigate(editing ? memberPath(memberId) : TAB_PATHS.family)} onSaved={done} />}
+      {member => <MemberFormPage familyId={ctx.user?.FamilyID} me={ctx.user} member={member} openAt={openAt} accepted={ctx.registration?.status === 'Accepted'} onOpenPerson={person => navigate(memberPath(person.FamilyMemberID))} onCancel={() => navigate(editing ? memberPath(memberId) : TAB_PATHS.family)} onSaved={done} />}
     </RecordMessage>;
 }
 function PersonRoute({
@@ -378,7 +379,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<PortalLandingPage applicationsOpen={applicationsOpen} onNavigateTab={goTab} onStartApply={startApply} onOpenApplication={app => navigate(applicationPath(app.AppID))} />} />
 
-            <Route path="/family" element={<FamilyHubPage registration={registration} onOpenVerifier={memberId => navigate(`/family/verified-by/${memberId}`)} onRegistrationChange={loadRegistration} onOpenMemberForm={member => navigate(member ? `${memberPath(member.FamilyMemberID)}/edit` : '/family/members/new')} onOpenPerson={member => navigate(memberPath(member.FamilyMemberID))} notice={notice} onNoticeShown={() => setNotice(null)} />} />
+            <Route path="/family" element={<FamilyHubPage registration={registration} onOpenVerifier={memberId => navigate(`/family/verified-by/${memberId}`)} onRegistrationChange={loadRegistration} onOpenMemberForm={(member, openAt) => navigate(member ? `${memberPath(member.FamilyMemberID)}/edit` : '/family/members/new', { state: { openAt } })} onOpenPerson={member => navigate(memberPath(member.FamilyMemberID))} notice={notice} onNoticeShown={() => setNotice(null)} />} />
             <Route path="/family/members/new" element={<MemberFormRoute ctx={ctx} editing={false} />} />
             <Route path="/family/members/:memberId" element={<PersonRoute ctx={ctx} />} />
             <Route path="/family/members/:memberId/edit" element={<MemberFormRoute ctx={ctx} editing />} />
