@@ -21,6 +21,7 @@ import { Button } from '../components/common/Button';
 import { PageHeader } from '../components/layout/PageHeader';
 import { SortHeader } from '../components/common/SortHeader';
 import { Pager } from './ActivityLogPage';
+import { getInitials } from '../utils/family';
 const SORT_KEY = 'ks_queue_sort';
 const PAGE_SIZES = [10, 25];
 const readSort = () => {
@@ -152,8 +153,9 @@ function QueueRow({
   const course = [app.CourseName, app.InstitutionName].filter(Boolean).join(', ');
   return <li className={`relative group px-4 sm:px-5 py-3 hover:bg-slate-800/40 focus-within:bg-slate-800/40 transition-colors lg:grid ${columns(role)} lg:gap-4 lg:items-center`}>
       {/* Who and what */}
-      <div className="min-w-0 flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="min-w-0 flex items-center gap-3">
+        <span className="hidden sm:inline-flex avatar w-8 h-8 text-xs" aria-hidden="true">{getInitials(app.ApplicantName)}</span>
+        <div className="min-w-0 flex-1">
           <h3 className="text-sm font-medium leading-5">
             <button type="button" onClick={() => onOpen(app)} className="text-left text-white group-hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 after:absolute after:inset-0">
               {app.ApplicantName}
@@ -341,9 +343,9 @@ export function ReviewQueuePage({
       {toPay > 0 && <span><span className="text-slate-200 tabular-nums">{formatAmount(toPay)}</span>{" "}{tr("approved and still to pay")}</span>}
     </p>;
   return <div className="w-full animate-fade-in">
-      <PageHeader compact context={ROLE_LABELS[role]} title={tr("Review")} description={tr(ROLE_JOBS[role] || '')} meta={meta} />
+      <PageHeader title={tr("Review")} description={tr(ROLE_JOBS[role] || '')} meta={meta} />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4">
         {role === 'Account Trustee' && <div><Button variant="secondary" onClick={() => navigate('/review/loan-disbursements')}>{tr("Loan disbursement verification")}</Button></div>}
         {message && <Alert type="success" onDismiss={() => setMessage(null)}>{tr(message)}</Alert>}
         {error && <Alert type="error">{tr(error)}</Alert>}
@@ -391,19 +393,19 @@ export function ReviewQueuePage({
                 </div>
 
                 {/* The views, on a row of their own */}
-                <div className="px-4 sm:px-5 py-2 border-b border-slate-800 flex flex-wrap gap-1" role="group" aria-label={tr("Show")}>
+                <div className="px-4 sm:px-5 py-3 border-b border-slate-800"><div className="segments" role="group" aria-label={tr("Show")}>
                   {filters.map(f => {
               const selected = f.id === filter.id;
-              return <button key={f.id} type="button" aria-pressed={selected} onClick={() => setFilterId(f.id)} className={`px-2.5 h-8 rounded-lg text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 whitespace-nowrap ${selected ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'}`}>
+              return <button key={f.id} type="button" aria-pressed={selected} onClick={() => setFilterId(f.id)} className="segment">
                         {tr(f.label)} <span className="ml-0.5 tabular-nums text-slate-500">{counts[f.id]}</span>
                       </button>;
             })}
-                </div>
+                </div></div>
 
                 {/* The column names, on wide screens */}
                 {/* The column names, on wide screens. Only the columns whose order helps choose what to do next sort:
                     how long it has waited, the amount, and (for the Verifier) how far the documents have got. */}
-                <div className={`hidden lg:grid ${columns(role)} gap-4 px-5 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500`}>
+                <div className={`hidden lg:grid ${columns(role)} gap-4 px-5 py-2.5 border-b border-slate-800 table-head`}>
                   <span>{tr("Applicant")}</span>
                   <span>{role === 'Verifier' ? tr("Next step") : tr("Where it stands")}</span>
                   {role === 'Verifier' && <SortHeader label={tr("Accepted")} ids={['ready', 'least']} words={['closest to done first', 'least done first']} current={sortValue} onSort={changeSort} />}
@@ -451,7 +453,7 @@ export function ReviewQueuePage({
               </section> : <Card glass className="rounded-xl py-12 px-6 text-center">
                 <CardBody className="max-w-md mx-auto flex flex-col items-center gap-2">
                   <Inbox className="w-6 h-6 text-slate-500" aria-hidden="true" />
-                  <h2 className="text-base font-medium text-white">{tr("No applications are waiting for you")}</h2>
+                  <h2 className="card-title">{tr("No applications are waiting for you")}</h2>
                   <p className="text-sm text-slate-400">{tr("New applications for your stage will appear here.")}{" "}</p>
                 </CardBody>
               </Card>}

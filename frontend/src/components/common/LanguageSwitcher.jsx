@@ -1,9 +1,9 @@
 // src/components/common/LanguageSwitcher.jsx — The language selector in the top bar.
 //
-// Shows the language in use (English or ગુજરાતી) with its flag. Opening it
+// Shows the language in use (English or ગુજરાતી). Opening it
 // lists both languages; choosing one switches the whole portal at once and the
 // choice is remembered on this device. Works with a mouse, touch and keyboard,
-// and follows the same Ocean Blue colours in light and dark mode.
+// and follows the same colours in light and dark mode.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,15 +49,14 @@ export function LanguageSwitcher({ onInk = false, className = '' }) {
         aria-controls="language-menu"
         aria-label={`${label}: ${active.name}`}
         title={label}
-        className={`inline-flex items-center gap-1.5 h-9 pl-2.5 pr-2 rounded-lg border text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
+        className={`inline-flex items-center gap-1 sm:gap-1.5 h-9 px-1.5 sm:pl-2.5 sm:pr-2 rounded-lg border text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
           onInk
             ? 'border-on-brand/20 bg-on-brand/10 text-ink-100 hover:bg-on-brand/20 hover:text-on-brand focus-visible:ring-ink-300'
-            : 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-700 focus-visible:ring-brand-400'
+            : 'border-transparent text-slate-400 hover:text-slate-100 hover:bg-slate-800 focus-visible:ring-brand-400'
         }`}
       >
-        <Globe className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+        <Globe className="hidden sm:block w-4 h-4 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
         <span className="hidden sm:inline whitespace-nowrap text-[13px] font-medium leading-none">
-          <span aria-hidden="true" className="mr-1">{active.flag}</span>
           {active.name}
         </span>
         <span className="sm:hidden text-[13px] font-medium leading-none" aria-hidden="true">{active.code === 'gu' ? 'ગુ' : 'EN'}</span>
@@ -83,7 +82,6 @@ export function LanguageSwitcher({ onInk = false, className = '' }) {
                     isCurrent ? 'bg-slate-800/70 text-white font-medium' : 'text-slate-200 hover:bg-slate-800/60'
                   }`}
                 >
-                  <span aria-hidden="true" className="text-base leading-none">{lang.flag}</span>
                   <span className="flex-1">{lang.name}</span>
                   {isCurrent && <Check className="w-4 h-4 text-brand-300 flex-shrink-0" strokeWidth={2.25} aria-hidden="true" />}
                 </button>

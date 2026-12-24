@@ -14,6 +14,7 @@ import { fetchPrivacyRequests } from '../services/familyService';
 import { Button } from '../components/common/Button';
 import { ROLE_LABELS, isStaffRole } from '../utils/roles';
 import { TAB_PATHS } from '../utils/routes';
+import { getInitials } from '../utils/family';
 import { NOTICE_PATH } from './PrivacyNoticePage';
 import { PrivacyPanel } from './FamilyHubPage';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -68,12 +69,11 @@ function Profile({
 }) {
   const tr = useTr();
   const staff = isStaffRole(user?.Role);
-  const initial = (user?.Name || 'M').charAt(0).toUpperCase();
   return <>
       <Row label={tr("Photo")} hint={tr("From your Google account")}>
-        {user?.Avatar ? <img src={user.Avatar} alt="" width={40} height={40} className="w-10 h-10 rounded-full object-cover" /> : <span className="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center text-sm font-medium text-slate-300" aria-hidden="true">{initial}</span>}
+        {user?.Avatar ? <img src={user.Avatar} alt="" width={40} height={40} className="w-10 h-10 rounded-full object-cover" /> : <span className="avatar w-10 h-10 text-sm" aria-hidden="true">{getInitials(user?.Name)}</span>}
       </Row>
-      <Row label={tr("Full name")} hint={tr("To change it, change it in your Google account")}>{user?.Name}</Row>
+      <Row label={tr("Full name")} hint={tr("Once you add yourself to your family, the name you give there is used here.")}>{user?.Name}</Row>
       <Row label={tr("Email")} hint={tr("You sign in with this Google account")}>{user?.Email}</Row>
       <Row label={staff ? tr("Role") : tr("In the portal")} hint={staff ? tr("Given by an Administrator") : undefined}>
         {tr(ROLE_LABELS[user?.Role] || 'Family member')}
@@ -93,12 +93,10 @@ function Appearance() {
     setChoice
   } = useTheme();
   return <Row label={tr("Colours")} hint={tr("“Device” follows your phone or computer’s own setting")}>
-      <div role="radiogroup" aria-label={tr("Colours")} className="inline-flex rounded-lg border border-slate-700 p-0.5">
+      <div role="radiogroup" aria-label={tr("Colours")} className="segments">
         {APPEARANCE.map(o => {
         const on = choice === o.value;
-        return <button key={o.value} type="button" role="radio" aria-checked={on} onClick={() => setChoice(o.value)} className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-sm transition-colors cursor-pointer
-                focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
-                ${on ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-white'}`}>
+        return <button key={o.value} type="button" role="radio" aria-checked={on} onClick={() => setChoice(o.value)} className="segment inline-flex items-center gap-1.5">
               <o.Icon className="w-4 h-4" aria-hidden="true" />
               {i18nT(o.label)}
             </button>;
@@ -206,24 +204,20 @@ export function AccountPage() {
   }[current.id];
   return <div className="w-full animate-fade-in">
       <PageHeader title={tr("Settings")} />
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col md:flex-row gap-6 md:gap-10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col md:flex-row gap-5 md:gap-8">
         {/* The sections: a list on the left from md up, a row to swipe on a phone */}
         <nav aria-label={tr("Settings")} className="md:w-48 flex-shrink-0">
           <ul ref={navRef} className="flex md:flex-col gap-1 overflow-x-auto scrollbar-none -mx-1 px-1 pr-8 md:pr-1 fade-right md:[mask-image:none] md:[-webkit-mask-image:none]">
             {SECTIONS.map(s => <li key={s.id} className="flex-shrink-0">
-                <NavLink to={`${TAB_PATHS.account}/${s.id}`} className={({
-              isActive
-            }) => `block whitespace-nowrap px-3 py-2 rounded-lg text-sm transition-colors
-                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
-                    ${isActive ? 'bg-slate-800/80 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-slate-900'}`}>
+                <NavLink to={`${TAB_PATHS.account}/${s.id}`} className="side-link block">
                   {i18nT(s.label)}
                 </NavLink>
               </li>)}
           </ul>
         </nav>
 
-        <section className="flex-1 min-w-0 max-w-2xl" aria-labelledby="settings-section-title">
-          <h3 id="settings-section-title" className="text-lg font-semibold text-white pb-3 border-b border-slate-800">{tr(current.label)}</h3>
+        <section className="flex-1 min-w-0 max-w-3xl rounded-xl glass-panel px-5 sm:px-6 pt-5 pb-2" aria-labelledby="settings-section-title">
+          <h3 id="settings-section-title" className="card-title pb-3 border-b border-slate-800">{tr(current.label)}</h3>
           <div className="divide-y divide-slate-800">{body}</div>
         </section>
       </div>

@@ -1,6 +1,6 @@
 import { i18nT, useTr } from "../../i18n";
 // src/components/applications/ApplicationProgress.jsx — The stage track: the four stages of an application as one thin
-// line, used the same way everywhere. Finished stages are filled teal and carry the date they were finished (from the
+// line, used the same way everywhere. Finished stages are filled in and carry the date they were finished (from the
 // application's history, when the screen has it), like a date stamp in a passbook.
 
 import { Check, X } from 'lucide-react';
@@ -47,20 +47,21 @@ export function ApplicationProgress({
       const active = step === current && !paid && !finalApprovalComplete;
       const stopped = active && rejected;
       const waitingOnYou = active && returned;
-      const bar = done ? 'bg-brand-600' : stopped ? 'bg-danger-500' : waitingOnYou ? 'bg-warning-500' : active ? 'bg-brand-600/35' : 'bg-slate-800';
+      const ended = active && status === 'withdrawn'; // nobody is working on it any more
+      const bar = done ? 'chart-mark' : stopped ? 'bg-danger-500' : waitingOnYou ? 'bg-warning-500' : ended ? 'bg-slate-600' : active ? 'bg-brand-400/50' : 'bg-slate-800';
       // The stage it reached since the one before was finished (or since it was sent)
       const since = active ? shortDate(i === 0 ? app.SubmittedDate : dates[i - 1]) : '';
-      const note = done ? shortDate(dates[i]) : stopped ? i18nT('Stopped here') : waitingOnYou ? i18nT('Sent back to you') : active ? since ? i18nT('Since {{date}}', { date: since }) : i18nT('Now') : '';
+      const note = done ? shortDate(dates[i]) : stopped ? i18nT('Stopped here') : waitingOnYou ? i18nT('Sent back to you') : ended ? i18nT('Withdrawn') : active ? since ? i18nT('Since {{date}}', { date: since }) : i18nT('Now') : '';
       return <li key={label} className="min-w-0 flex flex-col gap-2">
             <span className={`h-1 rounded-full ${bar}`} aria-hidden="true" />
-            <span className={`text-xs leading-4 hyphens-auto ${active ? 'font-medium text-white' : done ? 'text-slate-300' : 'text-slate-500'}`}>
+            <span className={`text-[11px] tracking-tight sm:text-xs sm:tracking-normal leading-4 hyphens-auto ${active ? 'font-medium text-white' : done ? 'text-slate-300' : 'text-slate-500'}`}>
               {tr(label)}
               <span className="sr-only">
-                {done ? tr("(finished)") : stopped ? tr("(stopped here)") : waitingOnYou ? tr("(sent back to you)") : active ? tr("(current stage)") : tr("(still to come)")}
+                {done ? tr("(finished)") : stopped ? tr("(stopped here)") : waitingOnYou ? tr("(sent back to you)") : ended ? '' : active ? tr("(current stage)") : tr("(still to come)")}
               </span>
             </span>
             {/* The mark sits with the date, so the stage name keeps the whole width on a phone */}
-            {note && <span className={`-mt-1 flex items-start gap-1 font-mono text-[11px] leading-4 tabular-nums ${stopped ? 'text-danger-400' : waitingOnYou ? 'text-warning-400' : 'text-slate-500'}`}>
+            {note && <span className={`-mt-1 flex items-start gap-1 text-xs leading-4 tabular-nums ${stopped ? 'text-danger-400' : waitingOnYou ? 'text-warning-400' : 'text-slate-500'}`}>
                 {done && <Check className="w-3 h-3 mt-0.5 flex-shrink-0 text-brand-500" strokeWidth={2.5} aria-hidden="true" />}
                 {stopped && <X className="w-3 h-3 mt-0.5 flex-shrink-0" strokeWidth={2.5} aria-hidden="true" />}
                 <span>{note}</span>
@@ -83,7 +84,7 @@ export function ApplicationStepBar({
     rejected: 'bg-danger-500',
     returned: 'bg-warning-500',
     withdrawn: 'bg-slate-600'
-  }[status] || 'bg-brand-600/35';
+  }[status] || 'bg-brand-400/50';
   const label = stages[current - 1];
   const finalApprovalComplete = app.WorkflowVersion === 2 && current === stages.length && (app.Status === 'Approved' || app.Category === 'Education Loan' && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status));
 
@@ -96,7 +97,7 @@ export function ApplicationStepBar({
         {stages.map((name, i) => {
         const done = i + 1 < current || status === 'approved' && i + 1 <= current && i + 1 < stages.length || status === 'paid' || finalApprovalComplete && i + 1 <= current;
         const here = i + 1 === current && !done;
-        return <div key={name} className={`h-1 rounded-full ${done ? 'bg-brand-600' : here ? tone : 'bg-slate-800'}`} />;
+        return <div key={name} className={`h-1 rounded-full ${done ? 'chart-mark' : here ? tone : 'bg-slate-800'}`} />;
       })}
       </div>
       <p className="mt-2 text-xs text-slate-500">{tr("Stage")}{" "}{current}{" "}{tr("of")}{" "}{stages.length} <span aria-hidden="true">·</span> <span className="text-slate-300">{tr(label)}</span>

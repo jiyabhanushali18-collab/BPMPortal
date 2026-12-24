@@ -189,7 +189,7 @@ function YesNo({
 }) {
   useTranslation();
   return <div role="radiogroup" aria-labelledby={labelledBy} className={`grid grid-cols-2 h-11 p-1 rounded-lg bg-slate-950 border ${error ? 'border-danger-500' : 'border-slate-800'}`}>
-      {[['Yes', true], ['No', false]].map(([text, val]) => <label key={text} className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${value === val ? 'bg-slate-900 text-white font-medium shadow-card' : 'text-slate-400 hover:text-slate-200'}`}>
+      {[['Yes', true], ['No', false]].map(([text, val]) => <label key={text} className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${value === val ? 'segment-on' : 'text-slate-400 hover:text-slate-200'}`}>
           <input type="radio" name={name} checked={value === val} onChange={() => onChange(val)} className="sr-only" />
           {i18nT(text)}
         </label>)}
@@ -209,7 +209,7 @@ function Stepper({
       const done = i < position;
       const current = i === position;
       return <li key={label} className="flex items-center gap-2 sm:gap-3" aria-current={current ? 'step' : undefined}>
-            <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold border ${done ? 'bg-brand-600 border-brand-600 text-on-brand' : current ? 'border-brand-400 text-white' : 'border-slate-700 text-slate-500'}`}>
+            <span className={`w-7 h-7 flex-shrink-0 rounded-full flex items-center justify-center text-xs font-semibold border ${done ? 'btn-primary border-transparent' : current ? 'border-brand-400 text-white' : 'border-slate-700 text-slate-500'}`}>
               {done ? <Check className="w-4 h-4" aria-hidden="true" /> : i + 1}
             </span>
             <span className={`${current ? 'text-white font-medium' : 'hidden sm:inline text-slate-400'}`}>{i18nT(label)}</span>
@@ -720,7 +720,7 @@ function ApplyForm({
                 {[['scholarship', 'Scholarship', 'Money given to the student. Nothing to pay back.'], ['loan', 'Loan', 'Paid back in monthly instalments over 3 years.']].map(([value, title, text]) => {
               const locked = value === 'loan' ? school || !['pg'].includes(a.level) && !preview?.loanOnly : Boolean(preview?.loanOnly);
               const selected = a.helpType === value;
-              return <label key={value} className={`rounded-lg border p-4 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${locked ? 'opacity-50 cursor-not-allowed border-slate-800' : 'cursor-pointer'} ${selected ? 'border-brand-500 bg-brand-950/40' : 'border-slate-800 hover:border-slate-700'}`}>
+              return <label key={value} className={`rounded-lg border p-4 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${locked ? 'opacity-50 cursor-not-allowed border-slate-800' : 'cursor-pointer'} ${selected ? 'border-brand-500 bg-brand-950' : 'border-slate-800 hover:border-slate-700'}`}>
                       <input type="radio" name="helpType" value={value} checked={selected} disabled={locked} onChange={handleChange} className="sr-only" />
                       <span className="block text-sm font-medium text-white">{i18nT(title)}</span>
                       <span className="block text-xs text-slate-400 mt-0.5">{i18nT(text)}</span>

@@ -22,13 +22,13 @@ const ROLE_OPTIONS = ASSIGNABLE_ROLES;
 const fieldCls = 'h-11 px-3 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100' + ' placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:border-brand-500';
 const ROLE_TAG = {
   Admin: 'admin',
-  Verifier: 'info',
+  Verifier: 'default',
   Committee: 'brand',
   'Education Committee Member': 'brand',
   'Account Committee Member': 'brand',
-  Trustee: 'success',
-  'Education Trustee': 'success',
-  'Account Trustee': 'success'
+  Trustee: 'approver',
+  'Education Trustee': 'approver',
+  'Account Trustee': 'approver'
 };
 const isStaffRoleName = isStaffRole;
 
@@ -92,11 +92,11 @@ export function PersonDetail({
     onChanged(person, res.message);
   });
   return <article className="rounded-xl glass-panel" aria-labelledby="person-title">
-      {bare ? <h2 id="person-title" className="px-5 pt-4 text-base font-semibold text-white">{tr("Role and access")}</h2> : <header className="px-5 py-4 border-b border-slate-800">
+      {bare ? <h2 id="person-title" className="px-5 pt-4 card-title">{tr("Role and access")}</h2> : <header className="px-5 py-4 border-b border-slate-800">
         <button type="button" onClick={onBack} className="lg:hidden mb-2 -ml-1 inline-flex items-center gap-1 rounded text-sm text-slate-400 hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
           <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />{" "}{tr("Everyone")}{" "}</button>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h3 id="person-title" className="text-base font-semibold text-white">
+          <h3 id="person-title" className="card-title">
             {person.Name}{isYou && <span className="ml-2 text-xs font-normal text-slate-500">{tr("You")}</span>}
           </h3>
           <Badge variant={ROLE_TAG[person.Role] || 'default'} size="sm">{tr(ROLE_LABELS[person.Role] || 'Family member')}</Badge>
@@ -190,13 +190,13 @@ function PeopleSection({
   };
   return <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label={tr("People")} className="inline-flex gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+        <div role="tablist" aria-label={tr("People")} className="segments self-start">
           {PEOPLE_TABS.map(t => <button key={t.id} type="button" role="tab" aria-selected={kind === t.id} onClick={() => {
           setKind(t.id);
           setPage(1);
           setSelectedId(null);
           setShowDetail(false);
-        }} className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${kind === t.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}>
+        }} className="segment">
               {i18nT(t.label)} <span className="ml-0.5 tabular-nums text-slate-500">{data?.counts ? data.counts[t.id] : ''}</span>
             </button>)}
         </div>
@@ -225,7 +225,7 @@ function PeopleSection({
                     <button type="button" onClick={() => {
                 setSelectedId(x.MemberID);
                 setShowDetail(true);
-              }} aria-current={isOpen ? 'true' : undefined} className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'bg-slate-800' : 'hover:bg-slate-800/50'}`}>
+              }} aria-current={isOpen ? 'true' : undefined} className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'row-on' : 'hover:bg-slate-800/50'}`}>
                       <span className="flex items-center justify-between gap-3">
                         <span className={`truncate text-sm ${isOpen ? 'font-medium text-white' : 'text-slate-200'}`}>
                           {x.Name}{x.MemberID === meId && <span className="ml-1.5 text-xs font-normal text-slate-500">{i18nT("You")}</span>}
@@ -466,7 +466,7 @@ function CardHeader({
 }) {
   const tr = useTr();
   return <div className="px-5 pt-5 pb-4">
-      <h3 id={id} className="text-base font-semibold text-white">{tr(title)}</h3>
+      <h3 id={id} className="card-title">{tr(title)}</h3>
       {about && <p className="mt-0.5 text-sm text-slate-400 max-w-xl">{tr(about)}</p>}
     </div>;
 }
@@ -512,7 +512,7 @@ function CardFooter({
   label = 'Save'
 }) {
   const tr = useTr();
-  return <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/30 rounded-b-xl flex flex-wrap items-center justify-between gap-3">
+  return <div className="px-5 py-3 border-t border-slate-800 surface-subtle rounded-b-xl flex flex-wrap items-center justify-between gap-3">
       <p className={`text-sm ${error ? 'text-danger-400' : 'text-slate-500'}`} role={error ? 'alert' : undefined}>{error || note}</p>
       <div className="flex items-center gap-2">
         {changed && <Button size="sm" variant="ghost" onClick={onReset} disabled={busy}>{tr("Cancel")}</Button>}
@@ -535,10 +535,10 @@ function BudgetUse({
   const pct = n => `${Math.min(100, n / budget * 100)}%`;
   return <div>
       <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden flex" role="img" aria-label={`${formatAmount(used) || '₹0'} used of ${formatAmount(budget)}`}>
-        <div className="h-full bg-brand-600" style={{
+        <div className="h-full chart-mark" style={{
         width: pct(paid)
       }} />
-        <div className="h-full bg-brand-600/40" style={{
+        <div className="h-full chart-mark opacity-40" style={{
         width: pct(committed)
       }} />
       </div>
@@ -610,16 +610,16 @@ function BudgetSettings({
   return <section className="rounded-xl glass-panel" aria-labelledby="budget-title">
       <div className="px-5 pt-5 pb-1 flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 id="budget-title" className="text-base font-semibold text-white">{tr("Yearly budget")}</h3>
+          <h3 id="budget-title" className="card-title">{tr("Yearly budget")}</h3>
           <p className="mt-0.5 text-sm text-slate-400 max-w-xl">{tr("How much the Mandal can give in an academic year (June to May). Leave an amount empty until the Mandal decides it.")}</p>
         </div>
         {/* One year at a time: this one, and the next so it can be ready before June */}
-        <div role="tablist" aria-label={tr("Academic year")} className="inline-flex flex-shrink-0 gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+        <div role="tablist" aria-label={tr("Academic year")} className="segments self-start">
           {years.map(y => <button key={y} type="button" role="tab" aria-selected={year === y} onClick={() => {
           setYear(y);
           show(amounts, y);
           setError(null);
-        }} className={`min-h-8 px-3 rounded-md text-sm tabular-nums whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${year === y ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}>
+        }} className="segment">
               {y}
             </button>)}
         </div>
@@ -720,7 +720,7 @@ function ApplicationsSwitch({
   };
   return <section className="rounded-xl glass-panel p-5 flex flex-col gap-3" aria-labelledby="applications-switch">
       <div>
-        <h3 id="applications-switch" className="text-base font-semibold text-white">{tr("Scholarship and loan applications")}</h3>
+        <h3 id="applications-switch" className="card-title">{tr("Scholarship and loan applications")}</h3>
         {open !== null && <p className="mt-1 text-sm text-slate-400">
             <span className="font-medium text-white">{open ? tr("Open now.") : tr("Closed now.")}</span>{" "}
             {open ? tr("Families can apply.") : tr("Nobody can apply. Family registration works as usual.")}
@@ -925,7 +925,7 @@ function DocumentRolesCard({
               setRoles(prev => e.target.checked ? [...prev, r] : prev.filter(x => x !== r));
               setError(null);
             }} className="peer sr-only" />
-                <span aria-hidden="true" className={`relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand-400 ${on ? 'bg-brand-600' : 'bg-slate-700'}`}>
+                <span aria-hidden="true" className={`relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand-400 ${on ? 'chart-mark' : 'bg-slate-600'}`}>
                   <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-on-brand shadow transition-transform ${on ? 'translate-x-[1.125rem]' : 'translate-x-0.5'}`} />
                 </span>
               </label>
@@ -1027,7 +1027,7 @@ function RequestDetail({
         <button type="button" onClick={onBack} className="lg:hidden mb-2 -ml-1 inline-flex items-center gap-1 rounded text-sm text-slate-400 hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
           <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />{" "}{tr("All requests")}{" "}</button>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h3 id="request-title" className="flex items-center gap-2 text-base font-semibold text-white">
+          <h3 id="request-title" className="flex items-center gap-2 card-title">
             <kind.Icon className="w-4 h-4 text-slate-400" strokeWidth={1.75} aria-hidden="true" />
             {tr(kind.label)}
           </h3>
@@ -1057,7 +1057,7 @@ function RequestDetail({
 
         {/* The decision, in one place */}
         {open && !request.OwnFamily && <div className="flex flex-col gap-3 pt-1">
-            {erasure && <div className="rounded-lg border border-danger-800/50 bg-danger-950/30 px-4 py-3 text-sm">
+            {erasure && <div className="rounded-lg border border-danger-800/50 bg-danger-950 px-4 py-3 text-sm">
                 <p className="font-medium text-danger-300">{tr("Deleting cannot be undone")}</p>
                 <p className="mt-1 text-slate-300">{tr("Removed: the family’s people, home address, sign-in accounts, every uploaded document, and every application that was not paid.")}</p>
                 <p className="mt-1 text-slate-400">{tr("Kept: paid applications and their payments, as financial records, without their answers or documents.")}</p>
@@ -1134,12 +1134,12 @@ function PrivacyRequests({
   };
   return <div className="flex flex-col gap-4">
       {/* Waiting / Done / Not done, with how many */}
-      <div role="tablist" aria-label={tr("Requests")} className="inline-flex self-start gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+      <div role="tablist" aria-label={tr("Requests")} className="segments self-start">
         {TABS.map(t => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => {
         setTab(t.id);
         setSelectedId(null);
         setShowDetail(false);
-      }} className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${tab === t.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}>
+      }} className="segment">
             {i18nT(t.label)} <span className="ml-0.5 tabular-nums text-slate-500">{all ? counts[t.id] : ''}</span>
           </button>)}
       </div>
@@ -1160,7 +1160,7 @@ function PrivacyRequests({
                   <button type="button" onClick={() => {
               setSelectedId(r.RequestID);
               setShowDetail(true);
-            }} aria-current={isOpen ? 'true' : undefined} className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'bg-slate-800' : 'hover:bg-slate-800/50'}`}>
+            }} aria-current={isOpen ? 'true' : undefined} className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'row-on' : 'hover:bg-slate-800/50'}`}>
                     <span className="flex items-center justify-between gap-3">
                       <span className="flex items-center gap-2 min-w-0">
                         <k.Icon className={`w-4 h-4 flex-shrink-0 ${r.Kind === 'erasure' ? 'text-danger-400' : 'text-slate-500'}`} strokeWidth={1.75} aria-hidden="true" />
@@ -1264,9 +1264,9 @@ function PaymentsSection() {
       setDownloading(false);
     }
   };
-  const stat = (label, value) => <div className="bg-slate-900 outline outline-1 outline-slate-800 px-4 py-3 min-w-0">
-      <p className="text-xs text-slate-500">{i18nT(label)}</p>
-      <p className="mt-0.5 text-lg font-semibold text-white tabular-nums">{value}</p>
+  const stat = (label, value) => <div className="rounded-xl glass-panel px-4 py-3 min-w-0">
+      <p className="text-[13px] text-slate-400">{i18nT(label)}</p>
+      <p className="mt-0.5 font-display text-xl text-white tabular-nums">{value}</p>
     </div>;
   return <div className="flex flex-col gap-4">
       {/* Filters, and the download of everything they show */}
@@ -1308,7 +1308,7 @@ function PaymentsSection() {
       {downloaded && <Alert type="success" onDismiss={() => setDownloaded(null)}>{downloaded}</Alert>}
 
       {/* Totals of everything that matches */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-px rounded-lg border border-slate-800 bg-slate-900 overflow-hidden">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {stat('Total paid', formatAmount(totals.amount) || '₹0')}
         {stat('Payments', totals.count.toLocaleString('en-IN'))}
         {stat('Scholarships', formatAmount(totals.scholarship) || '₹0')}
@@ -1316,7 +1316,7 @@ function PaymentsSection() {
       </div>
 
       <section className="rounded-xl glass-panel overflow-hidden" aria-label={tr("Payments")} aria-busy={loading}>
-        <div className="hidden md:grid grid-cols-[7rem_minmax(0,1fr)_6rem_7rem_minmax(0,1fr)] gap-4 px-4 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500">
+        <div className="hidden xl:grid grid-cols-[7rem_minmax(0,1fr)_6rem_7rem_minmax(0,1fr)] gap-4 px-4 py-2.5 border-b border-slate-800 table-head">
           <SortHeader label={tr("Paid on")} ids={['newest', 'oldest']} words={['newest first', 'oldest first']} current={sort} onSort={changeSort} />
           <span>{tr("Student")}</span><span>{tr("Kind")}</span>
           <SortHeader label={tr("Amount")} right ids={['high', 'low']} words={['largest first', 'smallest first']} current={sort} onSort={changeSort} />
@@ -1325,15 +1325,15 @@ function PaymentsSection() {
         {!data && loading && <div className="py-12 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
         {data && rows.length === 0 && <p className="px-4 py-10 text-center text-sm text-slate-400">{filtered ? tr("No payment matches these filters.") : tr("No payment has been recorded yet.")}</p>}
         {rows.length > 0 && <ul className={`divide-y divide-slate-800/70 transition-opacity duration-150 ${loading ? 'opacity-60' : ''}`}>
-            {rows.map(p => <li key={p.PaymentID} className="px-4 py-3 md:grid md:grid-cols-[7rem_minmax(0,1fr)_6rem_7rem_minmax(0,1fr)] md:gap-4 md:items-center flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            {rows.map(p => <li key={p.PaymentID} className="px-4 py-3 xl:grid xl:grid-cols-[7rem_minmax(0,1fr)_6rem_7rem_minmax(0,1fr)] xl:gap-4 xl:items-center flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="text-sm text-slate-300 tabular-nums">{formatDate(p.PaidOn)}</span>
-                <span className="min-w-0 basis-full md:basis-auto">
+                <span className="min-w-0 basis-full xl:basis-auto">
                   <span className="block truncate text-sm text-slate-100">{p.ApplicantName || tr("Application removed")}</span>
                   {p.AppUID && <span className="block font-mono text-xs text-slate-500">{p.AppUID}</span>}
                 </span>
-                {p.Kind ? <span><span className="text-sm text-slate-300">{p.Kind}</span></span> : <span className="hidden md:block" />}
-                <span className="md:text-right text-sm font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
-                <span className="min-w-0 basis-full md:basis-auto text-xs text-slate-400">
+                {p.Kind ? <span><span className="text-sm text-slate-300">{p.Kind}</span></span> : <span className="hidden xl:block" />}
+                <span className="xl:text-right text-sm font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
+                <span className="min-w-0 basis-full xl:basis-auto text-xs text-slate-400">
                   <span className="text-slate-300">{p.Method}</span> · <span className="font-mono">{p.Reference}</span>
                   <span className="block truncate">{i18nT("to")}{" "}{p.PaidTo}{p.RecordedByName && <>{" "}{i18nT("· recorded by")}{" "}{p.RecordedByName}</>}</span>
                 </span>
@@ -1390,7 +1390,7 @@ function DownloadCard({
   return <section className="rounded-xl glass-panel" aria-labelledby={id}>
       <CardHeader id={id} title={title} about={about} />
       {children && <div className="divide-y divide-slate-800 border-t border-slate-800">{children}</div>}
-      <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/30 rounded-b-xl flex flex-wrap items-center justify-between gap-3">
+      <div className="px-5 py-3 border-t border-slate-800 surface-subtle rounded-b-xl flex flex-wrap items-center justify-between gap-3">
         <p className={`text-sm ${error ? 'text-danger-400' : 'text-slate-500'}`} role={error ? 'alert' : undefined}>{error || holds}</p>
         <Button size="sm" variant="secondary" icon={Download} onClick={run} isLoading={busy}>{tr("Download for Excel")}</Button>
       </div>
@@ -1532,35 +1532,33 @@ export function AdminPage({
     payments: <PaymentsSection />,
     downloads: <DownloadsSection onSaved={setMessage} />
   }[current.id];
-  const navItem = 'flex items-center justify-between gap-2 whitespace-nowrap px-3 py-2 rounded-lg text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
+  const navItem = 'side-link flex items-center justify-between gap-2';
   return <div className="w-full animate-fade-in">
-      <PageHeader compact context={tr(ROLE_LABELS[user?.Role] || "")} title={tr("Admin")} />
+      <PageHeader title={tr("Admin")} />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col md:flex-row gap-6 md:gap-10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col md:flex-row gap-5 md:gap-8">
         {/* The sections: a list on the left from md up, a row to swipe on a phone */}
         <nav aria-label={tr("Admin sections")} className="md:w-52 flex-shrink-0">
           <ul ref={menuRef} className="flex md:flex-col gap-1 overflow-x-auto scrollbar-none -mx-1 px-1 pr-8 md:pr-1 fade-right md:[mask-image:none] md:[-webkit-mask-image:none]">
             {SECTIONS.map(x => <li key={x.id} className="flex-shrink-0">
-                <NavLink to={`/admin/${x.id}`} className={({
-              isActive
-            }) => `${navItem} ${isActive ? 'bg-slate-800/80 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-slate-900'}`}>
+                <NavLink to={`/admin/${x.id}`} className={navItem}>
                   {i18nT(x.label)}
                 </NavLink>
               </li>)}
             <li className="flex-shrink-0 md:mt-2 md:pt-2 md:border-t md:border-slate-800">
-              <Link to="/admin/users" className={`${navItem} text-slate-400 hover:text-white hover:bg-slate-900`}>{tr("Users")}{" "}<ChevronRight className="hidden md:block w-4 h-4 text-slate-600" strokeWidth={1.75} aria-hidden="true" />
+              <Link to="/admin/users" className={`${navItem}`}>{tr("Users")}{" "}<ChevronRight className="hidden md:block w-4 h-4 text-slate-600" strokeWidth={1.75} aria-hidden="true" />
               </Link>
             </li>
             <li className="flex-shrink-0">
-              <Link to="/admin/activity" className={`${navItem} text-slate-400 hover:text-white hover:bg-slate-900`}>{tr("Activity log")}{" "}<ChevronRight className="hidden md:block w-4 h-4 text-slate-600" strokeWidth={1.75} aria-hidden="true" />
+              <Link to="/admin/activity" className={`${navItem}`}>{tr("Activity log")}{" "}<ChevronRight className="hidden md:block w-4 h-4 text-slate-600" strokeWidth={1.75} aria-hidden="true" />
               </Link>
             </li>
           </ul>
         </nav>
 
-        <div className={`flex-1 min-w-0 flex flex-col gap-6 ${['requests', 'people', 'payments'].includes(current.id) ? '' : 'max-w-3xl'}`}>
+        <div className={`flex-1 min-w-0 flex flex-col gap-4 ${['requests', 'people', 'payments'].includes(current.id) ? '' : 'max-w-3xl'}`}>
           <div>
-            <h2 className="text-lg font-semibold text-white">{tr(current.label)}</h2>
+            <h2 className="card-title">{tr(current.label)}</h2>
             <p className="mt-0.5 text-sm text-slate-400">{tr(current.about)}</p>
           </div>
           {message && <Alert type="success" onDismiss={() => setMessage(null)}>{tr(message)}</Alert>}

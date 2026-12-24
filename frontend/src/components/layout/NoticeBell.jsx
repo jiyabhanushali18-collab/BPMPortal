@@ -297,7 +297,7 @@ export function NoticeBell({
     }} aria-expanded={open} aria-controls="notice-panel" aria-label={label} title={tr("Updates")} className={`relative inline-flex items-center justify-center h-10 w-10 rounded-lg transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
           ${open ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}>
         <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-        {unread > 0 && <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-brand-600 text-on-brand text-[11px] font-semibold leading-4 text-center tabular-nums ring-2 ring-slate-900" aria-hidden="true">
+        {unread > 0 && <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full btn-primary text-[11px] font-semibold leading-4 text-center tabular-nums ring-2 ring-slate-950" aria-hidden="true">
             {unread > 9 ? '9+' : unread}
           </span>}
       </button>
@@ -332,7 +332,7 @@ export function NoticeBell({
           </div>
           {data.notices.length === 0 ? <p className="px-4 py-6 text-sm text-slate-400 text-center">{tr("No updates yet. When something needs you, you will see it here.")}</p> : <ul className="max-h-[60vh] overflow-y-auto divide-y divide-slate-800">
               {data.notices.map(n => <li key={n.NoticeID}>
-                  <button type="button" onClick={() => openNotice(n)} className="w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-slate-800/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400">
+                  <button type="button" onClick={() => openNotice(n)} className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer ${n.Read ? 'hover:bg-slate-800/50' : 'bg-brand-950 hover:bg-brand-900/70'} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400`}>
                     <span className={`mt-1.5 w-2 h-2 rounded-full flex-shrink-0 ${n.Read ? 'bg-transparent' : 'bg-brand-500'}`} aria-hidden="true" />
                     <span className="min-w-0">
                       <span className={`block text-sm ${n.Read ? 'text-slate-300' : 'font-medium text-white'}`}>

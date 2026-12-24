@@ -36,7 +36,7 @@ function Compare({
   const tr = useTr();
   const rows = [['Name', x.Person, x.OtherName], ['Name as on Aadhaar', x.PersonAadhaar, x.OtherAadhaar], ['Date of birth', formatDate(x.PersonDOB), formatDate(x.DOB)], ['Gender', x.PersonGender, x.OtherGender], ['Relation in the family', x.PersonRelation, x.OtherRelation], ['Applications', String(x.PersonApps ?? 0), String(x.OtherApps ?? 0)]];
   const head = 'text-xs font-medium text-slate-400';
-  return <div className="rounded-lg border border-slate-800 bg-slate-950/40 overflow-hidden">
+  return <div className="rounded-lg border border-slate-800 surface-subtle overflow-hidden">
       <div className="grid grid-cols-2 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)] gap-x-4 px-4 py-2.5 border-b border-slate-800">
         <span className={`hidden sm:block ${head}`} aria-hidden="true" />
         <div className="min-w-0">
@@ -72,7 +72,7 @@ function WillHappen({
   items
 }) {
   const tr = useTr();
-  return <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-4 py-3">
+  return <div className="rounded-lg border border-slate-800 surface-subtle px-4 py-3">
       <p className="text-xs font-medium text-slate-400 mb-1.5">{tr("What will happen")}</p>
       <ul className="list-disc pl-5 flex flex-col gap-1 text-sm text-slate-200">
         {items.map(t => <li key={t}>{t}</li>)}
@@ -142,7 +142,7 @@ function PairCard({
       {canDecide && step === 'same' && <div className="flex flex-col gap-3">
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium text-slate-100 mb-1">{tr("Which family does")}{" "}{here}{" "}{tr("really belong to?")}</legend>
-            {[[x.PersonID, `This family (${familyId})`, `${here} stays here. The entry in ${x.OtherFamilyID} is held.`], [x.OtherID, `Family ${x.OtherFamilyID}${x.OtherFamilyBy ? ` (${x.OtherFamilyBy}’s family)` : ''}`, `${here} belongs there. The entry here is held.`]].map(([id, title, note]) => <label key={id} className={`flex items-start gap-3 rounded-lg border px-4 py-3 cursor-pointer ${keep === id ? 'border-brand-500 bg-brand-950/30' : 'border-slate-700 bg-slate-900 hover:bg-slate-800'}`}>
+            {[[x.PersonID, `This family (${familyId})`, `${here} stays here. The entry in ${x.OtherFamilyID} is held.`], [x.OtherID, `Family ${x.OtherFamilyID}${x.OtherFamilyBy ? ` (${x.OtherFamilyBy}’s family)` : ''}`, `${here} belongs there. The entry here is held.`]].map(([id, title, note]) => <label key={id} className={`flex items-start gap-3 rounded-lg border px-4 py-3 cursor-pointer ${keep === id ? 'border-brand-500 bg-brand-950' : 'border-slate-700 bg-slate-900 hover:bg-slate-800'}`}>
                 <input type="radio" name={`keep-${pairKey(x)}`} checked={keep === id} onChange={() => setKeep(id)} className="mt-1 accent-brand-500" />
                 <span>
                   <span className="block text-sm font-semibold text-white">{i18nT(title)}</span>
@@ -208,7 +208,7 @@ function CheckedRow({
         </div>
         {canDecide && !confirming && <Button size="sm" variant="secondary" icon={RotateCcw} onClick={() => setConfirming(true)}>{tr("Undo")}</Button>}
       </div>
-      {canDecide && confirming && <div className="rounded-lg border border-slate-700 bg-slate-950/40 px-4 py-3 flex flex-col gap-2">
+      {canDecide && confirming && <div className="rounded-lg border border-slate-700 surface-subtle px-4 py-3 flex flex-col gap-2">
           <p className="text-sm text-slate-200">{tr("Undo this decision? The note comes back on both families, and nothing for")}{" "}{firstName(c.Person)}{" "}{tr("can be approved or paid until it is decided again.")}{" "}</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="primary" isLoading={busy} onClick={undo}>{tr("Yes, undo")}</Button>
@@ -228,7 +228,7 @@ export function SamePersonChecks({
   const tr = useTr();
   if (items.length === 0 && checked.length === 0) return null;
   return <>
-      {items.length > 0 && <section className="rounded-xl border border-warning-800/60 bg-warning-950/30 px-5 py-4 flex flex-col gap-3" aria-labelledby="same-title">
+      {items.length > 0 && <section className="rounded-xl border border-warning-800/60 bg-warning-950 px-5 py-4 flex flex-col gap-3" aria-labelledby="same-title">
           <h2 id="same-title" className="flex items-center gap-2 text-sm font-semibold text-warning-200">
             <AlertTriangle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />{tr("Possibly the same person in another family")}{" "}<Badge size="sm" variant="warning">{items.length}</Badge>
           </h2>

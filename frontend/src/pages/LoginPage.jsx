@@ -22,7 +22,7 @@ export function LoginPage({
       <Card className="rounded-xl">
         <CardBody className="p-6 sm:p-8 flex flex-col gap-6">
           <div>
-            <h2 className="text-lg font-semibold text-white">{tr("Sign in")}</h2>
+            <h2 className="card-title">{tr("Sign in")}</h2>
             <p className="text-sm text-slate-400 mt-1">{tr("Use your Google account to continue.")}</p>
           </div>
 

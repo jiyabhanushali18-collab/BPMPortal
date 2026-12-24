@@ -34,7 +34,7 @@ export function ChangesWaiting({
   } = recheck;
   if (waiting) {
     return <section aria-labelledby="changes-waiting-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-3">
-        <h3 id="changes-waiting-title" className="flex items-center gap-2 text-base font-semibold text-white">
+        <h3 id="changes-waiting-title" className="flex items-center gap-2 card-title">
           <Clock className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Changes waiting for the office")}{" "}</h3>
         <p className="text-sm text-slate-300">{tr("Sent by")}{" "}{waiting.ByName}{" "}{tr("on")}{" "}{formatDate(waiting.At)}{tr(". Your family’s details below stay as they are until the office checks")}{" "}{waiting.Changes.length === 1 ? tr("this change") : tr("these changes")}{tr(". You can make more changes to names, phone numbers, addresses or who is in the family once these are checked.")}{" "}</p>
         <ChangeList changes={waiting.Changes} />
@@ -42,7 +42,7 @@ export function ChangesWaiting({
   }
   if (sentBack) {
     return <section aria-labelledby="changes-back-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-2">
-        <h3 id="changes-back-title" className="flex items-center gap-2 text-base font-semibold text-white">
+        <h3 id="changes-back-title" className="flex items-center gap-2 card-title">
           <AlertTriangle className="w-5 h-5 shrink-0 text-warning-400" aria-hidden="true" />{tr("The office did not accept your last changes")}{" "}</h3>
         <p className="text-sm text-slate-300">{tr("On")}{" "}{formatDate(sentBack.At)}{tr(". Nothing was changed. The office said:")}</p>
         <p className="text-sm text-slate-100 border-l-2 border-warning-600 pl-3 break-words">{sentBack.Reason}</p>

@@ -32,10 +32,12 @@ const BOARDS = [
 // were compared with, what was decided, and by which Verifier), because a family is told nothing about other families
 // (spec §4.1, R17). "Registered in another family" (HeldAsDuplicate) stays: the family is meant to see that one.
 const OFFICE_ONLY = ['NotSameAs', 'SameAs', 'SameChecks'];
+// No longer asked, so not shown to anyone either, even where an older answer is still stored (owner, 24 Dec 2026)
+const NOT_SHOWN = ['MedInsuranceType', 'MedInsuranceDetails', 'MedInsuranceAmount', 'LifeInsuranceAmount', 'AnnualIncome'];
 const personForFamily = (m) => {
   if (!m) return m;
   const plain = typeof m.toJSON === 'function' ? m.toJSON() : { ...m };
-  for (const key of OFFICE_ONLY) delete plain[key];
+  for (const key of [...OFFICE_ONLY, ...NOT_SHOWN]) delete plain[key];
   return plain;
 };
 
@@ -51,10 +53,8 @@ const RELATIONS = [
 ];
 // Brought back from the original form (spec §4.2). Keep these in step with frontend/src/utils/education.js.
 const MARITAL_STATUSES = ['Unmarried', 'Married', 'Divorced', 'Widowed'];
-const INSURANCE_TYPES = ['Ayushman Bharat (government)', 'Other government scheme', 'Private policy'];
 const LIFE_STATUSES = ['Dependent', 'Earning', 'Studying', 'Retired'];
 const RESULT_STATUSES = ['Result known', 'Result awaited', 'First year, no earlier result'];
-const RATION_CARDS = ['Yellow (APL)', 'White', 'Green (BPL)', 'Blue (AAY)', 'Pink', 'Orange (PHH)'];
 const BUSINESS_TYPES = [
   'Retail shop or kirana', 'Wholesale trading', 'IT or software services', 'Doctor', 'Chartered accountant or finance', 'Farming',
   'Hotel, restaurant or catering', 'Government service', 'Private job', 'Self-employed', 'Retired or pensioner', 'Homemaker', 'Student', 'Other',
@@ -97,8 +97,6 @@ function ageOn(dob, today = new Date()) {
 }
 const isPreSchool = (level) => ['Playgroup or Nursery', 'Junior KG', 'Senior KG'].includes(level); // no results yet
 const isCollegeLevel = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_LEVELS.indexOf('Diploma or ITI - 1st year');
-// Everyone who may have an income is asked for it; only a student, a homemaker and someone not working are not
-const EARNERS = OCCUPATIONS.filter((o) => !['Student', 'Homemaker', 'Not working'].includes(o));
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 // Applications that are still going: a person with one of these cannot be removed
 const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Approved', ...require('../loanDisbursement').APPROVED_LOAN_STATUSES];
@@ -145,13 +143,6 @@ function cleanIdentity(body, currentRelation = null) {
   // Letters only, with a space, hyphen or apostrophe between them (owner, 6 Dec 2026)
   if (!ONLY_LETTERS.test(name)) return { error: 'A name can have only letters, with a space, hyphen or apostrophe between them.' };
   if (NOT_A_SURNAME.test(name)) return { error: 'Please use the family surname (for example Mange or Mav), not Bhanushali.' };
-  const aadhaarParts = partsOf(body.aadhaarFirst, body.aadhaarMiddle, body.aadhaarLast);
-  if (aadhaarParts && !(aadhaarParts.First && aadhaarParts.Middle && aadhaarParts.Last)) return { error: 'Please give the first, middle and last name as on the Aadhaar card.' };
-  const aadhaarName = aadhaarParts ? joinParts(aadhaarParts) : plainName(text(body.aadhaarName, 100));
-  if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
-  // First, middle and last name, all needed (owner, 7 Dec 2026)
-  if (aadhaarName && aadhaarName.split(' ').length < 3) return { error: 'Please give the first, middle and last name as on the Aadhaar card.' };
-
   const relation = typeof body.relation === 'string' ? body.relation : '';
   if (!RELATIONS.includes(relation) && relation !== currentRelation) {
     return { error: 'Please choose a relation from the list.' };
@@ -179,7 +170,16 @@ function cleanIdentity(body, currentRelation = null) {
     if (date.getTime() > Date.now()) return { error: 'The date of birth cannot be in the future.' };
     dob = `${match[1]}-${match[2]}-${match[3]}`;
   }
-  return { value: { name, nameParts, aadhaarName, aadhaarParts, relation, gender, bloodGroup, dob } };
+  // A child may not have an Aadhaar card yet; then there is no name to copy from it (owner, 24 Dec 2026)
+  const noAadhaar = body.noAadhaar === true && !isAdult(dob, relation);
+  const aadhaarParts = noAadhaar ? null : partsOf(body.aadhaarFirst, body.aadhaarMiddle, body.aadhaarLast);
+  const aadhaarName = noAadhaar ? '' : aadhaarParts ? joinParts(aadhaarParts) : plainName(text(body.aadhaarName, 100));
+  if (aadhaarName && !ONLY_LETTERS.test(aadhaarName)) return { error: 'The name as on Aadhaar can have only letters, with a space, hyphen or apostrophe between them.' };
+  // First and last name are needed; many cards have no middle name (owner, 24 Dec 2026)
+  if ((aadhaarParts && !(aadhaarParts.First && aadhaarParts.Last)) || (aadhaarName && aadhaarName.split(' ').length < 2)) {
+    return { error: 'Please give the first and last name as on the Aadhaar card.' };
+  }
+  return { value: { name, nameParts, aadhaarName, aadhaarParts, noAadhaar, relation, gender, bloodGroup, dob } };
 }
 
 // The date of birth against the level of education and the occupation, or null when they fit
@@ -193,7 +193,7 @@ function ageProblem(dob, educationLevel, occupation) {
 function cleanDetails(body, currentRelation = null, terms = []) {
   const who = cleanIdentity(body, currentRelation);
   if (who.error) return who;
-  const { name, nameParts, aadhaarName, aadhaarParts, relation, gender, bloodGroup, dob } = who.value;
+  const { name, nameParts, aadhaarName, aadhaarParts, noAadhaar, relation, gender, bloodGroup, dob } = who.value;
 
   const educationLevel = typeof body.educationLevel === 'string' ? body.educationLevel : '';
   if (!EDUCATION_LEVELS.includes(educationLevel)) return { error: 'Please choose the current level of education.' };
@@ -220,25 +220,8 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   if (isStudent && !schoolCollege) return { error: 'Please enter the school or college.' };
   if (isStudent && isCollegeLevel(educationLevel) && !studyingNow) return { error: 'Please enter the course name, for example B.Com or ITI Electrician.' };
 
-  // Only someone who earns has a yearly income; it is 0 for everyone else. It is optional (owner, 19 Dec 2026): left
-  // blank it is 0, "not given"; a number that is given must still make sense.
-  let income = 0;
-  if (EARNERS.includes(occupation)) {
-    const blank = body.annualIncome === '' || body.annualIncome === undefined || body.annualIncome === null;
-    income = blank ? 0 : Number(body.annualIncome);
-    if (!Number.isFinite(income) || income < 0 || income > 1e9) return { error: 'Please enter the yearly income as a number, or leave it blank.' };
-  }
-
+  // Only Yes or No: the policy itself is private and is not asked (owner, 24 Dec 2026)
   const medInsurance = body.medInsurance === true;
-  const medInsuranceType = medInsurance && typeof body.medInsuranceType === 'string' ? body.medInsuranceType : '';
-  if (medInsurance && !INSURANCE_TYPES.includes(medInsuranceType)) return { error: 'Please choose the type of medical insurance.' };
-  const medInsuranceDetails = medInsurance ? text(body.medInsuranceDetails, 200) : '';
-  if (medInsurance && !medInsuranceDetails) return { error: 'Please enter the insurance company or scheme.' };
-  let medInsuranceAmount = 0;
-  if (medInsurance && body.medInsuranceAmount !== '' && body.medInsuranceAmount !== undefined && body.medInsuranceAmount !== null) {
-    medInsuranceAmount = Number(body.medInsuranceAmount);
-    if (!Number.isFinite(medInsuranceAmount) || medInsuranceAmount < 0 || medInsuranceAmount > 1e9) return { error: 'Please enter the amount covered in rupees.' };
-  }
 
   // Adults only: marital status (one of the list) and an optional email
   const adult = isAdult(dob, relation);
@@ -259,9 +242,10 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   if (bpmCommittee === true && !terms.includes(bpmTerm)) return { error: 'Please choose the term.' };
   let maritalStatus = '';
   if (adult) {
-    maritalStatus = typeof body.maritalStatus === 'string' && body.maritalStatus
-      ? body.maritalStatus
-      : (body.isMarried ? 'Married' : 'Unmarried'); // an older form sends only Yes or No
+    maritalStatus = typeof body.maritalStatus === 'string' ? body.maritalStatus : '';
+    // Never guessed (owner, 24 Dec 2026). An older form sends only Yes or No, which is still an answer.
+    if (!maritalStatus && typeof body.isMarried === 'boolean') maritalStatus = body.isMarried ? 'Married' : 'Unmarried';
+    if (!maritalStatus) return { error: 'Please choose the marital status.' };
     if (!MARITAL_STATUSES.includes(maritalStatus)) return { error: 'Please choose the marital status from the list.' };
   }
   // Required for everyone 18 and over (owner, 22 Nov 2026); family members may share one
@@ -272,13 +256,6 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   // From the original form, all optional: status and life insurance. The Aadhaar number is never asked here (owner, 22 Nov 2026).
   const lifeStatus = typeof body.lifeStatus === 'string' ? body.lifeStatus : '';
   if (lifeStatus && !LIFE_STATUSES.includes(lifeStatus)) return { error: 'Please choose the status from the list.' };
-  // Asked only from 18 (owner, 6 Dec 2026)
-  let lifeInsuranceAmount = 0;
-  if (ageOn(dob) >= 18 && body.lifeInsuranceAmount !== '' && body.lifeInsuranceAmount !== undefined && body.lifeInsuranceAmount !== null) {
-    lifeInsuranceAmount = Number(body.lifeInsuranceAmount);
-    if (!Number.isFinite(lifeInsuranceAmount) || lifeInsuranceAmount < 0 || lifeInsuranceAmount > 1e10) return { error: 'Please enter the life insurance amount in rupees, or 0.' };
-  }
-
   // A student only, all optional
   const pick = (value, list) => (isStudent && typeof value === 'string' && list.includes(value) ? value : '');
   if (isStudent) {
@@ -296,6 +273,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
     value: {
       Name: name,
       AadhaarName: aadhaarName,
+      NoAadhaar: noAadhaar,
       // Without the boxes (an older form), the parts are cleared so they never disagree with the name
       NameParts: nameParts || NO_PARTS,
       AadhaarParts: aadhaarParts || NO_PARTS,
@@ -311,9 +289,9 @@ function cleanDetails(body, currentRelation = null, terms = []) {
       Email: email,
       EmailKey: emailKey(email),
       MedInsurance: medInsurance,
-      MedInsuranceType: medInsuranceType,
-      MedInsuranceDetails: medInsuranceDetails,
-      MedInsuranceAmount: medInsuranceAmount,
+      MedInsuranceType: '', // no longer asked (owner, 24 Dec 2026); an earlier answer is cleared when the person is saved
+      MedInsuranceDetails: '',
+      MedInsuranceAmount: 0,
       Occupation: occupation,
       OccupationOther: occupationOther,
       BpmMember: bpmMember,
@@ -323,7 +301,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
       BpmCommittee: bpmCommittee,
       BpmPosition: bpmPosition,
       BpmTerm: bpmTerm,
-      AnnualIncome: income,
+      AnnualIncome: 0, // no longer asked in the family form (owner, 24 Dec 2026); the application asks its own
       Board: isPreSchool(educationLevel) ? '' : pick(body.board, BOARDS),
       CurrentClass: '', // now part of the level of education
       Stream: faculty,
@@ -331,7 +309,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
       InHostel: isStudent && asksHostel(educationLevel) && body.inHostel === true,
       ResultStatus: isPreSchool(educationLevel) ? '' : pick(body.resultStatus, RESULT_STATUSES),
       LifeStatus: lifeStatus,
-      LifeInsuranceAmount: lifeInsuranceAmount,
+      LifeInsuranceAmount: 0, // no longer asked (owner, 24 Dec 2026)
       Hobby: text(body.hobby, 200),
       Ambition: text(body.ambition, 200),
       Suggestions: '', // no longer asked (owner, 6 Dec 2026); an earlier answer is cleared when the person is saved
@@ -648,10 +626,6 @@ function cleanFamilyDetails(body) {
     value.BusinessType = body.businessType || '';
   }
   if (body.businessAddress !== undefined) value.BusinessAddress = text(body.businessAddress, 300);
-  if (body.rationCard !== undefined) {
-    if (body.rationCard && !RATION_CARDS.includes(body.rationCard)) return { error: 'Please choose the ration card colour from the list.' };
-    value.RationCard = body.rationCard || '';
-  }
   if (body.memberCount !== undefined && body.memberCount !== '') {
     const count = Number(body.memberCount);
     if (!Number.isInteger(count) || count < 1 || count > 30) return { error: 'Please enter the number of family members, from 1 to 30.' };
@@ -661,7 +635,7 @@ function cleanFamilyDetails(body) {
 }
 const familyDetailsOf = (household) => ({
   businessType: household?.BusinessType || '', businessAddress: household?.BusinessAddress || '',
-  rationCard: household?.RationCard || '', memberCount: household?.MemberCount ? String(household.MemberCount) : '',
+  memberCount: household?.MemberCount ? String(household.MemberCount) : '',
 });
 
 router.get('/address', async (req, res) => {
@@ -713,7 +687,8 @@ router.put('/address', async (req, res) => {
       }
       if (R.waitingFor(household, 'home')) return res.status(409).json({ success: false, message: 'Your home address is waiting for the office to check a change. You can change it again once that is checked.' });
     }
-    await Household.updateOne({ FamilyID: req.user.familyId }, { $set: set }, { upsert: true });
+    // The ration card colour is no longer asked (owner, 24 Dec 2026); an earlier answer is cleared on save
+    await Household.updateOne({ FamilyID: req.user.familyId }, { $set: { ...set, RationCard: '' } }, { upsert: true });
     await recordChange(req, 'home address changed');
     res.json({ success: true, message: 'The home address was saved.' });
   } catch(e) { serverError(res, e); }
@@ -859,7 +834,7 @@ router.get('/my-data', async (req, res) => {
         family: household ? {
           FamilyRef: household.FamilyRef || '', JoinedAt: household.JoinedAt || null, Status: household.Status, Reason: household.Reason, RegisteredAt: household.RegisteredAt,
           Address: household.Address, BusinessType: household.BusinessType, BusinessAddress: household.BusinessAddress,
-          RationCard: household.RationCard, MemberCount: household.MemberCount, DecidedByName: household.DecidedByName, DecidedAt: household.DecidedAt,
+          MemberCount: household.MemberCount, DecidedByName: household.DecidedByName, DecidedAt: household.DecidedAt,
           Consent: household.Consent || null,
           // Changes to what the Verifier checked, still waiting to be checked again (spec R73)
           ChangesWaiting: R.changesView(household), ChangesSentBackReason: household.RecheckReason || '',
@@ -1291,4 +1266,4 @@ module.exports = router;
 module.exports.removalBlock = removalBlock; // also when a Verifier accepts a removal (recheck.js)
 module.exports.RELATIONS = RELATIONS;
 // A Verifier's correction follows the family form's rules (routes/officer.js; spec §4.5)
-Object.assign(module.exports, { cleanIdentity, ageProblem, duplicateOf, BLOOD_GROUPS, GENDERS, cleanAddress, cleanFamilyDetails, STATES, RATION_CARDS, BUSINESS_TYPES });
+Object.assign(module.exports, { cleanIdentity, ageProblem, duplicateOf, BLOOD_GROUPS, GENDERS, cleanAddress, cleanFamilyDetails, STATES, BUSINESS_TYPES });

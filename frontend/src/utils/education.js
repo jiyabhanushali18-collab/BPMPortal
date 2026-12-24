@@ -56,13 +56,10 @@ export const OCCUPATIONS = [
   'Driver or transport', 'Artisan or craftsman', 'Police, military or security', 'Priest or religious work', 'Other',
 ];
 
-// Everyone who may have an income is asked for it; only a student, a homemaker and someone not working are not
-export const isEarner = (occupation) => Boolean(occupation) && !['Student', 'Homemaker', 'Not working'].includes(occupation);
 
 // Brought back from the original form (spec §4.2 and §5.3). Keep in step with backend/routes/family.js and backend/formLists.js.
 export const SURNAMES = ['Mange', 'Bhadra', 'Mav', 'Gajra', 'Hurbada', 'Dama', 'Kataria'];
 export const MARITAL_STATUSES = ['Unmarried', 'Married', 'Divorced', 'Widowed'];
-export const INSURANCE_TYPES = ['Ayushman Bharat (government)', 'Other government scheme', 'Private policy'];
 export const BOARDS = [
   'SSC / HSC (Maharashtra State Board)', 'GSEB (Gujarat State Board)', 'CBSE', 'ICSE / ISC', 'IB', 'NIOS',
   'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university', 'Other',
@@ -77,7 +74,6 @@ export const STREAMS = [
 ];
 export const LIFE_STATUSES = ['Dependent', 'Earning', 'Studying', 'Retired'];
 export const RESULT_STATUSES = ['Result known', 'Result awaited', 'First year, no earlier result'];
-export const RATION_CARDS = ['Yellow (APL)', 'White', 'Green (BPL)', 'Blue (AAY)', 'Pink', 'Orange (PHH)'];
 export const BUSINESS_TYPES = [
   'Retail shop or kirana', 'Wholesale trading', 'IT or software services', 'Doctor', 'Chartered accountant or finance', 'Farming',
   'Hotel, restaurant or catering', 'Government service', 'Private job', 'Self-employed', 'Retired or pensioner', 'Homemaker', 'Student', 'Other',
