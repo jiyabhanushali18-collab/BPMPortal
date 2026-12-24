@@ -86,7 +86,7 @@ async function propose(req, household, item) {
   return { ok: true };
 }
 
-const SENT_MESSAGE = 'Sent to the office to check. Your family’s details stay as they are until the office accepts the change, and you can still apply meanwhile.';
+const SENT_MESSAGE = 'Sent to the office to check. Your family’s details stay as they are until the office accepts the change.';
 
 // Put an accepted set of changes into the family's details. `removalBlock` (routes/family.js) says why someone
 // cannot be removed now, as applications may have started since the change was sent.

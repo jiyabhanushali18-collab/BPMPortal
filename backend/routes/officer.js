@@ -14,7 +14,7 @@ const { isAdult, isStudent } = require('../people');
 const { isInPerson, POLICY } = require('./eligibility');
 const { RETURNED, V2_STAGE_ROLE, V2_STAGE_NAMES, roleWaitedFor, afterApproval, viewFor, historyFor, changesFor } = require('../workflow');
 const { getSetting, APPROVAL_THRESHOLD, STAGE_DAYS } = require('../settings');
-const { remainingFor, budgetSummary } = require('../budget');
+const { remainingFor, budgetSummary, APPROVED_STATUSES, approvedOf, stillToPay } = require('../budget');
 const { STAFF_ROLES, COMMITTEE_ROLES, TRUSTEE_ROLES, isCommittee, isTrustee, isAdmin, canReviewStage } = require('../roles');
 const mailer = require('../mailer');
 const loanDisbursement = require('../loanDisbursement');
@@ -22,6 +22,7 @@ const storage = require('../storage');
 const { MAX_BYTES, sniffType } = require('../documentRules');
 const limits = require('../middleware/limits');
 const { serverError } = require('../serverError');
+const { isoDay } = require('../csv'); // the date in India
 const H = require('../holds');
 const { notifyApplicant, notifyFamily, notifyStaff } = require('../notices');
 const R = require('../recheck');
@@ -29,6 +30,8 @@ const { looksSame, sameElsewhere } = require('../duplicates');
 const numbers = require('../numbers');
 const { presenceOf, statusFrom, statusOf } = require('../presence');
 const familyRoutes = require('./family');
+// Staff work on applications stops too while applications are closed (spec R18a); family checks carry on
+router.use(['/applications', '/loan-disbursements'], require('../middleware/applicationsOpen'));
 const loanReceiptUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_BYTES, files: 1, fields: 10 } });
 
 const LEGACY_STEP_NAMES = ['Document check', 'Committee review', 'Financial approval', 'Disbursement'];
@@ -245,9 +248,9 @@ async function sameStudent(app) {
 // application (spec R75). The rulebook's limits are per year, so staff deciding the amount see it.
 async function givenThisYear(app) {
   if (!app.StudentID) return { Amount: 0, Applications: [] };
-  const others = (await Application.find({ FamilyID: app.FamilyID, StudentID: app.StudentID, Category: app.Category, Status: { $in: ['Approved', 'Paid'] } }))
+  const others = (await Application.find({ FamilyID: app.FamilyID, StudentID: app.StudentID, Category: app.Category, Status: { $in: APPROVED_STATUSES } }))
     .filter((a) => a.AppID !== app.AppID && a.FamilyID === app.FamilyID && a.StudentID === app.StudentID && a.Category === app.Category
-      && ['Approved', 'Paid'].includes(a.Status) && (a.AcademicYear || null) === (app.AcademicYear || null));
+      && APPROVED_STATUSES.includes(a.Status) && (a.AcademicYear || null) === (app.AcademicYear || null));
   return {
     Amount: others.reduce((sum, a) => sum + (Number(a.ApprovedAmount) || 0), 0),
     Applications: others.map((a) => ({ AppID: a.AppID, AppUID: a.AppUID, Status: a.Status, Amount: Number(a.ApprovedAmount) || 0 })),
@@ -1372,10 +1375,31 @@ router.get('/loan-disbursements', async (req, res) => {
     for (const transfer of transfers) transfersByApp.set(transfer.AppID, [...(transfersByApp.get(transfer.AppID) || []), transfer]);
     res.json({ success: true, applications: applications.map((app) => {
       const record = byApp.get(app.AppID);
-      const bank = record?.EncryptedBankDetails ? loanDisbursement.decrypt(record.EncryptedBankDetails) : null;
+      const bank = loanDisbursement.readDetails(record?.EncryptedBankDetails);
       const transferredAmount = Number(record?.TransferredAmount) || 0;
-      return { application: staffView(req.user.role, app), bank: bank && { BankName: bank.BankName, AccountHolderName: bank.AccountHolderName, MaskedAccountNumber: loanDisbursement.maskAccount(bank.AccountNumber), IFSC: bank.IFSC }, PDCRequired: record?.PDCRequired || loanDisbursement.pdcCount(app.ApprovedAmount), RepaymentTermMonths: record?.RepaymentTermMonths || Number(app.Details?.result?.repayMonths) || loanDisbursement.LOAN_TENURE_MONTHS, RepaymentStartDate: record?.RepaymentStartDate || null, SubmittedAt: record?.SubmittedAt || null, TransferStatus: record?.TransferStatus || (app.Status === 'Loan Sanctioned' ? 'Sanctioned - awaiting fund transfer' : ''), TransferredAmount: transferredAmount, RemainingAmount: Math.max(0, Number(app.ApprovedAmount) - transferredAmount), Transfers: (transfersByApp.get(app.AppID) || []).map((transfer) => ({ TransferID: transfer._id, Amount: transfer.Amount, TransferDate: transfer.TransferDate, TransactionReference: transfer.TransactionReference, Method: transfer.Method, Remarks: transfer.Remarks, EnteredByName: transfer.EnteredByName, RecordedAt: transfer.RecordedAt, ReceiptFileName: transfer.ReceiptFileName || '' })), DisbursementHistory: record?.History || [] };
+      return { application: staffView(req.user.role, app), BankUnreadable: Boolean(record?.EncryptedBankDetails) && !bank, bank: bank && { BankName: bank.BankName, AccountHolderName: bank.AccountHolderName, MaskedAccountNumber: loanDisbursement.maskAccount(bank.AccountNumber), IFSC: bank.IFSC }, PDCRequired: record?.PDCRequired || loanDisbursement.pdcCount(app.ApprovedAmount), RepaymentTermMonths: record?.RepaymentTermMonths || Number(app.Details?.result?.repayMonths) || loanDisbursement.LOAN_TENURE_MONTHS, RepaymentStartDate: record?.RepaymentStartDate || null, SubmittedAt: record?.SubmittedAt || null, TransferStatus: record?.TransferStatus || (app.Status === 'Loan Sanctioned' ? 'Sanctioned - awaiting fund transfer' : ''), TransferredAmount: transferredAmount, RemainingAmount: Math.max(0, Number(app.ApprovedAmount) - transferredAmount), Transfers: (transfersByApp.get(app.AppID) || []).map((transfer) => ({ TransferID: transfer._id, Amount: transfer.Amount, TransferDate: transfer.TransferDate, TransactionReference: transfer.TransactionReference, Method: transfer.Method, Remarks: transfer.Remarks, EnteredByName: transfer.EnteredByName, RecordedAt: transfer.RecordedAt, ReceiptFileName: transfer.ReceiptFileName || '' })), DisbursementHistory: record?.History || [] };
     }) });
+  } catch (error) { serverError(res, error); }
+});
+
+// The full account number, for the Account Trustee to check it and to pay (spec §7.1.1: bank details at the payment
+// stage). One loan at a time, only while it is being checked or still has money to send, never their own household's,
+// and each time is recorded (who and when, never the number; P15). The list above carries only the last four digits.
+router.get('/loan-disbursements/:id/account-number', async (req, res) => {
+  try {
+    if (req.user.role !== 'Account Trustee') return res.status(403).json({ success: false, message: 'Only the Account Trustee can see the full account number.' });
+    const appId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(appId)) return res.status(400).json({ success: false, message: 'Invalid request.' });
+    const app = await Application.findOne({ AppID: appId, WorkflowVersion: 2, Category: 'Education Loan' });
+    if (!app || app.FamilyID === req.user.familyId) return res.status(404).json({ success: false, message: 'Loan application not found.' });
+    const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app.FamilyID });
+    const needed = app.Status === 'Bank Details Submitted' || (app.Status === 'Loan Sanctioned' && record?.TransferStatus !== 'Disbursed');
+    if (!record || !needed) return res.status(409).json({ success: false, message: 'The full account number is shown only while the loan is being checked or still has money to send.' });
+    const bank = loanDisbursement.readDetails(record.EncryptedBankDetails);
+    if (!bank) return res.status(409).json({ success: false, message: 'The saved bank details cannot be read.' });
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'bank account number opened', Target: app.AppUID || String(appId), Detail: { appId } });
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, AccountNumber: bank.AccountNumber });
   } catch (error) { serverError(res, error); }
 });
 
@@ -1392,7 +1416,7 @@ router.post('/loan-disbursements/:id/transfers', (req, res, next) => loanReceipt
     const method = String(req.body?.method || '').trim().toUpperCase();
     const remarks = typeof req.body?.remarks === 'string' ? req.body.remarks.trim().slice(0, 1000) : '';
     if (!Number.isInteger(appId) || !(amount > 0) || !Number.isFinite(amount) || Math.round(amount * 100) !== amount * 100
-      || !transferDate || transferDate > new Date(new Date().toISOString().slice(0, 10))
+      || !transferDate || transferDate > new Date(isoDay(new Date()))
       || !/^[A-Z0-9/-]{6,40}$/.test(reference) || !['NEFT', 'RTGS', 'IMPS', 'OTHER'].includes(method)) {
       return res.status(400).json({ success: false, message: 'Enter a valid amount, transfer date, transaction reference and payment method.' });
     }
@@ -1448,6 +1472,8 @@ router.post('/loan-disbursements/:id/transfers', (req, res, next) => loanReceipt
       if (receipt) await storage.remove(receipt.StorageKey).catch(() => {});
       return res.status(409).json({ success: false, message: 'The disbursement changed while saving. Reload and try again.' });
     }
+    // What has been sent goes on the application too, where budgets and totals read it. $max: a slower request never lowers it.
+    await Application.updateOne({ AppID: appId, FamilyID: app.FamilyID }, { $max: { PaidAmount: updated.TransferredAmount } });
     const remaining = Math.max(0, Math.round((approved - Number(updated.TransferredAmount)) * 100) / 100);
     await notifyApplicant(app, 'loan transfer recorded', `${reference.slice(-4)}|${amount}|${remaining}`);
     if (complete) {
@@ -1472,12 +1498,14 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
     const appId = parseInt(req.params.id, 10);
     const action = String(req.body?.action || '');
     const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim().slice(0, 1000) : '';
-    if (!Number.isInteger(appId) || !['approve', 'return', 'reject'].includes(action)) return res.status(400).json({ success: false, message: 'Invalid request.' });
+    if (!Number.isInteger(appId) || !['approve', 'return'].includes(action)) return res.status(400).json({ success: false, message: 'Invalid request.' });
     if (action !== 'approve' && !comment) return res.status(400).json({ success: false, message: 'Give a reason the applicant can read.' });
     const app = await Application.findOne({ AppID: appId, WorkflowVersion: 2, Category: 'Education Loan' });
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app?.FamilyID });
     if (!app || app.Status !== 'Bank Details Submitted' || !record?.EncryptedBankDetails) return res.status(409).json({ success: false, message: 'This loan is not waiting for bank detail verification.' });
     if (record.ApprovedAmount !== app.ApprovedAmount || record.PDCRequired !== loanDisbursement.pdcCount(app.ApprovedAmount)) return res.status(409).json({ success: false, message: 'The saved amount or PDC requirement does not match this application.' });
+    // Never sanction details nobody can read: the family is asked to send them again instead
+    if (action === 'approve' && !loanDisbursement.readDetails(record.EncryptedBankDetails)) return res.status(409).json({ success: false, message: 'The saved bank details cannot be read. Return them for correction so the family sends them again.' });
     const from = app.Status;
     const now = new Date();
     if (action === 'approve') {
@@ -1495,7 +1523,7 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
       record.TransferredAmount = 0;
       record.RepaymentDeadline = loanDisbursement.addMonths(record.RepaymentStartDate, record.RepaymentTermMonths || Number(app.Details?.result?.repayMonths) || loanDisbursement.LOAN_TENURE_MONTHS);
       record.RepaymentStatus = 'Not confirmed complete';
-    } else if (action === 'return') {
+    } else {
       app.Status = 'Bank Details Returned';
       app.SubStatus = 'Account Trustee asked for a correction';
       record.TrusteeDecision = 'returned';
@@ -1503,16 +1531,8 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
       record.VerifiedBy = req.user.memberID;
       record.VerifiedByName = req.user.name;
       record.VerifiedAt = now;
-    } else {
-      app.Status = 'Bank Details Rejected';
-      app.SubStatus = 'Bank details not accepted';
-      record.TrusteeDecision = 'rejected';
-      record.TrusteeComment = comment;
-      record.VerifiedBy = req.user.memberID;
-      record.VerifiedByName = req.user.name;
-      record.VerifiedAt = now;
     }
-    const actionText = action === 'approve' ? 'loan sanctioned' : action === 'return' ? 'bank details returned' : 'bank details rejected';
+    const actionText = action === 'approve' ? 'loan sanctioned' : 'bank details returned';
     record.History = [...(record.History || []), { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: req.user.role, Action: actionText, Comment: comment }];
     record.UpdatedAt = now;
     app.UpdatedAt = now;
@@ -1521,9 +1541,9 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
     if (action === 'approve') {
       await notifyApplicant(app, 'loan sanctioned');
       await sendLoanEmailOnce(app, 'sanction');
-    } else await notifyApplicant(app, action === 'return' ? 'bank details returned' : 'bank details rejected', comment);
+    } else await notifyApplicant(app, 'bank details returned', comment);
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: actionText, Target: app.AppUID || String(app.AppID), Detail: { appId, pdcCount: record.PDCRequired } });
-    res.json({ success: true, message: action === 'approve' ? 'Loan sanctioned. No transfer of funds has been recorded.' : action === 'return' ? 'Bank details returned to the applicant.' : 'Bank details rejected.', status: app.Status });
+    res.json({ success: true, message: action === 'approve' ? 'Loan sanctioned. No transfer of funds has been recorded.' : 'Bank details returned to the applicant.', status: app.Status });
   } catch (error) { serverError(res, error); }
 });
 
@@ -1537,7 +1557,7 @@ router.post('/applications/:id/loan-email/retry', async (req, res) => {
     if (!app) return res.status(404).json({ success: false, message: 'Loan application not found.' });
     if (kind === 'approval') {
       const approved = (app.History || []).some((event) => event.Stage === V2_STAGE_NAMES[4] && event.Action === 'approved');
-      if (!approved || !['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)) {
+      if (!approved || !['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status)) {
         return res.status(409).json({ success: false, message: 'Final Account Trustee approval has not been recorded.' });
       }
       if (!['failed', 'not_configured'].includes(app.LoanApprovalEmailStatus)) return res.status(409).json({ success: false, message: 'Only a failed final approval email can be retried.' });
@@ -1596,7 +1616,7 @@ router.post('/applications/:id/review', async (req, res) => {
     if (!canReviewStage(req.user.role, needed)) {
       return res.status(403).json({ success: false, message: `This application is waiting for the ${needed}.` });
     }
-    if (app.WorkflowVersion === 2 && app.CurrentStep === 5 && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)) {
+    if (app.WorkflowVersion === 2 && app.CurrentStep === 5 && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status)) {
       return res.status(409).json({ success: false, message: 'This application has final approval and is waiting for payment.' });
     }
     if (!H.holds(app, req.user)) return res.status(409).json({ success: false, message: notYours(app) });
@@ -1699,7 +1719,7 @@ router.post('/applications/:id/review', async (req, res) => {
       const next = afterApproval(app, amount, threshold);
       // A final approval that goes over what is left of this year's budget is warned about, never blocked (R34).
       // The person approving confirms, and that is recorded. Nothing is compared while no budget is set.
-      if (next.Status === 'Approved' && step !== 1) {
+      if (APPROVED_STATUSES.includes(next.Status) && step !== 1) {
         const left = await remainingFor(app);
         overBudget = left !== null && amount > left;
         if (overBudget && req.body.overBudget !== true) {
@@ -1766,7 +1786,7 @@ router.post('/applications/:id/review', async (req, res) => {
       app.Status = 'In Review';
       app.SubStatus = 'Returned to Committee';
       app.CurrentStep = 2;
-      app.TrusteeRemarks = remarks;
+      if (app.WorkflowVersion === 2) app.AssignedRole = V2_STAGE_ROLE[2]; // without it nobody is asked to act on it
       outcome = 'returned to committee';
       steps.push([3, { Status: 'Pending', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
       steps.push([2, { Status: 'In Progress' }]);
@@ -1814,9 +1834,10 @@ router.post('/applications/:id/review', async (req, res) => {
       steps.push([step, { Status: 'Rejected', ActionBy: req.user.name, ActionDate: new Date(), Comments: remarks }]);
     }
 
-    // Always the reason the family sees, whether the application was sent back or not approved
+    // Always the reason the family sees, whether the application was sent back or not approved. A note handing it back to
+    // the Committee is the office's own (spec §21, 19 Dec 2026): it is kept in the history only, never where the family reads.
     const effectiveRemarks = extraHistory.Comment || remarks;
-    if (effectiveRemarks) app.Remarks = effectiveRemarks;
+    if (effectiveRemarks && outcome !== 'returned to committee') app.Remarks = effectiveRemarks;
     app.History = [
       ...(app.History || []),
       {
@@ -1854,8 +1875,10 @@ router.post('/applications/:id/review', async (req, res) => {
       await notifyApplicant(app, 'amount_revision', String(app.RevisedAmount));
     } else if (action === 'return_to_committee') {
       // Told to the Committee member who approved it, not the whole Committee; it waits on the shared list as before
-      const handled = [...(app.History || [])].reverse().find((h) => h.Stage === 'Committee review' && h.Action === 'approved' && h.ByMemberID);
-      await notifyStaff(['Committee'], { familyId: app.FamilyID, kind: 'returned_to_committee', app, only: handled ? [handled.ByMemberID] : null });
+      const v2 = app.WorkflowVersion === 2;
+      const committeeStage = (v2 ? STEP_NAMES : LEGACY_STEP_NAMES)[1];
+      const handled = [...(app.History || [])].reverse().find((h) => h.Stage === committeeStage && h.Action === 'approved' && h.ByMemberID);
+      await notifyStaff([v2 ? app.AssignedRole : 'Committee'], { familyId: app.FamilyID, kind: 'returned_to_committee', app, only: handled ? [handled.ByMemberID] : null });
     } else if (action === 'reject') {
       await notifyApplicant(app, 'not approved', req.user.role);
     } else if (app.Status === 'Approved') {
@@ -1927,10 +1950,10 @@ router.post('/applications/:id/payments', async (req, res) => {
     if (!paidOn || paidOn.getUTCFullYear() !== +dateMatch[1] || paidOn.getUTCMonth() !== +dateMatch[2] - 1 || paidOn.getUTCDate() !== +dateMatch[3]) {
       return res.status(400).json({ success: false, message: 'Please enter the date it was paid.' });
     }
-    if (paidOn.getTime() > Date.now()) {
+    if (paidOn.getTime() > Date.parse(isoDay(new Date()))) {
       return res.status(400).json({ success: false, message: 'The date paid cannot be in the future.' });
     }
-    if (paidOn.getTime() < new Date(app.SubmittedDate).setUTCHours(0, 0, 0, 0)) {
+    if (paidOn.getTime() < Date.parse(isoDay(app.SubmittedDate))) {
       return res.status(400).json({ success: false, message: 'The date paid cannot be before the application was sent.' });
     }
     const reference = typeof req.body.reference === 'string' ? req.body.reference.trim().slice(0, 60) : '';
@@ -2051,15 +2074,15 @@ router.get('/overview', async (req, res) => {
     for (const a of applications) {
       byStatus[a.Status] = (byStatus[a.Status] || 0) + 1;
       paid += a.PaidAmount || 0;
-      if (a.Status === 'Approved') committed += Math.max(0, (a.ApprovedAmount || 0) - (a.PaidAmount || 0));
+      committed += stillToPay(a);
       const k = a.Category === 'Education Loan' ? kinds.loan : a.Category === 'Scholarship' ? kinds.scholarship : null;
       if (k) {
-        const approved = ['Approved', 'Paid'].includes(a.Status) ? a.ApprovedAmount || 0 : 0;
+        const approved = approvedOf(a);
         k.count += 1;
         k.requested += a.AmountRequested || 0;
         k.approved += approved;
         k.paid += a.PaidAmount || 0;
-        k.stillToPay += Math.max(0, approved - (a.PaidAmount || 0));
+        k.stillToPay += stillToPay(a);
       }
       const m = monthOf(a.SubmittedDate);
       if (m) m.sent += 1;
@@ -2070,6 +2093,10 @@ router.get('/overview', async (req, res) => {
       if (!known.has(p.AppID)) continue;
       const m = monthOf(p.PaidOn);
       if (m) m.paid += p.Amount || 0;
+    }
+    for (const t of await LoanFundTransfer.find({ AppID: { $in: [...known] } }).select('AppID Amount TransferDate')) {
+      const m = monthOf(t.TransferDate);
+      if (m) m.paid += t.Amount || 0;
     }
 
     res.json({

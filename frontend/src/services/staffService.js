@@ -68,11 +68,6 @@ export async function recordPayment(appId, body) {
   return apiRequest(`/api/officer/applications/${appId}/payments`, { method: 'POST', body: JSON.stringify(body) });
 }
 
-export async function fetchPayments() {
-  const data = await apiRequest('/api/officer/payments');
-  return data.payments || [];
-}
-
 // Totals only: households, people, applications and money
 export async function fetchOverview() {
   return apiRequest('/api/officer/overview');
@@ -87,6 +82,12 @@ export async function fetchQueue() {
 export async function fetchLoanDisbursements() {
   const data = await apiRequest('/api/officer/loan-disbursements');
   return data.applications || [];
+}
+
+// The full number for one loan, asked for only when the Account Trustee wants it: the list carries the last four digits
+export async function fetchLoanAccountNumber(appId) {
+  const data = await apiRequest(`/api/officer/loan-disbursements/${appId}/account-number`);
+  return data.AccountNumber;
 }
 
 export async function decideLoanDisbursement(appId, action, comment = '') {

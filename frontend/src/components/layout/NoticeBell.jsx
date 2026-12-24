@@ -128,11 +128,6 @@ function describe(n) {
         text: text('The Account Trustee returned bank details for correction: {{which}}.'),
         to: applicationPath(n.AppID)
       };
-    case 'bank details rejected':
-      return {
-        text: text('Bank details were not accepted: {{which}}.'),
-        to: applicationPath(n.AppID)
-      };
     case 'loan sanctioned':
       return {
         text: text('Loan sanctioned: {{which}}.'),

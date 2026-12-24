@@ -2,6 +2,7 @@
 const express = require('express');
 const router  = express.Router();
 const { serverError } = require('../serverError');
+const { isoDay } = require('../csv'); // the date in India
 // The same occupations and boards as the family form (routes/family.js)
 const OCCUPATIONS = [
   'Student', 'Salaried job', 'Business', 'Farming', 'Daily wage or labour', 'Homemaker', 'Retired', 'Not working',
@@ -71,7 +72,7 @@ function isoDate(v) {
 // The 15 days run up to the day the application was first sent (`sentOn`), not to today: a family that applied in time
 // stays in time while the office reviews it and sends it back for corrections. A brand-new application counts to today.
 // Fees paid after it was sent (the rulebook prefers applying first) are fine. A date in the future is checked against today.
-const dayOf = (d) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+const dayOf = (d) => Date.parse(isoDay(d)); // the day in India, not in UTC
 function feeDeadlineError(input, now = new Date(), sentOn = null) {
   if (!input || input.feesPaid !== true) return '';
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.feePaymentDate || '');

@@ -28,6 +28,7 @@ Fill in `backend/.env`:
 |---|---|
 | `MONGODB_URI` | Your MongoDB connection string |
 | `JWT_SECRET` | A long random text of your own, **at least 32 characters**. Make one with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. The server will not start without it, or with an example text |
+| `BANK_DETAILS_KEY` | A second long random text, at least 32 characters, made the same way. It locks loan bank details. **Set it once and keep a safe copy: if it is lost or changed, saved bank details cannot be read again.** Without it, families cannot send bank details |
 | `GOOGLE_CLIENT_ID` | From Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web). Add `http://localhost:5173` as an authorised origin |
 | `CORS_ORIGINS` | Websites allowed to call the API, comma separated. Include `http://localhost:5173` for local work and your Vercel address for production |
 | `PORT`, `NODE_ENV` | Optional. Defaults to 3000 |
@@ -73,6 +74,10 @@ There are four staff roles: **Verifier** (checks documents), **Committee**, **Tr
 - **Everyone else:** an Administrator opens the **Admin** tab and picks a role for each person. A staff role can be given only once a Verifier has accepted that person's family. Every change is recorded.
 - **The approval limit** (Admin tab): the amount up to which the committee can approve on its own. Above it, the Trustee / Treasurer also approves. Leave it empty until the Mandal decides: every amount then goes to the Trustee / Treasurer.
 
+## Opening applications
+
+Scholarship and loan applications are **closed until an Administrator opens them** (Admin → How work moves). This is so on every server, your own computer too: to try applications locally, sign in as **Ada Admin** and open them once. Family registration works either way.
+
 ## Trying the portal with demo data
 You can try every screen and every role without Google accounts.
 
@@ -91,7 +96,7 @@ The demo has applications at every stage: waiting at Document check, with the co
   - Mac or Linux: `cd backend && MONGODB_URI="mongodb+srv://USER:PASSWORD@CLUSTER.mongodb.net/DBNAME?retryWrites=true&w=majority" npm run seed:demo -- --hosted-test --confirm=DBNAME`
 
   It leaves everything that is not demo data alone, rebuilds only the DEMO accounts and families, and sets the approval limit to ₹50,000 (your old value is saved and restored by `--remove`). `--remove` needs the same two flags. The sample documents are saved on your own computer, so **View** on them will not open on the hosted site. Never do this to a live database, and keep the address (it holds the password) out of any file you commit.
-- **Safe by design:** the test sign-in only works when `DEV_LOGIN=true`, is always refused when `NODE_ENV=production` (the server will not even start), and can only sign in as the demo accounts, never a real person. The seed script also refuses to run in production, and against a database that is not on your computer unless you add the two flags above.
+- **Safe by design:** the test sign-in only works when `DEV_LOGIN=true`, is always refused when `NODE_ENV=production` (the server will not even start), and can only sign in as the demo accounts, never a real person. When test sign-in is off, demo accounts stop working, including any still signed in. The seed script also refuses to run in production, and against a database that is not on your computer unless you add the two flags above.
 
 ## Screens and their addresses
 Every screen has its own address, so the Back button, Refresh and shared links work. For example `/family`, `/family/members/7`, `/applications`, `/applications/12`, `/applications/12/edit`, `/review`, `/review/12`, `/team`, `/overview` and `/admin`. The list is at the top of `frontend/src/App.jsx`. An address holds only a record number: the server still checks that the signed-in person may see that record. Someone who is signed out is asked to sign in and then lands on the same address.

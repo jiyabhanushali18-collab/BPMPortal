@@ -36,7 +36,7 @@ export function ApplicationProgress({
   const rejected = status === 'rejected';
   const returned = status === 'returned';
   const paid = status === 'paid'; // payment is the last stage, so a paid application is complete
-  const finalApprovalComplete = app.WorkflowVersion === 2 && current === stages.length && (app.Status === 'Approved' || app.Category === 'Education Loan' && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status));
+  const finalApprovalComplete = app.WorkflowVersion === 2 && current === stages.length && (app.Status === 'Approved' || app.Category === 'Education Loan' && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status));
   const dates = finishedOn(app, stages);
   return <ol className="grid gap-1.5" style={{
     gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))`
@@ -85,7 +85,7 @@ export function ApplicationStepBar({
     withdrawn: 'bg-slate-600'
   }[status] || 'bg-brand-600/35';
   const label = stages[current - 1];
-  const finalApprovalComplete = app.WorkflowVersion === 2 && current === stages.length && (app.Status === 'Approved' || app.Category === 'Education Loan' && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status));
+  const finalApprovalComplete = app.WorkflowVersion === 2 && current === stages.length && (app.Status === 'Approved' || app.Category === 'Education Loan' && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status));
 
   // A case that has ended without payment has no "next step", so no bar
   if (status === 'rejected' || status === 'withdrawn') return null;

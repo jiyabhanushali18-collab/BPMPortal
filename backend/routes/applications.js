@@ -11,8 +11,9 @@ const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../
 const { checkPolicy, cleanInput, isInPerson } = require('./eligibility');
 const { isAdult } = require('../people');
 const { serverError } = require('../serverError');
+const { isoDay } = require('../csv'); // the date in India
 const { notifyStaff } = require('../notices');
-const { currentAcademicYear } = require('../budget');
+const { currentAcademicYear, approvedOf } = require('../budget');
 const { makeXlsx } = require('../xlsx');
 const loanRules = require('../loanDisbursement');
 
@@ -25,7 +26,7 @@ router.get('/:id/loan-disbursement', async (req, res) => {
     const app = await Application.findOne({ AppID: appId, FamilyID: req.user.familyId, MemberID: req.user.memberID });
     if (!app || app.Category !== 'Education Loan' || app.WorkflowVersion !== 2) return res.status(404).json({ success: false, message: 'Loan application not found.' });
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: req.user.familyId });
-    const details = record?.EncryptedBankDetails ? require('../loanDisbursement').decrypt(record.EncryptedBankDetails) : null;
+    const details = loanRules.readDetails(record?.EncryptedBankDetails);
     const transfers = await LoanFundTransfer.find({ AppID: appId, FamilyID: req.user.familyId }).sort({ TransferDate: 1, RecordedAt: 1 });
     const transferredAmount = Number(record?.TransferredAmount) || 0;
     res.json({ success: true, loan: {
@@ -71,9 +72,12 @@ router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
     if (!Number.isInteger(appId)) return res.status(400).json({ success: false, message: 'Invalid application.' });
     const app = await Application.findOne({ AppID: appId, FamilyID: req.user.familyId, MemberID: req.user.memberID });
     if (!app || app.Category !== 'Education Loan' || app.WorkflowVersion !== 2) return res.status(404).json({ success: false, message: 'Loan application not found.' });
+    // Sent for the first time, or again after the Account Trustee returned them
     if (!['Loan Approved', 'Bank Details Returned'].includes(app.Status) || !(Number(app.ApprovedAmount) > 0)) {
       return res.status(409).json({ success: false, message: 'Bank details can only be submitted for a finally approved loan.' });
     }
+    // Checked before anything is saved, so the application never moves on without its details
+    if (!loanRules.hasBankKey()) return res.status(503).json({ success: false, message: 'Bank details cannot be saved yet. Please call the Mandal office.' });
     const bankName = String(req.body?.bankName || '').trim();
     const accountHolderName = String(req.body?.accountHolderName || '').trim();
     const accountNumber = String(req.body?.accountNumber || '').trim();
@@ -85,15 +89,16 @@ router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
     if (!/^\d{9,18}$/.test(accountNumber)) return res.status(400).json({ success: false, message: 'Enter a valid bank account number (9 to 18 digits).' });
     if (accountNumber !== confirmAccountNumber) return res.status(400).json({ success: false, message: 'The account numbers do not match.' });
     if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return res.status(400).json({ success: false, message: 'Enter a valid IFSC code.' });
-    if (!repaymentStartDate || repaymentStartDate <= new Date(new Date().toISOString().slice(0, 10))) {
+    if (!repaymentStartDate || repaymentStartDate <= new Date(isoDay(new Date()))) {
       return res.status(400).json({ success: false, message: 'Enter a future first repayment date based on the Rule 16 repayment start condition.' });
     }
+    const from = app.Status;
     const now = new Date();
     const count = loanRules.pdcCount(app.ApprovedAmount);
     const encrypted = loanRules.encrypt({ BankName: bankName, AccountHolderName: accountHolderName, AccountNumber: accountNumber, IFSC: ifsc });
     app.Status = 'Bank Details Submitted';
     app.SubStatus = 'Waiting for Account Trustee verification';
-    app.History = [...(app.History || []), { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Loan disbursement', Action: 'bank details submitted', From: 'Loan Approved', To: app.Status, Comment: '' }];
+    app.History = [...(app.History || []), { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Loan disbursement', Action: 'bank details submitted', From: from, To: app.Status, Comment: '' }];
     app.UpdatedAt = now;
     await app.save();
     await LoanDisbursement.findOneAndUpdate(
@@ -112,13 +117,13 @@ const reportDay = (value, end = false) => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 const reportPayment = (app) => {
-  if (!['Approved', 'Paid'].includes(app.Status) || Number(app.ApprovedAmount || 0) <= 0) return 'none';
+  if (Number(approvedOf(app)) <= 0) return 'none';
   if (Number(app.PaidAmount || 0) >= Number(app.ApprovedAmount || 0)) return 'paid';
   return Number(app.PaidAmount || 0) > 0 ? 'part' : 'unpaid';
 };
 const reportTab = (app) => {
-  if (['Returned for corrections'].includes(app.Status)) return 'attention';
-  if (['Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned'].includes(app.Status)) return 'approved';
+  if (['Returned for corrections', 'Bank Details Returned'].includes(app.Status)) return 'attention';
+  if (['Approved', 'Loan Approved', 'Bank Details Submitted', 'Loan Sanctioned'].includes(app.Status)) return 'approved';
   if (['Paid', 'Rejected', 'Withdrawn'].includes(app.Status)) return 'closed';
   return 'progress';
 };
@@ -180,11 +185,13 @@ router.get('/export.xlsx', async (req, res) => {
     if (!apps.length) return res.status(404).json({ success: false, message: 'No application records available to export.' });
     const ids = apps.map((a) => a.AppID);
     const payments = await Payment.find({ AppID: { $in: ids }, FamilyID: req.user.familyId }).sort({ PaidOn: 1 }).lean();
+    // A loan's money is recorded as transfers, not payments
+    const transfers = await LoanFundTransfer.find({ AppID: { $in: ids }, FamilyID: req.user.familyId }).sort({ TransferDate: 1 }).lean();
     const paymentByApp = new Map();
-    for (const payment of payments) {
+    for (const payment of [...payments, ...transfers.map((t) => ({ AppID: t.AppID, Amount: t.Amount, PaidOn: t.TransferDate }))]) {
       const summary = paymentByApp.get(payment.AppID) || { amount: 0, dates: [] };
       summary.amount += Number(payment.Amount || 0);
-      if (payment.PaidOn) summary.dates.push(new Date(payment.PaidOn).toISOString().slice(0, 10));
+      if (payment.PaidOn) summary.dates.push(isoDay(payment.PaidOn));
       paymentByApp.set(payment.AppID, summary);
     }
     const headers = ['Application ID', 'Family ID', 'Family Name', 'Applicant Name', 'Application Type', 'Application Date', 'Requested Amount', 'Approved Amount', 'Application Status', 'Payment Status', 'Payment Amount', 'Payment Date'];
@@ -195,13 +202,13 @@ router.get('/export.xlsx', async (req, res) => {
       rows.push([
         app.AppUID || '', app.FamilyID || '', surnameMap.get(app.FamilyID) || home.FamilyRef || '', app.ApplicantName || '',
         app.Category === 'Education Loan' ? 'Loan' : app.Category === 'Scholarship' ? 'Scholarship' : app.Category,
-        app.SubmittedDate ? new Date(app.SubmittedDate).toISOString().slice(0, 10) : '', Number(app.AmountRequested || 0),
+        isoDay(app.SubmittedDate), Number(app.AmountRequested || 0),
         Number(visible.ApprovedAmount || 0), app.Status || '', reportPayment(app), payment ? payment.amount : '',
         payment ? payment.dates.join(', ') : '',
       ]);
     }
     const file = await makeXlsx(headers, rows);
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = isoDay(new Date());
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Applications_Report_${stamp}.xlsx"`, 'Cache-Control': 'no-store' });
     res.send(file);
   } catch (e) { serverError(res, e); }
@@ -283,7 +290,7 @@ const ROLE_TITLE = { Family: 'You', Verifier: 'Verifier', Committee: 'Committee 
 const { REASON_ACTIONS } = require('../workflow');
 // The figure is the family's only once the application is approved. Until then they are not shown what has been approved
 // at any stage, or what the policy allows or how it was worked out (those are for the committee and the Trustee).
-const FIGURE_SHOWN = ['Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned', 'Paid'];
+const FIGURE_SHOWN = ['Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned', 'Paid'];
 // The reviewers' notes, once it is decided (when it is sent back, the reason is shown on its own, as the Remarks)
 const NOTES_SHOWN = ['Approved', 'Paid', 'Rejected'];
 function forFamily(app) {

@@ -7,7 +7,7 @@ import { fetchFamilyMembers, fetchMemberDrafts, fetchHouseholdChanges, registerH
 import { fetchApplications } from '../services/applicationService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
-import { fieldCls, labelCls } from '../utils/formFields';
+import { fieldCls, labelCls, todayInIndia } from '../utils/formFields';
 import { isStudentMember, getFamilyHead, sortMembers, missingDetails, ageLabel, getInitials, isSelfRelation, occupationText, relationOf } from '../utils/family';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
@@ -188,7 +188,7 @@ export function PrivacyPanel() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `bharapar-setu-family-data-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = `bharapar-setu-family-data-${todayInIndia()}.json`;
       document.body.appendChild(link);
       link.click();
       link.remove();

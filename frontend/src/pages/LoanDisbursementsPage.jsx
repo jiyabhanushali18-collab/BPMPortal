@@ -5,9 +5,34 @@ import { Button } from '../components/common/Button';
 import { Card, CardBody } from '../components/common/Card';
 import { Spinner } from '../components/common/Spinner';
 import { PageHeader } from '../components/layout/PageHeader';
-import { decideLoanDisbursement, fetchLoanDisbursements, recordLoanTransfer } from '../services/staffService';
+import { decideLoanDisbursement, fetchLoanAccountNumber, fetchLoanDisbursements, recordLoanTransfer } from '../services/staffService';
 import { fetchLoanTransferReceipt } from '../services/applicationService';
 import { formatAmount, formatDate } from '../utils/applications';
+import { todayInIndia } from '../utils/formFields';
+// The last four digits, with the full number one press away. It is kept only on screen, and each look is recorded.
+function AccountNumber({ appId, masked, onError }) {
+  const tr = useTr();
+  const [full, setFull] = useState('');
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    if (full) {
+      setFull('');
+      return;
+    }
+    setBusy(true);
+    try {
+      setFull(await fetchLoanAccountNumber(appId));
+    } catch (err) {
+      onError(err.message || 'We could not show the account number.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="font-mono break-all">{full || masked}</span>
+      <button type="button" onClick={toggle} disabled={busy} className="rounded text-sm text-brand-300 underline hover:text-brand-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{full ? tr("Hide number") : tr("Show full number")}</button>
+    </span>;
+}
 export function LoanDisbursementsPage() {
   const tr = useTr();
   const [rows, setRows] = useState(null);
@@ -101,6 +126,7 @@ export function LoanDisbursementsPage() {
         {rows?.map(({
         application: app,
         bank,
+        BankUnreadable,
         PDCRequired,
         RepaymentTermMonths,
         RepaymentStartDate,
@@ -116,6 +142,7 @@ export function LoanDisbursementsPage() {
                 <div><p className="font-mono text-xs text-brand-300">{app.AppUID}</p><h2 className="mt-1 text-lg font-semibold text-white">{app.ApplicantName}</h2><p className="text-sm text-slate-400">{app.CourseName} · {app.InstitutionName}</p></div>
                 <div className="text-right"><p className="text-xs text-slate-500">{i18nT("Approved loan amount")}</p><p className="text-xl font-semibold text-white tabular-nums">{formatAmount(app.ApprovedAmount)}</p></div>
               </div>
+              {BankUnreadable && <Alert type="error" className="mt-4">{app.Status === 'Loan Sanctioned' ? tr("The saved bank details cannot be read. Confirm the account with the family before transferring.") : tr("The saved bank details cannot be read. Use “Return for correction” so the family sends them again.")}</Alert>}
               {app.Status === 'Loan Approved' ? <div className="mt-5 rounded-lg border border-warning-800/60 bg-warning-950/20 p-4 text-sm">
                   <p className="font-medium text-warning-200">{i18nT("Waiting for applicant bank details")}</p>
                   <p className="mt-1 text-slate-300">{i18nT("The Account Trustee approved this loan application. The applicant still needs to submit bank details and a repayment start date before verification and sanction.")}</p>
@@ -127,7 +154,7 @@ export function LoanDisbursementsPage() {
                     <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3"><p className="text-xs text-slate-500">{i18nT("Remaining")}</p><p className="mt-1 font-semibold text-white tabular-nums">{formatAmount(RemainingAmount)}</p></div>
                   </div>
                   <dl className="mt-4 grid gap-x-6 gap-y-2 rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-sm sm:grid-cols-2">
-                    <div><dt className="text-slate-500">{i18nT("Verified beneficiary bank")}</dt><dd className="mt-0.5 text-slate-100">{bank?.BankName} · {bank?.MaskedAccountNumber}</dd></div>
+                    <div><dt className="text-slate-500">{i18nT("Verified beneficiary bank")}</dt><dd className="mt-0.5 text-slate-100">{bank?.BankName} · {bank && (TransferStatus === 'Disbursed' ? <span className="font-mono">{bank.MaskedAccountNumber}</span> : <AccountNumber appId={app.AppID} masked={bank.MaskedAccountNumber} onError={setError} />)}</dd></div>
                     <div><dt className="text-slate-500">{i18nT("Account holder")}</dt><dd className="mt-0.5 text-slate-100">{bank?.AccountHolderName}</dd></div>
                   </dl>
                   <section className="mt-5" aria-label={i18nT("Record Loan Disbursement")}>
@@ -138,7 +165,7 @@ export function LoanDisbursementsPage() {
                       <label className="text-sm text-slate-300">{i18nT("Application / Loan ID")}<input readOnly value={app.AppUID} className="mt-1 h-10 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 text-slate-400" /></label>
                       <label className="text-sm text-slate-300">{i18nT("Sanctioned loan amount")}<input readOnly value={formatAmount(app.ApprovedAmount)} className="mt-1 h-10 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 text-slate-400" /></label>
                       <label className="text-sm text-slate-300">{i18nT("Actual transferred amount")}<input required type="number" min="0.01" max={RemainingAmount} step="0.01" value={transfers[app.AppID]?.amount || ''} onChange={event => updateTransfer(app.AppID, 'amount', event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-slate-100" /></label>
-                      <label className="text-sm text-slate-300">{i18nT("Transfer date")}<input required type="date" max={new Date().toISOString().slice(0, 10)} value={transfers[app.AppID]?.transferDate || ''} onChange={event => updateTransfer(app.AppID, 'transferDate', event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-slate-100" /></label>
+                      <label className="text-sm text-slate-300">{i18nT("Transfer date")}<input required type="date" max={todayInIndia()} value={transfers[app.AppID]?.transferDate || ''} onChange={event => updateTransfer(app.AppID, 'transferDate', event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-slate-100" /></label>
                       <label className="text-sm text-slate-300">{i18nT("Transaction reference / UTR")}<input required minLength="6" maxLength="40" value={transfers[app.AppID]?.transactionReference || ''} onChange={event => updateTransfer(app.AppID, 'transactionReference', event.target.value.toUpperCase())} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-slate-100" /></label>
                       <label className="text-sm text-slate-300">{i18nT("Payment method")}<select required value={transfers[app.AppID]?.method || 'NEFT'} onChange={event => updateTransfer(app.AppID, 'method', event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-slate-100"><option>{i18nT("NEFT")}</option><option>{i18nT("RTGS")}</option><option>{i18nT("IMPS")}</option><option>{i18nT("Other")}</option></select></label>
                       <label className="text-sm text-slate-300">{i18nT("Transfer receipt (optional)")}<input type="file" accept="application/pdf,image/jpeg,image/png" onChange={event => updateTransfer(app.AppID, 'receipt', event.target.files?.[0] || null)} className="mt-1 block w-full text-xs text-slate-300 file:mr-3 file:rounded-md file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-slate-100" /><span className="mt-1 block text-xs text-slate-500">{i18nT("PDF, JPG or PNG; up to 5 MB.")}</span></label>
@@ -151,7 +178,7 @@ export function LoanDisbursementsPage() {
               <dl className="mt-5 grid gap-x-6 gap-y-3 rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-sm sm:grid-cols-2">
                 <div><dt className="text-slate-500">{i18nT("Bank")}</dt><dd className="mt-0.5 text-slate-100">{bank?.BankName}</dd></div>
                 <div><dt className="text-slate-500">{i18nT("Account holder")}</dt><dd className="mt-0.5 text-slate-100">{bank?.AccountHolderName}</dd></div>
-                <div><dt className="text-slate-500">{i18nT("Bank account number")}</dt><dd className="mt-0.5 font-mono text-slate-100">{bank?.MaskedAccountNumber}</dd></div>
+                <div><dt className="text-slate-500">{i18nT("Bank account number")}</dt><dd className="mt-0.5 text-slate-100">{bank && <AccountNumber appId={app.AppID} masked={bank.MaskedAccountNumber} onError={setError} />}</dd></div>
                 <div><dt className="text-slate-500">{i18nT("IFSC")}</dt><dd className="mt-0.5 font-mono text-slate-100">{bank?.IFSC}</dd></div>
                 <div><dt className="text-slate-500">{i18nT("Submitted on")}</dt><dd className="mt-0.5 text-slate-100">{formatDate(SubmittedAt) || '—'}</dd></div>
                 <div><dt className="text-slate-500">{i18nT("Applicant repayment start date")}</dt><dd className="mt-0.5 text-slate-100">{formatDate(RepaymentStartDate) || '—'}</dd></div>
@@ -164,14 +191,13 @@ export function LoanDisbursementsPage() {
                 <ol className="mt-3 flex flex-col gap-2">{(app.History || []).map((event, index) => <li key={`${event.At}-${index}`} className="border-l border-slate-700 pl-3 text-xs text-slate-300"><span className="font-medium">{event.Stage || tr("Application")} · {event.Action}</span><span className="ml-2 text-slate-500">{formatDate(event.At)} · {event.ByRole}</span>{event.Comment && <p className="mt-1 text-slate-400">{event.Comment}</p>}</li>)}{(DisbursementHistory || []).map((event, index) => <li key={`d-${event.At}-${index}`} className="border-l border-slate-700 pl-3 text-xs text-slate-300"><span className="font-medium">{i18nT("Loan disbursement ·")}{" "}{event.Action}</span><span className="ml-2 text-slate-500">{formatDate(event.At)} · {event.ByRole}</span>{event.Comment && <p className="mt-1 text-slate-400">{event.Comment}</p>}</li>)}</ol>
               </details>
 
-              <label className="mt-4 block text-sm text-slate-300">{i18nT("Decision note")}{" "}<span className="text-slate-500">{i18nT("(required when returning or rejecting)")}</span><textarea rows={2} maxLength={1000} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500" value={comments[app.AppID] || ''} onChange={e => setComments(state => ({
+              <label className="mt-4 block text-sm text-slate-300">{i18nT("Decision note")}{" "}<span className="text-slate-500">{i18nT("(required when returning)")}</span><textarea rows={2} maxLength={1000} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500" value={comments[app.AppID] || ''} onChange={e => setComments(state => ({
                 ...state,
                 [app.AppID]: e.target.value
               }))} /></label>
               <div className="mt-4 flex flex-wrap gap-2">
-                <Button variant="primary" onClick={() => decide(app.AppID, 'approve')} isLoading={busy === `${app.AppID}:approve`} disabled={Boolean(busy)}>{i18nT("Verify and sanction loan")}</Button>
+                <Button variant="primary" onClick={() => decide(app.AppID, 'approve')} isLoading={busy === `${app.AppID}:approve`} disabled={Boolean(busy) || BankUnreadable}>{i18nT("Verify and sanction loan")}</Button>
                 <Button variant="secondary" onClick={() => decide(app.AppID, 'return')} isLoading={busy === `${app.AppID}:return`} disabled={Boolean(busy)}>{i18nT("Return for correction")}</Button>
-                <Button variant="outline" onClick={() => decide(app.AppID, 'reject')} isLoading={busy === `${app.AppID}:reject`} disabled={Boolean(busy)} className="!text-danger-300">{i18nT("Reject bank details")}</Button>
               </div>
               <p className="mt-3 text-xs text-slate-500">{i18nT("Sanction records the Account Trustee’s approval only. It does not record or claim a money transfer.")}</p>
               </>}

@@ -1,6 +1,7 @@
 // Basic safety tests. They run without a database: the models are replaced with small in-memory fakes.
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-secret-that-is-long-enough-1234567890';
+process.env.BANK_DETAILS_KEY = 'test-bank-details-key-that-is-long-enough-123';
 process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
 // Tests must not depend on a developer's own settings: the test sign-in starts switched off
 process.env.DEV_LOGIN = 'false';
@@ -13,6 +14,7 @@ const { test, before, after, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { checkPolicy, isInPerson } = require('../routes/eligibility');
+const { isoDay } = require('../csv'); // the date in India
 const mongoose = require('mongoose');
 const { Member, RevokedSession, FamilyMember, Household, NumberRefusal, EmailCode, EmailOwner, Payment, LoanDisbursement, LoanFundTransfer, StaffNote, NoteRead, TeamMessage, Application, ApplicationDraft, MemberDraft, ApplicationDocument, WorkflowStep, Setting, AuditLog, Notice, NOTICE_VERSION } = require('../models');
 const mailer = require('../mailer');
@@ -32,7 +34,8 @@ const MEMBERS = [
   { MemberID: 5, Name: 'Tara Trustee', FamilyID: 'FAM-T', Role: 'Trustee' },
   { MemberID: 6, Name: 'Ada Admin', FamilyID: 'FAM-AD', Role: 'Admin' },
   { MemberID: 7, Name: 'Arun A', FamilyID: 'FAM-A', Role: 'Member' },
-].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: [1, 3, 6].includes(m.MemberID), DemoNote: 'A test account.', save: async () => {} }));
+].map((m) => ({ ...m, Email: `${m.Name.split(' ')[0].toLowerCase()}@example.com`, IsDemo: false, DemoNote: 'A test account.', save: async () => {} }));
+const testAccounts = () => MEMBERS.forEach((m) => { m.IsDemo = [1, 3, 6].includes(m.MemberID); });
 // Each test starts with the accounts in their own families (joining and leaving move them)
 const HOME_FAMILY = Object.fromEntries(MEMBERS.map((m) => [m.MemberID, m.FamilyID]));
 const NEW_ROLES = [...COMMITTEE_ROLES.slice(1), ...TRUSTEE_ROLES.slice(1)];
@@ -111,7 +114,7 @@ beforeEach(() => {
   mock.restoreAll();
   resetLimits();
   MEMBERS.length = 7; // accounts a test added are gone
-  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; delete m.Status; });
+  MEMBERS.forEach((m) => { m.FamilyID = HOME_FAMILY[m.MemberID]; delete m.JoinedByEmailAt; delete m.LastActiveAt; delete m.Status; m.IsDemo = false; });
   // Ended Busy or Away statuses are removed, like the database (routes/officer.js dropEndedStatuses)
   mock.method(Member, 'updateMany', async (q) => {
     const until = q?.['Status.Until']?.$lte;
@@ -304,7 +307,7 @@ beforeEach(() => {
     return q && q.IsDemo ? MEMBERS.filter((m) => m.IsDemo) : q && q.FamilyID ? MEMBERS.filter((m) => m.FamilyID === q.FamilyID) : MEMBERS;
   };
   mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => membersFor(q), skip: (n) => ({ limit: async (m) => membersFor(q).slice(n, n + m) }) }), then: (ok, fail) => Promise.resolve(membersFor(q)).then(ok, fail) }));
-  settingsStore = {};
+  settingsStore = { applicationsOpen: true }; // closed by default (R18a); the application tests need them open
   auditStore = [];
   mock.method(Setting, 'findOne', async (q) => (q.Key in settingsStore ? { Key: q.Key, Value: settingsStore[q.Key] } : null));
   mock.method(Setting, 'updateOne', async (q, doc) => { settingsStore[q.Key] = doc.Value; return {}; });
@@ -414,6 +417,7 @@ beforeEach(() => {
   const applyUpdate = (a, update) => {
     if (update.$set) Object.assign(a, update.$set);
     for (const [key, n] of Object.entries(update.$inc || {})) a[key] = (a[key] || 0) + n;
+    for (const [key, n] of Object.entries(update.$max || {})) a[key] = Math.max(a[key] || 0, n);
   };
   mock.method(Application, 'updateOne', async (q, update) => {
     const a = applicationsFor(q)[0];
@@ -1836,6 +1840,7 @@ test('the server refuses to start with a missing, short or example sign-in key, 
 });
 
 test('with the test sign-in on, only test accounts can be listed and used', async () => {
+  testAccounts();
   process.env.DEV_LOGIN = 'true';
   try {
     const list = await call('GET', '/api/auth/dev-accounts');
@@ -1855,6 +1860,7 @@ test('with the test sign-in on, only test accounts can be listed and used', asyn
 });
 
 test('a test sign-in gives the same session as Google, so the permission rules still apply', async () => {
+  testAccounts();
   process.env.DEV_LOGIN = 'true';
   try {
     const family = await devLogin(1);
@@ -3924,6 +3930,26 @@ test('a paid-out loan, or a staff member in the family, stops the deletion', asy
   assert.match(staff.json.message, /staff role/);
 });
 
+test('an approved loan, at any step after approval, stops the deletion and the removal of the student', async () => {
+  const rows = privacyStore();
+  rows.push({ RequestID: 6, FamilyID: 'FAM-A', Kind: 'erasure', Text: 'Delete', Status: 'Open', save: async () => {} });
+  const deleted = [];
+  for (const [model, method] of [[Application, 'deleteMany'], [FamilyMember, 'deleteMany'], [Household, 'deleteOne'], [Member, 'deleteMany']]) {
+    mock.method(model, method, async () => { deleted.push(method); return {}; });
+  }
+  for (const status of ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned']) {
+    allApps.forEach((a) => { if (a.FamilyID === 'FAM-A') { a.Status = status; a.Category = 'Education Loan'; } });
+    const erase = await call('POST', '/api/admin/requests/6/decision', { headers: asUser(6), body: { decision: 'done' } });
+    assert.equal(erase.status, 409, status);
+    assert.match(erase.json.message, /loan has been approved/, status);
+    const remove = await call('DELETE', '/api/family/10', { headers: asUser(1) });
+    assert.equal(remove.status, 409, status);
+    assert.ok(familyStore.some((m) => m.FamilyMemberID === 10), status);
+  }
+  assert.deepEqual(deleted, []);
+  assert.equal(rows[0].Status, 'Open');
+});
+
 test('the privacy contact is set by an Administrator only, and families see it', async () => {
   privacyStore();
   const put = (user, body) => call('PUT', '/api/admin/settings', { headers: asUser(user), body });
@@ -4033,6 +4059,7 @@ test('sign out ends that sign-in on the server at once, refreshed passes include
   const named = await call('POST', '/api/auth/refresh', { headers: older });
   assert.match(jwt.decode(named.json.token).sid, /^[a-f0-9]{32}$/);
   // Signing in twice gives two different sign-ins
+  testAccounts();
   process.env.DEV_LOGIN = 'true';
   try {
     const [x, y] = [await devLogin(1), await devLogin(1)];
@@ -4129,6 +4156,7 @@ test('a sign-in pass lasts about 30 minutes, is renewed only while it still work
   assert.equal((await call('GET', '/api/auth/me', { headers: { Authorization: `Bearer ${expired}` } })).status, 401);
 
   // The test sign-in gives the same short pass
+  testAccounts();
   process.env.DEV_LOGIN = 'true';
   try {
     const demo = await call('POST', '/api/auth/dev-login', { body: { memberId: 1 }, headers: { 'Content-Type': 'application/json' } });
@@ -5972,7 +6000,7 @@ test('Rules 4 and 5: nothing is accepted after 15 days of paying the fees, or fo
   // Through the server: a family that applied in time can save corrections weeks after paying
   const a4 = allApps.find((a) => a.AppID === 4);
   const before = { SubmittedDate: a4.SubmittedDate, Status: a4.Status };
-  const paidDay = new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10);
+  const paidDay = isoDay(new Date(Date.now() - 40 * 86400000)); // the date in India, as the server counts it
   Object.assign(a4, { Status: 'Returned for corrections', SubmittedDate: new Date(Date.now() - 31 * 86400000) }); // sent 9 days after paying
   const fix = (extra) => call('PUT', '/api/applications/4/answers', { headers: asUser(1), body: { category: 'Scholarship', answers: { ...answers, ...extra }, courseName: 'Class 11', institutionName: 'New School' } });
   const corrected = await fix({ feesPaid: true, feePaymentDate: paidDay });
@@ -5982,7 +6010,7 @@ test('Rules 4 and 5: nothing is accepted after 15 days of paying the fees, or fo
   assert.equal((await fix({ feesPaid: true, feePaymentDate: paidDay })).status, 400);
   Object.assign(a4, before);
 
-  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const day = (n) => isoDay(new Date(Date.now() - n * 86400000));
   const submit = (extra) => submitApp(1, { studentId: 10, category: 'Scholarship', answers: { ...answers, ...extra } });
   assert.equal((await submit({ feesPaid: true, feePaymentDate: day(15) })).status, 200);
   const late = await submit({ feesPaid: true, feePaymentDate: day(16) });
@@ -6876,6 +6904,311 @@ test('family members still have no staff or admin access after the named roles w
   }
 });
 
+test('five-step path: sent back to the Committee, it waits for the Education Committee and the note stays in the office', async () => {
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const committee = MEMBERS.find((m) => m.MemberID === 4);
+  const before = [trustee.Role, committee.Role];
+  const now = new Date();
+  const application = {
+    AppID: 992, AppUID: 'APP-26-0992', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10,
+    ApplicantName: 'Child A', Category: 'Scholarship', WorkflowVersion: 2, CurrentStep: 3,
+    AssignedRole: 'Education Trustee', Status: 'In Review', HeldBy: 5, HeldByName: trustee.Name, HeldSince: now, HeldActiveAt: now,
+    AmountRequested: 20000, ApprovedAmount: 15000, PaidAmount: 0, SubmittedDate: now, Remarks: '', TrusteeRemarks: '',
+    Details: { answers: {}, result: { eligibleAmount: 20000 } },
+    History: [{ At: now, ByMemberID: 4, ByRole: 'Education Committee Member', Stage: 'Education Committee review', Action: 'approved', Amount: 15000 }],
+    save: async () => application, toObject() { return { ...this }; },
+  };
+  allApps.push(application);
+  try {
+    trustee.Role = 'Education Trustee';
+    committee.Role = 'Education Committee Member';
+    const sent = await call('POST', '/api/officer/applications/992/review', { headers: asUser(5), body: { action: 'return_to_committee', remarks: 'OFFICE ONLY: check the marksheet.' } });
+    assert.equal(sent.status, 200, JSON.stringify(sent.json));
+    assert.equal(application.CurrentStep, 2);
+    assert.equal(application.AssignedRole, 'Education Committee Member');
+    assert.equal(application.HeldBy, null);
+    assert.ok(noticeStore.some((n) => n.MemberID === 4 && n.Kind === 'returned_to_committee' && n.AppID === 992));
+    // The family is not shown the note; the office reads it in the history
+    const family = await call('GET', '/api/applications/992', { headers: asUser(1) });
+    assert.equal(family.status, 200);
+    assert.equal(JSON.stringify(family.json).includes('OFFICE ONLY'), false);
+    assert.ok(application.History.some((h) => h.Action === 'returned to committee' && h.Comment.startsWith('OFFICE ONLY')));
+    // The Committee finds it, takes it and passes it on again
+    const queue = await call('GET', '/api/officer/queue', { headers: asUser(4) });
+    assert.ok(queue.json.applications.some((a) => a.AppID === 992));
+    assert.equal((await call('POST', '/api/officer/applications/992/take', { headers: asUser(4) })).status, 200);
+    assert.equal((await call('POST', '/api/officer/applications/992/review', { headers: asUser(4), body: { action: 'approve', approvedAmount: 15000, remarks: 'Checked again.' } })).status, 200);
+    assert.equal(application.CurrentStep, 3);
+    assert.equal(application.AssignedRole, 'Education Trustee');
+  } finally {
+    [trustee.Role, committee.Role] = before;
+    allApps.splice(allApps.indexOf(application), 1);
+  }
+});
+
+test('applications already lost by the old send-back are put back in front of the Education Committee', async () => {
+  const { repairSentBack, roleWaitedFor } = require('../workflow');
+  const lost = { AppID: 993, WorkflowVersion: 2, CurrentStep: 2, Status: 'In Review', AssignedRole: 'Education Trustee', Remarks: 'note', TrusteeRemarks: 'note', __v: 0 };
+  const calls = [];
+  const model = { updateMany: async (filter, update) => {
+    calls.push(filter);
+    if (Object.entries(filter).every(([k, v]) => lost[k] === v)) { Object.assign(lost, update.$set); return { modifiedCount: 1 }; }
+    return { modifiedCount: 0 };
+  } };
+  assert.equal(roleWaitedFor(lost), null);
+  assert.equal(await repairSentBack(model), 1);
+  assert.equal(roleWaitedFor(lost), 'Education Committee Member');
+  assert.equal(lost.Remarks, '');
+  assert.equal(lost.TrusteeRemarks, '');
+  assert.equal(await repairSentBack(model), 0); // safe to run on every start
+});
+
+test('a test account stops working as soon as test sign-in is off, even if it is already signed in', async () => {
+  const demo = MEMBERS.find((m) => m.MemberID === 5);
+  const oldDemo = demo.IsDemo;
+  const oldEnv = [process.env.DEV_LOGIN, process.env.NODE_ENV];
+  const set = (name, value) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
+  try {
+    demo.IsDemo = true;
+    process.env.DEV_LOGIN = 'true';
+    const signedIn = await call('POST', '/api/auth/dev-login', { headers: { 'Content-Type': 'application/json' }, body: { memberId: 5 } });
+    assert.equal(signedIn.status, 200, JSON.stringify(signedIn.json));
+    const headers = { Authorization: `Bearer ${signedIn.json.token}`, 'Content-Type': 'application/json' };
+    assert.equal((await call('GET', '/api/auth/me', { headers })).status, 200);
+    for (const [devLogin, nodeEnv] of [['false', oldEnv[1]], [undefined, oldEnv[1]], ['true', 'production']]) {
+      set('DEV_LOGIN', devLogin);
+      set('NODE_ENV', nodeEnv);
+      assert.equal((await call('GET', '/api/auth/me', { headers })).status, 401, `DEV_LOGIN=${devLogin} NODE_ENV=${nodeEnv}`);
+      assert.equal((await call('POST', '/api/auth/refresh', { headers })).status, 401, `DEV_LOGIN=${devLogin} NODE_ENV=${nodeEnv}`);
+      assert.equal((await call('GET', '/api/auth/me', { headers: asUser(1) })).status, 200); // real accounts are not touched
+    }
+  } finally {
+    demo.IsDemo = oldDemo;
+    set('DEV_LOGIN', oldEnv[0]);
+    set('NODE_ENV', oldEnv[1]);
+  }
+});
+
+test('"today" is the date in India, also between midnight and 5:30 am', async (t) => {
+  // 00:30 on 24 December in India, which is still 23 December in UTC
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-23T19:00:00Z') });
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const application = {
+    AppID: 994, AppUID: 'APP-26-0994', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10, ApplicantName: 'Child A', Category: 'Scholarship',
+    CurrentStep: 4, Status: 'Approved', AmountRequested: 10000, ApprovedAmount: 10000, PaidAmount: 0, SubmittedDate: new Date('2026-12-01T10:00:00Z'),
+    HeldBy: 5, HeldByName: trustee.Name, HeldSince: new Date(), HeldActiveAt: new Date(), History: [],
+    save: async () => application, toObject() { return { ...this }; },
+  };
+  allApps.push(application);
+  try {
+    // A scholarship payment dated today is taken; tomorrow is still the future
+    const pay = (paidOn) => call('POST', '/api/officer/applications/994/payments', { headers: asUser(5), body: { amount: 100, method: 'Cheque', paidOn, reference: 'CHQ-994', paidTo: 'School' } });
+    assert.match((await pay('2026-12-25')).json.message, /future/);
+    const paid = await pay('2026-12-24');
+    assert.ok(paid.status < 300, JSON.stringify(paid.json));
+
+    // A loan transfer dated today passes the date check (there is no such loan, so it is refused for that instead)
+    trustee.Role = 'Account Trustee';
+    const transfer = (transferDate) => call('POST', '/api/officer/loan-disbursements/995/transfers', { headers: asUser(5), body: { amount: 100, transferDate, transactionReference: 'UTR-994-AA', method: 'NEFT' } });
+    assert.equal((await transfer('2026-12-25')).status, 400);
+    assert.notEqual((await transfer('2026-12-24')).status, 400);
+
+    const { feeDeadlineError } = require('../routes/eligibility');
+    assert.equal(feeDeadlineError({ feesPaid: true, feePaymentDate: '2026-12-24' }), '');
+    assert.match(feeDeadlineError({ feesPaid: true, feePaymentDate: '2026-12-25' }), /future/);
+    assert.equal(feeDeadlineError({ feesPaid: true, feePaymentDate: '2026-12-09' }), ''); // 15 days before today in India
+    assert.match(feeDeadlineError({ feesPaid: true, feePaymentDate: '2026-12-08' }), /15 days/);
+  } finally {
+    trustee.Role = oldRole;
+    allApps.splice(allApps.indexOf(application), 1);
+  }
+});
+
+test('after bank details are returned, the family sends new ones and the loan is shown as needing them', async () => {
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const application = {
+    AppID: 996, AppUID: 'APP-26-0996', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10, ApplicantName: 'Child A', Category: 'Education Loan',
+    WorkflowVersion: 2, CurrentStep: 5, AssignedRole: 'Account Trustee', Status: 'Loan Approved', AmountRequested: 50000, ApprovedAmount: 46000,
+    PaidAmount: 0, SubmittedDate: new Date(), Details: { answers: {}, result: { loanOnly: true, loanMax: 46000 } }, History: [],
+    save: async () => application, toObject() { return { ...this }; },
+  };
+  allApps.push(application);
+  const repayment = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+  const send = (user, accountNumber) => call('POST', '/api/applications/996/loan-disbursement/bank-details', { headers: asUser(user), body: {
+    bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber, confirmAccountNumber: accountNumber, ifsc: 'SBIN0000123', repaymentStartDate: repayment,
+  } });
+  const decide = (body) => call('POST', '/api/officer/loan-disbursements/996/decision', { headers: asUser(5), body });
+  const inTab = async (tab) => (await call('GET', `/api/applications?tab=${tab}`, { headers: asUser(1) })).json.applications.some((a) => a.AppID === 996);
+  try {
+    trustee.Role = 'Account Trustee';
+    assert.equal((await send(1, '123456789012')).status, 200);
+    assert.equal((await decide({ action: 'return', comment: 'This is not your account.' })).status, 200);
+    assert.equal(application.Status, 'Bank Details Returned');
+    assert.equal(await inTab('attention'), true);
+    assert.equal(await inTab('approved'), false);
+    assert.equal((await send(2, '999999999999')).status, 404); // not another family
+    const again = await send(1, '210987654321');
+    assert.equal(again.status, 200, JSON.stringify(again.json));
+    assert.equal(application.Status, 'Bank Details Submitted');
+    assert.equal(application.History.at(-1).From, 'Bank Details Returned');
+    const record = loanStore.find((r) => r.AppID === 996);
+    assert.equal(record.AccountLast4, '4321');
+    assert.equal(record.TrusteeDecision, '');
+    assert.equal(record.TrusteeComment, '');
+    assert.equal((await decide({ action: 'approve' })).status, 200);
+    assert.equal(application.Status, 'Loan Sanctioned');
+    assert.equal((await send(1, '111111111111')).status, 409); // once sanctioned, they cannot be changed
+  } finally {
+    trustee.Role = oldRole;
+    allApps.splice(allApps.indexOf(application), 1);
+  }
+});
+
+test('a loan whose bank details were rejected before rejecting was removed is returned to the family', async () => {
+  const { returnRejected } = require('../loanDisbursement');
+  const stuck = { Status: 'Bank Details Rejected', SubStatus: 'Bank details not accepted' };
+  const model = { updateMany: async (filter, update) => {
+    if (stuck.Status !== filter.Status) return { modifiedCount: 0 };
+    Object.assign(stuck, update.$set);
+    return { modifiedCount: 1 };
+  } };
+  assert.equal(await returnRejected(model), 1);
+  assert.equal(stuck.Status, 'Bank Details Returned');
+  assert.equal(await returnRejected(model), 0); // safe to run on every start
+});
+
+const budgetLoan = (extra) => {
+  const year = require('../budget').currentAcademicYear();
+  const app = {
+    AppID: 997, AppUID: 'APP-26-0997', MemberID: 1, FamilyID: 'FAM-A', StudentID: 10, ApplicantName: 'Child A', Category: 'Education Loan',
+    WorkflowVersion: 2, CurrentStep: 5, AssignedRole: 'Account Trustee', Status: 'Loan Approved', AmountRequested: 50000, ApprovedAmount: 46000,
+    PaidAmount: 0, AcademicYear: year, SubmittedDate: new Date(), Details: { answers: {}, result: { loanOnly: true, loanMax: 46000 } }, History: [],
+    save: async () => app, toObject() { return { ...this }; }, ...extra,
+  };
+  allApps.push(app);
+  return app;
+};
+
+test('applications are closed until an Administrator opens them; family registration carries on', async () => {
+  delete settingsStore.applicationsOpen; // as on a new server
+  const closed = async (method, url, user = 1) => {
+    const res = await call(method, url, { headers: asUser(user), body: {} });
+    assert.equal(res.status, 403, `${method} ${url}`);
+    assert.equal(res.json.code, 'APPLICATIONS_CLOSED', `${method} ${url}`);
+  };
+  await closed('POST', '/api/applications/submit');
+  await closed('PUT', '/api/applications/draft');
+  await closed('POST', '/api/applications/100/resubmit');
+  await closed('POST', '/api/applications/100/documents');
+  await closed('POST', '/api/applications/100/loan-disbursement/bank-details');
+  await closed('POST', '/api/eligibility/check-policy');
+  await closed('POST', '/api/officer/applications/100/review', 4);
+  await closed('POST', '/api/officer/applications/100/payments', 5);
+  await closed('POST', '/api/officer/loan-disbursements/100/decision', 5);
+  assert.equal(createdApps.length, 0);
+
+  // Reading still works, and so does the family's own registration
+  assert.equal((await call('GET', '/api/applications', { headers: asUser(1) })).status, 200);
+  const status = () => call('GET', '/api/family/registration/status', { headers: asUser(1) });
+  assert.equal((await status()).json.applicationsOpen, false);
+  assert.equal((await call('PUT', '/api/family/member-count', { headers: asUser(1), body: { memberCount: 4 } })).status, 200);
+
+  // Only an Administrator opens them, with a plain yes or no, and it is recorded
+  const open = (user, value) => call('PUT', '/api/admin/settings', { headers: asUser(user), body: { applicationsOpen: value } });
+  assert.equal((await open(1, true)).status, 403);
+  assert.equal((await open(5, true)).status, 403);
+  assert.equal((await open(6, 'true')).status, 400);
+  assert.equal(settingsStore.applicationsOpen, undefined);
+  const opened = await open(6, true);
+  assert.equal(opened.status, 200);
+  assert.equal(opened.json.settings.applicationsOpen, true);
+  assert.equal(auditStore.some((a) => a.Target === 'applicationsOpen' && a.Detail.to === true), true);
+  assert.equal((await status()).json.applicationsOpen, true);
+  assert.notEqual((await call('POST', '/api/eligibility/check-policy', { headers: asUser(1), body: {} })).status, 403);
+});
+
+test('loans come off the loan budget from final approval, and move to paid as money is sent', async () => {
+  const { budgetSummary, currentAcademicYear } = require('../budget');
+  settingsStore.budget = { [currentAcademicYear()]: { loan: 500000 } };
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const application = budgetLoan();
+  const loan = async () => (await budgetSummary()).loan;
+  const entry = async () => (await call('GET', '/api/entries?q=APP-26-0997', { headers: asUser(6) })).json;
+  const overview = async () => (await call('GET', '/api/officer/overview', { headers: asUser(6) })).json;
+  const mine = async () => (await call('GET', '/api/applications', { headers: asUser(1) })).json.applications.find((a) => a.AppID === 997);
+  try {
+    for (const status of ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned']) {
+      application.Status = status;
+      assert.deepEqual(await loan(), { budget: 500000, committed: 46000, paid: 0, remaining: 454000 }, status);
+      assert.equal((await entry()).totals.approved, 46000, status);
+      assert.equal((await mine()).PaymentState, 'unpaid', status);
+    }
+
+    trustee.Role = 'Account Trustee';
+    loanStore.push({ AppID: 997, FamilyID: 'FAM-A', ApprovedAmount: 46000, TrusteeDecision: 'approved', TransferStatus: 'Sanctioned - awaiting fund transfer', TransferredAmount: 0, History: [], save: async () => {} });
+    const send = (amount, ref) => call('POST', '/api/officer/loan-disbursements/997/transfers', { headers: asUser(5), body: { amount, transferDate: '2026-12-01', transactionReference: ref, method: 'NEFT' } });
+    assert.equal((await send(20000, 'UTR-BUDGET-1')).status, 200);
+    assert.equal(application.PaidAmount, 20000);
+    assert.deepEqual(await loan(), { budget: 500000, committed: 26000, paid: 20000, remaining: 454000 });
+    const totals = (await entry()).totals;
+    assert.deepEqual([totals.approved, totals.paid, totals.stillToPay], [46000, 20000, 26000]);
+    const o = await overview();
+    assert.deepEqual([o.kinds.loan.approved >= 46000, o.kinds.loan.paid >= 20000, o.budget.loan.paid], [true, true, 20000]);
+    assert.equal(o.months.find((m) => m.month === '2026-12').paid >= 20000, true); // the month the money went
+    assert.equal((await mine()).PaymentState, 'part');
+
+    assert.equal((await send(26000, 'UTR-BUDGET-2')).status, 200);
+    assert.deepEqual(await loan(), { budget: 500000, committed: 0, paid: 46000, remaining: 454000 });
+    assert.equal((await mine()).PaymentState, 'paid');
+  } finally {
+    trustee.Role = oldRole;
+    allApps.splice(allApps.indexOf(application), 1);
+  }
+});
+
+test('approving a loan over the budget warns first, and a loan already given this year is shown', async () => {
+  const { currentAcademicYear } = require('../budget');
+  settingsStore.budget = { [currentAcademicYear()]: { loan: 40000 } };
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const now = new Date();
+  const application = budgetLoan({ Status: 'In Review', HeldBy: 5, HeldByName: trustee.Name, HeldSince: now, HeldActiveAt: now });
+  const second = budgetLoan({ AppID: 998, AppUID: 'APP-26-0998', Status: 'In Review', CurrentStep: 2, AssignedRole: 'Education Committee Member' });
+  try {
+    trustee.Role = 'Account Trustee';
+    const approve = (more) => call('POST', '/api/officer/applications/997/review', { headers: asUser(5), body: { action: 'approve', approvedAmount: 46000, remarks: 'Under policy.', ...more } });
+    const warned = await approve();
+    assert.equal(warned.status, 409, JSON.stringify(warned.json));
+    assert.equal(warned.json.code, 'OVER_BUDGET');
+    assert.equal(application.Status, 'In Review');
+    assert.equal((await approve({ overBudget: true })).status, 200);
+    assert.equal(application.Status, 'Loan Approved');
+    const view = await call('GET', '/api/officer/applications/998', { headers: asUser(6) });
+    assert.equal(view.json.application.GivenThisYear.Amount, 46000, JSON.stringify(view.json.application.GivenThisYear));
+  } finally {
+    trustee.Role = oldRole;
+    for (const app of [application, second]) allApps.splice(allApps.indexOf(app), 1);
+  }
+});
+
+test('transfers recorded before loans counted are put on their applications', async () => {
+  const { recordPaidOnApplications } = require('../loanDisbursement');
+  const app = { AppID: 1, FamilyID: 'F', PaidAmount: 0 };
+  const loans = { find: async () => [{ AppID: 1, FamilyID: 'F', TransferredAmount: 20000 }] };
+  const apps = { updateOne: async (q, update) => {
+    const next = Math.max(app.PaidAmount, update.$max.PaidAmount);
+    const changed = next !== app.PaidAmount && q.AppID === app.AppID && q.FamilyID === app.FamilyID;
+    if (changed) app.PaidAmount = next;
+    return { modifiedCount: changed ? 1 : 0 };
+  } };
+  assert.equal(await recordPaidOnApplications(loans, apps), 1);
+  assert.equal(app.PaidAmount, 20000);
+  assert.equal(await recordPaidOnApplications(loans, apps), 0); // safe to run on every start
+});
+
 test('loan bank details are encrypted, family-scoped, amount-locked, corrected, and sanctioned only by the Account Trustee', async () => {
   const trustee = MEMBERS.find((m) => m.MemberID === 5);
   const oldRole = trustee.Role;
@@ -6933,6 +7266,40 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     assert.equal(queue.status, 200);
     assert.equal(queue.json.applications[0].bank.MaskedAccountNumber, '••••9012');
     assert.equal(queue.json.applications[0].bank.AccountNumber, undefined);
+    const numberRoute = '/api/officer/loan-disbursements/990/account-number';
+    const opened = () => auditStore.filter((e) => e.Action === 'bank account number opened');
+    for (const other of [1, 3, 4, 6]) assert.equal((await call('GET', numberRoute, { headers: asUser(other) })).status, 403, `member ${other}`);
+    assert.equal((await call('GET', numberRoute)).status, 401);
+    const ownFamily = trustee.FamilyID;
+    trustee.FamilyID = 'FAM-A'; // never their own household's
+    assert.equal((await call('GET', numberRoute, { headers: asUser(5) })).status, 404);
+    trustee.FamilyID = ownFamily;
+    assert.equal(opened().length, 0);
+    const full = await call('GET', numberRoute, { headers: asUser(5) });
+    assert.equal(full.status, 200, JSON.stringify(full.json));
+    assert.equal(full.json.AccountNumber, '123456789012');
+    assert.equal(opened().length, 1);
+    assert.equal(JSON.stringify(opened()).includes('123456789012'), false); // who and when, never the number
+    // Details that cannot be read: the list still opens, and the loan cannot be sanctioned
+    const bankKey = process.env.BANK_DETAILS_KEY;
+    process.env.BANK_DETAILS_KEY = 'a-different-key-that-is-long-enough-123456';
+    const unreadable = await call('GET', '/api/officer/loan-disbursements', { headers: asUser(5) });
+    assert.equal(unreadable.status, 200);
+    assert.equal(unreadable.json.applications[0].BankUnreadable, true);
+    assert.equal((await call('GET', numberRoute, { headers: asUser(5) })).status, 409);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'approve' } })).status, 409);
+    assert.equal((await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(1) })).status, 200);
+    // And with no key at all, nothing new is saved and the application does not move
+    delete process.env.BANK_DETAILS_KEY;
+    application.Status = 'Loan Approved';
+    const noKey = await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(1), body: {
+      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
+    } });
+    assert.equal(noKey.status, 503);
+    assert.equal(application.Status, 'Loan Approved');
+    application.Status = 'Bank Details Submitted';
+    process.env.BANK_DETAILS_KEY = bankKey;
+
     const noReason = await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'return' } });
     assert.equal(noReason.status, 400);
     const returned = await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'return', comment: 'Please check the IFSC.' } });
@@ -6984,6 +7351,8 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     assert.equal(fullTransfer.json.TransferStatus, 'Disbursed');
     assert.equal(fullTransfer.json.RemainingAmount, 0);
     assert.equal(loanStore[0].TransferStatus, 'Disbursed');
+    // Nothing left to send, so the full number is not shown any more
+    assert.equal((await call('GET', numberRoute, { headers: asUser(5) })).status, 409);
     assert.equal(loanStore[0].TransferredAmount, 46000);
     assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'loan transfer recorded').length, 2);
     assert.equal(noticeStore.filter((notice) => notice.AppID === 990 && notice.Kind === 'loan fully disbursed').length, 1);
@@ -7000,14 +7369,10 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     assert.equal((await call('POST', '/api/applications/991/loan-disbursement/bank-details', { headers: asUser(1), body: {
       bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
     } })).status, 200);
-    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(4), body: { action: 'reject', comment: 'Rejected by a non-Account Trustee.' } })).status, 403);
-    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'reject' } })).status, 400);
-    const rejected = await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'reject', comment: 'Bank proof does not match the applicant.' } });
-    assert.equal(rejected.status, 200);
-    assert.equal(rejectedApplication.Status, 'Bank Details Rejected');
-    assert.equal((await call('GET', '/api/applications/991/loan-disbursement', { headers: asUser(1) })).json.loan.TrusteeComment, 'Bank proof does not match the applicant.');
-    assert.equal((await call('POST', '/api/applications/991/loan-disbursement/bank-details', { headers: asUser(1), body: {
-      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
-    } })).status, 409);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(4), body: { action: 'return', comment: 'Returned by a non-Account Trustee.' } })).status, 403);
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'return' } })).status, 400); // a reason is needed
+    // Rejecting bank details was removed: they are returned instead (owner asked, 23 Dec 2026)
+    assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'reject', comment: 'No.' } })).status, 400);
+    assert.equal(rejectedApplication.Status, 'Bank Details Submitted');
   } finally { trustee.Role = oldRole; }
 });

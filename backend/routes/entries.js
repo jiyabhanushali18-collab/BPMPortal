@@ -6,12 +6,13 @@ const router = express.Router();
 const { Application, Household, AuditLog } = require('../models');
 const { serverError } = require('../serverError');
 const { isoDay, sendCsv } = require('../csv');
+const { APPROVED_STATUSES, approvedOf } = require('../budget');
 
 const { isCommittee, isTrustee, isAdmin } = require('../roles');
 const mayLook = (role) => isCommittee(role) || isTrustee(role) || isAdmin(role);
 const KINDS = { scholarship: 'Scholarship', loan: 'Education Loan' };
 const STATUSES = {
-  waiting: ['Submitted', 'Returned for corrections'], review: ['In Review'], approved: ['Approved'], paid: ['Paid'],
+  waiting: ['Submitted', 'Returned for corrections'], review: ['In Review'], approved: APPROVED_STATUSES.filter((s) => s !== 'Paid'), paid: ['Paid'],
   rejected: ['Rejected'], withdrawn: ['Withdrawn'],
 };
 const LEVELS = ['std1to8', 'std9to12', 'diploma', 'graduation', 'pg'];
@@ -58,7 +59,7 @@ async function matching(q) {
   const rows = [];
   for (const a of apps) {
     const home = homeOf.get(a.FamilyID) || {};
-    const approved = ['Approved', 'Paid'].includes(a.Status) ? money(a.ApprovedAmount) : 0;
+    const approved = money(approvedOf(a));
     const paid = money(a.PaidAmount);
     const row = {
       AppID: a.AppID, AppUID: a.AppUID || '', Student: a.ApplicantName || '', FamilyID: a.FamilyID || '',

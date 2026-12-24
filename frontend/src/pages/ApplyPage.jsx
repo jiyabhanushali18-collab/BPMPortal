@@ -22,6 +22,7 @@ import { BOARDS, OCCUPATIONS, STREAMS } from '../utils/education';
 import { LEVELS, classOptions, guessLevel, asksAboutHostel, asksAboutSpecialCase, asksAboutProperty, asksAboutParentContrib, asksWhy, totalMonthlyIncome, toEligibilityInput, answersFromApplication } from '../utils/apply';
 import { ArrowLeft, Check } from 'lucide-react';
 import { NOTICE_PATH } from './PrivacyNoticePage';
+import { todayInIndia } from '../utils/formFields';
 const STEPS = ['Student and course', 'Money', 'Documents', 'Review'];
 const LAST = STEPS.length;
 const MAX_FILES_PER_DOCUMENT = 5;
@@ -444,7 +445,7 @@ function ApplyForm({
   const stillNeeded = Math.max(countedCosts - Number(a.otherScholarship || 0) - (needsParent ? Number(a.parentContrib || 0) : 0), 0);
   const stillToCover = preview?.stillToCover ?? stillNeeded;
   const hasConcerns = preview && (!preview.eligible || preview.errors.length > 0);
-  const todayISO = new Date().toISOString().slice(0, 10);
+  const todayISO = todayInIndia();
   // Only a loan asks for an amount: it is paid back, so the family chooses how much to borrow. For a scholarship the family
   // asks for the costs still to be covered and the committee decides the amount (owner, 23 Nov 2026).
   const borrowing = a.helpType === 'loan' || Boolean(preview?.loanOnly);

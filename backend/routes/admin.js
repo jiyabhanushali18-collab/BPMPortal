@@ -7,7 +7,7 @@ const demoseed = require('../demoseed');
 const { Member, Notice, Application, ApplicationDraft, MemberDraft, ApplicationDocument, FamilyMember, Household, NumberRefusal, EmailOwner, WorkflowStep, StaffNote, PrivacyRequest, AuditLog, Payment } = require('../models');
 const storage = require('../storage');
 const { COMMITTEE_TERM_START, TERM_START_DEFAULT, termsFrom } = require('../committee');
-const { getSetting, setSetting, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
+const { getSetting, setSetting, APPLICATIONS_OPEN, applicationsOpen, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT } = require('../settings');
 const { FREE } = require('../holds');
 const { KINDS, currentAcademicYear } = require('../budget');
 const { serverError } = require('../serverError');
@@ -138,6 +138,7 @@ const budgetYears = () => {
 const STAGES = ['1', '2', '3', '4'];
 
 const currentSettings = async () => ({
+  applicationsOpen: await applicationsOpen(),
   stageDays: (await getSetting(STAGE_DAYS, null)) || {},
   budget: { years: budgetYears(), amounts: (await getSetting(BUDGET, null)) || {} },
   approvalThreshold: await getSetting(APPROVAL_THRESHOLD, null),
@@ -162,6 +163,11 @@ const HOLD_LIMITS = { [HOLD_QUIET_DAYS]: [1, 30, 'quiet days'], [HOLD_MAX]: [1, 
 router.put('/settings', async (req, res) => {
   try {
     const changes = [];
+    // Open or close scholarship and loan applications (spec R18a)
+    if ('applicationsOpen' in req.body) {
+      if (typeof req.body.applicationsOpen !== 'boolean') return res.status(400).json({ success: false, message: 'Please choose open or closed.' });
+      changes.push([APPLICATIONS_OPEN, req.body.applicationsOpen, false]);
+    }
     if ('approvalThreshold' in req.body) {
       const raw = req.body.approvalThreshold;
       const value = raw === null || raw === '' ? null : Number(raw);
@@ -330,6 +336,7 @@ router.get('/activity', async (req, res) => {
 });
 
 // ── Families' requests about their data (spec P11 to P14) ──────
+const { APPROVED_LOAN_STATUSES } = require('../loanDisbursement');
 const OPEN_APPLICATION = ['Submitted', 'In Review', 'Returned for corrections', 'Approved'];
 const describeRequest = (r, appUid = '') => ({
   RequestID: r.RequestID, FamilyID: r.FamilyID, ByName: r.ByName, Kind: r.Kind, AppID: r.AppID, AppUID: appUid, Text: r.Text,
@@ -350,6 +357,7 @@ router.get('/requests', async (req, res) => {
 async function erasureBlock(familyId) {
   const apps = await Application.find({ FamilyID: familyId });
   if (apps.some((a) => OPEN_APPLICATION.includes(a.Status))) return 'An application of this family is still going. Finish or withdraw it first.';
+  if (apps.some((a) => APPROVED_LOAN_STATUSES.includes(a.Status))) return 'A loan has been approved for this family, so its records must be kept.';
   if (apps.some((a) => a.Category === 'Education Loan' && a.Status === 'Paid')) return 'A loan has been paid out to this family, so its records must be kept.';
   const accounts = await Member.find({ FamilyID: familyId });
   if (accounts.some((m) => m.FamilyID === familyId && (m.Role || 'Member') !== 'Member')) return 'Someone in this family has a staff role. Change their role to Member first.';

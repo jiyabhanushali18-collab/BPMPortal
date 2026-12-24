@@ -8,7 +8,7 @@ const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDra
 const signins = require('../signins');
 const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
-const { getSetting, PRIVACY_CONTACT } = require('../settings');
+const { getSetting, PRIVACY_CONTACT, applicationsOpen } = require('../settings');
 const { isAdult, genderForRelation, emailKey, keyOf } = require('../people');
 const { serverError } = require('../serverError');
 const { notifyStaff } = require('../notices');
@@ -27,8 +27,6 @@ const BOARDS = [
   'SSC / HSC (Maharashtra State Board)', 'GSEB (Gujarat State Board)', 'CBSE', 'ICSE / ISC', 'IB', 'NIOS',
   'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university', 'Other',
 ];
-
-const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // A person as the family's own screens get them: without the office's same-person checks (whom in other families they
 // were compared with, what was decided, and by which Verifier), because a family is told nothing about other families
@@ -103,7 +101,7 @@ const isCollegeLevel = (level) => EDUCATION_LEVELS.indexOf(level) >= EDUCATION_L
 const EARNERS = OCCUPATIONS.filter((o) => !['Student', 'Homemaker', 'Not working'].includes(o));
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 // Applications that are still going: a person with one of these cannot be removed
-const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Approved'];
+const OPEN_STATUSES = ['Submitted', 'In Review', 'Returned for corrections', 'Approved', ...require('../loanDisbursement').APPROVED_LOAN_STATUSES];
 
 const MOBILE = /^[6-9]\d{9}$/;
 const PINCODE = /^\d{6}$/;
@@ -523,6 +521,7 @@ router.get('/registration/status', async (req, res) => {
       status: household && household.Status !== 'Draft' ? household.Status : 'None',
       reason: household && household.Status === 'Not accepted' ? household.Reason : '',
       familyRef: household?.FamilyRef || '', // given when the family is accepted
+      applicationsOpen: await applicationsOpen(), // spec R18a
       joinedAt: household?.JoinedAt || null,
       // Who decided, and when, once it has been decided
       decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,

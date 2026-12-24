@@ -36,7 +36,7 @@ export function ChangesWaiting({
     return <section aria-labelledby="changes-waiting-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-3">
         <h3 id="changes-waiting-title" className="flex items-center gap-2 text-base font-semibold text-white">
           <Clock className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Changes waiting for the office")}{" "}</h3>
-        <p className="text-sm text-slate-300">{tr("Sent by")}{" "}{waiting.ByName}{" "}{tr("on")}{" "}{formatDate(waiting.At)}{tr(". Your family’s details below stay as they are until the office checks")}{" "}{waiting.Changes.length === 1 ? tr("this change") : tr("these changes")}{tr(", and you can still apply meanwhile. You can make more changes to names, phone numbers, addresses or who is in the family once these are checked.")}{" "}</p>
+        <p className="text-sm text-slate-300">{tr("Sent by")}{" "}{waiting.ByName}{" "}{tr("on")}{" "}{formatDate(waiting.At)}{tr(". Your family’s details below stay as they are until the office checks")}{" "}{waiting.Changes.length === 1 ? tr("this change") : tr("these changes")}{tr(". You can make more changes to names, phone numbers, addresses or who is in the family once these are checked.")}{" "}</p>
         <ChangeList changes={waiting.Changes} />
       </section>;
   }

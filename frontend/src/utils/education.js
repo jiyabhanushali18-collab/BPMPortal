@@ -59,8 +59,6 @@ export const OCCUPATIONS = [
 // Everyone who may have an income is asked for it; only a student, a homemaker and someone not working are not
 export const isEarner = (occupation) => Boolean(occupation) && !['Student', 'Homemaker', 'Not working'].includes(occupation);
 
-export const isStudentOccupation = (occupation) => occupation === 'Student';
-
 // Brought back from the original form (spec §4.2 and §5.3). Keep in step with backend/routes/family.js and backend/formLists.js.
 export const SURNAMES = ['Mange', 'Bhadra', 'Mav', 'Gajra', 'Hurbada', 'Dama', 'Kataria'];
 export const MARITAL_STATUSES = ['Unmarried', 'Married', 'Divorced', 'Widowed'];

@@ -183,7 +183,7 @@ const ApplicationSchema = new mongoose.Schema({
   PaidAmount: { type: Number, default: 0 }, // total of the payments recorded so far
   ExtraGrantAmt: { type: Number, default: 0 },
   ExtraGrantReason: { type: String, default: '' },
-  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Bank Details Rejected', 'Loan Sanctioned', 'Paid', 'Rejected', 'Withdrawn'] },
+  Status: { type: String, default: 'Submitted', enum: ['Submitted', 'In Review', 'Returned for corrections', 'Approved', 'Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned', 'Paid', 'Rejected', 'Withdrawn'] },
   SubStatus: { type: String, default: '' }, // e.g. 'Forwarded to Trustee', 'Missing Documents', 'Document Discrepancy', 'Clarification Requested', 'Returned to Committee', 'Amount Revision Pending', 'Rejected by Committee', 'Rejected by Trustee'
   CurrentStep: { type: Number, default: 1 },
   // New submissions use the explicit five-role sequential workflow. Missing / 1 remains the existing workflow.
@@ -447,7 +447,7 @@ const NoticeSchema = new mongoose.Schema({
   Kind: {
     type: String, required: true,
     enum: ['returned', 'approved', 'not approved', 'paid', 'family accepted', 'family not accepted', 'request answered',
-      'new application', 'application forwarded', 'bank details submitted', 'bank details returned', 'bank details rejected', 'loan sanctioned', 'loan transfer recorded', 'loan fully disbursed', 'sent in again', 'new family', 'new request',
+      'new application', 'application forwarded', 'bank details submitted', 'bank details returned', 'loan sanctioned', 'loan transfer recorded', 'loan fully disbursed', 'sent in again', 'new family', 'new request',
       // an accepted family changed something the Verifier checked, and the Verifier's answer (spec R73)
       'family changed', 'changes accepted', 'changes sent back',
       // someone the family had added signed in themselves and joined it (spec §4.1)

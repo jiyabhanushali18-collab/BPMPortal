@@ -20,6 +20,8 @@ const DOCUMENT_ROLES_DEFAULT = ['Verifier', 'Committee', 'Education Committee Me
 const STAGE_DAYS = 'stageDays';
 // The yearly budget (spec R32): { "2026-27": { scholarship, loan } }. No amounts until the Mandal decides them (Q7).
 const BUDGET = 'budget';
+// Whether scholarship and loan applications can be made and acted on (spec R18a). Closed until an Administrator opens them.
+const APPLICATIONS_OPEN = 'applicationsOpen';
 
 async function getSetting(key, fallback = null) {
   const row = await Setting.findOne({ Key: key });
@@ -30,4 +32,6 @@ async function setSetting(key, value) {
   await Setting.updateOne({ Key: key }, { Key: key, Value: value }, { upsert: true });
 }
 
-module.exports = { STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT, getSetting, setSetting };
+const applicationsOpen = async () => (await getSetting(APPLICATIONS_OPEN, false)) === true;
+
+module.exports = { APPLICATIONS_OPEN, applicationsOpen, STAGE_DAYS, BUDGET, APPROVAL_THRESHOLD, HOLD_QUIET_DAYS, HOLD_MAX, HOLD_DEFAULTS, PRIVACY_CONTACT, DOCUMENT_ROLES, DOCUMENT_ROLES_DEFAULT, getSetting, setSetting };
