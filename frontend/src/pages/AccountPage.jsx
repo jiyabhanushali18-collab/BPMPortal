@@ -73,7 +73,7 @@ function Profile({
       <Row label={tr("Photo")} hint={tr("From your Google account")}>
         {user?.Avatar ? <img src={user.Avatar} alt="" width={40} height={40} className="w-10 h-10 rounded-full object-cover" /> : <span className="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center text-sm font-medium text-slate-300" aria-hidden="true">{initial}</span>}
       </Row>
-      <Row label={tr("Full name")} hint={tr("To change it, change it in your Google account")}>{user?.Name}</Row>
+      <Row label={tr("Full name")} hint={tr("Once you add yourself to your family, the name you give there is used here.")}>{user?.Name}</Row>
       <Row label={tr("Email")} hint={tr("You sign in with this Google account")}>{user?.Email}</Row>
       <Row label={staff ? tr("Role") : tr("In the portal")} hint={staff ? tr("Given by an Administrator") : undefined}>
         {tr(ROLE_LABELS[user?.Role] || 'Family member')}

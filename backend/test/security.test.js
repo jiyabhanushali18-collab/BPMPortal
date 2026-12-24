@@ -7142,6 +7142,22 @@ test('marital status is never guessed: an adult has to say it, a child is not as
   assert.equal(child.status, 200, child.json.message);
 });
 
+test('the account takes the name its owner gave themselves as Self, not the Google one; nobody else changes it', async () => {
+  const account = { MemberID: 1, Name: 'Google Name', FamilyID: 'FAM-A', Role: 'Member', Email: 'asha@example.com' };
+  const records = [{ Relation: 'Brother', Name: 'Someone Else', AccountID: 1 }];
+  const renamed = [];
+  mock.method(Member, 'findOne', () => ({ select: async () => account, then: (ok, fail) => Promise.resolve(account).then(ok, fail) }));
+  mock.method(Member, 'updateOne', async (q, u) => { renamed.push([q.MemberID, u.$set.Name]); return {}; });
+  mock.method(FamilyMember, 'find', async (q) => records.filter((p) => p.AccountID === q.AccountID));
+  const me = async () => (await call('GET', '/api/auth/me', { headers: asUser(1) })).json.user.Name;
+  assert.equal(await me(), 'Google Name'); // a linked record that is not Self
+  records.push({ Relation: 'Self', Name: 'Devansh Amrit Mav', AccountID: 1 });
+  assert.equal(await me(), 'Devansh Amrit Mav');
+  assert.deepEqual(renamed, [[1, 'Devansh Amrit Mav']]); // saved once, on their own account only
+  await me();
+  assert.equal(renamed.length, 1);
+});
+
 test('loans come off the loan budget from final approval, and move to paid as money is sent', async () => {
   const { budgetSummary, currentAcademicYear } = require('../budget');
   settingsStore.budget = { [currentAcademicYear()]: { loan: 500000 } };

@@ -154,12 +154,16 @@ function MemberFormRoute({
   editing
 }) {
   useTranslation();
+  const {
+    refreshUser
+  } = useAuth();
   const navigate = useNavigate();
   const memberId = asId(useParams().memberId);
   const record = useRecord(() => editing ? fetchMemberProfile(memberId).then(d => d.member) : Promise.resolve(null), `${editing}-${memberId}`);
   const done = message => {
     ctx.setNotice(message);
     ctx.onRegistrationChange?.(); // a change may now be waiting for the office (spec R73)
+    refreshUser().catch(() => {}); // their own name, if this was them (spec A1)
     navigate(editing ? memberPath(memberId) : TAB_PATHS.family);
   };
   return <RecordMessage state={record} backTo={TAB_PATHS.family} backLabel="Back to the Family Hub">

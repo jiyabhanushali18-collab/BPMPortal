@@ -121,7 +121,7 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 
 ## 3. Accounts and sign-in
 
-- **A1 [CONFIRMED]** Sign-in is with a Google account. The account is the Google account itself (Google's own ID), not its email: the email only finds an account made before its first Google sign-in, and a sign-in whose email is already linked to a different Google account is refused: "This email is linked to a different Google account. Please call the Mandal office." (owner, 15 Dec 2026)
+- **A1 [CONFIRMED]** Sign-in is with a Google account. The account is the Google account itself (Google's own ID), not its email: the email only finds an account made before its first Google sign-in, and a sign-in whose email is already linked to a different Google account is refused: "This email is linked to a different Google account. Please call the Mandal office." (owner, 15 Dec 2026) The account starts with the name Google gives; once the person adds themselves as **Self** (the record linked to their sign-in), the account takes the name they wrote there, everywhere it is shown (owner, 24 Dec 2026).
 - **A2 [CONFIRMED by the owner, 22 Nov 2026]** There is no "Remember me". Everyone is signed out after 30 minutes without use (A4), on every device.
 - **A3 [CONFIRMED by the owner, 10 Dec 2026]** On first sign-in, a new user has an empty household of their own; one whose email a family has verified joins it with one tap (§4.1).
 - **A4 [CONFIRMED]** A user who has not used the portal for 30 minutes is signed out. Coming back to an old tab after that also asks them to sign in again, with a short note saying why. The server enforces it too [CONFIRMED by the owner, 22 Nov 2026]: a sign-in pass lasts 32 minutes and is renewed only while the person is using the portal, so a copied or forgotten pass stops working about 30 minutes after the last use.
@@ -913,6 +913,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-24:**
+- Owner asked: once a person adds themselves as Self, their account shows that name in place of the Google name (A1).
 - Owner asked: marital status is no longer filled in as "Unmarried". Adults choose it, and it is required; a spouse starts as Married and can be changed. Members already saved keep what was recorded.
 
 **2026-12-23:**
