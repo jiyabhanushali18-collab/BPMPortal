@@ -3,77 +3,61 @@
 @tailwind utilities;
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   DESIGN TOKENS — THE SINGLE SOURCE OF TRUTH
-   ───────────────────────────────────────────────────────────────────────────
-   Identity: "The Mandal's office" — steady, plain-spoken, careful.
-     Neutral stone surfaces (white cards on an off-white page), hairline
-     borders and almost no shadow. Colour only means something:
-       • Mandal teal (brand)  — the main action, links, the selected thing,
-                                and finished stages on the stage track
-       • Saffron (accent)     — the SETU wordmark and "needs you" markers only
-       • Status               — success / warning / danger / info, always with
-                                an icon and a word, never colour alone
-     The top bar and the sign-in page sit on the same neutral surfaces.
+   DESIGN TOKENS — THE SINGLE SOURCE OF TRUTH FOR COLOUR
+   The rules for using them are in docs/DESIGN_SYSTEM.md.
 
-   Type: Noto Sans for everything (it has a matching Gujarati face), weights
-   400 / 500 / 600. IBM Plex Mono only for application IDs and stage dates.
+   Identity: "Navy & Sky". White cards on a cool near-white page, hairline
+   borders, almost no shadow, small corners. Navy is ink: the menu, the main
+   button and at most one key figure on a page. Light blue marks what is
+   selected or linked. Every other colour means a status, always with a word.
 
-   To retheme: edit ONLY this file — the hue ramps in :root and the two
-   NEUTRAL blocks. Components, Tailwind classes, shadows, the browser
-   address-bar color and the PWA manifest all follow automatically.
-   (Changes to tailwind.config.js need a dev-server restart; this file doesn't.)
+   Type: Source Serif 4 for headings and figures (.page-title, .card-title,
+   .figure), Noto Sans for everything else (it has a matching Gujarati face),
+   IBM Plex Mono for application and family IDs.
+
+   To retheme: edit ONLY this file. Components, Tailwind classes, shadows, the
+   browser address-bar colour and the PWA manifest all follow.
 
    How theming works
-     • Each hue below is ONE ramp, light → dark (50 … 950). Edit it here.
-     • Dark mode uses the ramp as-is (dark tint backgrounds, light text).
-     • Light mode mirrors it automatically (light tint backgrounds, dark text).
-       The mirror lives in tailwind.config.js → themeMirror plugin.
-     • Neutrals are hand-tuned per mode (see the two NEUTRAL blocks).
-     • The active mode is <html data-theme="light|dark">, set by useTheme.
+     • Each hue below is ONE ramp, light → dark (50 … 950).
+     • Dark mode uses the ramp as it is (dark tints, light text). Light mode
+       mirrors it (light tints, dark text): tailwind.config.js → themeMirror.
+     • Neutrals are set by hand for each mode (the two NEUTRAL blocks).
+     • The mode is <html data-theme="light|dark">, set by useTheme.
 
    Class → role (neutrals, in both modes):
-     slate-950      page background
-     slate-900      card / top bar surface
-     slate-800      hairline border, raised surface (inputs, active row, hover)
-     slate-700      strong border (inputs, dividers that must show)
-     slate-500      muted text: meta, captions, placeholders, icons
-     slate-400      secondary text
-     slate-300      body text
-     slate-100      primary text
-     white          headings (near-black in light mode)
+     slate-950 page · slate-900 card · slate-800 hairline, hover · slate-700
+     strong border · slate-500 muted text · slate-400 secondary text ·
+     slate-300 body text · slate-100 primary text · white headings
 
    Class → family (hues):
-     brand-*        teal: main action, links, selection, focus rings
-     accent-*       saffron: wordmark and "needs you" markers only
-     success-*      approved / verified / paid
-     warning-*      sent back / needs attention
-     danger-*       errors, destructive actions, not approved
-     info-*         in progress, information
-     royal-*        administrator role tag
-     on-brand       text on a solid teal or danger fill (always white)
-     ink-*          teal ramp that does NOT flip (rare: solid teal blocks)
-     ink-accent-*   saffron ramp that does NOT flip
+     brand-*, accent-*  sky blue: links, the selected thing, progress, focus
+     success-* approved / verified / paid     warning-* sent back, needs you
+     danger-*  errors, not approved, delete   info-*    in progress
+     royal-*   the administrator role
+     on-brand  text on navy, blue or red (always white)
+     ink-*     the brand ramp that does NOT flip, for the navy surfaces
 
-   Format: R, G, B  (comma-separated, no hash) — required for opacity modifiers.
-   Never use raw Tailwind colors (blue-500, emerald-400 …) — they don't exist.
+   Format: R, G, B (no hash), so opacity modifiers work.
+   Never use raw Tailwind colours (blue-500 …): they do not exist here.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  /* ── BRAND · Ocean Blue — Premium Corporate ─────────────────────── */
-  --brand-50:  234, 243, 250;  /* #EAF3FA ← Ice Blue */
-  --brand-100: 214, 232, 246;  /* #D6E8F6 */
-  --brand-200: 176, 209, 236;  /* #B0D1EC */
-  --brand-300:  96, 165, 250;  /* #60A5FA ← Accent blue (dark mode) */
-  --brand-400:  59, 130, 184;  /* #3B82B8 ← Sky Blue */
-  --brand-500:  45, 114, 170;  /* #2D72AA */
-  --brand-600:  29,  78, 137;  /* #1D4E89 ← Royal Blue — primary buttons */
-  --brand-700:  22,  62, 110;  /* #163E6E */
-  --brand-800:  19,  51,  90;  /* #13335A */
-  --brand-900:  16,  42,  67;  /* #102A43 ← Deep Ocean — sidebar (light) */
-  --brand-950:   8,  19,  33;  /* #081321 ← Deepest Navy — sidebar (dark) */
+  /* ── BRAND · Navy to sky ─────────────────────────────────────────── */
+  --brand-50:     238, 245, 251;  /* #EEF5FB */
+  --brand-100:    220, 234, 246;  /* #DCEAF6 */
+  --brand-200:    187, 215, 237;  /* #BBD7ED */
+  --brand-300:    147, 193, 228;  /* #93C1E4 */
+  --brand-400:     94, 157, 206;  /* #5E9DCE */
+  --brand-500:     58, 127, 180;  /* #3A7FB4 */
+  --brand-600:     34,  99, 150;  /* #226396 */
+  --brand-700:     29,  84, 128;  /* #1D5480 */
+  --brand-800:     22,  63,  98;  /* #163F62 */
+  --brand-900:     17,  48,  76;  /* #11304C */
+  --brand-950:     11,  31,  51;  /* #0B1F33 */
 
-  /* ── INK — fixed navy/ocean ramp (never flips with theme) ──────── */
-  --ink-50:  var(--brand-50);
+  /* ── INK · the same ramp, never flipped, for navy surfaces ───────── */
+  --ink-50: var(--brand-50);
   --ink-100: var(--brand-100);
   --ink-200: var(--brand-200);
   --ink-300: var(--brand-300);
@@ -85,154 +69,148 @@
   --ink-900: var(--brand-900);
   --ink-950: var(--brand-950);
 
-  /* ── BROWSER CHROME — mobile address bar & installed-app splash ── */
-  --chrome-light:  255, 255, 255;            /* #FFFFFF */
-  --chrome-dark:   20,  38,  58;             /* #14263A */
-  --chrome-splash: var(--color-slate-950);
+  /* ── ACCENT · the same family: markers for "needs you" ───────────── */
+  --accent-50: var(--brand-50);
+  --accent-100: var(--brand-100);
+  --accent-200: var(--brand-200);
+  --accent-300: var(--brand-300);
+  --accent-400: var(--brand-400);
+  --accent-500: var(--brand-500);
+  --accent-600: var(--brand-600);
+  --accent-700: var(--brand-700);
+  --accent-800: var(--brand-800);
+  --accent-900: var(--brand-900);
+  --accent-950: var(--brand-950);
 
-  /* ── ACCENT · Sky / Ocean Highlight ─────────────────────────────── */
-  --accent-50:  234, 243, 250;  /* #EAF3FA */
-  --accent-100: 214, 232, 246;  /* #D6E8F6 */
-  --accent-200: 176, 209, 236;  /* #B0D1EC */
-  --accent-300:  96, 165, 250;  /* #60A5FA */
-  --accent-400:  59, 130, 184;  /* #3B82B8 */
-  --accent-500:  45, 114, 170;  /* #2D72AA */
-  --accent-600:  29,  78, 137;  /* #1D4E89 */
-  --accent-700:  22,  62, 110;  /* #163E6E */
-  --accent-800:  19,  51,  90;  /* #13335A */
-  --accent-900:  16,  42,  67;  /* #102A43 */
-  --accent-950:   8,  19,  33;  /* #081321 */
+  /* ── STATUS · muted, so a page full of them stays calm ───────────── */
+  --success-50:   237, 247, 241;  /* #EDF7F1 */
+  --success-100:  218, 238, 226;  /* #DAEEE2 */
+  --success-200:  180, 221, 197;  /* #B4DDC5 */
+  --success-300:  134, 201, 164;  /* #86C9A4 */
+  --success-400:   85, 175, 129;  /* #55AF81 */
+  --success-500:   47, 145, 102;  /* #2F9166 */
+  --success-600:   30, 119,  80;  /* #1E7750 */
+  --success-700:   26,  98,  67;  /* #1A6243 */
+  --success-800:   21,  77,  54;  /* #154D36 */
+  --success-900:   17,  60,  43;  /* #113C2B */
+  --success-950:   11,  40,  29;  /* #0B281D */
 
-  /* ── SUCCESS · Green ──────────────────────────────────────────────── */
-  --success-50: 236, 253, 243;   /* #ecfdf3 */
-  --success-100: 220, 250, 230;  /* #dcfae6 */
-  --success-200: 171, 239, 198;  /* #abefc6 */
-  --success-300: 117, 224, 167;  /* #75e0a7 */
-  --success-400:  71, 205, 137;  /* #47cd89 */
-  --success-500:  23, 178, 106;  /* #17b26a */
-  --success-600:   7, 148,  85;  /* #079455 */
-  --success-700:   6, 118,  71;  /* #067647 */
-  --success-800:   8,  93,  58;  /* #085d3a */
-  --success-900:   7,  77,  49;  /* #074d31 */
-  --success-950:   5,  51,  33;  /* #053321 */
+  --warning-50:   252, 245, 230;  /* #FCF5E6 */
+  --warning-100:  248, 233, 198;  /* #F8E9C6 */
+  --warning-200:  240, 213, 148;  /* #F0D594 */
+  --warning-300:  230, 188,  95;  /* #E6BC5F */
+  --warning-400:  212, 156,  51;  /* #D49C33 */
+  --warning-500:  182, 125,  30;  /* #B67D1E */
+  --warning-600:  148,  99,  26;  /* #94631A */
+  --warning-700:  121,  79,  21;  /* #794F15 */
+  --warning-800:   94,  62,  18;  /* #5E3E12 */
+  --warning-900:   74,  48,  15;  /* #4A300F */
+  --warning-950:   48,  32,  10;  /* #30200A */
 
-  /* ── WARNING · Amber ──────────────────────────────────────────────── */
-  --warning-50: 255, 250, 235;   /* #fffaeb */
-  --warning-100: 254, 240, 199;  /* #fef0c7 */
-  --warning-200: 254, 223, 137;  /* #fedf89 */
-  --warning-300: 254, 200,  75;  /* #fec84b */
-  --warning-400: 253, 176,  34;  /* #fdb022 */
-  --warning-500: 247, 144,   9;  /* #f79009 */
-  --warning-600: 220, 104,   3;  /* #dc6803 */
-  --warning-700: 181,  71,   8;  /* #b54708 */
-  --warning-800: 147,  55,  13;  /* #93370d */
-  --warning-900: 122,  46,  14;  /* #7a2e0e */
-  --warning-950:  78,  29,   9;  /* #4e1d09 */
+  --danger-50:    251, 241, 239;  /* #FBF1EF */
+  --danger-100:   248, 225, 221;  /* #F8E1DD */
+  --danger-200:   240, 195, 187;  /* #F0C3BB */
+  --danger-300:   230, 154, 142;  /* #E69A8E */
+  --danger-400:   216, 113,  97;  /* #D87161 */
+  --danger-500:   196,  77,  62;  /* #C44D3E */
+  --danger-600:   171,  57,  44;  /* #AB392C */
+  --danger-700:   143,  47,  37;  /* #8F2F25 */
+  --danger-800:   113,  39,  31;  /* #71271F */
+  --danger-900:    88,  32,  27;  /* #58201B */
+  --danger-950:    57,  21,  18;  /* #391512 */
 
-  /* ── DANGER · Red ─────────────────────────────────────────────────── */
-  --danger-50: 254, 243, 242;   /* #fef3f2 */
-  --danger-100: 254, 228, 226;  /* #fee4e2 */
-  --danger-200: 254, 205, 202;  /* #fecdca */
-  --danger-300: 253, 162, 155;  /* #fda29b */
-  --danger-400: 249, 112, 102;  /* #f97066 */
-  --danger-500: 240,  68,  56;  /* #f04438 */
-  --danger-600: 217,  45,  32;  /* #d92d20 */
-  --danger-700: 180,  35,  24;  /* #b42318 */
-  --danger-800: 145,  32,  24;  /* #912018 */
-  --danger-900: 122,  39,  26;  /* #7a271a */
-  --danger-950:  85,  22,  12;  /* #55160c */
+  --info-50:      235, 245, 249;  /* #EBF5F9 */
+  --info-100:     211, 233, 243;  /* #D3E9F3 */
+  --info-200:     169, 211, 230;  /* #A9D3E6 */
+  --info-300:     122, 186, 214;  /* #7ABAD6 */
+  --info-400:      74, 155, 190;  /* #4A9BBE */
+  --info-500:      44, 126, 163;  /* #2C7EA3 */
+  --info-600:      34, 103, 136;  /* #226788 */
+  --info-700:      30,  86, 113;  /* #1E5671 */
+  --info-800:      26,  69,  90;  /* #1A455A */
+  --info-900:      21,  54,  71;  /* #153647 */
+  --info-950:      14,  36,  48;  /* #0E2430 */
 
-  /* ── INFO · Blue ──────────────────────────────────────────────────── */
-  --info-50: 239, 248, 255;   /* #eff8ff */
-  --info-100: 209, 233, 255;  /* #d1e9ff */
-  --info-200: 178, 221, 255;  /* #b2ddff */
-  --info-300: 132, 202, 255;  /* #84caff */
-  --info-400:  83, 177, 253;  /* #53b1fd */
-  --info-500:  46, 144, 250;  /* #2e90fa */
-  --info-600:  21, 112, 239;  /* #1570ef */
-  --info-700:  23,  92, 211;  /* #175cd3 */
-  --info-800:  24,  73, 169;  /* #1849a9 */
-  --info-900:  25,  65, 133;  /* #194185 */
-  --info-950:  16,  42,  86;  /* #102a56 */
+  --royal-50:     243, 242, 250;  /* #F3F2FA */
+  --royal-100:    230, 228, 243;  /* #E6E4F3 */
+  --royal-200:    205, 201, 231;  /* #CDC9E7 */
+  --royal-300:    175, 168, 216;  /* #AFA8D8 */
+  --royal-400:    141, 132, 197;  /* #8D84C5 */
+  --royal-500:    112, 102, 174;  /* #7066AE */
+  --royal-600:     90,  80, 149;  /* #5A5095 */
+  --royal-700:     74,  66, 122;  /* #4A427A */
+  --royal-800:     58,  52,  95;  /* #3A345F */
+  --royal-900:     46,  41,  75;  /* #2E294B */
+  --royal-950:     30,  27,  50;  /* #1E1B32 */
 
-  /* ── ROYAL · Violet — admin role ──────────────────────────────────── */
-  --royal-50: 244, 243, 255;   /* #f4f3ff */
-  --royal-100: 235, 233, 254;  /* #ebe9fe */
-  --royal-200: 217, 214, 254;  /* #d9d6fe */
-  --royal-300: 189, 180, 254;  /* #bdb4fe */
-  --royal-400: 155, 138, 251;  /* #9b8afb */
-  --royal-500: 122,  90, 248;  /* #7a5af8 */
-  --royal-600: 105,  56, 239;  /* #6938ef */
-  --royal-700:  89,  37, 220;  /* #5925dc */
-  --royal-800:  74,  31, 184;  /* #4a1fb8 */
-  --royal-900:  62,  28, 150;  /* #3e1c96 */
-  --royal-950:  39,  17,  95;  /* #27115f */
-
-  /* Text on solid brand / danger fills — same in both modes */
+  /* Text on navy, blue or red fills: the same in both modes */
   --color-on-brand: 255, 255, 255;
+
+  /* ── BROWSER CHROME · mobile address bar and installed-app splash ── */
+  --chrome-light:        245, 247, 250;  /* #F5F7FA */
+  --chrome-dark:          10,  21,  33;  /* #0A1521 */
+  --chrome-splash: var(--color-slate-950);
 }
 
-/* ── NEUTRAL · DARK MODE (Layered Ocean-Blue Shades) ────────────────────── */
+/* ── NEUTRAL · DARK MODE ─────────────────────────────────────────────── */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-slate-50:  248, 251, 255;  /* #F8FBFF */
-  --color-slate-100: 241, 246, 252;  /* #F1F6FC ← primary text */
-  --color-slate-200: 227, 236, 245;  /* #E3ECF5 */
-  --color-slate-300: 207, 221, 235;  /* #CFDDEB ← body text */
-  --color-slate-400: 169, 190, 210;  /* #A9BED2 ← secondary text */
-  --color-slate-500: 134, 158, 181;  /* #869EB5 ← muted, placeholder, icons */
-  --color-slate-600:  82, 118, 150;  /* #527696 */
-  --color-slate-700:  56,  92, 125;  /* #385C7D ← strong border */
-  --color-slate-800:  41,  70,  97;  /* #294661 ← borders */
-  --color-slate-900:  23,  47,  73;  /* #172F49 ← main cards */
-  --color-slate-950:  11,  25,  41;  /* #0B1929 ← main background */
-  --color-white:     241, 246, 252;  /* #F1F6FC ← headings */
+  --color-slate-50:      247, 250, 252;  /* #F7FAFC */
+  --color-slate-100:     228, 235, 242;  /* #E4EBF2 — primary text */
+  --color-slate-200:     211, 221, 231;  /* #D3DDE7 */
+  --color-slate-300:     190, 203, 216;  /* #BECBD8 — body text */
+  --color-slate-400:     159, 176, 193;  /* #9FB0C1 — secondary text */
+  --color-slate-500:     138, 156, 175;  /* #8A9CAF — muted text, placeholders, icons */
+  --color-slate-600:      92, 113, 135;  /* #5C7187 — faint icons only, never text */
+  --color-slate-700:      53,  73,  94;  /* #35495E — strong border: inputs */
+  --color-slate-800:      31,  49,  67;  /* #1F3143 — hairline border, hover */
+  --color-slate-900:      17,  30,  44;  /* #111E2C — cards */
+  --color-slate-950:      10,  21,  33;  /* #0A1521 — page */
+  --color-white:         244, 248, 251;  /* #F4F8FB — headings */
 
-  --sidebar-bg:          16,  42,  67;  /* #102A43 */
-  --topbar-bg:           20,  45,  70;  /* #142D46 */
-  --secondary-bg:        29,  59,  88;  /* #1D3B58 */
-  --highlight-bg:        32,  70, 106;  /* #20466A */
-  --btn-secondary-bg:    29,  59,  88;  /* #1D3B58 */
-  --btn-secondary-hover: 32,  70, 106;  /* #20466A */
-  --table-header-bg:     29,  59,  88;  /* #1D3B58 */
-  --table-hover-bg:      32,  70, 106;  /* #20466A */
-  --accent-icon:         96, 165, 250;  /* #60A5FA */
-  --shadow-card:   0 1px 3px rgba(4, 10, 18, 0.30);
-  --shadow-raised: 0 10px 28px rgba(4, 10, 18, 0.48);
-
-  --chart-mark: 96, 165, 250;           /* #60A5FA */
+  --sidebar-bg:           13,  25,  37;  /* #0D1925 */
+  --nav-active-bg:        29,  52,  73;  /* #1D3449 */
+  --nav-active-fg:       255, 255, 255;  /* #FFFFFF */
+  --surface-ink:          23,  50,  76;  /* #17324C — the one key figure */
+  --segment-on:           43,  63,  84;  /* #2B3F54 — the chosen option in a small set */
+  --subtle-bg:            22,  38,  54;  /* #162636 — table headers, tracks */
+  --btn-primary-bg:      169, 208, 236;  /* #A9D0EC */
+  --btn-primary-hover:   194, 223, 243;  /* #C2DFF3 */
+  --btn-primary-fg:       11,  31,  51;  /* #0B1F33 */
+  --chart-mark:           94, 157, 206;  /* #5E9DCE */
+  --shadow-card:   none;
+  --shadow-raised: 0 16px 40px rgba(0, 0, 0, 0.45);
 }
 
-/* ── NEUTRAL · LIGHT MODE (Ice Blue Depth & Crisp White Cards) ──────────── */
+/* ── NEUTRAL · LIGHT MODE ────────────────────────────────────────────── */
 [data-theme="light"] {
   color-scheme: light;
-  --color-slate-50:   16,  42,  67;  /* #102A43 */
-  --color-slate-100:  23,  50,  77;  /* #17324D ← primary text */
-  --color-slate-200:  35,  64,  92;  /* #23405C */
-  --color-slate-300:  51,  78, 104;  /* #334E68 ← body text */
-  --color-slate-400: 100, 123, 145;  /* #647B91 ← secondary text */
-  --color-slate-500: 100, 123, 145;  /* #647B91 ← muted, placeholder, icons */
-  --color-slate-600: 148, 173, 196;  /* #94ADC4 */
-  --color-slate-700: 184, 206, 226;  /* #B8CEE2 ← strong border */
-  --color-slate-800: 213, 227, 239;  /* #D5E3EF ← borders */
-  --color-slate-900: 255, 255, 255;  /* #FFFFFF ← main content cards */
-  --color-slate-950: 234, 243, 250;  /* #EAF3FA ← Ice Blue main background */
-  --color-white:      23,  50,  77;  /* #17324D ← headings */
+  --color-slate-50:       11,  31,  51;  /* #0B1F33 */
+  --color-slate-100:      19,  40,  61;  /* #13283D — primary text */
+  --color-slate-200:      33,  55,  76;  /* #21374C */
+  --color-slate-300:      52,  74,  95;  /* #344A5F — body text */
+  --color-slate-400:      81, 102, 122;  /* #51667A — secondary text */
+  --color-slate-500:      93, 113, 133;  /* #5D7185 — muted text, placeholders, icons */
+  --color-slate-600:     145, 163, 180;  /* #91A3B4 — faint icons only, never text */
+  --color-slate-700:     195, 206, 218;  /* #C3CEDA — strong border: inputs */
+  --color-slate-800:     225, 231, 238;  /* #E1E7EE — hairline border, hover */
+  --color-slate-900:     255, 255, 255;  /* #FFFFFF — cards */
+  --color-slate-950:     245, 247, 250;  /* #F5F7FA — page */
+  --color-white:          11,  31,  51;  /* #0B1F33 — headings */
 
-  --sidebar-bg:          16,  42,  67;  /* #102A43 Deep Ocean */
-  --topbar-bg:          255, 255, 255;  /* #FFFFFF */
-  --secondary-bg:       241, 246, 251;  /* #F1F6FB */
-  --highlight-bg:       234, 243, 250;  /* #EAF3FA */
-  --btn-secondary-bg:   220, 234, 246;  /* #DCEAF6 */
-  --btn-secondary-hover:202, 222, 240;  /* #CADEF0 */
-  --table-header-bg:    234, 243, 250;  /* #EAF3FA */
-  --table-hover-bg:     241, 247, 252;  /* #F1F7FC */
-  --accent-icon:         59, 130, 184;  /* #3B82B8 Sky Blue */
-  --shadow-card:   0 1px 3px rgba(16, 42, 67, 0.06), 0 1px 2px rgba(16, 42, 67, 0.04);
-  --shadow-raised: 0 10px 25px -5px rgba(16, 42, 67, 0.10), 0 4px 10px -2px rgba(16, 42, 67, 0.05);
-
-  --chart-mark: 29, 78, 137;            /* #1D4E89 Royal Blue */
+  --sidebar-bg:           11,  31,  51;  /* #0B1F33 */
+  --nav-active-bg:       255, 255, 255;  /* #FFFFFF */
+  --nav-active-fg:        11,  31,  51;  /* #0B1F33 */
+  --surface-ink:          11,  31,  51;  /* #0B1F33 — the one key figure */
+  --segment-on:          255, 255, 255;  /* #FFFFFF — the chosen option in a small set */
+  --subtle-bg:           245, 247, 250;  /* #F5F7FA — table headers, tracks */
+  --btn-primary-bg:       11,  31,  51;  /* #0B1F33 */
+  --btn-primary-hover:    27,  58,  87;  /* #1B3A57 */
+  --btn-primary-fg:      255, 255, 255;  /* #FFFFFF */
+  --chart-mark:           34,  99, 150;  /* #226396 */
+  --shadow-card:   0 1px 2px rgba(11, 31, 51, 0.03);
+  --shadow-raised: 0 16px 40px -8px rgba(11, 31, 51, 0.18), 0 2px 6px rgba(11, 31, 51, 0.06);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -241,7 +219,7 @@
    leave room for matras ( ા િ ી ુ ૂ ે ૈ ો ૌ ં ઃ ) above and below the line.
    ═══════════════════════════════════════════════════════════════════════════ */
 html[lang="gu"] body {
-  font-family: '"Noto Sans Gujarati"', '"Noto Sans"', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: 'Noto Sans Gujarati', 'Noto Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   line-height: 1.65;
 }
 
@@ -302,84 +280,146 @@ html[lang="gu"] textarea::placeholder {
 
 /* ═══════════════════════════════════════════════════════════════════════════
    COMPONENT UTILITIES
-   Semantic surface classes. Names kept for compatibility; all are flat now.
+   The shared pieces every page is built from. See docs/DESIGN_SYSTEM.md.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 @layer components {
-  /* In the components layer so utilities (border-t-4, border-t-brand-600 …) can override */
+  /* ── Type ── */
+  .page-title {
+    @apply font-display text-[26px] leading-8 sm:text-[30px] sm:leading-9 font-normal text-white;
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+  .card-title {
+    @apply font-display text-lg leading-6 font-medium text-white;
+    letter-spacing: -0.004em;
+  }
+  /* Money and counts that are read as a headline */
+  .figure {
+    @apply font-display text-[26px] leading-8 font-normal text-white;
+    font-variant-numeric: lining-nums tabular-nums;
+    letter-spacing: -0.012em;
+  }
 
-
-  .surface-card,
-  .glass-panel,
-  .glass-card {
+  /* ── Surfaces: a card is white with a hairline. In this layer so utilities can override ── */
+  .glass-panel {
     background-color: rgb(var(--color-slate-900));
     border: 1px solid rgb(var(--color-slate-800));
     box-shadow: var(--shadow-card);
-    transition: background-color 200ms ease, border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
   }
-
+  .surface-subtle {
+    background-color: rgb(var(--subtle-bg));
+  }
+  /* Navy card for the one figure that matters most on a page */
+  .surface-ink {
+    background-color: rgb(var(--surface-ink));
+    border: 1px solid rgb(var(--surface-ink));
+    color: rgb(var(--color-on-brand));
+  }
   .ocean-sidebar {
     background-color: rgb(var(--sidebar-bg));
   }
-
   .ocean-topbar {
-    background-color: rgba(var(--topbar-bg), 0.96);
+    background-color: rgba(var(--color-slate-950), 0.94);
+  }
+  .nav-active {
+    background-color: rgb(var(--nav-active-bg));
+    color: rgb(var(--nav-active-fg));
   }
 
-  .surface-secondary {
-    background-color: rgb(var(--secondary-bg));
+  /* ── Buttons ── */
+  .btn-primary {
+    background-color: rgb(var(--btn-primary-bg));
+    color: rgb(var(--btn-primary-fg));
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-color: rgb(var(--btn-primary-hover));
   }
 
-  .surface-highlight {
-    background-color: rgb(var(--highlight-bg));
+  /* ── Tabs: an underline for the parts of a page ── */
+  .tabs {
+    @apply flex gap-6 border-b border-slate-800 overflow-x-auto overflow-y-hidden;
+    scrollbar-width: none;
+  }
+  .tab {
+    @apply -mb-px h-10 shrink-0 border-b-2 border-transparent text-sm whitespace-nowrap text-slate-400 transition-colors duration-150 cursor-pointer
+      hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400 rounded-t;
+  }
+  .tab[aria-selected="true"] {
+    @apply border-white text-white font-medium;
   }
 
-  .btn-secondary-ocean {
-    background-color: rgb(var(--btn-secondary-bg));
-  }
-  .btn-secondary-ocean:hover {
-    background-color: rgb(var(--btn-secondary-hover));
-  }
-
-  .accent-icon-badge {
-    background-color: rgba(var(--accent-icon), 0.14);
-    border: 1px solid rgba(var(--accent-icon), 0.25);
-    color: rgb(var(--accent-icon));
+  .segment-on {
+    @apply text-white font-medium;
+    background-color: rgb(var(--segment-on));
+    box-shadow: 0 0 0 1px rgb(var(--color-slate-700)), 0 1px 2px rgba(0, 0, 0, 0.06);
   }
 
-  /* Consistent Ocean Blue table styling across every page */
+  /* ── Segments: a small set of choices that filters what is below ── */
+  .segments {
+    @apply inline-flex max-w-full gap-0.5 p-0.5 rounded-lg border border-slate-800 surface-subtle overflow-x-auto;
+    scrollbar-width: none;
+  }
+  .segment {
+    @apply shrink-0 h-8 px-3 rounded-md text-sm whitespace-nowrap text-slate-400 transition-colors duration-150 cursor-pointer
+      hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400;
+  }
+  .segment[aria-selected="true"],
+  .segment[aria-checked="true"],
+  .segment[aria-pressed="true"] {
+    @apply segment-on;
+  }
+
+  /* The selected row of a list. Muted text inside a selected thing is one step stronger, to stay readable on the tint */
+  .row-on {
+    background-color: rgb(var(--color-brand-900));
+  }
+  .row-on .text-slate-500,
+  .segment[aria-selected="true"] .text-slate-500,
+  .segment[aria-checked="true"] .text-slate-500,
+  .segment[aria-pressed="true"] .text-slate-500 {
+    color: rgb(var(--color-slate-400));
+  }
+
+  /* The list of sections beside Settings and Admin (a row to swipe on a phone) */
+  .side-link {
+    @apply whitespace-nowrap px-3 py-2 rounded-lg text-sm text-slate-400 transition-colors duration-150
+      hover:text-slate-100 hover:bg-slate-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400;
+  }
+  .side-link[aria-current="page"] {
+    @apply bg-brand-900 text-brand-200 font-medium;
+  }
+
+  /* Initials: a light-blue disc */
+  .avatar {
+    @apply inline-flex items-center justify-center rounded-full flex-shrink-0 font-semibold text-brand-300;
+    background-color: rgb(var(--color-brand-900));
+  }
+
+  /* ── Tables and lists that read as tables ── */
+  .table-head,
   table thead th {
-    background-color: rgb(var(--table-header-bg));
+    @apply text-xs font-medium text-slate-400;
   }
   table tbody tr {
     transition: background-color 150ms ease;
   }
   table tbody tr:hover {
-    background-color: rgb(var(--table-hover-bg));
+    background-color: rgb(var(--subtle-bg));
   }
 
-  .surface-card-hover,
-  .glass-card {
-    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .surface-card-hover:hover,
-  .glass-card:hover {
-    border-color: rgb(var(--color-slate-700));
-  }
-
-  /* Charts: the mark, and a meter's unfilled track (a light step of the same teal, so the whole bar reads as one) */
+  /* ── Charts: the mark, and a meter's unfilled track ── */
   .chart-mark {
     background-color: rgb(var(--chart-mark));
   }
   .chart-track {
-    background-color: rgba(var(--chart-mark), 0.18);
+    background-color: rgba(var(--chart-mark), 0.16);
   }
   /* High-contrast mode drops background colours: draw the marks in the text colour and outline the track */
   @media (forced-colors: active) {
     .chart-mark { background-color: CanvasText; }
     .chart-track { background-color: Canvas; outline: 1px solid CanvasText; }
   }
-
 }
 
 @layer utilities {

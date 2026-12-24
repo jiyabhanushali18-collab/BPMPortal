@@ -19,13 +19,13 @@ import { ROLE_LABELS, isStaffRole } from '../utils/roles';
 import { reviewPath } from '../utils/routes';
 const ROLE_TAG = {
   Admin: 'admin',
-  Verifier: 'info',
+  Verifier: 'default',
   Committee: 'brand',
   'Education Committee Member': 'brand',
   'Account Committee Member': 'brand',
-  Trustee: 'success',
-  'Education Trustee': 'success',
-  'Account Trustee': 'success'
+  Trustee: 'approver',
+  'Education Trustee': 'approver',
+  'Account Trustee': 'approver'
 };
 const FAMILY_STATUS = {
   Accepted: {
@@ -74,14 +74,14 @@ function DataTable({
 }) {
   const tr = useTr();
   return <section className="rounded-xl glass-panel overflow-hidden" aria-labelledby={id}>
-      <h2 id={id} className="px-5 pt-4 pb-3 text-base font-semibold text-white">
+      <h2 id={id} className="px-5 pt-4 pb-3 card-title">
         {tr(title)}{count !== undefined && <span className="ml-2 text-sm font-normal text-slate-500 tabular-nums">{count}</span>}
       </h2>
       {rows.length === 0 ? <p className="px-5 pb-5 text-sm text-slate-400">{empty}</p> : <>
           <table className="hidden md:table w-full text-sm">
             <thead>
-              <tr className="border-y border-slate-800 bg-slate-950/40 text-xs text-slate-500">
-                {columns.map(c => <th key={c.key} scope="col" className={`px-5 py-2 font-normal ${c.right ? 'text-right' : 'text-left'}`}>{i18nT(c.label)}</th>)}
+              <tr className="border-y border-slate-800">
+                {columns.map(c => <th key={c.key} scope="col" className={`px-5 py-2.5 ${c.right ? 'text-right' : 'text-left'}`}>{i18nT(c.label)}</th>)}
                 {rowLink && <th scope="col" className="w-8"><span className="sr-only">{tr("Open")}</span></th>}
               </tr>
             </thead>
@@ -140,7 +140,7 @@ export function UserDetailPage() {
   if (!data) {
     return <div className="w-full animate-fade-in">
         <PageHeader compact context={backLink} title={tr("Person")} />
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
           {error ? <Alert type="error">{tr(error)}</Alert> : <div className="py-16 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
         </div>
       </div>;
@@ -157,9 +157,9 @@ export function UserDetailPage() {
   const open = applications.filter(a => ['Submitted', 'In Review', 'Returned for corrections', 'Approved'].includes(a.Status)).length;
   const approved = applications.reduce((sum, a) => sum + (['Approved', 'Paid'].includes(a.Status) ? a.ApprovedAmount : 0), 0);
   const paid = applications.reduce((sum, a) => sum + a.PaidAmount, 0);
-  const stat = (label, value, wide = false) => <div className={`bg-slate-900 px-4 py-3 min-w-0 ${wide ? 'col-span-2 sm:col-span-1' : ''}`}>
-      <dt className="text-xs text-slate-500">{i18nT(label)}</dt>
-      <dd className="mt-0.5 text-lg font-semibold text-white tabular-nums truncate">{value}</dd>
+  const stat = (label, value, wide = false) => <div className={`rounded-xl glass-panel px-4 py-3 min-w-0 ${wide ? 'col-span-2 sm:col-span-1' : ''}`}>
+      <dt className="text-[13px] text-slate-400">{i18nT(label)}</dt>
+      <dd className="mt-0.5 font-display text-xl text-white tabular-nums truncate">{value}</dd>
     </div>;
   return <div className="w-full animate-fade-in">
       <PageHeader compact context={backLink} title={user.Name} description={user.Email || tr("No email")} meta={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -171,11 +171,11 @@ export function UserDetailPage() {
             {user.IsYou && <span className="text-slate-500">{tr("This is you")}</span>}
           </span>} />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4">
         {message && <Alert type="success" onDismiss={() => setMessage(null)}>{tr(message)}</Alert>}
 
         {/* At a glance */}
-        <dl className="grid grid-cols-2 sm:grid-cols-5 gap-px rounded-xl border border-slate-800 bg-slate-800 overflow-hidden">
+        <dl className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4">
           {stat('Family', <Status value={family.Status} />)}
           {stat('People', people.length)}
           {stat('Applications', `${applications.length}${open ? ` · ${open} open` : ''}`)}
@@ -222,7 +222,7 @@ export function UserDetailPage() {
             setMessage(text);
           }} />
             <section className="rounded-xl glass-panel" aria-labelledby="t-family">
-              <h2 id="t-family" className="px-5 pt-4 pb-3 text-base font-semibold text-white">{tr("Family")}</h2>
+              <h2 id="t-family" className="px-5 pt-4 pb-3 card-title">{tr("Family")}</h2>
               <dl className="border-t border-slate-800 divide-y divide-slate-800 text-sm">
                 {[['Family ID', <span key="id" className="font-mono text-xs">{family.FamilyID}</span>], ['Status', <Status key="s" value={family.Status} />], family.RegisteredAt && ['Registered', `${formatDate(family.RegisteredAt)}${family.RegisteredByName ? `, by ${family.RegisteredByName}` : ''}`], family.DecidedAt && ['Decided', `${formatDate(family.DecidedAt)}${family.DecidedByName ? `, by ${family.DecidedByName}` : ''}`], family.Reason && ['Reason', family.Reason]].filter(Boolean).map(([label, value]) => <div key={label} className="px-5 py-2.5 grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3">
                     <dt className="text-slate-500">{i18nT(label)}</dt>

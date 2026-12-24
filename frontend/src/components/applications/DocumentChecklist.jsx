@@ -52,12 +52,12 @@ export function DocumentChecklist({
   const anyBusy = items.some(i => i.busy);
   return <section className="rounded-xl glass-panel p-5 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-base font-semibold text-white">{tr("Documents")}</h3>
+        <h3 className="card-title">{tr("Documents")}</h3>
         {required.length > 0 && <p className="text-sm text-slate-300 tabular-nums">{added}{" "}{tr("of")}{" "}{required.length}{" "}{tr("added")}</p>}
       </div>
 
       {required.length > 0 && <div className="mt-3 h-1.5 rounded-full bg-slate-800 overflow-hidden" role="presentation">
-          <div className="h-full bg-brand-600" style={{
+          <div className="h-full chart-mark" style={{
         width: `${added / required.length * 100}%`
       }} />
         </div>}

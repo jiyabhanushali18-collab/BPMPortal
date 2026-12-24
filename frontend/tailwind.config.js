@@ -76,8 +76,8 @@ export default {
       white:       token('--color-white'),
       'on-brand':  token('--color-on-brand'),
 
-      brand:   scale('brand'),    // Maroon — primary
-      accent:  scale('accent'),   // Gold — hairlines, highlights
+      brand:   scale('brand'),    // Navy to sky blue — links, selection, progress
+      accent:  scale('accent'),   // The same family — "needs you" markers
       success: scale('success'),  // Approved / verified / online
       warning: scale('warning'),  // Pending / attention / offline
       danger:  scale('danger'),   // Errors / destructive / rejected
@@ -86,8 +86,8 @@ export default {
       slate:   scale('slate'),    // Neutral surfaces & text
 
       // Fixed in both modes — for solid colored blocks (navbar, hero)
-      ink:          fixedScale('ink'),     // Maroon (fixed)
-      'ink-accent': fixedScale('accent'),  // Gold on maroon
+      ink:          fixedScale('ink'),     // Navy surfaces (the menu)
+      'ink-accent': fixedScale('accent'),  // Same family, fixed
     },
 
     extend: {
@@ -95,13 +95,22 @@ export default {
       // TYPOGRAPHY
       // ─────────────────────────────────────────────────────────
       fontFamily: {
-        // One family for the whole interface (it has a matching Gujarati face, Noto Sans Gujarati).
-        // `display` is kept as a name so older markup still works; it is the same family.
-        // Gujarati text uses Noto Sans Gujarati (loaded in index.html); Latin text keeps Noto Sans.
+        // Noto Sans for the interface (Noto Sans Gujarati for Gujarati text); a serif for headings and figures only,
+        // through .page-title, .card-title and .figure (index.css). All are loaded in index.html.
         sans:    ['"Noto Sans"', '"Noto Sans Gujarati"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
-        display: ['"Noto Sans"', '"Noto Sans Gujarati"', 'system-ui', 'sans-serif'],
-        // Application IDs and stage dates only
+        display: ['"Source Serif 4"', '"Noto Serif Gujarati"', 'Georgia', '"Times New Roman"', 'serif'],
+        // Application and family IDs only
         mono:    ['"IBM Plex Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+      },
+
+      // ─────────────────────────────────────────────────────────
+      // CORNERS — small and few: chips and rows 5, controls 6, cards 8, dialogs 12
+      // ─────────────────────────────────────────────────────────
+      borderRadius: {
+        'md':  '5px',
+        'lg':  '6px',
+        'xl':  '8px',
+        '2xl': '12px',
       },
 
       // ─────────────────────────────────────────────────────────

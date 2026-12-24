@@ -16,6 +16,7 @@ import { Button } from '../components/common/Button';
 import { SelectBox } from '../components/common/FormControls';
 import { SortHeader } from '../components/common/SortHeader';
 import { Pager } from './ActivityLogPage';
+import { getInitials } from '../utils/family';
 import { fieldCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
 import { ROLE_LABELS, STAFF_ROLES, isStaffRole } from '../utils/roles';
@@ -24,13 +25,13 @@ const SIZES = [10, 25];
 // The same colours as Admin → People
 const ROLE_TAG = {
   Admin: 'admin',
-  Verifier: 'info',
+  Verifier: 'default',
   Committee: 'brand',
   'Education Committee Member': 'brand',
   'Account Committee Member': 'brand',
-  Trustee: 'success',
-  'Education Trustee': 'success',
-  'Account Trustee': 'success'
+  Trustee: 'approver',
+  'Education Trustee': 'approver',
+  'Account Trustee': 'approver'
 };
 const isStaff = isStaffRole;
 
@@ -168,13 +169,13 @@ export function UsersPage() {
       <PageHeader compact context={<Link to={TAB_PATHS.admin} className="inline-flex items-center gap-1 rounded hover:text-slate-200 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
             <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />{" "}{tr("Admin")}{" "}</Link>} title={tr("Users")} description={tr("Everyone with an account, with their role, family and applications. Open a person for the details.")} />
 
-      <div ref={top} className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4 scroll-mt-4">
+      <div ref={top} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4 scroll-mt-4">
         {error && <Alert type="error">{tr(error)}</Alert>}
 
         <section className="rounded-xl glass-panel overflow-hidden" aria-labelledby="users-title" aria-busy={loading}>
           <h2 id="users-title" className="sr-only">{tr("Users")}</h2>
           {/* Search, then what to narrow by and, on a phone, the order */}
-          <div className="px-4 sm:px-5 py-3 border-b border-slate-800 flex flex-col sm:flex-row gap-2">
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-800 flex flex-col lg:flex-row gap-2">
             <div className="relative flex-1 min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" aria-hidden="true" />
               <label htmlFor="users-search" className="sr-only">{tr("Search users")}</label>
@@ -184,7 +185,7 @@ export function UsersPage() {
               <label htmlFor="users-role" className="sr-only">{tr("Role")}</label>
               <SelectBox id="users-role" value={filters.role} onChange={e => update({
               role: e.target.value
-            })} className={`${selectCls} sm:!w-44`}>
+            })} className={`${selectCls} lg:!w-44`}>
                 <option value="">{tr("Everyone")}</option>
                 <option value="family">{tr("Family members")}</option>
                 <option value="staff">{tr("All staff")}</option>
@@ -193,7 +194,7 @@ export function UsersPage() {
               <label htmlFor="users-status" className="sr-only">{tr("Family status")}</label>
               <SelectBox id="users-status" value={filters.status} onChange={e => update({
               status: e.target.value
-            })} className={`${selectCls} sm:!w-52`}>
+            })} className={`${selectCls} lg:!w-52`}>
                 <option value="">{tr("Any status")}</option>
                 <option value="Accepted">{tr("Accepted")}</option>
                 <option value="Pending">{tr("Waiting to be accepted")}</option>
@@ -212,7 +213,7 @@ export function UsersPage() {
           </div>
 
           {/* Column names, on wide screens; Joined and Applications sort */}
-          <div className={`hidden lg:grid ${COLUMNS} gap-4 px-5 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500`}>
+          <div className={`hidden lg:grid ${COLUMNS} gap-4 px-5 py-2.5 border-b border-slate-800 table-head`}>
             <span>{tr("Name")}</span>
             <span>{tr("Role")}</span>
             <span>{tr("Family")}</span>
@@ -242,8 +243,9 @@ export function UsersPage() {
           {users.length > 0 && <ul className={`divide-y divide-slate-800 transition-opacity duration-150 ${loading ? 'opacity-60' : ''}`}>
               {users.map(u => <li key={u.MemberID} className={`relative group px-4 sm:px-5 py-3 hover:bg-slate-800/40 focus-within:bg-slate-800/40 transition-colors lg:grid ${COLUMNS} lg:gap-4 lg:items-center`}>
                   {/* Who */}
-                  <div className="min-w-0 flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                  <div className="min-w-0 flex items-center gap-3">
+                    <span className="hidden sm:inline-flex avatar w-8 h-8 text-xs" aria-hidden="true">{getInitials(u.Name)}</span>
+                    <div className="min-w-0 flex-1">
                       <h3 className="text-sm font-medium leading-5">
                         <button type="button" onClick={() => open(u)} className="text-left text-white group-hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 after:absolute after:inset-0">
                           {u.Name}

@@ -35,7 +35,7 @@ function ConfirmRemove({
   }, [busy, onCancel]);
   return <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-desc" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fade-in">
       <div className="glass-panel rounded-xl p-6 max-w-sm w-full flex flex-col gap-4 shadow-raised">
-        <h3 id="remove-title" className="text-base font-semibold text-white">{tr("Remove")}{" "}{name}{" "}{tr("from your family?")}</h3>
+        <h3 id="remove-title" className="card-title">{tr("Remove")}{" "}{name}{" "}{tr("from your family?")}</h3>
         <p id="remove-desc" className="text-sm text-slate-300">{tr("Their details will be deleted from your family. This cannot be undone. Applications that are already finished keep their name.")}{" "}</p>
         {error && <p role="alert" className="text-sm text-danger-400">{tr(error)}</p>}
         <div className="flex items-center justify-end gap-3">
@@ -51,7 +51,7 @@ function Details({
 }) {
   const tr = useTr();
   return <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white mb-4">{tr(title)}</h3>
+      <h3 className="card-title mb-4">{tr(title)}</h3>
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
         {rows.map(([label, value]) => <div key={label}>
             <dt className="text-xs text-slate-500">{i18nT(label)}</dt>
@@ -126,23 +126,18 @@ export function MemberPage({
       setRemoving(false);
     }
   };
-  return <FormPage backLabel="Back to Family Hub" onBack={onBack} title={member.Name} subtitle={[relationOf(member, people, {
-    me: user
-  }), age].filter(Boolean).join(' · ')} headerExtra={<div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-3">
-          <span className="w-11 h-11 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-sm font-medium" aria-hidden="true">
-            {getInitials(member.Name)}
-          </span>
+  return <FormPage backLabel="Back to Family Hub" onBack={onBack} title={member.Name} lead={<span className="avatar w-14 h-14 text-lg" aria-hidden="true">{getInitials(member.Name)}</span>} subtitle={<span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span>{[relationOf(member, people, {
+          me: user
+        }), age].filter(Boolean).join(', ')}</span>
           {isHead && <Badge variant="brand" size="sm">{tr("Family head")}</Badge>}
-          {isStudentMember(member) && <Badge variant="info" size="sm">{tr("Student")}</Badge>}
-          <div className="flex flex-wrap gap-2 sm:ml-auto">
-            <Button variant="secondary" icon={Pencil} onClick={() => onEdit(member)}>{tr("Edit details")}</Button>
-          </div>
-        </div>}>
+          {isStudentMember(member) && <Badge variant="brand" size="sm">{tr("Student")}</Badge>}
+        </span>} headerActions={<Button variant="secondary" icon={Pencil} onClick={() => onEdit(member)}>{tr("Edit details")}</Button>}>
       {notice && <Alert type="success">{tr(notice)}</Alert>}
 
       {member.HeldAsDuplicate && <Alert type="warning">{tr("The office found that")}{" "}{firstName}{" "}{tr("is registered in another family. Nothing can be approved or paid for")}{" "}{firstName}{" "}{tr("here. Please call the Mandal office.")}</Alert>}
 
-      {missing.length > 0 && <section className="rounded-xl border border-warning-900 bg-warning-950/40 p-5 flex flex-wrap items-center justify-between gap-3">
+      {missing.length > 0 && <section className="rounded-xl border border-warning-900 bg-warning-950 p-5 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-slate-200">{tr("Please add")}{" "}{missing.join(' and ')}{" "}{tr("for")}{" "}{firstName}. {missing.includes('date of birth') && tr("The oldest adult is shown as the family head.")}
           </p>
           <Button size="sm" variant="secondary" onClick={() => onEdit(member)}>{tr("Add it now")}</Button>
@@ -155,7 +150,7 @@ export function MemberPage({
       {(member.Hobby || member.Ambition) && <Details title={tr("Interests")} rows={[['Hobby or interest', member.Hobby], ['Wants to become', member.Ambition]]} />}
 
       <section className="rounded-xl glass-panel p-5 sm:p-6">
-        <h3 className="text-base font-semibold text-white mb-4">{tr("Applications for")}{" "}{firstName}</h3>
+        <h3 className="card-title mb-4">{tr("Applications for")}{" "}{firstName}</h3>
         {applications.length === 0 ? <p className="text-sm text-slate-400">{tr("No applications yet.")}</p> : <ul className="divide-y divide-slate-800">
             {applications.map(app => <li key={app.AppID} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <div className="min-w-0">
@@ -165,7 +160,7 @@ export function MemberPage({
                   <p className="text-xs text-slate-500">{app.AppUID} · {formatDate(app.SubmittedDate)}</p>
                 </div>
                 <div className="flex items-center gap-3">
-                  {amountOf(app).main && <span className="text-sm font-semibold text-white tabular-nums">{amountOf(app).main}</span>}
+                  {amountOf(app).main && <span className="text-sm font-medium text-white tabular-nums">{amountOf(app).main}</span>}
                   <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
                 </div>
               </li>)}
@@ -174,7 +169,7 @@ export function MemberPage({
 
       {/* Removing is deliberately out of the way, and explained when it is not possible */}
       <section className="rounded-xl border border-slate-800 p-5 sm:p-6">
-        <h3 className="text-base font-semibold text-white">{tr("Remove from family")}</h3>
+        <h3 className="card-title">{tr("Remove from family")}</h3>
         <p className="mt-1 text-sm text-slate-400 max-w-xl">
           {removal.allowed ? `Take ${firstName} out of your family if they were added by mistake or no longer belong here.` : removal.reason}
         </p>

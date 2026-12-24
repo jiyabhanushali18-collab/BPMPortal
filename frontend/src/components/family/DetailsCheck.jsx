@@ -44,7 +44,7 @@ export function DetailsCheck({
     }
   };
   return <section aria-labelledby="details-check-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-3">
-      <h3 id="details-check-title" className="flex items-center gap-2 text-base font-semibold text-white">
+      <h3 id="details-check-title" className="flex items-center gap-2 card-title">
         <ClipboardCheck className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Please check your family’s details")}{" "}</h3>
       <p className="text-sm text-slate-300">{tr("Once a year, before the next application is sent, please check that everyone’s class, school or college and job are still correct. The Mandal decides support on today’s facts. It takes about a minute.")}{" "}{lastCheckedAt && <>{" "}{tr("Last checked")}{" "}{formatDate(lastCheckedAt)}.</>}
       </p>

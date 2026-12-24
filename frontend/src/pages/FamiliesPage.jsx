@@ -16,6 +16,7 @@ import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { SelectBox } from '../components/common/FormControls';
 import { Pager } from './ActivityLogPage';
+import { getInitials } from '../utils/family';
 import { fieldCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
 const SIZES = [10, 25];
@@ -125,14 +126,14 @@ export function FamiliesPage() {
     });
   };
   return <div className="w-full animate-fade-in">
-      <PageHeader compact context={user?.Role === 'Admin' ? 'Administrator' : 'Verifier'} title={tr("Families")} description={user?.Role === 'Verifier' ? tr("Check each new family by phone, then accept it or send it back. Until accepted, a family can use nothing else in the portal.") : tr("Families registered with the Mandal. Only a Verifier accepts them.")} />
+      <PageHeader title={tr("Families")} description={user?.Role === 'Verifier' ? tr("Check each new family by phone, then accept it or send it back. Until accepted, a family can use nothing else in the portal.") : tr("Families registered with the Mandal. Only a Verifier accepts them.")} />
 
-      <div ref={top} className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4 scroll-mt-4">
+      <div ref={top} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4 scroll-mt-4">
         {notice && <Alert type="success">{tr(notice)}</Alert>}
         {error && <Alert type="error">{tr(error)}</Alert>}
 
         {/* Waiting, accepted, not accepted */}
-        <div role="tablist" aria-label={tr("Families")} className="flex gap-1 border-b border-slate-800 overflow-x-auto">
+        <div role="tablist" aria-label={tr("Families")} className="tabs">
           {TABS.filter(t => t.id !== 'changes' || showChanges || data?.counts?.Changes > 0).map(t => <button key={t.id} type="button" role="tab" ref={status === t.id ? el => el?.scrollIntoView({
           block: 'nearest',
           inline: 'nearest'
@@ -141,7 +142,7 @@ export function FamiliesPage() {
           update({
             status: t.id === 'Pending' ? '' : t.id
           });
-        }} className={`-mb-px shrink-0 px-2.5 sm:px-4 h-10 border-b-2 text-sm whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 rounded-t ${status === t.id ? 'border-brand-400 text-white font-medium' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>
+        }} className="tab">
               {i18nT(t.label)} <span className="ml-1 tabular-nums text-slate-500">{data?.counts?.[t.id === 'changes' ? 'Changes' : t.id] ?? ''}</span>
             </button>)}
         </div>
@@ -172,7 +173,7 @@ export function FamiliesPage() {
             </div>
           </div>
 
-          <div className={`hidden md:grid ${COLUMNS} gap-4 px-5 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500`}>
+          <div className={`hidden md:grid ${COLUMNS} gap-4 px-5 py-2.5 border-b border-slate-800 table-head`}>
             <span>{tr("Family")}</span>
             <span className="text-right">{tr("People")}</span>
             <span className="text-right">{tr("Applications")}</span>
@@ -190,7 +191,9 @@ export function FamiliesPage() {
 
           {rows.length > 0 && <ul className={`divide-y divide-slate-800 transition-opacity duration-150 ${loading ? 'opacity-60' : ''}`}>
               {rows.map(f => <li key={f.FamilyID} className={`relative group px-4 sm:px-5 py-3 hover:bg-slate-800/40 focus-within:bg-slate-800/40 transition-colors md:grid ${COLUMNS} md:gap-4 md:items-center`}>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex items-start gap-3">
+                    <span className="hidden sm:inline-flex avatar w-8 h-8 text-xs mt-0.5" aria-hidden="true">{f.RegisteredByName ? getInitials(f.RegisteredByName) : '—'}</span>
+                    <div className="min-w-0">
                     <h3 className="text-sm font-medium leading-5">
                       <button type="button" onClick={() => open(f)} className="text-left text-white group-hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 after:absolute after:inset-0">
                         {f.RegisteredByName || tr("New family")}{i18nT("’s family")}{" "}</button>
@@ -210,6 +213,7 @@ export function FamiliesPage() {
                           {f.Reason || <span className="text-slate-500">{i18nT("No reason was recorded.")}</span>}
                         </span>
                       </p>}
+                    </div>
                   </div>
                   <p className="hidden md:block text-right text-sm text-slate-300 tabular-nums">{f.People}</p>
                   <p className="hidden md:block text-right text-sm text-slate-300 tabular-nums">{f.Applications || '—'}</p>

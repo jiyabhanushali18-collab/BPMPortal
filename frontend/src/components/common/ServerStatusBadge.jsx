@@ -12,6 +12,6 @@ export function ServerStatusBadge({
     isOnline
   } = useServerStatus(15000);
   if (isOnline) return null;
-  return <p role="status" className={`inline-flex items-center gap-2 rounded-md border border-warning-800/50 bg-warning-950/40 px-3 py-1.5 text-sm text-warning-300 ${className}`}>
+  return <p role="status" className={`inline-flex items-center gap-2 rounded-md border border-warning-800/50 bg-warning-950 px-3 py-1.5 text-sm text-warning-300 ${className}`}>
       <WifiOff className="w-4 h-4 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />{tr("The portal is waking up. Please wait a moment and try again.")}{" "}</p>;
 }

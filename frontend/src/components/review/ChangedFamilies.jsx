@@ -24,7 +24,7 @@ function FamilyList({
       {families.map(f => {
       const selected = f.FamilyID === selectedId;
       return <li key={f.FamilyID}>
-            <button type="button" onClick={() => onSelect(f.FamilyID)} aria-current={selected ? 'true' : undefined} className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${selected ? 'bg-slate-800 ring-1 ring-inset ring-slate-700' : 'hover:bg-slate-800/60'}`}>
+            <button type="button" onClick={() => onSelect(f.FamilyID)} aria-current={selected ? 'true' : undefined} className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${selected ? 'row-on' : 'hover:bg-slate-800/60'}`}>
               <span className="flex items-baseline justify-between gap-3">
                 <span className={`truncate text-sm ${selected ? 'font-medium text-white' : 'text-slate-200'}`}>{familyName(f)}</span>
                 <span className="shrink-0 text-xs text-slate-500 tabular-nums">{waitingLabel(f.WaitingDays)}</span>
@@ -80,7 +80,7 @@ function FamilyChanges({
         <div className="min-w-0">
           <button type="button" onClick={onBack} className="lg:hidden mb-2 -ml-1 inline-flex items-center gap-1 rounded text-sm text-slate-400 hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
             <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />{tr("All families")}{" "}</button>
-          <h3 id="changed-family-title" className="text-lg font-semibold text-white">{familyName(family)}{tr("’s family")}</h3>
+          <h3 id="changed-family-title" className="card-title">{familyName(family)}{tr("’s family")}</h3>
           <p className="mt-0.5 text-sm text-slate-400">{tr("Sent by")}{" "}{family.ByName}{" "}{tr("on")}{" "}{formatDate(family.At)}
             <span aria-hidden="true"> · </span>
             <span className="font-mono text-xs text-slate-500">{family.FamilyID}</span>

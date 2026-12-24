@@ -19,16 +19,16 @@ import { presenceKind, presenceTone, BUSY, AWAY, laterDays } from '../../utils/p
 import { SelectBox } from '../common/FormControls';
 import { Button } from '../common/Button';
 import { fieldCls } from '../../utils/formFields';
+import { getInitials } from '../../utils/family';
 function Picture({
   user,
   size = 8
 }) {
   useTranslation();
-  const box = size === 10 ? 'w-10 h-10 text-base' : 'w-8 h-8 text-sm';
-  const initial = (user?.Name || 'M').charAt(0).toUpperCase();
+  const box = size === 10 ? 'w-10 h-10 text-sm' : 'w-8 h-8 text-xs';
+  const initial = getInitials(user?.Name || 'Member');
   return user?.Avatar ? <img src={user.Avatar} alt="" width={size * 4} height={size * 4} loading="lazy" className={`${box} rounded-full object-cover`} /> :
-  // Tinted like your own row in the Team list, so it stands apart from the button's hover background
-  <span className={`${box} rounded-full bg-brand-950 flex items-center justify-center font-medium text-brand-300`}>{initial}</span>;
+  <span className={`${box} avatar`}>{initial}</span>;
 }
 
 // A row in the menu: rounded, inset from the panel's edge, with a soft fill on hover and when it is the current choice
@@ -56,11 +56,11 @@ export function AccountMenu({
   };
   const replyDot = newReply && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent-500 ring-2 ring-slate-900" />;
   if (!staff) {
-    return <a href={href} onClick={open} aria-current={settingsOpen ? 'page' : undefined} aria-label={`Settings, ${user?.Name || 'Member'}${newReply ? ', the office has replied about your data' : ''}`} title={tr("Settings")} className={`inline-flex items-center gap-2 h-10 pl-1 pr-1 md:pr-3 rounded-lg transition-colors duration-150 cursor-pointer
+    return <a href={href} onClick={open} aria-current={settingsOpen ? 'page' : undefined} aria-label={`Settings, ${user?.Name || 'Member'}${newReply ? ', the office has replied about your data' : ''}`} title={tr("Settings")} className={`inline-flex items-center gap-2 h-10 px-1 md:pr-3 lg:pr-1 rounded-lg transition-colors duration-150 cursor-pointer
           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
           ${settingsOpen ? 'bg-slate-800' : 'hover:bg-slate-800'}`}>
         <span className="relative w-8 h-8 flex-shrink-0" aria-hidden="true"><Picture user={user} />{replyDot}</span>
-        <span className="hidden md:inline text-sm font-medium text-slate-200 max-w-32 truncate" aria-hidden="true">{firstName}</span>
+        <span className="hidden md:inline lg:hidden text-sm font-medium text-slate-200 max-w-32 truncate" aria-hidden="true">{firstName}</span>
       </a>;
   }
   return <StaffMenu user={user} status={status} firstName={firstName} replyDot={replyDot} newReply={newReply} settingsOpen={settingsOpen} onAccount={onAccount} />;
@@ -147,7 +147,7 @@ function StaffMenu({
     </button>);
   const chipGrid = 'mt-1 mb-2 ml-9 mr-1 grid grid-cols-2 gap-1.5';
   return <div className="relative">
-      <button ref={button} type="button" onClick={() => open ? close() : setOpen(true)} aria-expanded={open} aria-controls="status-menu" aria-label={`${user?.Name || 'Your account'}, ${words}${newReply ? ', the office has replied about your data' : ''}. Status and settings`} title={`${words} · Status and settings`} className={`inline-flex items-center gap-2 h-10 pl-1 pr-1 md:pr-3 rounded-lg transition-colors duration-150 cursor-pointer
+      <button ref={button} type="button" onClick={() => open ? close() : setOpen(true)} aria-expanded={open} aria-controls="status-menu" aria-label={`${user?.Name || 'Your account'}, ${words}${newReply ? ', the office has replied about your data' : ''}. Status and settings`} title={`${words} · Status and settings`} className={`inline-flex items-center gap-2 h-10 px-1 md:pr-3 lg:pr-1 rounded-lg transition-colors duration-150 cursor-pointer
           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400
           ${open || settingsOpen ? 'bg-slate-800' : 'hover:bg-slate-800'}`}>
         <span className="relative w-8 h-8 flex-shrink-0" aria-hidden="true">
@@ -155,7 +155,7 @@ function StaffMenu({
           {replyDot}
           <PresenceBadge kind={kind} className="absolute -bottom-0.5 -right-0.5" />
         </span>
-        <span className="hidden md:inline text-sm font-medium text-slate-200 max-w-32 truncate" aria-hidden="true">{firstName}</span>
+        <span className="hidden md:inline lg:hidden text-sm font-medium text-slate-200 max-w-32 truncate" aria-hidden="true">{firstName}</span>
       </button>
 
       {open && <div ref={panel} id="status-menu" role="dialog" aria-label={tr("Your status and settings")} className="absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900 shadow-raised z-50 overflow-hidden animate-fade-in">

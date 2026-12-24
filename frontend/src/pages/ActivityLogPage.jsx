@@ -34,7 +34,7 @@ function pageList(page, pages) {
   });
   return out;
 }
-const pageBtn = 'min-w-9 h-9 px-2 inline-flex items-center justify-center rounded-md text-sm tabular-nums transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-40 disabled:cursor-default';
+const pageBtn = 'min-w-8 h-8 px-2 inline-flex items-center justify-center rounded-md text-sm tabular-nums transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-40 disabled:cursor-default';
 export function Pager({
   page,
   pages,
@@ -49,7 +49,7 @@ export function Pager({
       {arrow('First page', ChevronsLeft, 1, page === 1)}
       {arrow('Previous page', ChevronLeft, page - 1, page === 1)}
       <span className="hidden sm:flex items-center gap-1">
-        {pageList(page, pages).map(n => typeof n === 'string' ? <span key={n} className="px-1 text-slate-600" aria-hidden="true">…</span> : <button key={n} type="button" onClick={() => onGo(n)} aria-current={n === page ? 'page' : undefined} aria-label={`Page ${n}`} className={`${pageBtn} ${n === page ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}>
+        {pageList(page, pages).map(n => typeof n === 'string' ? <span key={n} className="px-1 text-slate-600" aria-hidden="true">…</span> : <button key={n} type="button" onClick={() => onGo(n)} aria-current={n === page ? 'page' : undefined} aria-label={`Page ${n}`} className={`${pageBtn} ${n === page ? 'btn-primary font-medium' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}>
             {n}
           </button>)}
       </span>
@@ -124,7 +124,7 @@ function Row({
         {entry.Target ? <span className="basis-full md:basis-auto min-w-0 truncate font-mono text-xs text-slate-400">{entry.Target}</span> : <span className="hidden md:block" />}
         <ChevronRight className={`hidden md:block w-4 h-4 text-slate-600 transition-transform duration-150 ${open ? 'rotate-90' : ''}`} strokeWidth={1.75} aria-hidden="true" />
       </button>
-      {open && <dl className="mx-4 mb-3 rounded-md border border-slate-800 bg-slate-950/50 px-3 py-2.5 grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-1 font-mono text-xs">
+      {open && <dl className="mx-4 mb-3 rounded-md border border-slate-800 surface-subtle px-3 py-2.5 grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-1 font-mono text-xs">
           <dt className="text-slate-500">{tr("time (UTC)")}</dt>
           <dd className="text-slate-300 break-all">{new Date(entry.At).toISOString()}</dd>
           <dt className="text-slate-500">{tr("member")}</dt>
@@ -304,7 +304,7 @@ export function ActivityLogPage() {
             <Button size="sm" variant="secondary" icon={Download} onClick={download} isLoading={downloading} disabled={!total}>{tr("Download for Excel")}</Button>
           </>} />
 
-      <div ref={top} className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4 scroll-mt-4">
+      <div ref={top} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4 scroll-mt-4">
         {/* Filters */}
         <div className="grid grid-cols-2 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_10rem_10rem_auto] gap-3 items-end">
           <div className="col-span-2 md:col-span-1">
@@ -339,13 +339,13 @@ export function ActivityLogPage() {
 
         {error && <Alert type="error">{tr(error)}</Alert>}
 
-        {waitingNew > 0 && <button type="button" onClick={() => go(1)} className="self-start inline-flex items-center gap-2 rounded-md border border-brand-600/50 bg-brand-950/40 px-3 h-9 text-sm text-brand-300 cursor-pointer transition-colors duration-150 hover:bg-brand-950/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+        {waitingNew > 0 && <button type="button" onClick={() => go(1)} className="self-start inline-flex items-center gap-2 rounded-md border border-brand-600/50 bg-brand-950 px-3 h-9 text-sm text-brand-300 cursor-pointer transition-colors duration-150 hover:bg-brand-950/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
             <span className="w-1.5 h-1.5 rounded-full bg-brand-500" aria-hidden="true" />
             {waitingNew}{" "}{tr("new")}{" "}{waitingNew === 1 ? tr("event") : tr("events")}{tr(", go to page 1")}{" "}</button>}
 
         <section className="rounded-xl glass-panel overflow-hidden" aria-label={tr("Events")} aria-busy={loading}>
           {/* Column heads */}
-          <div className={`hidden md:grid px-4 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500 ${COLS}`}>
+          <div className={`hidden md:grid px-4 py-2.5 border-b border-slate-800 table-head ${COLS}`}>
             <span>{tr("Time")}</span><span>{tr("Person")}</span><span>{tr("Action")}</span><span>{tr("About")}</span><span />
           </div>
 
@@ -358,7 +358,7 @@ export function ActivityLogPage() {
             const heading = day !== lastDay;
             lastDay = day;
             return <Fragment key={`${keyOf(e)}-${i}`}>
-                    {heading && <li className="px-4 py-1.5 bg-slate-950/40 text-xs font-medium text-slate-500">
+                    {heading && <li className="px-4 py-1.5 surface-subtle text-xs font-medium text-slate-500">
                         {dayLabel(e.At)}{dayLabel(e.At) !== day && <span className="font-normal"> · {day}</span>}
                       </li>}
                     <Row entry={e} isNew={fresh.has(keyOf(e))} />

@@ -763,7 +763,8 @@ These follow the legal checklist the owner shared. A lawyer still has to confirm
 
 - **U1 [CONFIRMED]** Interface language is **English**, in plain everyday words. Gujarati is not the primary language. *(An optional Gujarati translation later: [UNDECIDED].)*
 - **U2 [CONFIRMED]** Light and dark mode with a toggle. The choice is remembered on the device.
-- **U3 [CONFIRMED]** All colours are defined **only** in `frontend/src/index.css` ("Peacock & Saffron" palette: teal brand, saffron accent). Changing a colour there must update the whole portal, including the browser theme colour and app manifest. No component may hard-code a colour.
+- **U3 [CONFIRMED]** All colours are defined **only** in `frontend/src/index.css` ("Navy & Sky" palette, owner, 24 Dec 2026: deep navy and white, light-blue accents, cool near-white page; it replaces "Peacock & Saffron"). Changing a colour there must update the whole portal, including the browser theme colour and app manifest. No component may hard-code a colour.
+- **U3a [CONFIRMED]** One design system for every page (owner, 24 Dec 2026), modelled on the calm, editorial AUREL dashboard. The rules are in `docs/DESIGN_SYSTEM.md`: serif headings and figures, plain sans for everything else; hairline borders instead of shadows; small corners; navy used only for the menu, the main button and one key figure on a page; colour otherwise only for status and data.
 - **U4 [CONFIRMED]** Uncluttered layout. Show only what the user needs for their next action.
 - **U5 [PROPOSED]** Works on phones first (from 360 px wide), with no horizontal scrolling.
 - **U6 [PROPOSED]** Accessible: keyboard usable, visible focus, labelled fields, text contrast meeting WCAG AA, status never shown by colour alone.

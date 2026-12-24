@@ -132,7 +132,7 @@ export function ChatMessage({
   }
   return <li id={id} className={`group relative rounded-lg px-2 -mx-2 transition-colors duration-150 [touch-action:pan-y]
         ${followsOn ? 'py-0.5' : 'pt-2 pb-0.5'}
-        ${asksYou ? 'bg-warning-950/40' : 'hover:bg-slate-800/40 focus-within:bg-slate-800/40'}`} {...handlers}>
+        ${asksYou ? 'bg-warning-950' : 'hover:bg-slate-800/40 focus-within:bg-slate-800/40'}`} {...handlers}>
       {swipeHint}
       <div className="flex gap-3" style={slide}>
         {/* The left column: initials on the first message of a group, the time on hover for the rest */}

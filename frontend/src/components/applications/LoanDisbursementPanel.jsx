@@ -1,11 +1,13 @@
 import { i18nT, useTr } from "../../i18n";
 import { useEffect, useState } from 'react';
 import { Alert } from '../common/Alert';
+import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
 import { fetchLoanBanks, fetchLoanDisbursement, fetchLoanTransferReceipt, submitLoanBankDetails } from '../../services/applicationService';
 import { formatAmount, formatDate } from '../../utils/applications';
+import { fieldCls } from '../../utils/formFields';
 const TRACKED = ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'];
-const inputClass = 'w-full h-11 px-3 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500';
+const inputClass = fieldCls;
 export function LoanDisbursementPanel({
   app,
   onChanged
@@ -76,19 +78,19 @@ export function LoanDisbursementPanel({
       setError(err.message || 'We could not open the transfer receipt.');
     }
   };
-  return <section className="mb-6 rounded-xl border border-brand-700/50 bg-slate-900/70 p-5 sm:p-6" aria-labelledby="loan-disbursement-title">
+  return <section className="rounded-xl glass-panel p-5 sm:p-6" aria-labelledby="loan-disbursement-title">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 id="loan-disbursement-title" className="text-lg font-semibold text-white">{tr("Loan disbursement")}</h2>
+          <h2 id="loan-disbursement-title" className="card-title">{tr("Loan disbursement")}</h2>
           <p className="mt-1 text-sm text-slate-400">{tr("Loan sanction and any transfer of funds are separate. Sanction does not confirm that money has been transferred.")}</p>
         </div>
-        <span className="rounded-full border border-slate-700 px-3 py-1 text-xs font-medium text-slate-200">{app.Status}</span>
+        <Badge size="sm">{tr(app.Status)}</Badge>
       </div>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3"><p className="text-xs text-slate-500">{tr("Approved loan amount")}</p><p className="mt-1 font-semibold text-white tabular-nums">{formatAmount(loan?.ApprovedAmount || app.ApprovedAmount) || '—'}</p></div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3"><p className="text-xs text-slate-500">{tr("PDCs required")}</p><p className="mt-1 font-semibold text-white tabular-nums">{loan?.PDCRequired ?? '—'}</p><p className="mt-1 text-xs text-slate-500">{tr("⌈approved amount ÷ ₹3,000⌉")}</p></div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3"><p className="text-xs text-slate-500">{loan?.RepaymentTermMonths || 36}{" "}{tr("month repayment term")}</p><p className="mt-1 font-medium text-slate-200">{tr("Starts after the applicable Rule 16 trigger")}</p></div>
+        <div className="rounded-lg border border-slate-800 surface-subtle p-4"><p className="text-[13px] text-slate-400">{tr("Approved loan amount")}</p><p className="mt-0.5 font-display text-xl text-white tabular-nums">{formatAmount(loan?.ApprovedAmount || app.ApprovedAmount) || '—'}</p></div>
+        <div className="rounded-lg border border-slate-800 surface-subtle p-4"><p className="text-[13px] text-slate-400">{tr("PDCs required")}</p><p className="mt-0.5 font-display text-xl text-white tabular-nums">{loan?.PDCRequired ?? '—'}</p><p className="mt-1 text-xs text-slate-500">{tr("⌈approved amount ÷ ₹3,000⌉")}</p></div>
+        <div className="rounded-lg border border-slate-800 surface-subtle p-4"><p className="text-[13px] text-slate-400">{loan?.RepaymentTermMonths || 36}{" "}{tr("month repayment term")}</p><p className="mt-1 font-medium text-slate-200">{tr("Starts after the applicable Rule 16 trigger")}</p></div>
       </div>
 
       {error && <div className="mt-4"><Alert type="error">{tr(error)}</Alert></div>}
@@ -105,13 +107,13 @@ export function LoanDisbursementPanel({
             {app.Status === 'Loan Sanctioned' && <p><span className="text-slate-500">{tr("Repayment deadline:")}</span> <span className="text-slate-200">{formatDate(loan.RepaymentDeadline) || '—'}</span></p>}
             {app.Status === 'Loan Sanctioned' && <p><span className="text-slate-500">{tr("Repayment status:")}</span> <span className="text-slate-200">{loan.RepaymentStatus}</span></p>}
           </div>
-          {loan.TrusteeComment && <p className="mt-3 rounded-md bg-warning-950/40 p-3 text-warning-200">{tr("Account Trustee:")}{" "}{loan.TrusteeComment}</p>}
+          {loan.TrusteeComment && <p className="mt-3 rounded-md bg-warning-950 p-3 text-warning-200">{tr("Account Trustee:")}{" "}{loan.TrusteeComment}</p>}
         </div>}
 
       {app.Status === 'Loan Approved' && <p className="mt-4 text-sm text-slate-300">{tr("Submit bank details for Account Trustee verification. The loan is not sanctioned yet.")}</p>}
       {app.Status === 'Bank Details Submitted' && <p className="mt-4 text-sm text-slate-300">{tr("Bank details are awaiting Account Trustee verification.")}</p>}
       {app.Status === 'Loan Sanctioned' && loan && <div className="mt-4 rounded-lg border border-slate-800 p-4">
-          <h3 className="font-semibold text-white">{tr("Loan disbursement")}</h3>
+          <h3 className="text-sm font-semibold text-white">{tr("Loan disbursement")}</h3>
           <p className="mt-1 text-sm font-medium text-success-300">{loan.DisbursementStatus || tr("Sanctioned - awaiting fund transfer")}</p>
           <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
             <div><dt className="text-slate-500">{tr("Sanctioned amount")}</dt><dd className="text-slate-100 tabular-nums">{formatAmount(loan.ApprovedAmount)}</dd></div>

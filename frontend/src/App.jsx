@@ -85,7 +85,7 @@ class ScreenCouldNotLoad extends Component {
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    return <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-10 flex flex-col gap-4 items-start">
+    return <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 flex flex-col gap-4 items-start">
         <Alert type="error">{i18nT("This screen could not be loaded. Please check your internet connection and try again.")}</Alert>
         <Button variant="secondary" onClick={() => window.location.reload()}>{i18nT("Try again")}</Button>
       </div>;
@@ -132,7 +132,7 @@ function RecordMessage({
   const tr = useTr();
   const navigate = useNavigate();
   if (state.error) {
-    return <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-10 flex flex-col gap-4 items-start">
+    return <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 flex flex-col gap-4 items-start">
         <Alert type="error">{tr(state.error)}</Alert>
         <Button variant="secondary" onClick={() => navigate(backTo)}>{backLabel}</Button>
       </div>;
@@ -337,13 +337,13 @@ export default function App() {
   if (isLoading) {
     return <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
         <div className="flex flex-col items-center gap-4 animate-pulse">
-          <div className="w-16 h-16 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center p-1 shadow-card overflow-hidden">
+          <div className="w-16 h-16 rounded-full flex items-center justify-center overflow-hidden">
             <img src="/LOGO.png" alt={tr("Bharapar SETU")} width={56} height={56} className="w-full h-full object-contain" onError={e => {
             e.currentTarget.style.display = 'none';
           }} />
           </div>
           <div className="text-center">
-            <h1 className="text-xl font-bold font-display text-white">{tr("Bharapar SETU")}</h1>
+            <h1 className="font-display text-xl text-white">{tr("Bharapar SETU")}</h1>
             <p className="text-xs text-slate-400 mt-1">{tr("Initializing secure session…")}</p>
           </div>
           <Spinner size="lg" className="text-brand-400 mt-2" />

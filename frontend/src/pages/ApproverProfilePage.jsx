@@ -50,14 +50,12 @@ export function ApproverProfilePage({
     decisions
   } = data;
   const firstName = person.Name.split(' ')[0];
-  return <FormPage backLabel={appId ? 'Back to the application' : 'Back to Family Hub'} onBack={onBack} title={person.Name} subtitle={person.Designation || person.RoleTitle} headerExtra={<div className="mt-4 flex items-center gap-3">
-          <span className="w-11 h-11 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-sm font-medium" aria-hidden="true">
-            {getInitials(person.Name)}
-          </span>
+  return <FormPage backLabel={appId ? 'Back to the application' : 'Back to Family Hub'} onBack={onBack} title={person.Name} lead={<span className="avatar w-14 h-14 text-lg" aria-hidden="true">{getInitials(person.Name)}</span>} subtitle={<span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {person.Designation && <span>{person.Designation}</span>}
           <Badge variant="brand" size="sm">{person.RoleTitle}</Badge>
-        </div>}>
+        </span>}>
       <section className="rounded-xl glass-panel p-5 sm:p-6">
-        <h3 className="text-base font-semibold text-white mb-4">{tr("About")}</h3>
+        <h3 className="card-title mb-4">{tr("About")}</h3>
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
           <div>
             <dt className="text-xs text-slate-500">{tr("Role in this portal")}</dt>
@@ -72,7 +70,7 @@ export function ApproverProfilePage({
       </section>
 
       <section className="rounded-xl glass-panel p-5 sm:p-6">
-        <h3 className="text-base font-semibold text-white mb-4">{tr("What")}{" "}{firstName}{" "}{tr("decided for your family")}</h3>
+        <h3 className="card-title mb-4">{tr("What")}{" "}{firstName}{" "}{tr("decided for your family")}</h3>
         <ul className="divide-y divide-slate-800">
           {decisions.map((d, i) => <li key={`${d.AppID || 'household'}-${d.At}-${i}`} className="py-4 first:pt-0 last:pb-0">
               {d.Kind === 'household' ? <div className="min-w-0">

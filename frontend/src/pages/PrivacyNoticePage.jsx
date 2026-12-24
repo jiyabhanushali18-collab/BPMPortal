@@ -21,7 +21,7 @@ function Part({
 }) {
   const tr = useTr();
   return <section className="border-t border-slate-800 pt-6">
-      <h3 className="text-lg font-medium text-white">{tr(title)}</h3>
+      <h3 className="card-title">{tr(title)}</h3>
       <div className="mt-3 flex flex-col gap-3 text-sm leading-relaxed text-slate-300">{children}</div>
     </section>;
 }
@@ -49,7 +49,7 @@ export function PrivacyNoticePage() {
   return <div className="w-full animate-fade-in">
       <PageHeader context="Shree Bharapar Pragati Mandal" title={tr("Privacy notice")} description={`How we use your family’s information on Bharapar SETU. Version of ${formatDate(NOTICE_VERSION)}.`} actions={<LanguageSwitcher />} />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6 [&>*]:max-w-3xl">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-6 [&>*]:max-w-3xl">
         <p className="text-base leading-relaxed text-slate-200">{tr("Shree Bharapar Pragati Mandal is a trust. It runs this portal so that families can register and apply for education scholarships and loans. The Mandal decides how your information is used, and is responsible for it.")}{" "}</p>
 
         <Part title={tr("What we collect")}>

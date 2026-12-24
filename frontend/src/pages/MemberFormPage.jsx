@@ -893,7 +893,7 @@ export function MemberFormPage({
             <div className="flex items-center gap-2">
               {step > 1 && <Button variant="secondary" onClick={() => goTo(step - 1)} disabled={isLoading}>{tr("Back")}</Button>}
               {step < LAST_STEP && isEdit && <Button variant="secondary" onClick={goNext} disabled={isLoading}>{tr("Next")}</Button>}
-              {step < LAST_STEP && !isEdit ? <Button variant="primary" onClick={goNext}>{tr("Next")}</Button> : <Button variant="primary" type="submit" isLoading={isLoading} onClick={() => {
+              {step < LAST_STEP && !isEdit ? <Button variant="primary" onClick={goNext}>{tr("Next")}</Button> : <Button variant="primary" type="submit" className="whitespace-nowrap" isLoading={isLoading} onClick={() => {
           saveEarly.current = true;
         }}>{isEdit ? tr("Save changes") : tr("Add member")}</Button>}
             </div>
@@ -909,13 +909,13 @@ export function MemberFormPage({
             const n = i + 1;
             return <li key={label} className="flex-1">
                   <button type="button" onClick={() => goTo(n)} aria-label={`Go to step ${n}: ${stepTitles[i]}`} aria-current={n === step ? 'step' : undefined} className="group w-full h-6 flex items-center cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
-                    <span className={`block w-full h-1.5 rounded-full transition-colors ${n <= step ? 'bg-brand-500' : 'bg-slate-800 group-hover:bg-slate-700'}`} />
+                    <span className={`block w-full h-1 rounded-full transition-colors ${n <= step ? 'chart-mark' : 'bg-slate-800 group-hover:bg-slate-700'}`} />
                   </button>
                 </li>;
           })}
           </ol>
           <p className="text-xs text-slate-400">{tr("Step")}{" "}{step}{" "}{tr("of")}{" "}{LAST_STEP}</p>
-          <h2 className="text-xl font-semibold text-white">{stepTitles[step - 1]}</h2>
+          <h2 className="font-display text-[22px] leading-7 text-white">{stepTitles[step - 1]}</h2>
           {step === 1 && !isEdit && <p className="text-sm text-slate-400">{tr("Your answers are saved as you go, so you can stop and come back.")}</p>}
         </nav>
 
@@ -935,7 +935,7 @@ export function MemberFormPage({
             <fieldset aria-describedby={errors.gender ? 'gender-error' : undefined}>
               <legend className={labelCls}>{tr("Gender")}</legend>
               <div className={`grid grid-cols-3 h-11 p-1 rounded-lg bg-slate-950 border ${errors.gender ? 'border-danger-500' : 'border-slate-800'}`}>
-                {GENDERS.map(g => <label key={g} className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${formData.gender === g ? 'bg-slate-900 text-white font-medium shadow-card' : 'text-slate-400 hover:text-slate-200'}`}>
+                {GENDERS.map(g => <label key={g} className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${formData.gender === g ? 'segment-on' : 'text-slate-400 hover:text-slate-200'}`}>
                     <input id={g === GENDERS[0] ? 'gender' : undefined} type="radio" name="gender" value={g} checked={formData.gender === g} onChange={handleChange} className="sr-only" />
                     {g}
                   </label>)}

@@ -55,7 +55,7 @@ export function JoinFamily({
     }
   };
   return <section aria-labelledby="join-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-3">
-      <h3 id="join-title" className="flex items-center gap-2 text-base font-semibold text-white">
+      <h3 id="join-title" className="flex items-center gap-2 card-title">
         <Users className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />
         {offer.byName ? `${offer.byName} has added you to their family` : tr("Your family has added you")}
       </h3>
