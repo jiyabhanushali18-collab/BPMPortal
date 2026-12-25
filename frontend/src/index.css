@@ -195,28 +195,28 @@
   --color-slate-100:     43,  60,  44;  /* #2B3C2C — primary text */
   --color-slate-200:     60,  77,  61;  /* #3C4D3D */
   --color-slate-300:     73,  91,  74;  /* #495B4A — body text */
-  --color-slate-400:     84, 102,  85;  /* #546655 — secondary text */
-  --color-slate-500:     91, 109,  92;  /* #5B6D5C — muted text, placeholders, icons */
+  --color-slate-400:     76,  94,  77;  /* #4C5E4D — secondary text */
+  --color-slate-500:     82,  99,  83;  /* #526353 — muted text, placeholders, icons */
   --color-slate-600:    152, 169, 152;  /* #98A998 — faint icons only, never text */
-  --color-slate-700:    197, 211, 195;  /* #C5D3C3 — strong border: inputs */
-  --color-slate-800:    227, 236, 225;  /* #E3ECE1 — hairline border, hover */
-  --color-slate-900:    255, 255, 255;  /* #FFFFFF — cards */
-  --color-slate-950:    250, 252, 249;  /* #FAFCF9 — page */
+  --color-slate-700:    162, 194, 152;  /* #A2C298 — strong border: inputs */
+  --color-slate-800:    199, 222, 190;  /* #C7DEBE — hairline border, hover */
+  --color-slate-900:    234, 244, 227;  /* #EAF4E3 — cards: a soft green-white, easier on the eyes than pure white */
+  --color-slate-950:    221, 235, 214;  /* #DDEBD6 — page: pale green */
   --color-white:         30,  46,  31;  /* #1E2E1F — headings */
 
-  --sidebar-bg:         234, 242, 232;  /* #EAF2E8 — the menu */
-  --nav-active-bg:      207, 225, 204;  /* #CFE1CC */
+  --sidebar-bg:         207, 228, 199;  /* #CFE4C7 — the menu */
+  --nav-active-bg:      170, 207, 160;  /* #AACFA0 */
   --nav-active-fg:       30,  46,  31;  /* #1E2E1F */
-  --surface-ink:        220, 234, 217;  /* #DCEAD9 — the one key figure */
+  --surface-ink:        196, 228, 187;  /* #C4E4BB — the one key figure */
   --on-surface:          30,  46,  31;  /* #1E2E1F — text on the menu and the key figure */
   --on-surface-quiet:    30,  46,  31;  /* #1E2E1F — its quieter text */
-  --segment-on:         255, 255, 255;  /* #FFFFFF — the chosen option in a small set */
-  --subtle-bg:          245, 249, 244;  /* #F5F9F4 — table headers, tracks */
-  --btn-primary-bg:      74, 115,  76;  /* #4A734C */
-  --btn-primary-hover:   61,  97,  63;  /* #3D613F */
+  --segment-on:         241, 250, 235;  /* #F1FAEB — the chosen option in a small set */
+  --subtle-bg:          224, 238, 217;  /* #E0EED9 — table headers, tracks */
+  --btn-primary-bg:      62, 115,  66;  /* #3E7342 */
+  --btn-primary-hover:   50,  97,  54;  /* #326136 */
   --btn-primary-fg:     255, 255, 255;  /* #FFFFFF */
-  --chart-mark:         111, 157, 110;  /* #6F9D6E */
-  --shadow-card:   0 1px 2px rgba(30, 46, 31, 0.03);
+  --chart-mark:          96, 158,  96;  /* #609E60 */
+  --shadow-card:   0 1px 2px rgba(30, 46, 31, 0.05);
   --shadow-raised: 0 16px 40px -8px rgba(30, 46, 31, 0.18), 0 2px 6px rgba(30, 46, 31, 0.06);
 }
 
