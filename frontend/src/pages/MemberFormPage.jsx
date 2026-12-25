@@ -588,7 +588,7 @@ export function MemberFormPage({
   const mine = myRecord(everyone, me);
   const selfPerson = everyone.find(m => isSelfRelation(m.Relation)) || null;
   const relationTo = member ? member.RelationTo ? everyone.find(m => m.FamilyMemberID === member.RelationTo) || null : selfPerson : mine && !isSelfRelation(mine.Relation) ? mine : selfPerson;
-  const relationLabel = isEdit && isSelfRelation(member.Relation) && member.FamilyMemberID !== mine?.FamilyMemberID ? 'Relation' : !relationTo || relationTo.FamilyMemberID === mine?.FamilyMemberID ? 'Relation to you' : `Relation to ${firstNameOf(relationTo.Name)}`;
+  const relationLabel = isEdit && isSelfRelation(member.Relation) && member.FamilyMemberID !== mine?.FamilyMemberID ? 'Relation' : me?.ActingFor && !relationTo ? 'Relation' : !relationTo || relationTo.FamilyMemberID === mine?.FamilyMemberID ? 'Relation to you' : `Relation to ${firstNameOf(relationTo.Name)}`;
   // Self is the person who registered the family: only offered while nobody is, and never for someone related to another member
   const notSelf = selfTaken || Boolean(relationTo && !isSelfRelation(relationTo.Relation));
   // Self stays Self once anyone else's relation is recorded from them (spec §4.2)

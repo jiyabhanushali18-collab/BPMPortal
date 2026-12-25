@@ -86,7 +86,8 @@ export const isSelfRelation = (relation) => /^self/i.test(relation || '');
 export function myRecord(members, me) {
   const linked = members.find((m) => m.AccountID && m.AccountID === me?.MemberID);
   if (linked) return linked;
-  return me && !me.JoinedByEmailAt ? members.find((m) => isSelfRelation(m.Relation)) || null : null;
+  // A Registration helper entering a family for someone is never one of its people (spec §4.7)
+  return me && !me.JoinedByEmailAt && !me.ActingFor ? members.find((m) => isSelfRelation(m.Relation)) || null : null;
 }
 
 const firstNameOf = (name) => String(name || '').trim().split(/\s+/)[0] || '';

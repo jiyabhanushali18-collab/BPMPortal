@@ -73,12 +73,15 @@ function RecentChanges({
 function MemberCountCheck({
   said,
   listed,
+  acting = false,
   onAdd,
   onChangeNumber
 }) {
   const tr = useTr();
   const missing = said - listed;
-  const text = !said ? 'Please say how many people are in your family. Open your own details to add it.' : missing > 0 ? `You said ${said} people are in your family, but ${listed === 1 ? 'only 1 is' : `only ${listed} are`} listed. Add the missing ${missing === 1 ? 'person' : `${missing} people`}, or correct the number in your own details.` : `You listed ${listed} people, but said ${said} ${said === 1 ? 'is' : 'are'} in your family. Correct the number in your own details, or remove anyone listed by mistake.`;
+  // A Registration helper fixes the number in the details of the person marked Self (spec §4.7)
+  const where = acting ? 'the details of the person marked Self' : 'your own details';
+  const text = !said ? `Please say how many people are in the family. Open ${where} to add it.` : missing > 0 ? `${acting ? 'The family said' : 'You said'} ${said} people are in the family, but ${listed === 1 ? 'only 1 is' : `only ${listed} are`} listed. Add the missing ${missing === 1 ? 'person' : `${missing} people`}, or correct the number in ${where}.` : `${listed} ${listed === 1 ? 'person is' : 'people are'} listed, but the family said ${said} ${said === 1 ? 'is' : 'are'} in it. Correct the number in ${where}, or remove anyone listed by mistake.`;
   return <div>
       <p className="text-sm text-slate-300">{tr(text)}</p>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -101,7 +104,7 @@ function PersonRow({
   // "You": the person linked to this account, or (for the one who registered the family) the person marked Self.
   // Someone who joined by email sees the person marked Self as the one who registered the family (spec §4.1).
   const self = isSelfRelation(member.Relation);
-  const you = member.AccountID ? member.AccountID === me?.MemberID : self && !me?.JoinedByEmailAt;
+  const you = member.AccountID ? member.AccountID === me?.MemberID : self && !me?.JoinedByEmailAt && !me?.ActingFor; // never for a helper (spec §4.7)
   const relation = you ? tr('You') : self ? tr('Registered the family') : relationOf(member, people, {
     short: true,
     me
@@ -451,7 +454,7 @@ export function FamilyHubPage({
 
   // The number lives in the details of the person marked Self, so that is where it is corrected
   const selfMember = members.find(m => isSelfRelation(m.Relation));
-  const countCheck = <MemberCountCheck said={said} listed={members.length} onAdd={() => onOpenMemberForm?.(null)} onChangeNumber={selfMember ? () => onOpenMemberForm?.(selfMember, 'memberCount') : null} />;
+  const countCheck = <MemberCountCheck said={said} listed={members.length} acting={acting} onAdd={() => onOpenMemberForm?.(null)} onChangeNumber={selfMember ? () => onOpenMemberForm?.(selfMember, 'memberCount') : null} />;
   return <div className="w-full animate-fade-in">
       <PageHeader context={familyId && (registration?.familyRef ? <>{tr("Family reference")}{" "}<span className="font-mono text-slate-400">{registration.familyRef}</span>
             {/* The year sits beside the reference, never inside it: the reference people quote stays the same */}
@@ -531,7 +534,7 @@ export function FamilyHubPage({
             {/* While waiting, one slim line above the list */}
             {status === 'Pending' && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl glass-panel px-4 py-3">
                 <p className="flex-1 min-w-[14rem] text-sm text-slate-400">
-                  <span className="font-medium text-white">{tr("The office is checking your family")}</span>{" "}{tr("and may phone you. You can still add or correct people while you wait.")}{" "}</p>
+                  {acting ? <><span className="font-medium text-white">{tr("The office is checking this family")}</span>{" "}{tr("and may phone them. You can still add or correct people while they wait.")}</> : <><span className="font-medium text-white">{tr("The office is checking your family")}</span>{" "}{tr("and may phone you. You can still add or correct people while you wait.")}{" "}</>}</p>
                 <Button size="sm" variant="secondary" onClick={onRegistrationChange}>{tr("Check again")}</Button>
               </div>}
 
