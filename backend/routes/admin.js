@@ -19,10 +19,12 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const describe = (m) => ({ MemberID: m.MemberID, Name: m.Name, Email: m.Email, Role: m.Role, Designation: m.Designation || '', FamilyID: m.FamilyID });
 
-// Everyone who has signed in, 50 at a time. kind: 'staff' (any staff role) or 'family' (family members); q searches
-// names and emails as plain text. The counts say how many there are of each, so the list can say what it leaves out.
-const STAFF_ONLY = { Role: { $in: STAFF_ROLE_NAMES } };
-const FAMILY_ONLY = { Role: { $nin: STAFF_ROLE_NAMES } };
+// Everyone who has signed in, 50 at a time. kind: 'staff' (anyone given a role: the staff roles and the Registration
+// helper, spec §4.7, who is listed here without becoming staff) or 'family' (family members); q searches names and
+// emails as plain text. The counts say how many there are of each, so the list can say what it leaves out.
+const ROLE_HOLDERS = [...STAFF_ROLE_NAMES, HELPER_ROLE];
+const STAFF_ONLY = { Role: { $in: ROLE_HOLDERS } };
+const FAMILY_ONLY = { Role: { $nin: ROLE_HOLDERS } };
 const PEOPLE_PAGE = 10;
 router.get('/members', async (req, res) => {
   try {

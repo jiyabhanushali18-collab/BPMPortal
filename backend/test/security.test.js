@@ -1617,9 +1617,11 @@ test('only an Administrator can see people, give roles or change settings', asyn
     assert.equal((await call('PUT', '/api/admin/settings', { headers: asUser(user), body: { approvalThreshold: 1 } })).status, 403);
   }
   assert.equal((await call('GET', '/api/admin/members')).status, 401);
-  // Like the database: every staff role, including the four named ones, is staff; families are everyone else
-  const STAFF = STAFF_ROLES;
-  const kindRows = (q) => MEMBERS.filter((m) => (q.Role?.$in ? STAFF.includes(m.Role) : q.Role?.$nin ? !STAFF.includes(m.Role) : true));
+  // Like the database: every staff role, including the four named ones, and the Registration helper are listed as staff
+  // (spec §4.7); families are everyone else
+  const STAFF = [...STAFF_ROLES, 'Registration helper'];
+  MEMBERS.push({ MemberID: 8, Name: 'Hema Helper', FamilyID: 'FAM-H', Role: 'Registration helper', Email: 'hema@example.com', IsDemo: false, save: async () => {} });
+  const kindRows = (q) => MEMBERS.filter((m) => (q.Role?.$in ? q.Role.$in.includes(m.Role) : q.Role?.$nin ? !q.Role.$nin.includes(m.Role) : true));
   mock.method(Member, 'find', (q) => ({ sort: () => ({ skip: (n) => ({ limit: async (m) => kindRows(q).slice(n, n + m) }) }) }));
   mock.method(Member, 'countDocuments', async (q) => kindRows(q).length);
   const list = await call('GET', '/api/admin/members', { headers: asUser(6) });
@@ -1631,6 +1633,7 @@ test('only an Administrator can see people, give roles or change settings', asyn
   // Only staff, or only families
   const staff = (await call('GET', '/api/admin/members?kind=staff', { headers: asUser(6) })).json;
   assert.ok(staff.members.length > 0 && staff.members.every((m) => STAFF.includes(m.Role)));
+  assert.ok(staff.members.some((m) => m.Role === 'Registration helper'));
   assert.equal(staff.matching, staffCount);
   const families = (await call('GET', '/api/admin/members?kind=family', { headers: asUser(6) })).json;
   assert.ok(families.members.every((m) => !STAFF.includes(m.Role)));
