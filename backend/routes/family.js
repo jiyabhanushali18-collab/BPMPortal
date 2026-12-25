@@ -418,12 +418,10 @@ async function guardianConsentFor(body, details, familyId, user, existing = null
   return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION, ...via } } };
 }
 
-// The email typed for someone (spec §4.1; owner, 15 Dec 2026). An email belongs to the family it is verified in. One that
-// another family has makes this family verify it first, in the same words whatever that family is, so nothing shows
-// before the email's owner gives the code; the code then decides (emailcodes.js). An email counted as verified here
-// without a code (the saver's own, or one already verified in this family) is claimed now. A copy in another family
-// that nobody verified never blocks. Returns the answer to send, or null.
-const VERIFY_FIRST = 'This person may already be registered on the portal. Verify their email to add them. If they started a family of their own that was not sent to the Mandal, it will be closed.';
+// The email typed for someone (spec §4.1; owner, 15 and 25 Dec 2026). An email belongs to the family it is verified in.
+// One that another family has is saved like any other, unverified, so nothing shows; its code decides (emailcodes.js,
+// moves.js). An email counted as verified here without a code (the saver's own, or one already verified in this family)
+// is claimed now. Returns the answer to send, or null.
 async function emailProblem(req, familyId, email, verifiedAt) {
   const key = emailKey(email);
   if (!key) return null;
@@ -432,10 +430,9 @@ async function emailProblem(req, familyId, email, verifiedAt) {
     await noteRefusal(req, familyId, { Email: key });
     return { status: 400, field: 'email', message: emailcodes.EMAIL_TAKEN };
   }
-  if (await atRefusalLimit(req, familyId, { Email: key })) return { status: 400, field: 'email', message: TOO_MANY_REFUSALS };
-  if (!(await emailcodes.heldElsewhere(key, familyId))) return null;
-  await noteRefusal(req, familyId, { Email: key });
-  return { status: 409, code: 'VERIFY_EMAIL_FIRST', field: 'email', email: String(email).trim().toLowerCase(), message: VERIFY_FIRST };
+  // An email another family has is saved like any other, not yet verified, and nothing is said (owner, 25 Dec 2026):
+  // so nobody can find out who is registered by typing emails. Its code then asks the office to move the person (§4.8).
+  return null;
 }
 const sendProblem = (res, p) => {
   const { status, ...body } = p;
@@ -662,8 +659,10 @@ router.get('/address', async (req, res) => {
 // Anyone in the household can change it, so each change is written to the activity log with the family's ID: who did
 // what to whom, and when. Never the old or new values, so the log holds as little personal data as possible.
 const HOUSEHOLD_ACTIONS = ['joined the family', 'email verified', 'family closed', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
-const recordChange = (req, action, person = '') =>
-  AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person });
+// `fields`: which details changed, by name only, never the values (owner, 25 Dec 2026)
+const recordChange = (req, action, person = '', fields = null) =>
+  AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person, ...(fields ? { Detail: { fields } } : {}) });
+const changedText = (fields) => (fields && fields.length ? `Changed: ${fields.join(', ')}` : '');
 
 router.get('/changes', async (req, res) => {
   try {
@@ -676,7 +675,7 @@ router.get('/changes', async (req, res) => {
       At: c.At, By: c.ByName ? `${c.ByName} (Mandal office)` : 'The Mandal office', Action: 'details corrected by the office', Person: c.Person || '',
       Detail: `${(c.Changes || []).map((x) => `${x.What}: ${said(x.Old)} → ${said(x.New)}`).join('; ')}${c.Reason ? ` (${c.Reason.charAt(0).toLowerCase()}${c.Reason.slice(1)})` : ''}`,
     }));
-    const changes = [...rows.map((r) => ({ At: r.At, By: r.ByMemberID === req.user.memberID ? 'You' : r.ByName, Action: r.Action, Person: r.Target })), ...corrected]
+    const changes = [...rows.map((r) => ({ At: r.At, By: r.ByMemberID === req.user.memberID ? 'You' : r.ByName, Action: r.Action, Person: r.Target, Detail: changedText(r.Detail?.fields) })), ...corrected]
       .sort((x, y) => new Date(y.At) - new Date(x.At)).slice(0, 30);
     res.json({ success: true, changes });
   } catch(e) { serverError(res, e); }
@@ -701,8 +700,9 @@ router.put('/address', async (req, res) => {
       if (R.waitingFor(household, 'home')) return res.status(409).json({ success: false, message: 'Your home address is waiting for the office to check a change. You can change it again once that is checked.' });
     }
     // The ration card colour is no longer asked (owner, 24 Dec 2026); an earlier answer is cleared on save
+    const homeFields = R.homeChangedLabels(household, set);
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: { ...set, RationCard: '' } }, { upsert: true });
-    await recordChange(req, 'home address changed');
+    if (homeFields.length > 0) await recordChange(req, 'home address changed', '', homeFields); // a save that changed nothing is not recorded
     res.json({ success: true, message: 'The home address was saved.' });
   } catch(e) { serverError(res, e); }
 });
@@ -721,8 +721,9 @@ router.put('/member-count', async (req, res) => {
       if (sent.error) return res.status(409).json({ success: false, message: sent.error });
       return res.json({ success: true, pending: true, memberCount: household.MemberCount || 0, message: R.SENT_MESSAGE }); // spec R73
     }
+    const sizeChanged = count !== (household?.MemberCount || 0);
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: { MemberCount: count } }, { upsert: true });
-    await recordChange(req, 'family size changed');
+    if (sizeChanged) await recordChange(req, 'family size changed', '', ['Number of people in the family']);
     res.json({ success: true, memberCount: count, message: `Saved: ${count} ${count === 1 ? 'person' : 'people'} in your family.` });
   } catch(e) { serverError(res, e); }
 });
@@ -1232,13 +1233,14 @@ router.put('/:id', async (req, res) => {
         return res.status(409).json({ success: false, message: `${existing.Name} has a change waiting for the office to check. You can edit them again once it is checked.` });
       }
     }
+    const fields = R.changedLabels(existing, details); // which details, by name only
     const member = await FamilyMember.findOneAndUpdate(
       { FamilyMemberID: id, FamilyID: familyId },
       { $set: details },
       { new: true }
     );
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
-    await recordChange(req, 'family member edited', member.Name);
+    if (fields.length > 0) await recordChange(req, 'family member edited', member.Name, fields); // a save that changed nothing is not recorded
     await dropDraft(familyId, id);
 
     res.json({ success: true, member: personForFamily(member), message: 'Family member updated' });

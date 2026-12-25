@@ -291,3 +291,11 @@ export async function fetchActivity(params = {}) {
 export async function signOutMember(memberId) {
   return apiRequest(`/api/admin/members/${memberId}/sign-out`, { method: 'POST' });
 }
+
+// Moves between families waiting for a Verifier (spec §4.8)
+export async function fetchMoves(status = 'Waiting') {
+  return apiRequest(`/api/officer/moves?status=${encodeURIComponent(status)}`);
+}
+export async function decideMove(moveId, decision, reason = '') {
+  return apiRequest(`/api/officer/moves/${moveId}`, { method: 'POST', body: JSON.stringify({ decision, reason }) });
+}

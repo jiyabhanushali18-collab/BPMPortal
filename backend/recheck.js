@@ -109,8 +109,9 @@ async function applyProposal(household, removalBlock) {
   const done = [];
   for (const item of household.Proposal.Items) {
     if (item.Kind === 'edit') {
+      const before = await FamilyMember.findOne({ FamilyMemberID: item.PersonID, FamilyID: familyId });
       await FamilyMember.findOneAndUpdate({ FamilyMemberID: item.PersonID, FamilyID: familyId }, { $set: item.Set }, { new: true });
-      done.push(['family member edited', item.Set.Name || item.Person]);
+      done.push(['family member edited', item.Set.Name || item.Person, before ? changedLabels(before, item.Set) : []]);
     } else if (item.Kind === 'add') {
       await FamilyMember.create({
         FamilyMemberID: await getNextSequence('familyMemberId'), FamilyID: familyId,
@@ -123,9 +124,11 @@ async function applyProposal(household, removalBlock) {
       await signins.leaveWithPerson(person); // their sign-in leaves with them (spec §4.1)
       done.push(['family member removed', item.Person]);
     } else if (item.Kind === 'home') {
+      const fields = homeChangedLabels(household, item.Set);
       await Household.updateOne({ FamilyID: familyId }, { $set: item.Set });
-      if (Object.keys(item.Set).some((k) => k.startsWith('Address.'))) done.push(['home address changed', '']);
-      if (item.Set.MemberCount !== undefined) done.push(['family size changed', '']);
+      const homeOnly = fields.filter((f) => f !== 'Number of people in the family');
+      if (homeOnly.length > 0) done.push(['home address changed', '', homeOnly]);
+      if (fields.includes('Number of people in the family')) done.push(['family size changed', '', ['Number of people in the family']]);
     }
   }
   return { done };
@@ -142,4 +145,35 @@ function changesView(household) {
   };
 }
 
-module.exports = { PERSON_FIELDS, snapshot, summary, personChanges, homeChanges, isAccepted, isPending, waitingFor, propose, applyProposal, changesView, addressText, SENT_MESSAGE };
+// ── Which details an edit changed, by name only (spec §13.3; owner, 25 Dec 2026) ──
+// For the history the family and the Verifier read: "Date of birth, Mobile number, School or college". Only the names of
+// the details, never the values, like the rest of the activity log.
+const EVERYDAY_FIELDS = [
+  ['Email', 'Email'], ['NoAadhaar', 'No Aadhaar card'], ['BloodGroup', 'Blood group'], ['MaritalStatus', 'Marital status'],
+  ['EducationLevel', 'Level of education'], ['Stream', 'Faculty or field of study'], ['Education', 'Course or class'],
+  ['SchoolCollege', 'School or college'], ['Board', 'Board'], ['LastResultPct', 'Result'], ['ResultStatus', 'Result'],
+  ['InHostel', 'Lives in a hostel'], ['Occupation', 'Occupation'], ['OccupationOther', 'Occupation'], ['LifeStatus', 'Status'],
+  ['MedInsurance', 'Medical insurance'], ['Hobby', 'Hobby'], ['Ambition', 'Ambition'],
+];
+const comparable = (v) => (v === undefined || v === null || v === '' ? '' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v));
+function changedLabels(before, set) {
+  const was = plainOf(before) || {};
+  const labels = personChanges(before, set).map((c) => c.What);
+  for (const [field, label] of EVERYDAY_FIELDS) {
+    if (field in set && comparable(was[field]) !== comparable(set[field])) labels.push(label);
+  }
+  return [...new Set(labels)];
+}
+// The same for the home: each part of the address, the business and the number of people
+const HOME_FIELDS = [
+  ['Address.House', 'House or flat'], ['Address.Street', 'Street'], ['Address.Area', 'Area'], ['Address.Landmark', 'Landmark'],
+  ['Address.City', 'City'], ['Address.State', 'State'], ['Address.Pincode', 'PIN code'],
+  ['BusinessType', 'Business or work'], ['BusinessAddress', 'Business address'], ['MemberCount', 'Number of people in the family'],
+];
+function homeChangedLabels(household, set) {
+  const was = plainOf(household) || {};
+  const valueOf = (key) => key.split('.').reduce((v, k) => (v == null ? undefined : plainOf(v)[k]), was);
+  return [...new Set(HOME_FIELDS.filter(([key]) => key in set && comparable(valueOf(key)) !== comparable(set[key])).map(([, label]) => label))];
+}
+
+module.exports = { PERSON_FIELDS, snapshot, summary, personChanges, homeChanges, changedLabels, homeChangedLabels, isAccepted, isPending, waitingFor, propose, applyProposal, changesView, addressText, SENT_MESSAGE };

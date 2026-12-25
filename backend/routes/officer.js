@@ -9,7 +9,7 @@ const { lastChecked } = require('../detailsCheck');
 const { limitOf, overLimit: postsOverLimit } = require('../committee');
 // Everyone who says they hold a committee post, to find posts claimed by too many people
 const committeeOverLimit = async () => postsOverLimit((await FamilyMember.find({ BpmCommittee: true })).filter((p) => p.BpmCommittee === true));
-const { Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, LoanDisbursement, LoanFundTransfer, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
+const { MoveRequest, Application, ApplicationDocument, WorkflowStep, Household, FamilyMember, Member, Payment, LoanDisbursement, LoanFundTransfer, NoteRead, TeamMessage, AuditLog, getNextSequence } = require('../models');
 const { isAdult, isStudent } = require('../people');
 const { isInPerson, POLICY } = require('./eligibility');
 const { RETURNED, V2_STAGE_ROLE, V2_STAGE_NAMES, roleWaitedFor, afterApproval, viewFor, historyFor, changesFor } = require('../workflow');
@@ -371,6 +371,30 @@ function concernsOf(h, people, elsewhere, over = {}, same = new Map()) {
   return found;
 }
 
+// ── Moves between families (spec §4.8) ──────────────────────────
+// A person already in one family gave their code to another: the Verifier sees both entries and accepts or declines.
+// An Administrator can look; only a Verifier decides.
+router.get('/moves', async (req, res) => {
+  try {
+    if (!canSeeHouseholds(req.user.role)) return res.status(403).json({ success: false, message: 'You do not have access to this.' });
+    const status = ['Waiting', 'Accepted', 'Declined'].includes(req.query.status) ? req.query.status : 'Waiting';
+    res.json({ success: true, moves: await require('../moves').list(status), canDecide: req.user.role === 'Verifier' });
+  } catch (e) { serverError(res, e); }
+});
+
+router.post('/moves/:id', async (req, res) => {
+  try {
+    if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier decides a move.' });
+    const id = /^\d{1,9}$/.test(req.params.id) ? Number(req.params.id) : null;
+    const decision = req.body?.decision;
+    if (id === null || !['accept', 'decline'].includes(decision)) return res.status(400).json({ success: false, message: 'Please choose accept or decline.' });
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+    const result = await require('../moves').decide(req, id, decision, reason, require('./family').removalBlock);
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, message: result.message });
+  } catch (e) { serverError(res, e); }
+});
+
 // The list: waiting (oldest first), accepted or not accepted (latest decided first). q: family ID, the name of the
 // person who registered, anyone listed, or a mobile number (all as plain text).
 router.get('/families', async (req, res) => {
@@ -397,7 +421,9 @@ router.get('/families', async (req, res) => {
       Household.countDocuments(where),
       Household.find(where).sort(order).skip((page - 1) * limit).limit(limit),
     ]);
-    const counts = { Pending: pendingCount, Accepted: acceptedCount, 'Not accepted': notAcceptedCount, Changes: changed.length };
+    // Moves waiting between families (spec §4.8)
+    const movesWaiting = (await MoveRequest.find({ Status: 'Waiting' })).filter((m) => m.Status === 'Waiting').length;
+    const counts = { Pending: pendingCount, Accepted: acceptedCount, 'Not accepted': notAcceptedCount, Changes: changed.length, Moves: movesWaiting };
     const ids = shown.map((h) => h.FamilyID);
     // Applications are only counted here, so only the family they belong to is read
     const [people, apps] = await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Application.find({ FamilyID: { $in: ids } }).select('FamilyID')]);
@@ -454,6 +480,8 @@ router.get('/families/:familyId', async (req, res) => {
         Consent: h.Consent ? { ByName: h.Consent.ByName || '', At: h.Consent.At || null, Version: h.Consent.Version || '', Via: h.Consent.Via || '' } : null,
         // Entered for the family by a Registration helper (spec §4.7)
         EnteredByName: h.EnteredBy?.Name || '', EnteredAt: h.EnteredBy?.At || null,
+        // Everyone moved to other families: kept for its records (spec §4.8)
+        ClosedAt: h.ClosedAt || null, ClosedReason: h.ClosedReason || '',
       },
       concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere, await committeeOverLimit()) : [], // the same person: its own box below
       // Who may be the same person as someone in another family (spec R17): the Verifier checks and clears it
@@ -488,7 +516,8 @@ router.get('/families/:familyId', async (req, res) => {
         AppID: a.AppID, AppUID: a.AppUID, ApplicantName: a.ApplicantName, Category: a.Category, AcademicYear: a.AcademicYear,
         Status: a.Status, CurrentStep: a.CurrentStep, AmountRequested: a.AmountRequested || 0, SubmittedDate: a.SubmittedDate,
       })),
-      history: history.map((e) => ({ At: e.At, By: e.ByName, Action: e.Action, About: e.Target || '', Reason: e.Detail?.reason || '' })),
+      // Which details an edit changed, by name only (owner, 25 Dec 2026)
+      history: history.map((e) => ({ At: e.At, By: e.ByName, Action: e.Action, About: e.Target || '', Reason: e.Detail?.reason || '', Changed: Array.isArray(e.Detail?.fields) ? e.Detail.fields : [] })),
     });
   } catch(e) { serverError(res, e); }
 });
@@ -849,8 +878,8 @@ router.post('/household-changes/:familyId/decision', async (req, res) => {
         $set: { Proposal: null, RecheckReason: '', RecheckSentBackAt: null, RecheckedAt: new Date(), RecheckedBy: req.user.memberID, RecheckedByName: req.user.name },
       });
       // The family's "Recent changes" show the change as made by the person who sent it, now that it applies
-      for (const [action, person] of applied.done) {
-        await AuditLog.create({ ...proposedBy, FamilyID: household.FamilyID, Action: action, Target: person });
+      for (const [action, person, fields] of applied.done) {
+        await AuditLog.create({ ...proposedBy, FamilyID: household.FamilyID, Action: action, Target: person, ...(fields?.length ? { Detail: { fields } } : {}) });
       }
     } else {
       // Sent back: nothing is applied, and the family's details stay as they were

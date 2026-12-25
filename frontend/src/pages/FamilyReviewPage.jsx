@@ -304,7 +304,7 @@ export function FamilyReviewPage() {
                     {family.Address ? addressLine(family.Address) : <span className="text-warning-300">{tr("Not given")}</span>}
                   </p>
                 </div>
-                <Facts items={[['Business or work', family.BusinessType], ['Business address', family.BusinessAddress], ['People said to live there', family.MemberCount || ''], ['Registered by', family.RegisteredByName], ['Entered for the family by', family.EnteredByName && `${family.EnteredByName} (Registration helper)${family.EnteredAt ? `, ${formatDate(family.EnteredAt)}` : ''}`], ['Agreed to the privacy notice', family.Consent && `${family.Consent.ByName}${family.Consent.Via ? ', given through a Registration helper' : ''}, ${formatDate(family.Consent.At)}${family.Consent.Version ? ` (version ${family.Consent.Version})` : ''}`]]} />
+                <Facts items={[['Business or work', family.BusinessType], ['Business address', family.BusinessAddress], ['People said to live there', family.MemberCount || ''], ['Closed', family.ClosedAt && `${family.ClosedReason || 'Closed'}, ${formatDate(family.ClosedAt)}`], ['Registered by', family.RegisteredByName], ['Entered for the family by', family.EnteredByName && `${family.EnteredByName} (Registration helper)${family.EnteredAt ? `, ${formatDate(family.EnteredAt)}` : ''}`], ['Agreed to the privacy notice', family.Consent && `${family.Consent.ByName}${family.Consent.Via ? ', given through a Registration helper' : ''}, ${formatDate(family.Consent.At)}${family.Consent.Version ? ` (version ${family.Consent.Version})` : ''}`]]} />
                 </>}
               </div>
             </Card>
@@ -329,7 +329,9 @@ export function FamilyReviewPage() {
                   {history.map((h, i) => <li key={`${h.At}-${i}`} className="flex gap-3 text-sm">
                       <span className="w-24 shrink-0 text-xs leading-5 text-slate-500 tabular-nums">{formatDate(h.At)}</span>
                       <p className="min-w-0 text-slate-300">
-                        <span className="text-white">{h.By}</span> {(HISTORY_WORDS[h.Action] || h.Action).replace(/^./, c => c.toLowerCase())}{h.About && !/^family/.test(h.Action) ? `: ${h.About}` : ''}
+                        <span className="text-white">{h.By}</span> {(HISTORY_WORDS[h.Action] || h.Action).replace(/^./, c => c.toLowerCase())}{h.About && !/^family (?!member)/.test(h.Action) && !/^household/.test(h.Action) ? `: ${h.About}` : ''}
+                        {/* Which details changed, by name only (owner, 25 Dec 2026) */}
+                        {h.Changed?.length > 0 && <span className="block text-slate-400">{tr("Changed")}: {h.Changed.map(x => tr(x)).join(', ')}</span>}
                         {h.Reason && <span className="block text-slate-400">“{h.Reason}”</span>}
                       </p>
                     </li>)}

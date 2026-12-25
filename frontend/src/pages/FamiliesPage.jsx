@@ -9,8 +9,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ChevronRight, Search, Users, XCircle } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilies, fetchHouseholdChanges } from '../services/staffService';
+import { fetchFamilies, fetchHouseholdChanges, fetchMoves } from '../services/staffService';
 import { ChangedFamilies } from '../components/review/ChangedFamilies';
+import { MovesList } from '../components/review/MovesList';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
@@ -32,6 +33,9 @@ const TABS = [{
 }, {
   id: 'changes',
   label: 'Changes'
+}, {
+  id: 'moves',
+  label: 'Moves'
 }];
 const COLUMNS = 'md:grid-cols-[minmax(0,1.6fr)_5rem_6.5rem_minmax(0,1.2fr)_1rem]';
 const days = n => n === 0 ? 'Today' : `${n} ${n === 1 ? 'day' : 'days'}`;
@@ -52,6 +56,7 @@ export function FamiliesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [changed, setChanged] = useState(null); // the families with changes waiting, on that tab
+  const [moves, setMoves] = useState(null); // people moving between families, on that tab (spec §4.8)
   const [message, setMessage] = useState(null);
   const notice = message || location.state?.notice;
   const top = useRef(null);
@@ -83,16 +88,18 @@ export function FamiliesPage() {
     let ignore = false;
     setLoading(true);
     const changes = status === 'changes';
-    // On the changes tab the list only supplies the counts
-    Promise.all([fetchFamilies(changes ? {} : {
+    const moving = status === 'moves';
+    // On the changes and moves tabs the list only supplies the counts
+    Promise.all([fetchFamilies(changes || moving ? {} : {
       status,
       q,
       page,
       limit
-    }), changes ? fetchHouseholdChanges() : null]).then(([res, ch]) => {
+    }), changes ? fetchHouseholdChanges() : null, moving ? fetchMoves() : null]).then(([res, ch, mv]) => {
       if (!ignore) {
         setData(res);
         setChanged(ch ? ch.families : null);
+        setMoves(mv ? mv.moves : null);
         setError(null);
       }
     }).catch(err => {
@@ -105,6 +112,7 @@ export function FamiliesPage() {
     };
   }, [status, q, page, limit]);
   const showChanges = status === 'changes';
+  const showMoves = status === 'moves';
   const rows = data?.families || [];
   const total = data?.total || 0;
   const pages = data?.pages || 1;
@@ -134,7 +142,7 @@ export function FamiliesPage() {
 
         {/* Waiting, accepted, not accepted */}
         <div role="tablist" aria-label={tr("Families")} className="tabs">
-          {TABS.filter(t => t.id !== 'changes' || showChanges || data?.counts?.Changes > 0).map(t => <button key={t.id} type="button" role="tab" ref={status === t.id ? el => el?.scrollIntoView({
+          {TABS.filter(t => (t.id !== 'changes' || showChanges || data?.counts?.Changes > 0) && (t.id !== 'moves' || showMoves || data?.counts?.Moves > 0)).map(t => <button key={t.id} type="button" role="tab" ref={status === t.id ? el => el?.scrollIntoView({
           block: 'nearest',
           inline: 'nearest'
         }) : undefined} aria-selected={status === t.id} onClick={() => {
@@ -143,7 +151,7 @@ export function FamiliesPage() {
             status: t.id === 'Pending' ? '' : t.id
           });
         }} className="tab">
-              {i18nT(t.label)} <span className="ml-1 tabular-nums text-slate-500">{data?.counts?.[t.id === 'changes' ? 'Changes' : t.id] ?? ''}</span>
+              {i18nT(t.label)} <span className="ml-1 tabular-nums text-slate-500">{data?.counts?.[t.id === 'changes' ? 'Changes' : t.id === 'moves' ? 'Moves' : t.id] ?? ''}</span>
             </button>)}
         </div>
 
@@ -163,7 +171,23 @@ export function FamiliesPage() {
           </div>)}
         {showChanges && !changed && loading && <div className="py-12 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
 
-        {!showChanges && <section className="rounded-xl glass-panel overflow-hidden" aria-labelledby="families-title" aria-busy={loading}>
+        {showMoves && moves && (moves.length > 0 ? <MovesList moves={moves} canDecide={!!data?.canDecide} onDecided={(moveId, text) => {
+        setMoves(prev => prev.filter(m => m.MoveID !== moveId));
+        setData(prev => prev && {
+          ...prev,
+          counts: {
+            ...prev.counts,
+            Moves: Math.max(0, (prev.counts.Moves || 1) - 1)
+          }
+        });
+        setMessage(text);
+      }} /> : <div className="rounded-xl glass-panel px-5 py-12 flex flex-col items-center gap-2 text-center">
+            <Users className="w-6 h-6 text-slate-500" aria-hidden="true" />
+            <p className="text-sm text-slate-400">{tr("Nobody is waiting to move between families.")}</p>
+          </div>)}
+        {showMoves && !moves && loading && <div className="py-12 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
+
+        {!showChanges && !showMoves && <section className="rounded-xl glass-panel overflow-hidden" aria-labelledby="families-title" aria-busy={loading}>
           <h2 id="families-title" className="sr-only">{tr(TABS.find(t => t.id === status).label)}{" "}{tr("families")}</h2>
           <div className="px-4 sm:px-5 py-3 border-b border-slate-800">
             <div className="relative">
