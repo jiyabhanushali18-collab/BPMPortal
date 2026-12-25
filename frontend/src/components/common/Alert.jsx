@@ -12,24 +12,24 @@ export function Alert({
   const tr = useTr();
   const configs = {
     error: {
-      bg: 'bg-danger-950/40 border-danger-800/50 text-danger-200',
+      bg: 'bg-danger-950 border-danger-900 text-danger-200',
       icon: AlertCircle,
       iconColor: 'text-danger-400'
     },
     warning: {
-      bg: 'bg-warning-950/40 border-warning-800/50 text-warning-200',
+      bg: 'bg-warning-950 border-warning-900 text-warning-200',
       icon: AlertTriangle,
       iconColor: 'text-warning-400'
     },
     success: {
-      bg: 'bg-success-950/40 border-success-800/50 text-success-200',
+      bg: 'bg-success-950 border-success-900 text-success-200',
       icon: CheckCircle2,
       iconColor: 'text-success-400'
     },
     info: {
-      bg: 'bg-info-950/40 border-info-800/50 text-info-200',
+      bg: 'bg-brand-950 border-brand-900 text-brand-200',
       icon: Info,
-      iconColor: 'text-info-400'
+      iconColor: 'text-brand-400'
     }
   };
   const cfg = configs[type] || configs.info;

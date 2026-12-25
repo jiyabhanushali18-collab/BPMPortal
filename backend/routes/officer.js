@@ -450,7 +450,7 @@ router.get('/families/:familyId', async (req, res) => {
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', JoinedAt: h.JoinedAt || null, LastConfirmedAt: lastChecked(h), Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
         Address: addressParts(h.Address), AddressComplete: addressComplete(h.Address), BusinessType: h.BusinessType || '', BusinessAddress: h.BusinessAddress || '',
-        RationCard: h.RationCard || '', MemberCount: h.MemberCount || 0,
+        MemberCount: h.MemberCount || 0,
         Consent: h.Consent ? { ByName: h.Consent.ByName || '', At: h.Consent.At || null, Version: h.Consent.Version || '' } : null,
       },
       concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere, await committeeOverLimit()) : [], // the same person: its own box below
@@ -465,18 +465,17 @@ router.get('/families/:familyId', async (req, res) => {
       // The Verifier may correct a person on the call while the family waits (spec §4.5): the lists the form offers
       correction: req.user.role === 'Verifier' && h.Status === 'Pending' ? {
         reasons: CORRECTION_REASONS, relations: familyRoutes.RELATIONS, bloodGroups: familyRoutes.BLOOD_GROUPS, genders: familyRoutes.GENDERS,
-        homeReasons: HOME_REASONS, states: familyRoutes.STATES, rationCards: familyRoutes.RATION_CARDS, businessTypes: familyRoutes.BUSINESS_TYPES,
+        homeReasons: HOME_REASONS, states: familyRoutes.STATES, businessTypes: familyRoutes.BUSINESS_TYPES,
       } : null,
       people: people.map((p) => ({
-        FamilyMemberID: p.FamilyMemberID, Name: p.Name, NameParts: p.NameParts || null, AadhaarName: p.AadhaarName || '', AadhaarParts: p.AadhaarParts || null, Relation: p.Relation, RelationTo: p.RelationTo ?? null, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
+        FamilyMemberID: p.FamilyMemberID, Name: p.Name, NameParts: p.NameParts || null, AadhaarName: p.AadhaarName || '', NoAadhaar: Boolean(p.NoAadhaar), AadhaarParts: p.AadhaarParts || null, Relation: p.Relation, RelationTo: p.RelationTo ?? null, DOB: p.DOB || '', Gender: p.Gender || '', MaritalStatus: p.MaritalStatus || '',
         Mobile: p.Mobile || '', MobileShared: Boolean(p.MobileShared), MobileInOtherHousehold: Boolean(p.Mobile && elsewhere.has(p.Mobile)), Email: p.Email || '',
         RegisteredElsewhere: Boolean(p.HeldAsDuplicate),
         EducationLevel: p.EducationLevel || '', Education: p.Education || '', SchoolCollege: p.SchoolCollege || '', CurrentClass: p.CurrentClass || '',
         Board: p.Board || '', Stream: p.Stream || '', ResultStatus: p.ResultStatus || '', LastResultPct: p.LastResultPct ?? null, InHostel: Boolean(p.InHostel),
         Occupation: p.Occupation || '', OccupationOther: p.OccupationOther || '',
-        BpmMember: p.BpmMember ?? null, BpmLifetimeMember: p.BpmLifetimeMember ?? null, BpmDepartment: p.BpmDepartment || '', BpmCommittee: p.BpmCommittee ?? null, BpmPosition: p.BpmPosition || '', BpmTerm: p.BpmTerm || '', AnnualIncome: p.AnnualIncome || 0, LifeStatus: p.LifeStatus || '',
-        BloodGroup: p.BloodGroup || '', MedInsurance: Boolean(p.MedInsurance), MedInsuranceType: p.MedInsuranceType || '', MedInsuranceDetails: p.MedInsuranceDetails || '',
-        MedInsuranceAmount: p.MedInsuranceAmount || 0, LifeInsuranceAmount: p.LifeInsuranceAmount || 0,
+        BpmMember: p.BpmMember ?? null, BpmLifetimeMember: p.BpmLifetimeMember ?? null, BpmDepartment: p.BpmDepartment || '', BpmCommittee: p.BpmCommittee ?? null, BpmPosition: p.BpmPosition || '', BpmTerm: p.BpmTerm || '', LifeStatus: p.LifeStatus || '',
+        BloodGroup: p.BloodGroup || '', MedInsurance: Boolean(p.MedInsurance),
         Hobby: p.Hobby || '', Ambition: p.Ambition || '',
         OwnAddress: p.SameAddress === false ? addressParts(p.Address) : null,
         TempAddress: p.HasTempAddress ? addressParts(p.TempAddress) : null,
@@ -552,6 +551,7 @@ router.put('/families/:familyId/people/:personId/correction', async (req, res) =
 
     const set = {
       Name: v.name, NameParts: v.nameParts || { First: '', Middle: '', Last: '' }, AadhaarName: v.aadhaarName, AadhaarParts: v.aadhaarParts || { First: '', Middle: '', Last: '' },
+      NoAadhaar: v.aadhaarName ? false : Boolean(person.NoAadhaar),
       Relation: v.relation, DOB: v.dob, Gender: v.gender, BloodGroup: v.bloodGroup, ...phone,
       ...(/^self$/i.test(v.relation) ? { RelationTo: null } : {}),
     };
@@ -650,12 +650,12 @@ router.post('/people/:id/undo-check', async (req, res) => {
 });
 
 // The household's own details (spec §4.5; owner, 16 Dec 2026): the house, street, area and landmark need no reason;
-// the city, state, PIN code, business, ration card and the number of people need one. The family address form's rules.
+// the city, state, PIN code, business and the number of people need one. The family address form's rules.
 const HOME_REASONS = ['Checked on the ration card', 'Checked on another document', 'Confirmed with the family on the call'];
 const HOME_FIELDS = [
   ['Address.House', 'House or flat', false], ['Address.Street', 'Street', false], ['Address.Area', 'Area', false], ['Address.Landmark', 'Landmark', false],
   ['Address.City', 'City or village', true], ['Address.State', 'State', true], ['Address.Pincode', 'PIN code', true],
-  ['BusinessType', 'Business or work', true], ['BusinessAddress', 'Business address', true], ['RationCard', 'Ration card', true], ['MemberCount', 'Number of people in the family', true],
+  ['BusinessType', 'Business or work', true], ['BusinessAddress', 'Business address', true], ['MemberCount', 'Number of people in the family', true],
 ];
 const valueAt = (household, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), household);
 router.put('/families/:familyId/household/correction', async (req, res) => {
@@ -670,7 +670,7 @@ router.put('/families/:familyId/household/correction', async (req, res) => {
     const body = req.body || {};
     const address = familyRoutes.cleanAddress(body);
     if (address.error) return res.status(400).json({ success: false, field: 'address', message: address.error });
-    const extra = familyRoutes.cleanFamilyDetails({ businessType: body.businessType ?? '', businessAddress: body.businessAddress ?? '', rationCard: body.rationCard ?? '', memberCount: body.memberCount });
+    const extra = familyRoutes.cleanFamilyDetails({ businessType: body.businessType ?? '', businessAddress: body.businessAddress ?? '', memberCount: body.memberCount });
     if (extra.error) return res.status(400).json({ success: false, field: 'family', message: extra.error });
     const set = { ...Object.fromEntries(Object.entries(address.value).map(([k, v]) => [`Address.${k}`, v])), ...extra.value };
 
@@ -680,7 +680,7 @@ router.put('/families/:familyId/household/correction', async (req, res) => {
     if (changes.length === 0) return res.status(400).json({ success: false, message: 'No details have changed.' });
     const reason = HOME_REASONS.includes(body.reason) ? body.reason : '';
     if (changes.some((c) => HOME_FIELDS.find(([, what]) => what === c.What)[2]) && !reason) {
-      return res.status(400).json({ success: false, field: 'reason', message: 'Please choose how you checked the city, PIN code, business, ration card or number of people.', reasons: HOME_REASONS });
+      return res.status(400).json({ success: false, field: 'reason', message: 'Please choose how you checked the city, PIN code, business or number of people.', reasons: HOME_REASONS });
     }
 
     // The old and new values stay with the family (deleted with its data); the activity log never keeps them

@@ -17,7 +17,7 @@ import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Spinner';
-import { ageLabel, isAdultPerson, occupationText, relationOf } from '../utils/family';
+import { ageLabel, getInitials, isAdultPerson, occupationText, relationOf } from '../utils/family';
 import { addressLine } from '../utils/address';
 import { formatAmount, formatDate, statusLabel } from '../utils/applications';
 import { fieldCls, labelCls } from '../utils/formFields';
@@ -82,7 +82,7 @@ function Card({
   const tr = useTr();
   return <section className="rounded-xl glass-panel" aria-labelledby={id}>
       <div className="px-5 sm:px-6 pt-5 pb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id={id} className="text-base font-semibold text-white">{tr(title)}</h2>
+        <h2 id={id} className="card-title">{tr(title)}</h2>
         {aside}
       </div>
       {children}
@@ -107,26 +107,27 @@ function Person({
   };
   const age = ageLabel(p.DOB);
   const adult = isAdultPerson(p.DOB, p.Relation);
-  const groups = [['Personal', [['Name as on Aadhaar', p.AadhaarName], ['Date of birth', p.DOB && formatDate(p.DOB)], ['Marital status', p.MaritalStatus],
+  const groups = [['Personal', [['Name as on Aadhaar', p.AadhaarName || (p.NoAadhaar ? 'No Aadhaar card yet' : '')], ['Date of birth', p.DOB && formatDate(p.DOB)], ['Marital status', p.MaritalStatus],
   // The person's own answers, for the Verifier to check (spec R15)
-  ['Bharapar Pragati Mandal member', p.BpmMember === true ? p.BpmDepartment ? `Yes, ${p.BpmDepartment}` : 'Yes' : p.BpmMember === false ? 'No' : ''], ['BPM Lifetime member', p.BpmLifetimeMember === true ? 'Yes' : p.BpmLifetimeMember === false ? 'No' : ''], ['Committee position', p.BpmMember !== true ? '' : p.BpmCommittee === true ? [p.BpmPosition, p.BpmTerm && p.BpmTerm.replace('-', ' to ')].filter(Boolean).join(', ') : p.BpmCommittee === false ? 'No' : ''], ['Blood group', p.BloodGroup]]], ['Studies', [['Current level of education', p.EducationLevel], ['Faculty / field of study', p.Stream], ['Studying', [p.Education || p.CurrentClass, p.SchoolCollege].filter(Boolean).join(', ')], ['Board', p.Board], ['Result', p.LastResultPct !== null && p.LastResultPct !== undefined && p.LastResultPct !== '' ? `${p.LastResultPct}%` : p.ResultStatus], ['Lives in a hostel', p.InHostel && 'Yes']]], ['Work and money', [['Occupation', occupationText(p)], ['Income a year', p.AnnualIncome > 0 && money(p.AnnualIncome)], ['Status', p.LifeStatus], ['Life insurance', p.LifeInsuranceAmount > 0 && money(p.LifeInsuranceAmount)]]], ['Health cover', [['Medical insurance', p.MedInsurance ? p.MedInsuranceType || 'Yes' : ''], ['Details', p.MedInsurance && p.MedInsuranceDetails], ['Cover', p.MedInsurance && p.MedInsuranceAmount > 0 && money(p.MedInsuranceAmount)]]], ['Addresses', [['Lives at', p.OwnAddress && addressLine(p.OwnAddress)], ['Temporary address', p.TempAddress && addressLine(p.TempAddress)]]], ['About them', [['Hobby', p.Hobby], ['Ambition', p.Ambition], ['Parent’s consent', p.GuardianConsent && `${p.GuardianConsent.ByName || 'Given'}${p.GuardianConsent.At ? `, ${formatDate(p.GuardianConsent.At)}` : ''}`]]]].filter(([, items]) => items.some(([, v]) => v !== '' && v !== null && v !== undefined && v !== false));
+  ['Bharapar Pragati Mandal member', p.BpmMember === true ? p.BpmDepartment ? `Yes, ${p.BpmDepartment}` : 'Yes' : p.BpmMember === false ? 'No' : ''], ['BPM Lifetime member', p.BpmLifetimeMember === true ? 'Yes' : p.BpmLifetimeMember === false ? 'No' : ''], ['Committee position', p.BpmMember !== true ? '' : p.BpmCommittee === true ? [p.BpmPosition, p.BpmTerm && p.BpmTerm.replace('-', ' to ')].filter(Boolean).join(', ') : p.BpmCommittee === false ? 'No' : ''], ['Blood group', p.BloodGroup]]], ['Studies', [['Current level of education', p.EducationLevel], ['Faculty / field of study', p.Stream], ['Studying', [p.Education || p.CurrentClass, p.SchoolCollege].filter(Boolean).join(', ')], ['Board', p.Board], ['Result', p.LastResultPct !== null && p.LastResultPct !== undefined && p.LastResultPct !== '' ? `${p.LastResultPct}%` : p.ResultStatus], ['Lives in a hostel', p.InHostel && 'Yes']]], ['Work and money', [['Occupation', occupationText(p)], ['Status', p.LifeStatus]]], ['Health cover', [['Medical insurance', p.MedInsurance ? 'Yes' : '']]], ['Addresses', [['Lives at', p.OwnAddress && addressLine(p.OwnAddress)], ['Temporary address', p.TempAddress && addressLine(p.TempAddress)]]], ['About them', [['Hobby', p.Hobby], ['Ambition', p.Ambition], ['Parent’s consent', p.GuardianConsent && `${p.GuardianConsent.ByName || 'Given'}${p.GuardianConsent.At ? `, ${formatDate(p.GuardianConsent.At)}` : ''}`]]]].filter(([, items]) => items.some(([, v]) => v !== '' && v !== null && v !== undefined && v !== false));
   return <li className="px-5 sm:px-6 py-4">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-white">{p.Name}</h3>
+        <span className="hidden sm:inline-flex avatar w-9 h-9 text-xs" aria-hidden="true">{getInitials(p.Name)}</span>
+        <div className="min-w-0 flex-1 basis-48">
+          <h3 className="text-[15px] leading-5 font-semibold text-white">{p.Name}</h3>
           <p className="text-xs text-slate-400">{[relationOf(p, people), age || tr('age not given'), p.Gender ? tr(p.Gender) : ''].filter(Boolean).join(' · ')}</p>
           {p.MobileInOtherHousehold && <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />{tr("Number also used by another family")}</p>}
           {p.RegisteredElsewhere && <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-300"><AlertTriangle className="w-3 h-3" strokeWidth={2} aria-hidden="true" />{tr("Registered in another family: nothing can be approved or paid here")}</p>}
-          {correction && !correcting && <span ref={opener} className="block mt-1 -ml-2">
-              <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setCorrecting(true)}>{tr("Correct details")}</Button>
-            </span>}
         </div>
-        <div className="flex flex-col items-start sm:items-end gap-0.5 min-w-0">
+        <div className="flex flex-col items-start sm:items-end gap-0.5 min-w-0 -ml-2 sm:ml-0">
         {p.Mobile && !p.MobileShared ? <a href={`tel:+91${p.Mobile}`} aria-label={`Call ${p.Name} on ${spaced(p.Mobile)}`} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-slate-200 tabular-nums whitespace-nowrap hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
             <Phone className="w-3.5 h-3.5 text-brand-400" strokeWidth={1.75} aria-hidden="true" />{spaced(p.Mobile)}
           </a> : <span className={`text-xs ${!p.Mobile && adult ? 'text-warning-300' : 'text-slate-500'}`}>{p.Mobile ? tr("Uses a family number") : tr("No number")}</span>}
         {p.Email && <a href={`mailto:${p.Email}`} className="px-2 text-xs text-slate-400 hover:text-slate-200 break-all rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{p.Email}</a>}
         </div>
+          {correction && !correcting && <span ref={opener} className="-ml-2 sm:ml-0 sm:-mt-0.5">
+              <Button size="sm" variant="secondary" icon={Pencil} onClick={() => setCorrecting(true)}>{tr("Correct details")}</Button>
+            </span>}
       </div>
       {correction && correcting && <div className="mt-3">
           <CorrectPerson person={p} familyId={familyId} lists={correction} onCancel={stopCorrecting} onDone={msg => {
@@ -134,8 +135,8 @@ function Person({
         onCorrected?.(msg);
       }} />
         </div>}
-      {!correcting && groups.length > 0 && <div className="mt-3 flex flex-col gap-3">
-          {groups.map(([title, items]) => <div key={title} className="grid grid-cols-1 md:grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-1">
+      {!correcting && groups.length > 0 && <div className="mt-3 sm:pl-[52px] flex flex-col gap-3">
+          {groups.map(([title, items]) => <div key={title} className="grid grid-cols-1 md:grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-1">
               <p className="text-xs font-medium text-slate-400 md:pt-0.5">{i18nT(title)}</p>
               <Facts items={items} />
             </div>)}
@@ -153,7 +154,8 @@ export function FamilyReviewPage() {
   const back = typeof from === 'string' && /^\/families(\?|$)/.test(from) ? from : '/families';
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [mode, setMode] = useState(null); // 'send back' while the reason is written
+  const [mode, setMode] = useState(null); // 'accept' while asking "Are you sure?", 'send back' while the reason is written
+  const choices = useRef(null); // the two decision buttons, so Cancel can put the keyboard back where it was
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -218,7 +220,7 @@ export function FamilyReviewPage() {
   if (!data) {
     return <div className="w-full animate-fade-in">
         <PageHeader compact context={backLink} title={tr("Family")} />
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
           {error ? <Alert type="error">{tr(error)}</Alert> : <div className="py-16 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div>}
         </div>
       </div>;
@@ -245,7 +247,7 @@ export function FamilyReviewPage() {
             <span>{tr("Sent")}{" "}{formatDate(family.RegisteredAt)}{pending && `, waiting ${family.WaitingDays === 0 ? 'since today' : `${family.WaitingDays} ${family.WaitingDays === 1 ? 'day' : 'days'}`}`}</span>
           </span>} />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-8 flex flex-col gap-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4">
         {location.state?.notice && <Alert type="success">{tr(location.state.notice)}</Alert>}
         {cleared && <Alert type="success" onDismiss={() => setCleared(null)}>{cleared}</Alert>}
         <SamePersonChecks items={data.sameElsewhere || []} checked={data.checked || []} canDecide={data.canClearSame} familyId={data.family.FamilyID} onDone={msg => {
@@ -253,7 +255,7 @@ export function FamilyReviewPage() {
         setReloadKey(k => k + 1);
       }} />
 
-        {concerns.length > 0 && <section className="rounded-xl border border-warning-800/60 bg-warning-950/30 px-5 py-4" aria-labelledby="concerns-title">
+        {concerns.length > 0 && <section className="rounded-xl border border-warning-800/60 bg-warning-950 px-5 py-4" aria-labelledby="concerns-title">
             <h2 id="concerns-title" className="flex items-center gap-2 text-sm font-semibold text-warning-200">
               <AlertTriangle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               {concerns.length === 1 ? tr("1 thing to check") : `${concerns.length} things to check`}
@@ -302,7 +304,7 @@ export function FamilyReviewPage() {
                     {family.Address ? addressLine(family.Address) : <span className="text-warning-300">{tr("Not given")}</span>}
                   </p>
                 </div>
-                <Facts items={[['Business or work', family.BusinessType], ['Business address', family.BusinessAddress], ['Ration card', family.RationCard], ['People said to live there', family.MemberCount || ''], ['Registered by', family.RegisteredByName], ['Agreed to the privacy notice', family.Consent && `${family.Consent.ByName}, ${formatDate(family.Consent.At)}${family.Consent.Version ? ` (version ${family.Consent.Version})` : ''}`]]} />
+                <Facts items={[['Business or work', family.BusinessType], ['Business address', family.BusinessAddress], ['People said to live there', family.MemberCount || ''], ['Registered by', family.RegisteredByName], ['Agreed to the privacy notice', family.Consent && `${family.Consent.ByName}, ${formatDate(family.Consent.At)}${family.Consent.Version ? ` (version ${family.Consent.Version})` : ''}`]]} />
                 </>}
               </div>
             </Card>
@@ -338,18 +340,32 @@ export function FamilyReviewPage() {
           {/* The decision and the numbers to call, kept in view */}
           <div className="flex flex-col gap-4 min-w-0 order-1 lg:order-none lg:sticky lg:top-20">
             <section className="rounded-xl glass-panel p-5" aria-labelledby="decide-title">
-              <h2 id="decide-title" className="text-base font-semibold text-white">{canDecide ? tr("Your decision") : tr("Decision")}</h2>
-              {canDecide ? mode !== 'send back' ? <>
+              <h2 id="decide-title" className="card-title">{canDecide ? tr("Your decision") : tr("Decision")}</h2>
+              {canDecide ? !mode ? <>
                     <p className="mt-1 text-sm text-slate-400">{tr("Call the family, check who they are and that everyone in the home is listed.")}</p>
                     {actionError && <p role="alert" className="mt-3 text-sm text-danger-400">{actionError}</p>}
-                    <div className="mt-4 flex flex-col gap-2">
-                      <Button variant="primary" onClick={() => decide('accept')} isLoading={busy === 'accept'} disabled={Boolean(busy)}>{tr("Accept family")}</Button>
+                    <div ref={choices} className="mt-4 flex flex-col gap-2">
+                      <Button variant="primary" onClick={() => {
+                  setMode('accept');
+                  setActionError(null);
+                }}>{tr("Accept family")}</Button>
                       <Button variant="secondary" onClick={() => {
                   setMode('send back');
                   setActionError(null);
-                }} disabled={Boolean(busy)}>{tr("Send back…")}</Button>
+                }}>{tr("Send back…")}</Button>
                     </div>
-                  </> : <div className="mt-3 flex flex-col gap-3">
+                  </> : mode === 'accept' ? <div role="group" aria-labelledby="accept-ask" className="mt-3 flex flex-col gap-3">
+                    <p id="accept-ask" className="text-sm text-slate-200">{tr("Are you sure you want to accept this family? This cannot be undone.")}</p>
+                    {actionError && <p role="alert" className="text-sm text-danger-400">{actionError}</p>}
+                    <div className="flex flex-col gap-2">
+                      <Button variant="primary" onClick={() => decide('accept')} isLoading={busy === 'accept'} disabled={Boolean(busy)}>{tr("Yes, accept")}</Button>
+                      <Button autoFocus variant="ghost" onClick={() => {
+                  setMode(null);
+                  setActionError(null);
+                  setTimeout(() => choices.current?.querySelector('button')?.focus(), 0);
+                }} disabled={Boolean(busy)}>{tr("Cancel")}</Button>
+                    </div>
+                  </div> : <div className="mt-3 flex flex-col gap-3">
                     <div>
                       <label htmlFor="sendback-reason" className={labelCls}>{tr("What does the family need to fix?")}</label>
                       <textarea id="sendback-reason" ref={reasonRef} rows={3} maxLength={300} value={reason} onChange={e => {

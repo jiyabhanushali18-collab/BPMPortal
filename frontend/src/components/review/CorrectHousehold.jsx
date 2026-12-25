@@ -1,7 +1,7 @@
 import { i18nT, useTr } from "../../i18n";
 // CorrectHousehold.jsx — The Verifier corrects the household's own details on the call, while the family waits (spec §4.5)
 // Split the way the rule is: the house, street, area and landmark can be fixed freely; the city, state, PIN code,
-// business, ration card and the number of people only after checking them, and then the Verifier says how. A changed box
+// business and the number of people only after checking them, and then the Verifier says how. A changed box
 // says what it was, and the summary shows what the family will see. The server checks everything again with the family
 // address form's own rules.
 import { useMemo, useState } from 'react';
@@ -47,7 +47,6 @@ export function CorrectHousehold({
   });
   const [businessType, setBusinessType] = useState(family.BusinessType || '');
   const [businessAddress, setBusinessAddress] = useState(family.BusinessAddress || '');
-  const [rationCard, setRationCard] = useState(family.RationCard || '');
   const [memberCount, setMemberCount] = useState(family.MemberCount ? String(family.MemberCount) : '');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -61,7 +60,7 @@ export function CorrectHousehold({
   const count = family.MemberCount ? String(family.MemberCount) : '';
 
   // What will change, in the words the family will see, and whether it needs to be checked first
-  const changes = useMemo(() => [...FREE.map(([key, label]) => [label, start[key], address[key], false]), ['City or village', start.City, address.City, true], ['State', start.State, address.State, true], ['PIN code', start.Pincode, pin, true], ['Business or work', family.BusinessType, businessType, true], ['Business address', family.BusinessAddress, businessAddress, true], ['Ration card', family.RationCard, rationCard, true], ['Number of people in the family', count, memberCount, true]].filter(([, was, now]) => plain(was) !== plain(now)), [start, address, pin, family, businessType, businessAddress, rationCard, count, memberCount]);
+  const changes = useMemo(() => [...FREE.map(([key, label]) => [label, start[key], address[key], false]), ['City or village', start.City, address.City, true], ['State', start.State, address.State, true], ['PIN code', start.Pincode, pin, true], ['Business or work', family.BusinessType, businessType, true], ['Business address', family.BusinessAddress, businessAddress, true], ['Number of people in the family', count, memberCount, true]].filter(([, was, now]) => plain(was) !== plain(now)), [start, address, pin, family, businessType, businessAddress, count, memberCount]);
   const needsReason = changes.some(([,,, needs]) => needs);
   const save = async () => {
     setBusy(true);
@@ -78,7 +77,6 @@ export function CorrectHousehold({
         pincode: address.Pincode,
         businessType,
         businessAddress,
-        rationCard,
         memberCount,
         reason: needsReason ? reason : ''
       });
@@ -102,7 +100,7 @@ export function CorrectHousehold({
         {addressError && <p className="text-sm text-danger-400">{addressError}</p>}
       </Part>
 
-      <Part id="home-checked" title={tr("Place, business, ration card and family size")} note="Change these only after checking the ration card or another document, or confirming with the family on the call. You will be asked how you checked.">
+      <Part id="home-checked" title={tr("Place, business and family size")} note="Change these only after checking the ration card or another document, or confirming with the family on the call. You will be asked how you checked.">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Box id="home-City" label={tr("City or village")} was={start.City} now={address.City} error={addressError}>
             {cls => <input id="home-City" className={cls} value={address.City} onChange={set('City')} autoComplete="off" />}
@@ -126,12 +124,6 @@ export function CorrectHousehold({
             {cls => <select id="home-business" className={cls} value={businessType} onChange={e => setBusinessType(e.target.value)}>
                 <option value="">{i18nT("Not given")}</option>
                 {lists.businessTypes.map(b => <option key={b} value={b}>{tr(b)}</option>)}
-              </select>}
-          </Box>
-          <Box id="home-ration" label={tr("Ration card")} was={family.RationCard || 'Not given'} now={rationCard || 'Not given'}>
-            {cls => <select id="home-ration" className={cls} value={rationCard} onChange={e => setRationCard(e.target.value)}>
-                <option value="">{i18nT("Not given")}</option>
-                {lists.rationCards.map(r => <option key={r} value={r}>{tr(r)}</option>)}
               </select>}
           </Box>
           <Box id="home-business-address" label={tr("Business address")} className="sm:col-span-2" was={family.BusinessAddress} now={businessAddress}>

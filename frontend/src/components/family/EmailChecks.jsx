@@ -129,7 +129,7 @@ export function EmailChecks({
   }
   if (waiting.size === 0) return null;
   return <section aria-labelledby="email-checks-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-3">
-      <h3 id="email-checks-title" className="flex items-center gap-2 text-base font-semibold text-white">
+      <h3 id="email-checks-title" className="flex items-center gap-2 card-title">
         <MailCheck className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Verify")}{" "}{waiting.size === 1 ? tr("this email") : `these ${waiting.size} emails`}
       </h3>
       <p className="text-sm text-slate-300">{tr("Tap “Send code”. We email a 6-digit code. Ask the person to read it to you, and type it here. Your family can be sent to the Mandal once every email is verified.")}{" "}</p>

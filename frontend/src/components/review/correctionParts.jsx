@@ -26,9 +26,9 @@ export function CorrectionFrame({
       e.stopPropagation();
       onCancel();
     }
-  }} className="rounded-xl border border-brand-800/60 bg-slate-950/40 p-4 sm:p-5 flex flex-col gap-5">
+  }} className="rounded-xl border border-brand-800/60 surface-subtle p-4 sm:p-5 flex flex-col gap-5">
       <div>
-        <h3 id={id} className="text-base font-semibold text-white">{tr(title)}</h3>
+        <h3 id={id} className="card-title">{tr(title)}</h3>
         <p className="mt-1 text-sm text-slate-400 max-w-prose">{tr(note)}</p>
       </div>
       {children}
@@ -74,7 +74,7 @@ export function ReasonPicker({
   return <div role="radiogroup" aria-labelledby={`${name}-label`} className="flex flex-col gap-2 rounded-lg border border-slate-800 bg-slate-900/60 p-3">
       <p id={`${name}-label`} className={`${labelCls} !mb-0`}>{tr("How did you check this?")}</p>
       <p className="-mt-1 text-xs text-slate-400">{tr("If you could not check it, cancel and send the family back instead.")}</p>
-      {reasons.map(r => <label key={r} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 min-h-11 cursor-pointer text-sm transition-colors ${value === r ? 'border-brand-500 bg-brand-950/30 text-white' : 'border-slate-700 text-slate-200 hover:bg-slate-800'}`}>
+      {reasons.map(r => <label key={r} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 min-h-11 cursor-pointer text-sm transition-colors ${value === r ? 'border-brand-500 bg-brand-950 text-white' : 'border-slate-700 text-slate-200 hover:bg-slate-800'}`}>
           <input type="radio" name={name} checked={value === r} onChange={() => onChange(r)} className="accent-brand-500" />
           {r}
         </label>)}

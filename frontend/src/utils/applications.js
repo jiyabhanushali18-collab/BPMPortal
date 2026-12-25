@@ -30,7 +30,7 @@ export function normalizeStatus(status) {
 }
 
 export function statusVariant(status) {
-  return { paid: 'success', approved: 'success', rejected: 'danger', withdrawn: 'default', returned: 'warning', review: 'info', submitted: 'brand' }[normalizeStatus(status)];
+  return { paid: 'success', approved: 'success', rejected: 'danger', withdrawn: 'default', returned: 'warning', review: 'info', submitted: 'info' }[normalizeStatus(status)];
 }
 
 // The status in the spec's words (§6.1). "In Review" is told apart by its step, when the step is known.

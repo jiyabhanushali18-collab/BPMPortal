@@ -226,8 +226,8 @@ export function ApplicationPage({
   return <FormPage wide backLabel="Back to applications" onBack={onBack} title={`${tr(app.Category)} for ${app.ApplicantName}`} subtitle={<>{app.CourseName && <>{app.CourseName} · </>}<span className="font-mono text-xs">{app.AppUID}</span></>} headerExtra={<div className="mt-4 flex flex-col gap-5">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Badge variant={statusVariant(app.Status)} size="sm">{statusLabel(app.Status, app.CurrentStep)}</Badge>
-            {amount.main && <span className="text-lg font-semibold text-white tabular-nums">
-                {amount.main} <span className="text-sm font-normal text-slate-400">{tr(amount.note)}</span>
+            {amount.main && <span className="font-display text-xl text-white tabular-nums">
+                {amount.main} <span className="font-sans text-sm text-slate-400">{tr(amount.note)}</span>
               </span>}
             {finalDecision && <span className="text-sm text-slate-400">
                 {finalDecision.Action === 'approved' ? tr("Approved by") : tr("Decided by")}{' '}
@@ -243,15 +243,15 @@ export function ApplicationPage({
           </div>
         </div>}>
       <LoanDisbursementPanel app={app} onChanged={load} />
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-4 items-start">
         {/* What needs doing, and what was sent */}
-        <div className="min-w-0 flex flex-col gap-6">
+        <div className="min-w-0 flex flex-col gap-4">
           {notice && <Alert type="success">{tr(notice)}</Alert>}
           {resent && <Alert type="success">{tr("Your application has been sent in again. The office will check it.")}</Alert>}
           {withdrawn && <Alert type="success">{tr("The application was withdrawn.")}</Alert>}
 
-          {returned && <section className="rounded-xl border border-warning-700/60 bg-warning-950/30 p-5">
-              <h3 className="text-base font-semibold text-white">
+          {returned && <section className="rounded-xl border border-warning-700/60 bg-warning-950 p-5">
+              <h3 className="card-title">
                 {app.SubStatus === 'Missing Documents' ? tr("Please add some documents") : app.SubStatus === 'Document Discrepancy' ? tr("There is a problem with a document") : app.SubStatus === 'Clarification Requested' ? tr("The office has a question") : tr("The office sent this back to you")}
               </h3>
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">“{app.Remarks}”</p>}
@@ -301,8 +301,8 @@ export function ApplicationPage({
               <span><span className="font-medium text-slate-200">{tr("Sent to the office.")}</span>{" "}{tr("It cannot be changed now. If the office needs something fixed, it will send it back to you here.")}</span>
             </p>}
 
-          {status === 'rejected' && <section className="rounded-xl border border-danger-800/50 bg-danger-950/30 p-5">
-              <h3 className="text-base font-semibold text-white">
+          {status === 'rejected' && <section className="rounded-xl border border-danger-800/50 bg-danger-950 p-5">
+              <h3 className="card-title">
                 {isCommitteeRole(app.RejectedByRole) ? tr("Not approved by the Committee") : isTrusteeRole(app.RejectedByRole) ? tr("Not approved by the Trustee") : tr("Not approved")}
               </h3>
               {app.Remarks && <p className="mt-2 text-sm text-slate-200">{tr("Reason: “")}{app.Remarks}”</p>}
@@ -319,7 +319,7 @@ export function ApplicationPage({
         }))} />
 
           {(answerRows(app.Details?.answers).length > 0 || app.Details?.answers?.reason) && <section className="rounded-xl glass-panel p-5">
-              <h3 className="text-base font-semibold text-white">{tr("Your answers")}</h3>
+              <h3 className="card-title">{tr("Your answers")}</h3>
               <p className="mt-1 text-sm text-slate-400">{tr("What you sent with this application. The office does not see your income.")}</p>
               <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
                 {answerRows(app.Details?.answers).map(([label, value]) => <div key={label}>
@@ -335,12 +335,12 @@ export function ApplicationPage({
         </div>
 
         {/* About it: the facts, the money, who did what */}
-        <aside className="min-w-0 flex flex-col gap-6" aria-label={tr("About this application")}>
+        <aside className="min-w-0 flex flex-col gap-4" aria-label={tr("About this application")}>
           <section className={side}>
             <h3 className="text-sm font-semibold text-white">{tr("Details")}</h3>
-            <dl className="mt-3 flex flex-col gap-3 text-sm">
-              {details.map(([label, value]) => <div key={label}>
-                  <dt className="text-xs text-slate-500">{i18nT(label)}</dt>
+            <dl className="mt-2 divide-y divide-slate-800 text-sm">
+              {details.map(([label, value]) => <div key={label} className="py-2 last:pb-0 grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+                  <dt className="text-slate-500">{i18nT(label)}</dt>
                   <dd className="text-slate-200 break-words">{value}</dd>
                 </div>)}
             </dl>
@@ -350,7 +350,7 @@ export function ApplicationPage({
               <h3 className="text-sm font-semibold text-white">{tr("Payments")}</h3>
               <ul className="mt-3 divide-y divide-slate-800">
                 {app.Payments.map(p => <li key={p.PaymentID} className="py-3 first:pt-0 last:pb-0 text-sm">
-                    <span className="block text-base font-semibold text-white tabular-nums">{formatAmount(p.Amount)}</span>
+                    <span className="block font-display text-lg text-white tabular-nums">{formatAmount(p.Amount)}</span>
                     <span className="block text-slate-400">{formatDate(p.PaidOn)} · {p.Method}{" "}{i18nT("· paid to")}{" "}{p.PaidTo}</span>
                     <span className="block text-xs text-slate-500">{i18nT("Reference")}{" "}<span className="font-mono">{p.Reference}</span></span>
                   </li>)}
@@ -384,7 +384,7 @@ export function ApplicationPage({
 
       {confirmingWithdraw && <div role="alertdialog" aria-modal="true" aria-labelledby="withdraw-title" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fade-in">
           <div className="glass-panel rounded-xl p-6 max-w-sm w-full flex flex-col gap-4 shadow-raised">
-            <h3 id="withdraw-title" className="text-base font-semibold text-white">{tr("Withdraw this application?")}</h3>
+            <h3 id="withdraw-title" className="card-title">{tr("Withdraw this application?")}</h3>
             <p className="text-sm text-slate-300">{tr("The office will stop working on it. This cannot be undone.")}</p>
             <div>
               <label htmlFor="withdraw-reason" className="block text-sm font-medium text-slate-200 mb-1.5">{tr("Why?")}{" "}<span className="font-normal text-slate-500">{tr("(optional)")}</span>

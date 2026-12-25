@@ -112,7 +112,7 @@ function Quote({
 }) {
   const tr = useTr();
   const body = quote.Hidden ? <span className="text-slate-500">{tr("A removed message")}</span> : <span className="line-clamp-2 break-words">{quote.Text.replace(/#(APP-\d{2}-\d{4})/gi, '$1')}</span>;
-  const cls = 'mt-1 mb-1.5 block w-full max-w-xl text-left rounded-md border-l-2 border-slate-600 bg-slate-950/60 px-3 py-1.5 text-xs leading-5 text-slate-400';
+  const cls = 'mt-1 mb-1.5 block w-full max-w-xl text-left rounded-md border-l-2 border-slate-600 surface-subtle px-3 py-1.5 text-xs leading-5 text-slate-400';
   const who = <span className="block font-medium text-slate-200">{quote.ByName || tr("A message")}</span>;
   if (quote.Hidden || !onJump) return <span className={cls}>{who}{body}</span>;
   return <button type="button" onClick={() => onJump(quote.MessageID)} aria-label={`Go to ${quote.ByName}'s message`} className={`${cls} cursor-pointer transition-colors duration-150 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400`}>
@@ -164,7 +164,7 @@ function TeamList({
           const kind = presenceKind(t.StatusText ? t : null, t.Online);
           const body = <>
                   <span className="relative flex-shrink-0" aria-hidden="true">
-                    <span className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-medium ${me ? 'bg-brand-950 text-brand-300' : 'bg-slate-800 text-slate-300'}`}>{getInitials(t.Name)}</span>
+                    <span className="avatar w-7 h-7 text-[11px]">{getInitials(t.Name)}</span>
                     <PresenceBadge kind={kind} size="xs" className="absolute -bottom-0.5 -right-0.5" />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -358,7 +358,7 @@ export function TeamChatPage() {
     };
   }, [load, loadTeam]);
   useEffect(() => {
-    const nav = document.querySelector('nav[aria-label="Primary navigation"]');
+    const nav = document.querySelector('header.ocean-topbar');
     if (!nav) return undefined;
     const read = () => setNavH(Math.round(nav.getBoundingClientRect().height));
     read();
@@ -520,8 +520,8 @@ export function TeamChatPage() {
       block: 'center',
       behavior: reduce ? 'auto' : 'smooth'
     });
-    el.classList.add('!bg-brand-950/60');
-    setTimeout(() => el.classList.remove('!bg-brand-950/60'), 1600);
+    el.classList.add('!bg-brand-950');
+    setTimeout(() => el.classList.remove('!bg-brand-950'), 1600);
   };
   const loadedIds = new Set(messages.map(m => m.MessageID));
   const changeMessage = (id, patch) => setData(prev => ({
@@ -589,14 +589,14 @@ export function TeamChatPage() {
   // A day heading each time the date changes
   let lastDay = '';
   return <div className="w-full animate-fade-in -mb-12">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         <div className="flex rounded-xl glass-panel overflow-hidden min-h-[22rem]" style={{
         height: `calc(100dvh - ${navH}px - 2rem)`
       }}>
           <section className="flex flex-col flex-1 min-w-0" aria-label={tr("Team chat")}>
             <header className="px-4 sm:px-6 min-h-14 py-2 border-b border-slate-800 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div className="min-w-0 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                <h1 className="text-base font-semibold text-white">{tr("Team chat")}</h1>
+                <h1 className="card-title">{tr("Team chat")}</h1>
                 <p className="flex items-center gap-1.5 text-xs text-slate-500">
                   <Lock className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />{tr("Staff only. Families never see this.")}{" "}</p>
               </div>

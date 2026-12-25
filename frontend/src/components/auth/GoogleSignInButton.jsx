@@ -42,7 +42,7 @@ export function GoogleSignInButton({
           <Spinner size="sm" className="text-brand-400" />
           <span>{tr("Signing you in…")}</span>
         </div> : isPlaceholderClientId ? <div className="w-full flex flex-col gap-3">
-          <div className="w-full p-4 rounded-xl bg-warning-950/40 border border-warning-800/60 text-warning-200 text-xs leading-relaxed">
+          <div className="w-full p-4 rounded-lg bg-warning-950 border border-warning-800 text-warning-200 text-xs leading-relaxed">
             <div className="flex items-center gap-2 font-semibold text-warning-300 mb-1.5">
               <Info className="w-4 h-4 text-warning-400 flex-shrink-0" />
               <span>{tr("Google Client ID Configuration Required")}</span>

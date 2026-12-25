@@ -17,8 +17,8 @@ import en from './locales/en/translation.json';
 import gu from './locales/gu/translation.json';
 
 export const LANGUAGES = [
-  { code: 'en', name: 'English', flag: '🇬🇧' },
-  { code: 'gu', name: 'ગુજરાતી', flag: '🇮🇳' },
+  { code: 'en', name: 'English' },
+  { code: 'gu', name: 'ગુજરાતી' },
 ];
 
 const STORAGE_KEY = 'bpm-lang';

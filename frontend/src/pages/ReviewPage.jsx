@@ -33,7 +33,7 @@ const FILE_STATE = {
   },
   Uploaded: {
     label: 'Not checked yet',
-    variant: 'brand'
+    variant: 'info'
   }
 };
 
@@ -124,7 +124,7 @@ function StaffDocuments({
   return <section className={bare ? '' : 'rounded-xl glass-panel p-5 sm:p-6'}>
       {viewer}
       {!bare && <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h3 className="text-base font-semibold text-white">{tr("Documents")}</h3>
+          <h3 className="card-title">{tr("Documents")}</h3>
           {needed.length > 0 && <p className="text-sm text-slate-300 tabular-nums">
               <span className="font-semibold text-white">{accepted}</span>{" "}{tr("of")}{" "}{needed.length}{" "}{tr("accepted")}{" "}</p>}
         </div>}
@@ -293,7 +293,7 @@ function ChangesCard({
 }) {
   const tr = useTr();
   return <section className="rounded-xl glass-panel p-5 sm:p-6" aria-labelledby="changes-title">
-      <h3 id="changes-title" className="text-base font-semibold text-white">{tr("What the family changed")}</h3>
+      <h3 id="changes-title" className="card-title">{tr("What the family changed")}</h3>
       <p className="mt-1 text-sm text-slate-400">{tr("Since it was sent back to them.")}</p>
       {changes.length === 0 ? <p className="mt-3 text-sm text-slate-300">{tr("No answers were changed. Check the documents and the reason it was sent back.")}</p> : <dl className="mt-3 divide-y divide-slate-800 text-sm">
           {changes.map(c => <div key={c.label} className="py-2.5 first:pt-0 last:pb-0">
@@ -354,7 +354,7 @@ function Timeline({
   const roleOf = h => h.ByRole === 'Family' ? 'family' : ROLE_LABELS[h.ByRole] || h.ByRole;
   if (bare) {
     return <div>
-        <h3 className="text-base font-semibold text-white">{tr(title)}</h3>
+        <h3 className="card-title">{tr(title)}</h3>
         <ol className="mt-4 flex flex-col gap-4">
           {[...history].reverse().map((h, i) => {
           const {
@@ -378,7 +378,7 @@ function Timeline({
       </div>;
   }
   return <section className="rounded-xl glass-panel p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-white">{tr(title)}</h3>
+      <h3 className="card-title">{tr(title)}</h3>
       <ol className="mt-4 flex flex-col">
         {[...history].reverse().map((h, i, all) => {
         const {
@@ -456,8 +456,8 @@ function CalculationCard({
   const covers = how.netExpenses > 0;
   const countedPart = how.eligibleExpenses > 0 && how.eligibleExpenses !== how.totalExpenses;
   return <div>
-      <h3 className="text-base font-semibold text-white">{tr("Policy amount")}</h3>
-      <p className="mt-3 text-3xl font-semibold text-white tabular-nums">{money(how.eligibleAmount)}</p>
+      <h3 className="card-title">{tr("Policy amount")}</h3>
+      <p className="mt-2 figure">{money(how.eligibleAmount)}</p>
       <p className="mt-1 text-sm text-slate-400">{tr("The most the Mandal’s policy allows. An approval cannot be more than this.")}</p>
 
       <Fold label={tr("How it was worked out")}>
@@ -692,7 +692,7 @@ export function ReviewPage({
   const documentsBlock = isVerifier ? <StaffDocuments appId={app.AppID} checklist={docs.checklist} documents={docs.documents} canCheck={canCheck} onChanged={onDocumentChanged} /> : docs.checklist.length > 0 && <details className="group">
       <summary className="cursor-pointer list-none px-5 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-slate-800/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400">
         <span className="flex items-baseline gap-3">
-          <span className="text-base font-semibold text-white">{tr("Documents")}</span>
+          <span className="card-title">{tr("Documents")}</span>
           {counts.needed > 0 && <span className="text-sm text-slate-300 tabular-nums">{counts.accepted}{" "}{tr("of")}{" "}{counts.needed}{" "}{tr("accepted")}</span>}
         </span>
         <ChevronDown className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
@@ -705,9 +705,9 @@ export function ReviewPage({
   // What the application is about: the facts, the family's own words, the policy check and the costs
   const showCosts = costs.totalExpenses > 0 && !(!isVerifier && app.Eligibility?.Calculation);
   const aboutInner = <>
-      <h3 id="about-title" className="px-5 sm:px-6 pt-5 text-base font-semibold text-white">{tr("About the application")}</h3>
+      <h3 id="about-title" className="px-5 sm:px-6 pt-5 card-title">{tr("About the application")}</h3>
 
-      {policyLines.length > 0 && <ul className="mx-5 sm:mx-6 mt-3 rounded-lg border border-warning-800/60 bg-warning-950/30 px-3 py-2.5 flex flex-col gap-1.5 text-sm text-warning-300">
+      {policyLines.length > 0 && <ul className="mx-5 sm:mx-6 mt-3 rounded-lg border border-warning-800/60 bg-warning-950 px-3 py-2.5 flex flex-col gap-1.5 text-sm text-warning-300">
           {policyLines.map(line => <li key={line} className="flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
               <span>{line}</span>
@@ -843,7 +843,7 @@ export function ReviewPage({
       {outstanding > 0 && !mode && <p className="mt-3 text-sm text-warning-300" role="status">
           {outstanding} {outstanding === 1 ? tr("document is") : tr("documents are")}{" "}{tr("still to be accepted first.")}{" "}</p>}
       {actionError && <p role="alert" className="mt-3 text-sm text-danger-400">{actionError}</p>}
-      {budgetWarning && <div role="alert" className="mt-3 rounded-lg border border-warning-800/60 bg-warning-950/40 p-3">
+      {budgetWarning && <div role="alert" className="mt-3 rounded-lg border border-warning-800/60 bg-warning-950 p-3">
           <p className="flex items-start gap-2 text-sm text-warning-200">
             <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
             <span>{budgetWarning}</span>
@@ -893,9 +893,9 @@ export function ReviewPage({
           </div>
           <div className="mt-5 max-w-2xl"><ApplicationProgress app={app} /></div>
         </div>}>
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_21rem] gap-4 items-start">
         {/* The work: what to check, then what has happened */}
-        <div className="flex flex-col gap-6 min-w-0 order-2 lg:order-none lg:col-start-1 lg:row-start-1">
+        <div className="flex flex-col gap-4 min-w-0 order-2 lg:order-none lg:col-start-1 lg:row-start-1">
           {paidMessage && <Alert type="success" onDismiss={() => setPaidMessage(null)}>{paidMessage}</Alert>}
           {app.SameStudent?.length > 0 && <Alert type="warning">
               {app.ApplicantName}{" "}{tr("has")}{" "}{app.SameStudent.length === 1 ? tr("another application") : `${app.SameStudent.length} other applications`}{" "}{tr("going for")}{" "}{app.Category === 'Education Loan' ? tr("a loan") : tr("a scholarship")}{" "}{tr("in")}{" "}{app.AcademicYear}:{' '}
@@ -917,7 +917,7 @@ export function ReviewPage({
         // Everything the Committee and the Trustee read, as one document in sections
         <section className="rounded-xl glass-panel overflow-hidden divide-y divide-slate-800" aria-label={tr("The application")}>
               <div className="px-5 sm:px-6 py-6">
-                <h3 className="text-base font-semibold text-white">{tr("The student")}</h3>
+                <h3 className="card-title">{tr("The student")}</h3>
                 {policyLines.length > 0 && <ul className="mt-4 flex flex-col gap-1.5 text-sm text-warning-300">
                     {policyLines.map(line => <li key={line} className="flex items-start gap-2">
                         <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
@@ -954,7 +954,7 @@ export function ReviewPage({
         {/* The rail: the amount, who has it, and the decision, in one place that stays in view on a wide screen.
             On a phone it comes first, so the decision is not at the bottom of a long page. */}
         <div className="flex flex-col gap-4 min-w-0 order-1 lg:order-none lg:col-start-2 lg:row-start-1 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
-          <aside className="rounded-xl glass-panel divide-y divide-slate-800" aria-label={tr("Decide")}>
+          <aside className="rounded-xl glass-panel overflow-hidden divide-y divide-slate-800" aria-label={tr("Decide")}>
             {role === 'Admin' && app.WorkflowVersion === 2 && app.Category === 'Education Loan' && <section className="p-5" aria-label={tr("Email delivery status")}>
                 <h3 className="text-sm font-semibold text-white">{tr("Loan email delivery")}</h3>
                 {emailRetryMessage && <p className="mt-2 text-xs text-slate-300" role="status">{emailRetryMessage}</p>}
@@ -965,22 +965,24 @@ export function ReviewPage({
                     {['failed', 'not_configured'].includes(status) && <Button size="sm" variant="outline" className="mt-2" disabled={Boolean(emailRetrying)} isLoading={emailRetrying === kind} onClick={() => retryEmail(kind)}>{i18nT("Retry email")}</Button>}
                   </div>)}
               </section>}
-            <div className="p-5">
-              <p className="text-xs text-slate-500">{neededLabel(app)}</p>
-              <p className="mt-0.5 text-2xl font-semibold text-white tabular-nums">{formatAmount(app.AmountRequested)}</p>
-              <p className="mt-0.5 text-sm text-slate-400">{isLoanApp(app) ? tr("Loan") : tr("Scholarship")} · {app.AcademicYear}</p>
-              {(finalAmount || !isVerifier && budgetFact) && <dl className="mt-3 grid grid-cols-2 gap-x-4 text-sm">
+            <div className="px-5 py-4 surface-ink">
+              <p className="text-[13px] text-ink-200">{neededLabel(app)}</p>
+              <p className="mt-0.5 figure !text-on-brand">{formatAmount(app.AmountRequested)}</p>
+              <p className="mt-0.5 text-[13px] text-ink-200">{isLoanApp(app) ? tr("Loan") : tr("Scholarship")} · {app.AcademicYear}</p>
+            </div>
+            {(finalAmount || !isVerifier && budgetFact || app.Eligibility) && <div className="p-5">
+              {(finalAmount || !isVerifier && budgetFact) && <dl className="mb-3 last:mb-0 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                   {!isVerifier && budgetFact && <div className="col-span-2"><dt className="text-xs text-slate-500">{budgetFact[0]}</dt><dd className="text-slate-100 tabular-nums">{budgetFact[1]}</dd></div>}
                   {finalAmount && <div><dt className="text-xs text-slate-500">{tr("Approved")}</dt><dd className="text-success-300 font-medium tabular-nums">{formatAmount(app.ApprovedAmount)}</dd></div>}
                 </dl>}
-              {app.Eligibility && <p className={`mt-3 flex items-center gap-1.5 text-sm ${app.Eligibility.eligible ? 'text-success-300' : 'text-warning-300'}`}>
+              {app.Eligibility && <p className={`flex items-center gap-1.5 text-sm ${app.Eligibility.eligible ? 'text-success-300' : 'text-warning-300'}`}>
                   {app.Eligibility.eligible ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" aria-hidden="true" /> : <AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden="true" />}
                   {app.Eligibility.eligible ? tr("Meets the policy rules") : tr("May not meet the policy rules")}
                 </p>}
               {(app.Eligibility?.specialCase || app.Eligibility?.loanOnly) && <p className="mt-1.5 pl-[1.375rem] text-xs text-slate-400">
                   {[app.Eligibility.specialCase && 'Special case: lower-income family', app.Eligibility.loanOnly && 'Loan only'].filter(Boolean).join(' · ')}
                 </p>}
-            </div>
+            </div>}
 
             {showHold && <div className="p-5">
                 <HoldPanel appId={app.AppID} hold={hold} canTake={detail.canTake} canReassign={detail.canReassign} colleagues={detail.colleagues || []} onChanged={message => {

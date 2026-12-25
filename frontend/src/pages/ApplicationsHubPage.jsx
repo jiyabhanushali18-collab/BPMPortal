@@ -46,7 +46,7 @@ function FinishedRow({
   return <article className="group relative rounded-xl glass-panel px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6 transition-colors duration-150 hover:border-slate-700 focus-within:ring-2 focus-within:ring-brand-400">
       <div className="flex items-start gap-3 min-w-0 flex-1">
         <div className="min-w-0">
-          <h3 className="text-base font-medium">
+          <h3 className="text-[15px] leading-6 font-medium">
             <button type="button" onClick={() => onOpen?.(app)} className="text-left text-white group-hover:text-brand-300 cursor-pointer rounded transition-colors duration-150 focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl">
               {tr(app.Category)}{" "}{tr("for")}{" "}{app.ApplicantName}
             </button>
@@ -63,7 +63,7 @@ function FinishedRow({
       </div>
       <div className="flex flex-wrap items-center gap-4 sm:flex-shrink-0">
         {amount.main && <p className="sm:text-right">
-            <span className="block text-base font-semibold text-white tabular-nums">{amount.main}</span>
+            <span className="block text-sm font-medium text-white tabular-nums">{amount.main}</span>
             <span className="block text-xs text-slate-500">{tr(amount.note)}</span>
           </p>}
         <Badge variant={statusVariant(app.Status)} size="sm">
@@ -139,7 +139,7 @@ export function ApplicationsHubPage({
             {counts.attention === 1 ? tr("1 application needs your action") : `${counts.attention} applications need your action`}
           </span>} actions={applicationsOpen && <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)}>{tr("New application")}{" "}</Button>} />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4">
         {!applicationsOpen && <Alert type="info">{tr("Scholarship and loan applications are not open yet.")}</Alert>}
         {successMsg && <Alert type="success" onDismiss={() => setSuccessMsg(null)}>{successMsg}</Alert>}
         {error && <Alert type="error" onDismiss={() => setError(null)}>
@@ -149,14 +149,14 @@ export function ApplicationsHubPage({
 
         {/* Status tabs, and a student picker for a family with several */}
         {!isLoading && applications.length > 1 && <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1" role="group" aria-label={tr("Show applications")}>
-              {FILTERS.filter(f => f.id === 'all' || counts[f.id] > 0).map(f => <button key={f.id} type="button" onClick={() => setFilter(f.id)} aria-pressed={filter === f.id} className={`min-h-9 px-3 rounded-md text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${filter === f.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-100'}`}>
+            <div className="segments" role="group" aria-label={tr("Show applications")}>
+              {FILTERS.filter(f => f.id === 'all' || counts[f.id] > 0).map(f => <button key={f.id} type="button" onClick={() => setFilter(f.id)} aria-pressed={filter === f.id} className="segment">
                   {tr(f.label)} <span className="ml-0.5 tabular-nums text-slate-500">{counts[f.id]}</span>
                 </button>)}
             </div>
             {students.length > 1 && <div>
                 <label htmlFor="student-filter" className="sr-only">{tr("Show applications for")}</label>
-                <SelectBox id="student-filter" value={student} onChange={e => setStudent(e.target.value)} className="h-11 px-3 rounded-lg bg-slate-900 border border-slate-700 text-sm text-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40">
+                <SelectBox id="student-filter" value={student} onChange={e => setStudent(e.target.value)} className="h-10 px-3 rounded-lg bg-slate-900 border border-slate-700 text-sm text-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40">
                   <option value="all">{tr("Everyone")}</option>
                   {students.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                 </SelectBox>
@@ -179,7 +179,7 @@ export function ApplicationsHubPage({
                 <FileText className="w-6 h-6" strokeWidth={1.5} aria-hidden="true" />
               </div>
               <div>
-                <h3 className="text-base font-semibold text-white mb-1 text-balance">{tr("No applications yet")}</h3>
+                <h3 className="card-title mb-1 text-balance">{tr("No applications yet")}</h3>
                 <p className="text-sm text-slate-400 leading-relaxed">{applicationsOpen ? tr("Apply for an education loan or a merit scholarship for any student in your family.") : tr("Applications will open later.")}{" "}</p>
               </div>
               {applicationsOpen && <Button variant="primary" icon={Plus} onClick={() => onStartApply?.(null)} className="mt-2">{tr("Start an application")}{" "}</Button>}
@@ -205,15 +205,15 @@ export function ApplicationsHubPage({
         const firstFinished = finished && index > 0 && filterOf(shown[index - 1]) !== 'closed';
         if (finished) {
           return <Fragment key={app.AppID || app.AppUID}>
-                  {firstFinished && <h3 className="mt-6 text-sm font-medium text-slate-400">{i18nT("Finished")}</h3>}
+                  {firstFinished && <h3 className="mt-5 card-title">{i18nT("Finished")}</h3>}
                   <FinishedRow app={app} onOpen={onOpenApplication} />
                 </Fragment>;
         }
-        return <article key={app.AppID || app.AppUID} className={`group relative rounded-xl glass-panel px-5 py-4 flex flex-col gap-4 transition-colors duration-150 hover:border-slate-700 focus-within:ring-2 focus-within:ring-brand-400 ${attention ? '!border-warning-700/60' : ''}`}>
+        return <article key={app.AppID || app.AppUID} className={`group relative rounded-xl glass-panel px-5 py-4 flex flex-col gap-4 transition-colors duration-150 hover:border-slate-700 focus-within:ring-2 focus-within:ring-brand-400 ${attention ? '!border-warning-700' : ''}`}>
                 {/* What it is, and where it stands */}
                 <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
                   <div className="min-w-0">
-                    <h3 className="text-base font-medium">
+                    <h3 className="text-[15px] leading-6 font-medium">
                       <button type="button" onClick={() => onOpenApplication?.(app)} className="text-left text-white group-hover:text-brand-300 cursor-pointer rounded transition-colors duration-150 focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl">
                         {tr(app.Category)}{" "}{i18nT("for")}{" "}{app.ApplicantName}
                       </button>
@@ -221,8 +221,8 @@ export function ApplicationsHubPage({
                     {(app.CourseName || app.InstitutionName) && <p className="mt-0.5 text-sm text-slate-400">{[app.CourseName, app.InstitutionName].filter(Boolean).join(' · ')}</p>}
                   </div>
                   <div className="flex items-center gap-4">
-                    {amount.main && <p className="text-right">
-                        <span className="block text-base font-semibold text-white tabular-nums">{amount.main}</span>
+                    {amount.main && <p className="sm:text-right">
+                        <span className="block text-sm font-medium text-white tabular-nums">{amount.main}</span>
                         <span className="block text-xs text-slate-500">{i18nT(amount.note)}</span>
                       </p>}
                     <Badge variant={statusVariant(app.Status)} size="sm" className="flex-shrink-0">
@@ -238,7 +238,7 @@ export function ApplicationsHubPage({
                 {status === 'approved' && <p className="-mt-2 text-sm text-slate-300">{progressMessage(app)}</p>}
 
                 {/* Only when the family has to act: what the office asked, and the way to fix it */}
-                {attention && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-950/30 px-4 py-3">
+                {attention && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-950 border border-warning-900 px-4 py-3">
                     <p className="min-w-0 text-sm text-slate-200">
                       <span className="font-medium text-warning-300">{bankNeeded ? i18nT("Bank details needed.") : i18nT("Sent back.")}{" "}</span>
                       {reason ? <>{i18nT("The office says: “")}{reason}”</> : progressMessage(app)}

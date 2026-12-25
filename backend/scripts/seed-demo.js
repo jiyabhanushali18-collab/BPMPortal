@@ -146,7 +146,7 @@ async function createFamily(account, status = 'Accepted', { count, address = hom
   const people = await FamilyMember.find({ FamilyID: account.FamilyID });
   await Household.create({ FamilyID: account.FamilyID, RegisteredBy: account.MemberID, RegisteredByName: account.Name,
     RegisteredAt: daysAgo(45), Status: status, Address: address, MemberCount: count ?? people.length,
-    BusinessType: 'Small business', RationCard: 'White', DetailsCheckedAt: oldCheck ? daysAgo(400) : daysAgo(45),
+    BusinessType: 'Small business', DetailsCheckedAt: oldCheck ? daysAgo(400) : daysAgo(45),
     DetailsCheckedBy: account.MemberID, DetailsCheckedByName: account.Name,
     ...(status === 'Accepted' ? { DecidedBy: verifierId, DecidedByName: 'Vera Verifier', DecidedAt: daysAgo(40) } : {}),
     ...(proposal ? { Proposal: proposal } : {}),

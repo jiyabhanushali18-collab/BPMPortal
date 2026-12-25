@@ -94,7 +94,7 @@ export function PaymentPanel({
   const action = canPay && !isLoan && remaining > 0;
   return <section className={`rounded-xl p-5 sm:p-6 ${action ? 'border border-brand-600/50 bg-slate-900' : 'glass-panel'}`} aria-label={tr("Payment")}>
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-white">{tr("Payment")}</h3>
+        <h3 className="card-title">{tr("Payment")}</h3>
         {settled ? <Badge variant="success" size="sm">{tr("Paid in full")}</Badge> : paid > 0 ? <Badge variant="warning" size="sm">{tr("Part paid")}</Badge> : <Badge variant="brand" size="sm">{tr("Waiting for payment")}</Badge>}
       </div>
 
@@ -112,7 +112,7 @@ export function PaymentPanel({
       {payments.length > 0 && <div className="mt-5">
           <h4 className="text-xs text-slate-500">{tr("Payments made")}</h4>
           <ul className="mt-2 flex flex-col gap-2">
-            {payments.map(p => <li key={p.PaymentID} className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 text-sm">
+            {payments.map(p => <li key={p.PaymentID} className="rounded-lg border border-slate-800 surface-subtle px-3 py-2.5 text-sm">
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-1.5 font-medium text-white tabular-nums">
                     <CheckCircle2 className="w-4 h-4 text-success-400" aria-hidden="true" />

@@ -3,7 +3,7 @@ import { i18nT, useTr } from "../i18n";
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers, fetchMemberDrafts, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
+import { fetchFamilyMembers, fetchMemberDrafts, deleteMemberDraft, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
@@ -105,7 +105,7 @@ function PersonRow({
   const detail = student ? [member.SchoolCollege, member.Education && i18nT('studying {{what}}', { what: tr(member.Education) })].filter(Boolean).join(', ') : [tr(occupationText(member)), member.EducationLevel && i18nT('education: {{level}}', { level: tr(member.EducationLevel) })].filter(Boolean).join(', ');
   const missing = missingDetails(member);
   return <li className="relative group px-4 sm:px-5 py-3.5 flex items-center gap-3 transition-colors hover:bg-slate-800/40 focus-within:bg-slate-800/40">
-      <span className="w-9 h-9 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center shrink-0 text-xs font-medium" aria-hidden="true">
+      <span className="avatar w-9 h-9 text-xs" aria-hidden="true">
         {getInitials(member.Name)}
       </span>
       <div className="min-w-0 flex-1">
@@ -255,7 +255,7 @@ export function PrivacyPanel() {
           <ChevronRight className={`w-4 h-4 shrink-0 text-slate-500 transition-transform ${showForm ? 'rotate-90' : ''}`} aria-hidden="true" />
         </button>
 
-        {showForm && <form id="privacy-form" onSubmit={send} noValidate className="px-4 sm:px-5 py-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 bg-slate-950/30">
+        {showForm && <form id="privacy-form" onSubmit={send} noValidate className="px-4 sm:px-5 py-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 surface-subtle">
             <div>
               <label htmlFor="privacy-kind" className={labelCls}>{tr("What is it about?")}</label>
               <SelectBox id="privacy-kind" value={kind} onChange={e => {
@@ -333,6 +333,8 @@ export function FamilyHubPage({
   const [members, setMembers] = useState([]);
   const [changes, setChanges] = useState([]);
   const [drafts, setDrafts] = useState([]); // half-filled member forms kept for the family
+  const [discarding, setDiscarding] = useState(null); // the half-filled form we are asking about, by PersonID
+  const [discardError, setDiscardError] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
@@ -439,18 +441,18 @@ export function FamilyHubPage({
 
   // The number lives in the details of the person marked Self, so that is where it is corrected
   const selfMember = members.find(m => isSelfRelation(m.Relation));
-  const countCheck = <MemberCountCheck said={said} listed={members.length} onAdd={() => onOpenMemberForm?.(null)} onChangeNumber={selfMember ? () => onOpenMemberForm?.(selfMember) : null} />;
+  const countCheck = <MemberCountCheck said={said} listed={members.length} onAdd={() => onOpenMemberForm?.(null)} onChangeNumber={selfMember ? () => onOpenMemberForm?.(selfMember, 'memberCount') : null} />;
   return <div className="w-full animate-fade-in">
       <PageHeader context={familyId && (registration?.familyRef ? <>{tr("Family reference")}{" "}<span className="font-mono text-slate-400">{registration.familyRef}</span>
             {/* The year sits beside the reference, never inside it: the reference people quote stays the same */}
             {registration.detailsCheck?.lastCheckedAt && <>{" "}{tr("· Details confirmed for")}{" "}{new Date(registration.detailsCheck.lastCheckedAt).getFullYear()}</>}
-          </> : <>{tr("Family ID")}{" "}<span className="font-mono text-slate-400">{familyId}</span></>)} title={tr("Family Hub")} meta={familyId && !isLoading && standing && <span className="flex flex-wrap items-center gap-x-1.5">
-            <standing.Icon className={`w-4 h-4 shrink-0 ${standing.tone}`} strokeWidth={1.75} aria-hidden="true" />
-            <span className="text-slate-300">{tr(standing.text)}</span>
-            {status === 'Accepted' && decider && (decider.Designation || decider.RoleTitle) && <span className="text-slate-500">· {decider.Designation || decider.RoleTitle}</span>}
+          </> : <>{tr("Family ID")}{" "}<span className="font-mono text-slate-400">{familyId}</span></>)} title={tr("Family Hub")} meta={familyId && !isLoading && standing && <span className="flex items-start gap-x-1.5">
+            <standing.Icon className={`w-4 h-4 mt-0.5 shrink-0 ${standing.tone}`} strokeWidth={1.75} aria-hidden="true" />
+            <span className="text-slate-300">{tr(standing.text)}
+              {status === 'Accepted' && decider && (decider.Designation || decider.RoleTitle) && <span className="text-slate-500">{', '}{decider.Designation || decider.RoleTitle}</span>}</span>
           </span>} actions={members.length === 0 && joinOffered && !startOwn ? null : <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} disabled={!familyId}>{tr("Add family member")}{" "}</Button>} />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4">
         {message && <Alert type="success" onDismiss={() => setMessage(null)}>{tr(message)}</Alert>}
         {error && <Alert type="error" onDismiss={() => setError(null)}>
             {tr(error)}{' '}
@@ -484,15 +486,38 @@ export function FamilyHubPage({
         const person = d.PersonID ? members.find(m => m.FamilyMemberID === d.PersonID) : null;
         if (d.PersonID && !person) return null;
         const who = person ? person.Name : d.Name || 'a new family member';
-        return <Alert key={d.PersonID} type="info" title={i18nT("You have a half-filled form")}>{i18nT("We kept what you typed for")}{" "}{who}{d.UpdatedAt ? ` on ${formatDate(d.UpdatedAt)}` : ''}.{' '}
-              <button type="button" onClick={() => onOpenMemberForm?.(person)} className="font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{i18nT("Carry on")}</button>
+        const linkBtn = 'font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
+        const discard = async () => {
+          setDiscardError(null);
+          try {
+            await deleteMemberDraft(d.PersonID);
+            setDrafts(list => list.filter(x => x.PersonID !== d.PersonID));
+            setDiscarding(null);
+          } catch (err) {
+            setDiscardError(err.message || 'Something went wrong. Please try again.');
+          }
+        };
+        return <Alert key={d.PersonID} type="info" title={i18nT("You have a half-filled form")}>{i18nT("We kept what you typed for")}{" "}{who}{d.UpdatedAt ? ` on ${formatDate(d.UpdatedAt)}` : ''}.
+              {discarding === d.PersonID ? <span className="mt-2 block">{i18nT("Delete what you typed? This cannot be undone.")}
+                  <span className="mt-1 flex flex-wrap gap-4">
+                    <button type="button" autoFocus onClick={() => setDiscarding(null)} className={linkBtn}>{i18nT("Keep it")}</button>
+                    <button type="button" onClick={discard} className={linkBtn}>{i18nT("Yes, delete it")}</button>
+                  </span>
+                  {discardError && <span className="mt-1 block text-danger-400">{i18nT(discardError)}</span>}
+                </span> : <span className="mt-1 flex flex-wrap gap-4">
+                  <button type="button" onClick={() => onOpenMemberForm?.(person)} className={linkBtn}>{i18nT("Carry on")}</button>
+                  <button type="button" onClick={() => {
+                setDiscardError(null);
+                setDiscarding(d.PersonID);
+              }} className={linkBtn}>{i18nT("Discard")}</button>
+                </span>}
             </Alert>;
       })}
 
         {!familyId ? <Alert type="warning">{tr("Your account is not linked to a family yet. Please sign out and sign in again, and if this stays, tell the Mandal office.")}{" "}</Alert> : isLoading ? <div className="py-20 flex flex-col items-center justify-center gap-3">
             <Spinner size="lg" className="text-brand-400" />
             <p className="text-sm text-slate-400">{tr("Loading your family…")}</p>
-          </div> : members.length === 0 && joinOffered && !startOwn ? null : <div className={registered ? 'flex flex-col gap-4' : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_21rem] gap-6 items-start'}>
+          </div> : members.length === 0 && joinOffered && !startOwn ? null : <div className={registered ? 'flex flex-col gap-4' : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_21rem] gap-4 items-start'}>
             {/* While waiting, one slim line above the list */}
             {status === 'Pending' && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl glass-panel px-4 py-3">
                 <p className="flex-1 min-w-[14rem] text-sm text-slate-400">
@@ -502,9 +527,10 @@ export function FamilyHubPage({
 
             {/* The people in the family */}
             <section aria-labelledby="people-title" className={registered ? '' : 'order-2 lg:order-none'}>
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <h3 id="people-title" className="text-base font-medium text-white">{tr("People")}{' '}
-                  <span className="ml-1 text-sm font-normal text-slate-400 tabular-nums">
+              <div className="rounded-xl glass-panel overflow-hidden">
+              <div className="px-4 sm:px-5 pt-4 pb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h3 id="people-title" className="card-title">{tr("People")}{' '}
+                  <span className="ml-1 font-sans text-sm font-normal text-slate-500 tabular-nums">
                     {said > 0 ? i18nT('{{shown}} of {{total}}', { shown: members.length, total: said }) : members.length}
                   </span>
                 </h3>
@@ -515,23 +541,24 @@ export function FamilyHubPage({
               </div>
 
               {/* After registering, a wrong count is a quiet reminder that blocks nothing */}
-              {registered && members.length > 0 && countOff && <div className="mb-3 rounded-xl border border-warning-900 bg-warning-950/30 px-4 sm:px-5 py-3">{countCheck}</div>}
+              {registered && members.length > 0 && countOff && <div className="border-t border-warning-900 bg-warning-950 px-4 sm:px-5 py-3">{countCheck}</div>}
 
-              {members.length === 0 && !error ? <div className="rounded-xl glass-panel px-6 py-12 text-center">
+              {members.length === 0 && !error ? <div className="border-t border-slate-800 px-6 py-12 text-center">
                   <Users className="mx-auto w-6 h-6 text-slate-500" aria-hidden="true" />
-                  <h4 className="mt-3 text-base font-medium text-white">{tr("No family members yet")}</h4>
+                  <h4 className="mt-3 card-title">{tr("No family members yet")}</h4>
                   <p className="mt-1 text-sm text-slate-400">{tr("Start with yourself, then add your spouse, children and anyone else in your family.")}</p>
                   <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} className="mt-5">{tr("Add yourself first")}</Button>
-                </div> : <ul className="rounded-xl glass-panel overflow-hidden divide-y divide-slate-800" aria-label={tr("Family members")}>
+                </div> : <ul className="border-t border-slate-800 divide-y divide-slate-800" aria-label={tr("Family members")}>
                   {ordered.map(m => <PersonRow key={m.FamilyMemberID || m._id} member={m} people={ordered} me={user} isHead={head?.FamilyMemberID === m.FamilyMemberID} onOpen={person => onOpenPerson?.(person)} />)}
                 </ul>}
+              </div>
               <RecentChanges changes={changes} />
             </section>
 
             {/* What to do next, while registering */}
             {!registered && <aside className="order-1 lg:order-none" aria-label={tr("Registration")}>
               {!registered && <section className="rounded-xl glass-panel p-5" aria-labelledby="register-title">
-                  <h3 id="register-title" className="text-base font-medium text-white">
+                  <h3 id="register-title" className="card-title">
                     {status === 'Not accepted' ? tr("Fix and send again") : tr("Register your family")}
                   </h3>
                   <p className="mt-1 text-sm text-slate-400">{tr("The Mandal checks your family once. After that you can use the rest of the portal.")}</p>

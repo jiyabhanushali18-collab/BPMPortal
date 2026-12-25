@@ -3,7 +3,7 @@ const router  = express.Router();
 const jwt     = require('jsonwebtoken');
 const crypto  = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
-const { Member, RevokedSession, getNextSequence } = require('../models');
+const { Member, FamilyMember, RevokedSession, getNextSequence } = require('../models');
 const { newFamilyId } = require('../signins');
 const { emailKey } = require('../people');
 const { verifyToken } = require('../middleware/auth');
@@ -22,6 +22,16 @@ async function verifyGoogleCredential(credential) {
   if (!clientId) throw new Error('Google sign-in is not configured');
   const ticket = await googleClient.verifyIdToken({ idToken: credential, audience: clientId });
   return ticket.getPayload();
+}
+
+// Once someone has added themselves as Self, the account is called what they wrote there, not what Google sent
+// (owner, 24 Dec 2026). Only the record linked to their own account counts.
+async function takeOwnName(member) {
+  const own = (await FamilyMember.find({ AccountID: member.MemberID }))
+    .find((p) => p.AccountID === member.MemberID && /^self/i.test(p.Relation || ''));
+  if (!own || !own.Name || own.Name === member.Name) return;
+  member.Name = own.Name;
+  await Member.updateOne({ MemberID: member.MemberID }, { $set: { Name: own.Name } });
 }
 
 function userPayload(member, avatar = '') {
@@ -107,6 +117,8 @@ router.post('/google', async (req, res) => {
         PreferredLanguage: 'en',
       });
     }
+
+    await takeOwnName(member);
 
     // The role always comes from the database; it is never worked out from profile fields.
     const token = sessionFor(member);
@@ -224,6 +236,7 @@ router.get('/me', verifyToken, async (req, res) => {
   try {
     const member = await Member.findOne({ MemberID: req.user.memberID }).select('-PasswordHash');
     if (!member) return res.status(404).json({ success: false, message: 'User not found' });
+    await takeOwnName(member);
     res.json({ success: true, user: userPayload(member) });
   } catch (e) {
     serverError(res, e);

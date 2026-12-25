@@ -35,7 +35,7 @@ export function DocumentViewer({
   const pdfInline = typeof navigator === 'undefined' || navigator.pdfViewerEnabled !== false;
   const noInline = <div className="h-full flex flex-col items-center justify-center gap-3 p-6 text-center bg-slate-950">
       <p className="text-sm text-slate-300 max-w-xs">{tr("This device cannot show this file inside the page.")}</p>
-      <a href={url} download={title} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-on-brand text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+      <a href={url} download={title} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg btn-primary text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
         <Download className="w-4 h-4" aria-hidden="true" />{tr("Download to view")}{" "}</a>
     </div>;
   return <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex bg-black/70 sm:p-6 animate-fade-in" onMouseDown={e => {
@@ -43,7 +43,7 @@ export function DocumentViewer({
   }}>
       <div className="flex flex-col flex-1 min-h-0 w-full max-w-6xl mx-auto sm:rounded-xl glass-panel overflow-hidden shadow-raised">
         <header className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-800">
-          <h2 className="min-w-0 truncate text-sm sm:text-base font-semibold text-white">{tr(title)}</h2>
+          <h2 className="min-w-0 truncate text-sm sm:card-title">{tr(title)}</h2>
           <div className="flex items-center gap-1 flex-shrink-0">
             {url && <a href={url} download={title} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm text-slate-300 hover:text-white hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
                 <Download className="w-4 h-4" aria-hidden="true" />

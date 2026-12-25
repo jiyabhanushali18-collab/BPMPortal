@@ -14,7 +14,7 @@ import { isAdultPerson, getFamilyHead, genderForRelation, ageLabel, isSelfRelati
 import { SelectBox, DateInput, MoneyInput, YesNo } from '../components/common/FormControls';
 import { isRealDate, fieldCls, errorCls, labelCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
-import { EDUCATION_LEVELS, FACULTIES, needsFaculty, isCollegeLevel, isPreSchool, legacyLevel, minAgeFor, MIN_RETIRED_AGE, asksHostel, tidySurname, BPM_DEPARTMENTS, NOT_A_SURNAME, OCCUPATIONS, isEarner, SURNAMES, MARITAL_STATUSES, INSURANCE_TYPES, BOARDS, LIFE_STATUSES, RESULT_STATUSES, RATION_CARDS, BUSINESS_TYPES } from '../utils/education';
+import { EDUCATION_LEVELS, FACULTIES, needsFaculty, isCollegeLevel, isPreSchool, legacyLevel, minAgeFor, MIN_RETIRED_AGE, asksHostel, tidySurname, BPM_DEPARTMENTS, NOT_A_SURNAME, OCCUPATIONS, SURNAMES, MARITAL_STATUSES, BOARDS, LIFE_STATUSES, RESULT_STATUSES, BUSINESS_TYPES } from '../utils/education';
 
 // Whole years from a date of birth ("YYYY-MM-DD"), or null while it is not a full date
 function ageFrom(dob) {
@@ -27,7 +27,7 @@ function ageFrom(dob) {
 }
 
 // The number of people in the family is the first question on the first person's form (spec R55a)
-const EMPTY_FAMILY = { memberCount: '', businessType: '', businessAddress: '', rationCard: '' };
+const EMPTY_FAMILY = { memberCount: '', businessType: '', businessAddress: '' };
 
 const RELATIONS = [
   'Self',
@@ -82,8 +82,10 @@ const emptyForm = {
   // The name as printed on the Aadhaar card, in three parts like the name above (saved together as one name)
   aadhaarFirst: '',
   aadhaarMiddle: '',
-  // required, like the name above (owner, 7 Dec 2026)
+  // may be left blank: many cards have no middle name (owner, 24 Dec 2026)
   aadhaarLast: '',
+  noAadhaar: false,
+  // under 18 only
   relation: 'Son',
   dob: '',
   gender: '',
@@ -105,21 +107,16 @@ const emptyForm = {
   // what a student is studying now
   occupationOther: '',
   // typed in when the occupation is "Other"
-  annualIncome: '',
   // someone who earns only
-  maritalStatus: 'Unmarried',
+  maritalStatus: '',
   // adults only
   email: '',
   // adults only, optional
   lifeStatus: '',
-  lifeInsuranceAmount: '',
   resultStatus: '',
   // a student only
   medInsurance: null,
   // Yes or No must be chosen; never assumed
-  medInsuranceType: '',
-  medInsuranceDetails: '',
-  medInsuranceAmount: '',
   board: '',
   // a student only, all optional
   lastResultPct: '',
@@ -169,6 +166,7 @@ function formFromMember(member) {
     lastName: name.last,
     surnamePick: name.last ? SURNAMES.includes(name.last) ? name.last : 'Other' : '',
     ...aadhaarParts(member.AadhaarName, member.AadhaarParts),
+    noAadhaar: Boolean(member.NoAadhaar),
     relation: member.Relation || 'Son',
     dob: (member.DOB || '').slice(0, 10),
     gender: member.Gender || '',
@@ -184,17 +182,12 @@ function formFromMember(member) {
     // an older typed-in one has to be chosen again
     education: member.Education || '',
     schoolCollege: member.SchoolCollege || '',
-    annualIncome: member.AnnualIncome ? String(member.AnnualIncome) : '',
-    maritalStatus: MARITAL_STATUSES.includes(member.MaritalStatus) ? member.MaritalStatus : member.IsMarried ? 'Married' : 'Unmarried',
+    maritalStatus: MARITAL_STATUSES.includes(member.MaritalStatus) ? member.MaritalStatus : member.IsMarried ? 'Married' : '',
     email: member.Email || '',
     lifeStatus: member.LifeStatus === 'Studying' ? '' : member.LifeStatus || '',
     // a student's status is Studying, so it is not asked
-    lifeInsuranceAmount: member.LifeInsuranceAmount ? String(member.LifeInsuranceAmount) : '',
     resultStatus: member.ResultStatus || '',
     medInsurance: Boolean(member.MedInsurance),
-    medInsuranceType: member.MedInsuranceType || '',
-    medInsuranceDetails: member.MedInsuranceDetails || '',
-    medInsuranceAmount: member.MedInsuranceAmount ? String(member.MedInsuranceAmount) : '',
     board: member.Board || '',
     lastResultPct: member.LastResultPct === null || member.LastResultPct === undefined ? '' : String(member.LastResultPct),
     inHostel: Boolean(member.InHostel),
@@ -223,9 +216,9 @@ const STEPS = ['About', 'Home', 'Studies', 'Extras'];
 const ADDRESS_PARTS = ['house', 'street', 'area', 'landmark', 'city', 'state', 'pincode'];
 // Which step a box is on
 function stepOf(key) {
-  if (key === 'memberCount' || key === 'businessType' || key === 'rationCard' || key.startsWith('address-') || key.startsWith('own-')) return 2;
-  if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome'].includes(key)) return 3;
-  if (['medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'].includes(key)) return 4;
+  if (key === 'memberCount' || key === 'businessType' || key.startsWith('address-') || key.startsWith('own-')) return 2;
+  if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct'].includes(key)) return 3;
+  if (['medInsurance', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm', 'maritalStatus'].includes(key)) return 4;
   return 1;
 }
 
@@ -264,7 +257,8 @@ function Field({
   hint,
   error,
   wide,
-  children
+  children,
+  after
 }) {
   const tr = useTr();
   return <div className={wide ? 'sm:col-span-2' : undefined}>
@@ -275,6 +269,7 @@ function Field({
       {children}
       {error && <p id={`${id}-error`} role="alert" className="mt-1.5 text-sm text-danger-400">{tr(error)}</p>}
       {hint && !error && <p className="mt-1.5 text-xs text-slate-400">{tr(hint)}</p>}
+      {after}
     </div>;
 }
 export function MemberFormPage({
@@ -282,8 +277,10 @@ export function MemberFormPage({
   me = null,
   member = null,
   accepted = false,
+  openAt = null,
   onCancel,
-  onSaved
+  onSaved,
+  onOpenPerson
 }) {
   const tr = useTr();
   const isEdit = Boolean(member);
@@ -304,7 +301,7 @@ export function MemberFormPage({
   // The household has one home address. It is asked here only while it is still missing.
   const [addressKnown, setAddressKnown] = useState(null); // null = still finding out
   const [address, setAddress] = useState(EMPTY_ADDRESS);
-  // Given with the home address: nature of business, ration card colour and how many are in the family
+  // Given with the home address: nature of business and how many are in the family
   const [familyDetails, setFamilyDetails] = useState(EMPTY_FAMILY);
   const setFamilyField = (name, value) => {
     setFamilyDetails(prev => ({
@@ -414,6 +411,15 @@ export function MemberFormPage({
     setSuggestedFrom('');
     setRestoredAt(draft.UpdatedAt);
   }, [draft, loadsDone]);
+
+  // Opened to change one answer (the Family page's "Correct the number"): go to its step, even over a kept draft's
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!openAt || jumped.current || loadsDone < 2 || draft === undefined) return;
+    jumped.current = true;
+    setStep(stepOf(openAt));
+    setTimeout(() => document.getElementById(openAt)?.focus(), 0);
+  }, [openAt, draft, loadsDone]);
   const saveNow = useCallback(() => {
     clearTimeout(saveTimer.current);
     saveTimer.current = null;
@@ -436,6 +442,8 @@ export function MemberFormPage({
 
   // A mobile number is asked for adults only. Children use the household's number.
   const needsMobile = isAdultPerson(formData.dob, formData.relation);
+  // Never filled in for them, except that a spouse is married until they say otherwise (owner, 24 Dec 2026)
+  const maritalStatus = formData.maritalStatus || (formData.relation.startsWith('Spouse') ? 'Married' : '');
   // A child under 18 needs a parent's or guardian's consent, given once (spec P21). Once given, it is shown, not asked again.
   const consentGiven = member?.GuardianConsent?.At ? member.GuardianConsent : null;
   const needsConsent = !needsMobile && formData.relation !== 'Self' && !consentGiven;
@@ -465,27 +473,10 @@ export function MemberFormPage({
   const noJobAsked = age !== null && age < 14;
   // The age shown under the date of birth: "14 years", "1 year", or "8 months" for a baby; none for a date in the future
   const shownAge = age === null ? '' : age >= 1 ? `${age} ${age === 1 ? 'year' : 'years'}` : ageLabel(formData.dob) || '';
-  // Someone under 18 can copy the medical insurance of a family member who has one (owner, 6 Dec 2026)
-  const sharedPolicies = age !== null && age < 18 ? family.filter(m => m.MedInsurance && m.MedInsuranceType && m.MedInsuranceDetails).slice(0, 3) : [];
-  const samePolicyAs = p => {
-    setFormData(prev => ({
-      ...prev,
-      medInsurance: true,
-      medInsuranceType: p.MedInsuranceType,
-      medInsuranceDetails: p.MedInsuranceDetails,
-      medInsuranceAmount: p.MedInsuranceAmount ? String(p.MedInsuranceAmount) : ''
-    }));
-    setErrors(prev => ({
-      ...prev,
-      medInsurance: undefined,
-      medInsuranceType: undefined,
-      medInsuranceDetails: undefined
-    }));
-    touched.current = true; // a button is not typing, but it is a change worth keeping
-  };
-  // Life insurance is asked only from 18 (owner, 6 Dec 2026)
-  const asksLifeInsurance = age !== null && age >= 18;
   const isStudent = !tooYoung && formData.studying === true;
+  // A child may not have a card yet: ticked, nothing is asked or saved (owner, 24 Dec 2026)
+  const mayLackAadhaar = age !== null && !needsMobile;
+  const noAadhaar = mayLackAadhaar && formData.noAadhaar;
   // A gentle check, never a block: the Aadhaar name usually has the first name or the surname in it
   const aadhaarFull = [formData.aadhaarFirst, formData.aadhaarMiddle, formData.aadhaarLast].map(p => p.trim()).filter(Boolean).join(' ');
   const aadhaarWords = aadhaarFull.toLowerCase();
@@ -509,7 +500,6 @@ export function MemberFormPage({
     touched.current = true;
   };
   const asksJob = !tooYoung && formData.studying === false && !noJobAsked;
-  const earns = asksJob && isEarner(formData.occupation);
   const setStudying = yes => {
     setFormData(prev => ({
       ...prev,
@@ -659,8 +649,26 @@ export function MemberFormPage({
       top: 0
     });
   };
-  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'dob', 'bloodGroup', 'memberCount', 'businessType', 'rationCard', ...ADDRESS_PARTS.map(n => `address-${n}`), ...ADDRESS_PARTS.map(n => `own-${n}`), 'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'annualIncome', 'mobile', 'email', 'medInsurance', 'medInsuranceType', 'medInsuranceDetails', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
+  const problemFields = ['gender', 'firstName', 'middleName', 'surnamePick', 'lastName', 'dob', 'aadhaarFirst', 'aadhaarMiddle', 'aadhaarLast', 'bloodGroup', 'memberCount', 'businessType', ...ADDRESS_PARTS.map(n => `address-${n}`), ...ADDRESS_PARTS.map(n => `own-${n}`), 'studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct', 'mobile', 'email', 'maritalStatus', 'medInsurance', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm'];
   const firstProblem = (found, onlyStep = null) => problemFields.find(k => found[k] && (onlyStep === null || stepOf(k) === onlyStep));
+  // This person, if already in the family: the same full name, or the same first name and date of birth
+  // (the server's rule, spec §4.1; it checks again when saving)
+  const twin = (() => {
+    const plain = name => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const typed = tidySurname(formData.lastName);
+    const surname = SURNAMES.find(n => n.toLowerCase() === typed.toLowerCase()) || typed;
+    const name = plain([formData.firstName, formData.middleName, surname].join(' '));
+    if (!plain(formData.firstName)) return null;
+    return family.find(m => plain(m.Name) === name || formData.dob && (m.DOB || '').slice(0, 10) === formData.dob && plain(m.Name).split(' ')[0] === plain(formData.firstName).split(' ')[0]) || null;
+  })();
+  // The half-filled form was for someone who is already listed, so it goes with them
+  const openTwin = async () => {
+    finished.current = true;
+    await stopSaving();
+    if (!isEdit) await deleteMemberDraft(personId).catch(() => {/* the Family page can discard it */});
+    onOpenPerson(twin);
+  };
+
   // Next: check this step only, so a mistake shows up where it was made
   const goNext = () => {
     const found = validate();
@@ -673,6 +681,20 @@ export function MemberFormPage({
       document.getElementById(first)?.focus();
       return;
     }
+    if (step === 1 && twin) {
+      setErrors(prev => ({
+        ...prev,
+        firstName: i18nT('{{name}} is already in your family. Open their profile to change their details.', {
+          name: twin.Name
+        })
+      }));
+      document.getElementById('firstName')?.focus();
+      return;
+    }
+    if (step === 1) setErrors(prev => ({
+      ...prev,
+      firstName: undefined
+    }));
     goTo(step + 1);
   };
 
@@ -690,12 +712,14 @@ export function MemberFormPage({
     const firstWord = formData.firstName.trim();
     const surnameWords = [...SURNAMES, formData.lastName.trim()].filter(Boolean).map(s => s.toLowerCase());
     if (!firstWord) found.firstName = 'Please enter the first name.';else if (!/\s/.test(firstWord) && !ONLY_LETTERS.test(firstWord)) found.firstName = 'Please use letters only. A hyphen or apostrophe must be between letters.';else if (/\s/.test(firstWord)) found.firstName = 'Please enter the first name only. Put the father’s name in Middle name and the family name in Surname.';else if (NOT_A_SURNAME.test(firstWord)) found.firstName = 'Please enter the first name, not Bhanushali.';else if (surnameWords.includes(firstWord.toLowerCase())) found.firstName = 'This is a surname. Please enter the first name only, and choose the surname below.';
-    // Name as on Aadhaar: first, middle and last name, all needed (owner, 7 Dec 2026)
+    // Name as on Aadhaar: first and last name; many cards have no middle name (owner, 24 Dec 2026)
     const lettersOnly = 'Please use letters only, as on the card. A hyphen or apostrophe must be between letters.';
     const tidy = v => v.trim().replace(/\s+/g, ' ');
-    if (!tidy(formData.aadhaarFirst)) found.aadhaarFirst = 'Please enter the first name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarFirst))) found.aadhaarFirst = lettersOnly;
-    if (!tidy(formData.aadhaarMiddle)) found.aadhaarMiddle = 'Please enter the middle name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarMiddle))) found.aadhaarMiddle = lettersOnly;
-    if (!tidy(formData.aadhaarLast)) found.aadhaarLast = 'Please enter the last name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarLast))) found.aadhaarLast = lettersOnly;
+    if (!noAadhaar) {
+      if (!tidy(formData.aadhaarFirst)) found.aadhaarFirst = 'Please enter the first name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarFirst))) found.aadhaarFirst = lettersOnly;
+      if (tidy(formData.aadhaarMiddle) && !ONLY_LETTERS.test(tidy(formData.aadhaarMiddle))) found.aadhaarMiddle = lettersOnly;
+      if (!tidy(formData.aadhaarLast)) found.aadhaarLast = 'Please enter the last name as on the Aadhaar card.';else if (!ONLY_LETTERS.test(tidy(formData.aadhaarLast))) found.aadhaarLast = lettersOnly;
+    }
     if (!formData.middleName.trim()) found.middleName = 'Please enter the middle name.';else if (!ONLY_LETTERS.test(formData.middleName.trim().replace(/\s+/g, ' '))) found.middleName = 'Please use letters only. A hyphen or apostrophe must be between letters.';else if (NOT_A_SURNAME.test(formData.middleName)) found.middleName = 'Please enter the middle name, not Bhanushali.';
     if (!formData.surnamePick) found.surnamePick = 'Please choose the surname, or choose Other.';else if (!formData.lastName.trim()) found.lastName = 'Please type the surname.';else if (!ONLY_LETTERS.test(formData.lastName.trim().replace(/\s+/g, ' '))) found.lastName = 'Please use letters only. A hyphen or apostrophe must be between letters.';else if (NOT_A_SURNAME.test(formData.lastName)) found.lastName = 'Please type your family surname (for example Mange or Mav), not Bhanushali.';
     if (!formData.dob) {
@@ -717,18 +741,16 @@ export function MemberFormPage({
     if (isStudent && !formData.schoolCollege.trim()) found.schoolCollege = 'Please enter the school or college.';
     if (isStudent && isCollegeLevel(formData.educationLevel) && !formData.education.trim()) found.education = 'Please enter the course name.';
     if (formData.medInsurance === null) found.medInsurance = 'Please choose Yes or No.';
+    if (needsMobile && !maritalStatus) found.maritalStatus = 'Please choose the marital status.';
     if (needsMobile && formData.bpmMember === null) found.bpmMember = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmLifetimeMember === null) found.bpmLifetimeMember = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmMember === true && !formData.bpmDepartment) found.bpmDepartment = 'Please choose the department.';
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === null) found.bpmCommittee = 'Please choose Yes or No.';
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === true && !formData.bpmPosition) found.bpmPosition = 'Please choose the position.';
     if (needsMobile && formData.bpmMember === true && formData.bpmCommittee === true && !formData.bpmTerm) found.bpmTerm = 'Please choose the term.';
-    if (formData.medInsurance && !formData.medInsuranceType) found.medInsuranceType = 'Please choose the type of insurance.';
-    if (formData.medInsurance && !formData.medInsuranceDetails.trim()) found.medInsuranceDetails = 'Please enter the insurance company or scheme.';
     if (needsMobile && !formData.email.trim()) found.email = 'Please enter an email address. Family members can share one.';else if (needsMobile && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) found.email = 'Please enter a correct email address.';
     if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please enter how many people are in your family.';else if (showAddress && !(Number(familyDetails.memberCount) >= 1 && Number(familyDetails.memberCount) <= 30)) found.memberCount = 'Please enter a number from 1 to 30.';
     if (showAddress && !familyDetails.businessType) found.businessType = 'Please choose the nature of business.';
-    if (showAddress && !familyDetails.rationCard) found.rationCard = 'Please choose the colour of the ration card.';
     if (isStudent && !isPreSchool(formData.educationLevel) && formData.lastResultPct !== '' && !(Number(formData.lastResultPct) >= 0 && Number(formData.lastResultPct) <= 100)) found.lastResultPct = 'Please enter a number from 0 to 100.';
     if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose a blood group from the list, or choose Not known.';
     if (needsMobile && !/^[6-9]\d{9}$/.test(formData.mobile.replace(/\s+/g, ''))) {
@@ -799,9 +821,10 @@ export function MemberFormPage({
         firstName: formData.firstName.trim(),
         middleName: formData.middleName.trim().replace(/\s+/g, ' '),
         lastName: surname,
-        aadhaarFirst: formData.aadhaarFirst.trim().replace(/\s+/g, ' '),
-        aadhaarMiddle: formData.aadhaarMiddle.trim().replace(/\s+/g, ' '),
-        aadhaarLast: formData.aadhaarLast.trim().replace(/\s+/g, ' '),
+        noAadhaar,
+        aadhaarFirst: noAadhaar ? '' : formData.aadhaarFirst.trim().replace(/\s+/g, ' '),
+        aadhaarMiddle: noAadhaar ? '' : formData.aadhaarMiddle.trim().replace(/\s+/g, ' '),
+        aadhaarLast: noAadhaar ? '' : formData.aadhaarLast.trim().replace(/\s+/g, ' '),
         relation: formData.relation,
         dob: formData.dob,
         gender: formData.gender,
@@ -811,13 +834,9 @@ export function MemberFormPage({
         occupationOther: asksJob && formData.occupation === 'Other' ? formData.occupationOther.trim().replace(/\s+/g, ' ') : '',
         education: isStudent && isCollegeLevel(formData.educationLevel) ? formData.education.trim() : '',
         schoolCollege: isStudent ? formData.schoolCollege : '',
-        annualIncome: earns ? formData.annualIncome : '',
-        maritalStatus: needsMobile ? formData.maritalStatus : '',
+        maritalStatus: needsMobile ? maritalStatus : '',
         email: needsMobile ? formData.email.trim() : '',
         medInsurance: formData.medInsurance === true,
-        medInsuranceType: formData.medInsurance ? formData.medInsuranceType : '',
-        medInsuranceDetails: formData.medInsurance ? formData.medInsuranceDetails : '',
-        medInsuranceAmount: formData.medInsurance ? formData.medInsuranceAmount : '',
         board: isStudent && !isPreSchool(formData.educationLevel) ? formData.board : '',
         stream: !tooYoung && needsFaculty(formData.educationLevel) ? formData.stream : '',
         streamOther: !tooYoung && needsFaculty(formData.educationLevel) && formData.stream === 'Others' ? formData.streamOther.trim() : '',
@@ -825,7 +844,6 @@ export function MemberFormPage({
         inHostel: isStudent && asksHostel(formData.educationLevel) && formData.inHostel,
         lifeStatus: isStudent ? 'Studying' : '',
         // "Status" is no longer asked (owner, 6 Dec 2026); a student is Studying
-        lifeInsuranceAmount: asksLifeInsurance ? formData.lifeInsuranceAmount : '',
         resultStatus: isStudent && !isPreSchool(formData.educationLevel) ? formData.resultStatus : '',
         hobby: tooYoung ? '' : formData.hobby,
         ambition: tooYoung ? '' : formData.ambition,
@@ -875,7 +893,7 @@ export function MemberFormPage({
             <div className="flex items-center gap-2">
               {step > 1 && <Button variant="secondary" onClick={() => goTo(step - 1)} disabled={isLoading}>{tr("Back")}</Button>}
               {step < LAST_STEP && isEdit && <Button variant="secondary" onClick={goNext} disabled={isLoading}>{tr("Next")}</Button>}
-              {step < LAST_STEP && !isEdit ? <Button variant="primary" onClick={goNext}>{tr("Next")}</Button> : <Button variant="primary" type="submit" isLoading={isLoading} onClick={() => {
+              {step < LAST_STEP && !isEdit ? <Button variant="primary" onClick={goNext}>{tr("Next")}</Button> : <Button variant="primary" type="submit" className="whitespace-nowrap" isLoading={isLoading} onClick={() => {
           saveEarly.current = true;
         }}>{isEdit ? tr("Save changes") : tr("Add member")}</Button>}
             </div>
@@ -891,13 +909,13 @@ export function MemberFormPage({
             const n = i + 1;
             return <li key={label} className="flex-1">
                   <button type="button" onClick={() => goTo(n)} aria-label={`Go to step ${n}: ${stepTitles[i]}`} aria-current={n === step ? 'step' : undefined} className="group w-full h-6 flex items-center cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
-                    <span className={`block w-full h-1.5 rounded-full transition-colors ${n <= step ? 'bg-brand-500' : 'bg-slate-800 group-hover:bg-slate-700'}`} />
+                    <span className={`block w-full h-1 rounded-full transition-colors ${n <= step ? 'chart-mark' : 'bg-slate-800 group-hover:bg-slate-700'}`} />
                   </button>
                 </li>;
           })}
           </ol>
           <p className="text-xs text-slate-400">{tr("Step")}{" "}{step}{" "}{tr("of")}{" "}{LAST_STEP}</p>
-          <h2 className="text-xl font-semibold text-white">{stepTitles[step - 1]}</h2>
+          <h2 className="font-display text-[22px] leading-7 text-white">{stepTitles[step - 1]}</h2>
           {step === 1 && !isEdit && <p className="text-sm text-slate-400">{tr("Your answers are saved as you go, so you can stop and come back.")}</p>}
         </nav>
 
@@ -917,7 +935,7 @@ export function MemberFormPage({
             <fieldset aria-describedby={errors.gender ? 'gender-error' : undefined}>
               <legend className={labelCls}>{tr("Gender")}</legend>
               <div className={`grid grid-cols-3 h-11 p-1 rounded-lg bg-slate-950 border ${errors.gender ? 'border-danger-500' : 'border-slate-800'}`}>
-                {GENDERS.map(g => <label key={g} className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${formData.gender === g ? 'bg-slate-900 text-white font-medium shadow-card' : 'text-slate-400 hover:text-slate-200'}`}>
+                {GENDERS.map(g => <label key={g} className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${formData.gender === g ? 'segment-on' : 'text-slate-400 hover:text-slate-200'}`}>
                     <input id={g === GENDERS[0] ? 'gender' : undefined} type="radio" name="gender" value={g} checked={formData.gender === g} onChange={handleChange} className="sr-only" />
                     {g}
                   </label>)}
@@ -926,7 +944,9 @@ export function MemberFormPage({
             </fieldset>
 
             <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-5">
-              <Field id="firstName" label={tr("First name")} error={errors.firstName}>
+              <Field id="firstName" label={tr("First name")} error={errors.firstName} after={errors.firstName && twin && onOpenPerson && <button type="button" onClick={openTwin} className="mt-2 text-sm font-medium text-brand-300 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{i18nT('Open {{name}}’s details', {
+                name: firstNameOf(twin.Name)
+              })}</button>}>
                 <input ref={firstInputRef} id="firstName" type="text" name="firstName" required aria-required="true" aria-invalid={Boolean(errors.firstName)} aria-describedby={errors.firstName ? 'firstName-error' : undefined} autoComplete="given-name" value={formData.firstName} onChange={handleNameChange} className={`${fieldCls}${errors.firstName ? errorCls : ''}`} />
               </Field>
               <Field id="middleName" label={tr("Middle name")} error={errors.middleName} hint={tr("Usually the father's name.")}>
@@ -962,32 +982,38 @@ export function MemberFormPage({
                 </Field>}
             </div>
 
-            {/* Name as on Aadhaar card: three boxes like the name above, saved together as one name */}
-            <fieldset className="sm:col-span-2" aria-labelledby="aadhaar-title">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-2">
-                <span id="aadhaar-title" className="text-sm font-medium text-slate-200">{tr("Name as on Aadhaar card")}</span>
-                <Button size="sm" variant="secondary" onClick={copyNameToAadhaar} disabled={!formData.firstName.trim()}>{tr("Same as the name above")}</Button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-5">
-                <Field id="aadhaarFirst" label={tr("First name")} error={errors.aadhaarFirst}>
-                  <input id="aadhaarFirst" type="text" name="aadhaarFirst" required aria-required="true" aria-invalid={Boolean(errors.aadhaarFirst)} aria-describedby={errors.aadhaarFirst ? 'aadhaarFirst-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarFirst} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarFirst ? errorCls : ''}`} />
-                </Field>
-                <Field id="aadhaarMiddle" label={tr("Middle name")} error={errors.aadhaarMiddle}>
-                  <input id="aadhaarMiddle" type="text" name="aadhaarMiddle" required aria-required="true" aria-invalid={Boolean(errors.aadhaarMiddle)} aria-describedby={errors.aadhaarMiddle ? 'aadhaarMiddle-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarMiddle} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarMiddle ? errorCls : ''}`} />
-                </Field>
-                <Field id="aadhaarLast" label={tr("Last name")} error={errors.aadhaarLast}>
-                  <input id="aadhaarLast" type="text" name="aadhaarLast" required aria-required="true" aria-invalid={Boolean(errors.aadhaarLast)} aria-describedby={errors.aadhaarLast ? 'aadhaarLast-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarLast} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarLast ? errorCls : ''}`} />
-                </Field>
-              </div>
-              <p id="aadhaar-hint" className="mt-1.5 text-xs text-slate-400">{aadhaarHint}</p>
-            </fieldset>
-
             <Field id="dob" label={tr("Date of birth")} error={errors.dob} hint={shownAge ? undefined : tr("The oldest adult is shown as the family head.")}>
               <DateInput id="dob" value={formData.dob} onChange={v => setField('dob', v)} error={errors.dob} describedBy={errors.dob ? 'dob-error' : shownAge ? 'dob-age' : undefined} />
               {/* The age, as soon as a whole, real date is chosen: in months for a baby */}
               {shownAge && !errors.dob && <p id="dob-age" aria-live="polite" className="mt-2 text-sm text-slate-300">{tr("Age:")}{" "}<span className="font-medium text-white">{shownAge}</span>
                 </p>}
             </Field>
+
+            {/* Name as on Aadhaar card: three boxes like the name above, saved together as one name */}
+            <fieldset className="sm:col-span-2" aria-labelledby="aadhaar-title">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-2">
+                <span id="aadhaar-title" className="text-sm font-medium text-slate-200">{tr("Name as on Aadhaar card")}</span>
+                {!noAadhaar && <Button size="sm" variant="secondary" onClick={copyNameToAadhaar} disabled={!formData.firstName.trim()}>{tr("Same as the name above")}</Button>}
+              </div>
+              {mayLackAadhaar && <label className="mb-3 flex items-center gap-3 text-sm text-slate-200 cursor-pointer select-none">
+                  <input id="noAadhaar" type="checkbox" name="noAadhaar" checked={formData.noAadhaar} onChange={handleChange} className="w-4 h-4 rounded accent-brand-600 cursor-pointer" />
+                  {tr("No Aadhaar card yet")}
+                </label>}
+              {!noAadhaar && <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-5">
+                <Field id="aadhaarFirst" label={tr("First name")} error={errors.aadhaarFirst}>
+                  <input id="aadhaarFirst" type="text" name="aadhaarFirst" required aria-required="true" aria-invalid={Boolean(errors.aadhaarFirst)} aria-describedby={errors.aadhaarFirst ? 'aadhaarFirst-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarFirst} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarFirst ? errorCls : ''}`} />
+                </Field>
+                <Field id="aadhaarMiddle" label={tr("Middle name")} optional error={errors.aadhaarMiddle} hint={tr("Leave blank if the card has none.")}>
+                  <input id="aadhaarMiddle" type="text" name="aadhaarMiddle" aria-invalid={Boolean(errors.aadhaarMiddle)} aria-describedby={errors.aadhaarMiddle ? 'aadhaarMiddle-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarMiddle} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarMiddle ? errorCls : ''}`} />
+                </Field>
+                <Field id="aadhaarLast" label={tr("Last name")} error={errors.aadhaarLast}>
+                  <input id="aadhaarLast" type="text" name="aadhaarLast" required aria-required="true" aria-invalid={Boolean(errors.aadhaarLast)} aria-describedby={errors.aadhaarLast ? 'aadhaarLast-error' : 'aadhaar-hint'} autoComplete="off" maxLength={60} value={formData.aadhaarLast} onChange={handleNameChange} className={`${fieldCls}${errors.aadhaarLast ? errorCls : ''}`} />
+                </Field>
+              </div>
+              <p id="aadhaar-hint" className="mt-1.5 text-xs text-slate-400">{aadhaarHint}</p>
+              </>}
+            </fieldset>
 
             <Field id="bloodGroup" label={tr("Blood group")} optional error={errors.bloodGroup}>
               <SelectBox id="bloodGroup" name="bloodGroup" aria-invalid={Boolean(errors.bloodGroup)} value={formData.bloodGroup} onChange={handleChange} className={`${fieldCls}${errors.bloodGroup ? errorCls : ''}`}>
@@ -1055,12 +1081,6 @@ export function MemberFormPage({
                 <SelectBox id="businessType" name="businessType" aria-invalid={Boolean(errors.businessType)} value={familyDetails.businessType} onChange={e => setFamilyField('businessType', e.target.value)} className={`${fieldCls}${errors.businessType ? errorCls : ''}`}>
                   <option value="">{tr("Choose one")}</option>
                   {BUSINESS_TYPES.map(b => <option key={b} value={b}>{tr(b)}</option>)}
-                </SelectBox>
-              </Field>
-              <Field id="rationCard" label={tr("Colour of the ration card")} error={errors.rationCard}>
-                <SelectBox id="rationCard" name="rationCard" aria-invalid={Boolean(errors.rationCard)} value={familyDetails.rationCard} onChange={e => setFamilyField('rationCard', e.target.value)} className={`${fieldCls}${errors.rationCard ? errorCls : ''}`}>
-                  <option value="">{tr("Choose one")}</option>
-                  {RATION_CARDS.map(c => <option key={c} value={c}>{tr(c)}</option>)}
                 </SelectBox>
               </Field>
               <Field id="businessAddress" label={tr("Business address")} optional wide>
@@ -1151,9 +1171,6 @@ export function MemberFormPage({
                   {formData.occupation === 'Other' && <Field id="occupationOther" label={tr("Type the occupation")} error={errors.occupationOther} hint={tr("For example Electrician or Tailor.")}>
                       <input id="occupationOther" type="text" name="occupationOther" required aria-required="true" aria-invalid={Boolean(errors.occupationOther)} aria-describedby={errors.occupationOther ? 'occupationOther-error' : undefined} maxLength={80} autoComplete="off" value={formData.occupationOther} onChange={handleChange} className={`${fieldCls}${errors.occupationOther ? errorCls : ''}`} />
                     </Field>}
-                  {earns && <Field id="annualIncome" label={tr("Yearly income")} optional error={errors.annualIncome}>
-                      <MoneyInput id="annualIncome" value={formData.annualIncome} error={errors.annualIncome} onChange={v => setField('annualIncome', v)} />
-                    </Field>}
                 </>}
             </>}
           </FormSection>
@@ -1162,37 +1179,17 @@ export function MemberFormPage({
 
         <div className={stepCls(4)}>
           <FormSection title={tr("Other details")}>
-            {needsMobile && <Field id="maritalStatus" label={tr("Marital status")}>
-                <SelectBox id="maritalStatus" name="maritalStatus" value={formData.maritalStatus} onChange={handleChange} className={fieldCls}>
+            {needsMobile && <Field id="maritalStatus" label={tr("Marital status")} error={errors.maritalStatus}>
+                <SelectBox id="maritalStatus" name="maritalStatus" aria-invalid={Boolean(errors.maritalStatus)} value={maritalStatus} onChange={handleChange} className={fieldCls}>
+                  <option value="" disabled>{tr("Choose one")}</option>
                   {MARITAL_STATUSES.map(m => <option key={m} value={m}>{tr(m)}</option>)}
                 </SelectBox>
-              </Field>}
-            {asksLifeInsurance && <Field id="lifeInsuranceAmount" label={tr("Life insurance amount")} optional hint={tr("Enter 0 if there is none.")}>
-                <MoneyInput id="lifeInsuranceAmount" placeholder="" value={formData.lifeInsuranceAmount} onChange={v => setField('lifeInsuranceAmount', v)} />
               </Field>}
             <div>
               <span id="medInsurance-label" className={labelCls}>{tr("Has medical insurance")}</span>
               <YesNo id="medInsurance" name="medInsurance" labelledBy="medInsurance-label" describedBy={errors.medInsurance ? 'medInsurance-error' : undefined} value={formData.medInsurance} onChange={v => setField('medInsurance', v)} />
               {errors.medInsurance && <p id="medInsurance-error" role="alert" className="mt-1.5 text-sm text-danger-400">{errors.medInsurance}</p>}
-              {/* A child is often on a parent's policy: one tap copies it, and it can still be changed */}
-              {sharedPolicies.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-slate-400">{tr("Or:")}</span>
-                  {sharedPolicies.map(p => <Button key={p.FamilyMemberID} size="sm" variant="secondary" onClick={() => samePolicyAs(p)}>{i18nT("Same policy as")}{" "}{firstNameOf(p.Name)}
-                    </Button>)}
-                </div>}
             </div>
-            {formData.medInsurance && <Field id="medInsuranceType" label={tr("Type of insurance")} error={errors.medInsuranceType}>
-                <SelectBox id="medInsuranceType" name="medInsuranceType" aria-invalid={Boolean(errors.medInsuranceType)} value={formData.medInsuranceType} onChange={handleChange} className={`${fieldCls}${errors.medInsuranceType ? errorCls : ''}`}>
-                  <option value="">{tr("Choose one")}</option>
-                  {INSURANCE_TYPES.map(t => <option key={t} value={t}>{tr(t)}</option>)}
-                </SelectBox>
-              </Field>}
-            {formData.medInsurance && <Field id="medInsuranceAmount" label={tr("Amount covered")} optional>
-                <MoneyInput id="medInsuranceAmount" value={formData.medInsuranceAmount} onChange={v => setField('medInsuranceAmount', v)} />
-              </Field>}
-            {formData.medInsurance && <Field id="medInsuranceDetails" label={tr("Insurance company or scheme")} error={errors.medInsuranceDetails} wide>
-                <input id="medInsuranceDetails" type="text" name="medInsuranceDetails" required aria-required="true" aria-invalid={Boolean(errors.medInsuranceDetails)} maxLength={200} value={formData.medInsuranceDetails} onChange={handleChange} className={`${fieldCls}${errors.medInsuranceDetails ? errorCls : ''}`} />
-              </Field>}
           </FormSection>
 
           {!needsMobile && formData.relation !== 'Self' && <FormSection title={tr("Parent or guardian consent")}>

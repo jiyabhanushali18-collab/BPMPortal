@@ -85,7 +85,7 @@ class ScreenCouldNotLoad extends Component {
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    return <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-10 flex flex-col gap-4 items-start">
+    return <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 flex flex-col gap-4 items-start">
         <Alert type="error">{i18nT("This screen could not be loaded. Please check your internet connection and try again.")}</Alert>
         <Button variant="secondary" onClick={() => window.location.reload()}>{i18nT("Try again")}</Button>
       </div>;
@@ -132,7 +132,7 @@ function RecordMessage({
   const tr = useTr();
   const navigate = useNavigate();
   if (state.error) {
-    return <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-10 flex flex-col gap-4 items-start">
+    return <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 flex flex-col gap-4 items-start">
         <Alert type="error">{tr(state.error)}</Alert>
         <Button variant="secondary" onClick={() => navigate(backTo)}>{backLabel}</Button>
       </div>;
@@ -154,16 +154,21 @@ function MemberFormRoute({
   editing
 }) {
   useTranslation();
+  const {
+    refreshUser
+  } = useAuth();
   const navigate = useNavigate();
   const memberId = asId(useParams().memberId);
+  const openAt = useLocation().state?.openAt; // one box to start at, when a button asked for it
   const record = useRecord(() => editing ? fetchMemberProfile(memberId).then(d => d.member) : Promise.resolve(null), `${editing}-${memberId}`);
   const done = message => {
     ctx.setNotice(message);
     ctx.onRegistrationChange?.(); // a change may now be waiting for the office (spec R73)
+    refreshUser().catch(() => {}); // their own name, if this was them (spec A1)
     navigate(editing ? memberPath(memberId) : TAB_PATHS.family);
   };
   return <RecordMessage state={record} backTo={TAB_PATHS.family} backLabel="Back to the Family Hub">
-      {member => <MemberFormPage familyId={ctx.user?.FamilyID} me={ctx.user} member={member} accepted={ctx.registration?.status === 'Accepted'} onCancel={() => navigate(editing ? memberPath(memberId) : TAB_PATHS.family)} onSaved={done} />}
+      {member => <MemberFormPage familyId={ctx.user?.FamilyID} me={ctx.user} member={member} openAt={openAt} accepted={ctx.registration?.status === 'Accepted'} onOpenPerson={person => navigate(memberPath(person.FamilyMemberID))} onCancel={() => navigate(editing ? memberPath(memberId) : TAB_PATHS.family)} onSaved={done} />}
     </RecordMessage>;
 }
 function PersonRoute({
@@ -332,13 +337,13 @@ export default function App() {
   if (isLoading) {
     return <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
         <div className="flex flex-col items-center gap-4 animate-pulse">
-          <div className="w-16 h-16 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center p-1 shadow-card overflow-hidden">
+          <div className="w-16 h-16 rounded-full flex items-center justify-center overflow-hidden">
             <img src="/LOGO.png" alt={tr("Bharapar SETU")} width={56} height={56} className="w-full h-full object-contain" onError={e => {
             e.currentTarget.style.display = 'none';
           }} />
           </div>
           <div className="text-center">
-            <h1 className="text-xl font-bold font-display text-white">{tr("Bharapar SETU")}</h1>
+            <h1 className="font-display text-xl text-white">{tr("Bharapar SETU")}</h1>
             <p className="text-xs text-slate-400 mt-1">{tr("Initializing secure session…")}</p>
           </div>
           <Spinner size="lg" className="text-brand-400 mt-2" />
@@ -374,7 +379,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<PortalLandingPage applicationsOpen={applicationsOpen} onNavigateTab={goTab} onStartApply={startApply} onOpenApplication={app => navigate(applicationPath(app.AppID))} />} />
 
-            <Route path="/family" element={<FamilyHubPage registration={registration} onOpenVerifier={memberId => navigate(`/family/verified-by/${memberId}`)} onRegistrationChange={loadRegistration} onOpenMemberForm={member => navigate(member ? `${memberPath(member.FamilyMemberID)}/edit` : '/family/members/new')} onOpenPerson={member => navigate(memberPath(member.FamilyMemberID))} notice={notice} onNoticeShown={() => setNotice(null)} />} />
+            <Route path="/family" element={<FamilyHubPage registration={registration} onOpenVerifier={memberId => navigate(`/family/verified-by/${memberId}`)} onRegistrationChange={loadRegistration} onOpenMemberForm={(member, openAt) => navigate(member ? `${memberPath(member.FamilyMemberID)}/edit` : '/family/members/new', { state: { openAt } })} onOpenPerson={member => navigate(memberPath(member.FamilyMemberID))} notice={notice} onNoticeShown={() => setNotice(null)} />} />
             <Route path="/family/members/new" element={<MemberFormRoute ctx={ctx} editing={false} />} />
             <Route path="/family/members/:memberId" element={<PersonRoute ctx={ctx} />} />
             <Route path="/family/members/:memberId/edit" element={<MemberFormRoute ctx={ctx} editing />} />

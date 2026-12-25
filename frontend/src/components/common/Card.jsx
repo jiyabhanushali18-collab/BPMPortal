@@ -3,7 +3,7 @@
 export function Card({
   children,
   className = '',
-  // `glass` and `glow` are older names, still accepted and ignored: every card is now the same flat surface with a hairline
+  // `glass` and `glow` are older names, still accepted and ignored: every card is the same flat surface with a hairline
   glass: _glass, // eslint-disable-line no-unused-vars
   glow: _glow, // eslint-disable-line no-unused-vars
   ...props

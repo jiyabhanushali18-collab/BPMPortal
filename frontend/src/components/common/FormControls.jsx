@@ -95,8 +95,8 @@ export function YesNo({
   describedBy
 }) {
   useTranslation();
-  return <div role="radiogroup" aria-labelledby={labelledBy} className="grid grid-cols-2 h-11 p-1 rounded-lg bg-slate-950 border border-slate-800 sm:w-48">
-      {[['Yes', true], ['No', false]].map(([label, answer]) => <label key={label} className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${value === answer ? 'bg-slate-900 text-white font-medium shadow-card' : 'text-slate-400 hover:text-slate-200'}`}>
+  return <div role="radiogroup" aria-labelledby={labelledBy} className="grid grid-cols-2 h-11 p-1 rounded-lg surface-subtle border border-slate-700 sm:w-48">
+      {[['Yes', true], ['No', false]].map(([label, answer]) => <label key={label} className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${value === answer ? 'btn-primary font-medium' : 'text-slate-400 hover:text-slate-200'}`}>
           <input id={answer && id ? id : undefined} type="radio" name={name} checked={value === answer} onChange={() => onChange(answer)} aria-describedby={describedBy} className="sr-only" />
           {i18nT(label)}
         </label>)}

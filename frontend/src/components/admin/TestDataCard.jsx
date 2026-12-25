@@ -46,7 +46,7 @@ export function TestDataCard() {
     }
   };
   return <section className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-3" aria-labelledby="testdata-title">
-      <h2 id="testdata-title" className="flex items-center gap-2 text-base font-semibold text-white">
+      <h2 id="testdata-title" className="flex items-center gap-2 card-title">
         <FlaskConical className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Test data")}{" "}</h2>
       <p className="text-sm text-slate-300">{tr("This is a test setup. You can rebuild the made-up accounts and families, or remove them. Real families and accounts are never touched. Rebuilding starts every test account over, and sets the approval limit to ₹50,000 (your old value comes back when you remove them).")}{" "}</p>
 
@@ -55,7 +55,7 @@ export function TestDataCard() {
       {info.state === 'error' && <Alert type="error">{tr("It did not finish:")}{" "}{tr(info.message)}</Alert>}
       {error && <Alert type="error">{tr(error)}</Alert>}
 
-      {ask ? <div role="group" aria-label={tr("Are you sure?")} className="rounded-lg border border-warning-800/60 bg-warning-950/30 p-3 flex flex-col gap-2">
+      {ask ? <div role="group" aria-label={tr("Are you sure?")} className="rounded-lg border border-warning-800/60 bg-warning-950 p-3 flex flex-col gap-2">
           <p className="text-sm text-warning-200">
             {ask === 'remove' ? tr("Remove every test account and family? Real data stays.") : tr("Rebuild the test accounts? Everyone who is testing as one will start over.")}
           </p>

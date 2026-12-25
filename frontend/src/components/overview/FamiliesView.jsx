@@ -92,7 +92,7 @@ export function FamiliesView({
 
       {error && <div className="px-4 sm:px-5 pt-3"><Alert type="error">{tr(error)}</Alert></div>}
 
-      <div className={`hidden lg:grid ${COLUMNS} gap-4 px-5 py-2 border-b border-slate-800 bg-slate-950/40 text-xs text-slate-500`}>
+      <div className={`hidden lg:grid ${COLUMNS} gap-4 px-5 py-2.5 border-b border-slate-800 table-head`}>
         <span>{tr("Family")}</span>
         <span className="text-right">{tr("Applications")}</span>
         <span className="text-right">{tr("Asked for")}</span>
