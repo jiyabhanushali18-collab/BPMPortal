@@ -946,6 +946,8 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-25:**
+- Fixed, owner asked: the Account Trustee could see, verify and record money for a loan from their own household. Those loans are now left off their list and refused, like every other staff action (R25).
+- Owner decided: the Committee no longer sees the Overview (its totals, applications, families and payments lists and their downloads), as §14.3 already said: only the Trustee / Treasurer and the Administrator. Committee members keep their work queue.
 - Owner decided: the history says **which details** an edit changed (for example "Changed: Date of birth, Mobile number"), by name only, never the values, for the family's Recent changes and the Verifier's history of a family. A save that changed nothing is not recorded (§13.3).
 - Owner decided: an email already verified in another family is saved like any other and nothing is said, replacing "verify it first" (§4.1). Its owner's code asks the office to **move** the person; a Verifier accepts or declines; a family left empty is closed and kept for its records; the family left is told only that the person moved, never where (§4.8). Emails no longer count towards the daily limit.
 - Owner decided: a new **Registration helper** role, granted by an Administrator, to enter families who cannot register themselves (§2.1, §4.7, §13.1). The helper may send the family to the Verifier with the family's recorded consent; every adult still needs a verified email; the family takes over with "Join my family". Not a staff role and no Administrator access.

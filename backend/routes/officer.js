@@ -1401,7 +1401,9 @@ const staffView = (role, app) => ({ ...viewFor(role, app), PaidAmount: app.PaidA
 router.get('/loan-disbursements', async (req, res) => {
   try {
     if (req.user.role !== 'Account Trustee') return res.status(403).json({ success: false, message: 'Only the Account Trustee can review loan bank details.' });
-    const applications = await Application.find({ WorkflowVersion: 2, Category: 'Education Loan', Status: { $in: ['Loan Approved', 'Bank Details Submitted', 'Loan Sanctioned'] } }).sort({ UpdatedAt: 1 });
+    // Never the Account Trustee's own household's loans: another Trustee handles those (R25)
+    const applications = (await Application.find({ WorkflowVersion: 2, Category: 'Education Loan', Status: { $in: ['Loan Approved', 'Bank Details Submitted', 'Loan Sanctioned'] }, FamilyID: { $ne: req.user.familyId } }).sort({ UpdatedAt: 1 }))
+      .filter((app) => app.FamilyID !== req.user.familyId);
     const records = await LoanDisbursement.find({ AppID: { $in: applications.map((app) => app.AppID) } });
     const byApp = new Map(records.map((record) => [record.AppID, record]));
     const transfers = await LoanFundTransfer.find({ AppID: { $in: applications.map((app) => app.AppID) } }).sort({ TransferDate: 1, RecordedAt: 1 });
@@ -1455,6 +1457,8 @@ router.post('/loan-disbursements/:id/transfers', (req, res, next) => loanReceipt
       return res.status(400).json({ success: false, message: 'Enter a valid amount, transfer date, transaction reference and payment method.' });
     }
     const app = await Application.findOne({ AppID: appId, WorkflowVersion: 2, Category: 'Education Loan', Status: 'Loan Sanctioned' });
+    // Never on their own household's loan (R25): as if it were not there
+    if (app && app.FamilyID === req.user.familyId) return res.status(404).json({ success: false, message: 'Loan application not found.' });
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app?.FamilyID });
     if (!app || !record || record.TrusteeDecision !== 'approved') return res.status(409).json({ success: false, message: 'Only a sanctioned loan can receive a fund transfer.' });
     const approved = Number(app.ApprovedAmount) || 0;
@@ -1535,6 +1539,8 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
     if (!Number.isInteger(appId) || !['approve', 'return'].includes(action)) return res.status(400).json({ success: false, message: 'Invalid request.' });
     if (action !== 'approve' && !comment) return res.status(400).json({ success: false, message: 'Give a reason the applicant can read.' });
     const app = await Application.findOne({ AppID: appId, WorkflowVersion: 2, Category: 'Education Loan' });
+    // Never on their own household's loan (R25): as if it were not there
+    if (app && app.FamilyID === req.user.familyId) return res.status(404).json({ success: false, message: 'Loan application not found.' });
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app?.FamilyID });
     if (!app || app.Status !== 'Bank Details Submitted' || !record?.EncryptedBankDetails) return res.status(409).json({ success: false, message: 'This loan is not waiting for bank detail verification.' });
     if (record.ApprovedAmount !== app.ApprovedAmount || record.PDCRequired !== loanDisbursement.pdcCount(app.ApprovedAmount)) return res.status(409).json({ success: false, message: 'The saved amount or PDC requirement does not match this application.' });
@@ -2047,7 +2053,8 @@ router.post('/applications/:id/payments', async (req, res) => {
 // Every payment made, newest first. Readable in the Overview by committee and trustee roles, and by Administrators.
 router.get('/payments', async (req, res) => {
   try {
-    if (!isCommittee(req.user.role) && !isTrustee(req.user.role) && !isAdmin(req.user.role)) {
+    // The Overview's figures and lists: the Trustee / Treasurer and the Administrator, not the Committee (spec §14.3; owner, 25 Dec 2026)
+    if (!isTrustee(req.user.role) && !isAdmin(req.user.role)) {
       return res.status(403).json({ success: false, message: 'You do not have access to this.' });
     }
     // A page at a time when the page asks for one (the Overview shows 10)
@@ -2077,7 +2084,8 @@ router.get('/payments', async (req, res) => {
 // so this is a minimum and not the village's population.
 router.get('/overview', async (req, res) => {
   try {
-    if (!isCommittee(req.user.role) && !isTrustee(req.user.role) && !isAdmin(req.user.role)) {
+    // The Overview's figures and lists: the Trustee / Treasurer and the Administrator, not the Committee (spec §14.3; owner, 25 Dec 2026)
+    if (!isTrustee(req.user.role) && !isAdmin(req.user.role)) {
       return res.status(403).json({ success: false, message: 'You do not have access to this.' });
     }
     // Only the fields each total needs are read, not whole records (19 Dec 2026)

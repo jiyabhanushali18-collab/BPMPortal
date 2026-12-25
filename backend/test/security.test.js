@@ -3081,7 +3081,7 @@ test('the family sees the payments on its own application, and nobody else does'
   assert.equal((await call('GET', '/api/officer/applications/14', { headers: asUser(4) })).json.payments.length, 0);
 });
 
-test('the Overview payment list is available to committee, trustee and administrator roles', async () => {
+test('the Overview payment list is for the trustee and administrator roles, not the committee', async () => {
   await pay(5, 14, goodPayment);
   for (const user of [5, 6]) {
     const r = await call('GET', '/api/officer/payments', { headers: asUser(user) });
@@ -3089,8 +3089,7 @@ test('the Overview payment list is available to committee, trustee and administr
     assert.equal(r.json.payments[0].Amount, 10000);
     assert.equal(r.json.payments[0].PaidTo, 'Shree Bharapar Vidyalaya');
   }
-  for (const user of [1, 3]) assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(user) })).status, 403);
-  assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(4) })).status, 200);
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(user) })).status, 403);
   assert.equal((await call('GET', '/api/officer/payments')).status, 401);
 });
 
@@ -3122,8 +3121,8 @@ test('the overview gives totals only: people from accepted households, applicati
   assert.equal(r.json.months.at(-1).paid, 10000);
   assert.equal(JSON.stringify(r.json).includes('999111'), false); // totals only, never a family's details
   assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(6) })).status, 200);
-  for (const user of [1, 3]) assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(user) })).status, 403);
-  assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(4) })).status, 200);
+  // Not a family, a Verifier or the Committee (spec §14.3; owner, 25 Dec 2026)
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(user) })).status, 403);
   const committeeAccount = MEMBERS.find((m) => m.MemberID === 4);
   const previousRole = committeeAccount.Role;
   const previousActiveAt = committeeAccount.LastActiveAt;
@@ -3131,8 +3130,9 @@ test('the overview gives totals only: people from accepted households, applicati
     for (const role of COMMITTEE_ROLES) {
       committeeAccount.Role = role;
       committeeAccount.LastActiveAt = new Date(); // staff presence writes are unrelated to this access test
-      assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(4) })).status, 200, role);
-      assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(4) })).status, 200, role);
+      assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(4) })).status, 403, role);
+      assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(4) })).status, 403, role);
+      assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 403, role);
     }
   } finally { committeeAccount.Role = previousRole; committeeAccount.LastActiveAt = previousActiveAt; }
   assert.equal((await call('GET', '/api/officer/overview')).status, 401);
@@ -6560,7 +6560,7 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.equal(decidedView.json.application.CommitteeRemarks, 'Committee recommends 15k');
 });
 
-test('the Overview lists applications and family totals for committee, trustee and administrator roles, and no contact details or income', async () => {
+test('the Overview lists applications and family totals for the trustee and administrator roles, not the committee, and no contact details or income', async () => {
   const rows = [
     { AppID: 801, AppUID: 'T-801', FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Paid', AmountRequested: 1000, ApprovedAmount: 800, PaidAmount: 800, SubmittedDate: new Date('2026-01-10'), Details: { answers: { eduLevel: 'graduation', fatherMonthlyIncome: 50000 } } },
     { AppID: 802, AppUID: 'T-802', FamilyID: 'FAM-B', ApplicantName: 'Bharat B', Category: 'Education Loan', Status: 'Approved', AmountRequested: 2000, ApprovedAmount: 1500, PaidAmount: 400, SubmittedDate: new Date('2026-01-11'), Details: { answers: { eduLevel: 'pg' } } },
@@ -6576,11 +6576,10 @@ test('the Overview lists applications and family totals for committee, trustee a
   const result = await call('GET', '/api/entries', { headers: asUser(6) });
   assert.equal(result.status, 200);
   assert.equal((await call('GET', '/api/entries', { headers: asUser(5) })).status, 200);
-  for (const user of [1, 3]) assert.equal((await call('GET', '/api/entries', { headers: asUser(user) })).status, 403);
-  assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 200);
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/entries', { headers: asUser(user) })).status, 403);
   assert.equal((await call('GET', '/api/entries')).status, 401);
-  for (const user of [1, 3]) assert.equal((await call('GET', '/api/entries/export', { headers: asUser(user) })).status, 403);
-  assert.equal((await call('GET', '/api/entries/export', { headers: asUser(4) })).status, 200);
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/entries/export', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/entries/export', { headers: asUser(5) })).status, 200);
   assert.equal(result.json.total, 3);
   assert.deepEqual(result.json.totals, { requested: 6000, approved: 2300, paid: 1200, stillToPay: 1100 }); // not approved counts nothing
   const asha = result.json.applications.find((a) => a.AppID === 801);
@@ -6610,11 +6609,13 @@ test('the Overview lists applications and family totals for committee, trustee a
   const committeeAccount = MEMBERS.find((m) => m.MemberID === 4);
   const previousRole = committeeAccount.Role;
   try {
+    // Every trustee role sees it; no committee role does (spec §14.3; owner, 25 Dec 2026)
     for (const role of [...COMMITTEE_ROLES, ...TRUSTEE_ROLES]) {
       committeeAccount.Role = role;
-      assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 200, role);
-      assert.equal((await call('GET', '/api/entries/export', { headers: asUser(4) })).status, 200, role);
-      assert.equal((await call('GET', '/api/entries/families/export', { headers: asUser(4) })).status, 200, role);
+      const want = TRUSTEE_ROLES.includes(role) ? 200 : 403;
+      assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, want, role);
+      assert.equal((await call('GET', '/api/entries/export', { headers: asUser(4) })).status, want, role);
+      assert.equal((await call('GET', '/api/entries/families/export', { headers: asUser(4) })).status, want, role);
     }
   } finally { committeeAccount.Role = previousRole; }
 });
@@ -7636,4 +7637,32 @@ test('a family everyone moved out of leaves the Waiting list and count, and show
   // The Verifier's own count of families waiting leaves it out too
   const summary = (await call('GET', '/api/officer/summary', { headers: asUser(3) })).json;
   assert.equal(summary.householdsWaiting, 1);
+});
+
+// ── An Account Trustee never handles their own household's loan (R25) ──
+test('an Account Trustee neither sees, verifies nor pays a loan from their own household', async () => {
+  const trustee = MEMBERS.find((m) => m.MemberID === 5); // in FAM-T
+  const oldRole = trustee.Role;
+  const own = (AppID, Status) => ({ AppID, AppUID: `APP-T-${AppID}`, FamilyID: 'FAM-T', MemberID: 5, StudentID: 50, ApplicantName: 'Tanu T', Category: 'Education Loan', WorkflowVersion: 2, Status, ApprovedAmount: 30000, AmountRequested: 30000, SubmittedDate: new Date(), History: [], save: async () => {} });
+  allApps.push(own(970, 'Bank Details Submitted'), own(971, 'Loan Sanctioned'));
+  loanStore.push(
+    { AppID: 970, FamilyID: 'FAM-T', ApprovedAmount: 30000, PDCRequired: 10, EncryptedBankDetails: 'x', History: [] },
+    { AppID: 971, FamilyID: 'FAM-T', ApprovedAmount: 30000, PDCRequired: 10, TrusteeDecision: 'approved', TransferStatus: 'Sanctioned - awaiting fund transfer', TransferredAmount: 0, History: [] },
+  );
+  try {
+    trustee.Role = 'Account Trustee';
+    // Not on their list
+    const list = await call('GET', '/api/officer/loan-disbursements', { headers: asUser(5) });
+    assert.equal(list.status, 200);
+    assert.equal(list.json.applications.some((x) => x.application.FamilyID === 'FAM-T' || [970, 971].includes(x.application.AppID)), false);
+    // Cannot verify or return its bank details, nor record money sent to it: as if it were not there
+    for (const action of ['approve', 'return']) {
+      const r = await call('POST', '/api/officer/loan-disbursements/970/decision', { headers: asUser(5), body: { action, comment: 'x' } });
+      assert.equal(r.status, 404, action);
+    }
+    const paid = await call('POST', '/api/officer/loan-disbursements/971/transfers', { headers: asUser(5), body: { amount: 100, transferDate: '2026-12-01', transactionReference: 'UTR-971-AA', method: 'NEFT' } });
+    assert.equal(paid.status, 404);
+    assert.equal(transferStore.some((t) => t.AppID === 971), false);
+    assert.equal(allApps.find((a) => a.AppID === 970).Status, 'Bank Details Submitted');
+  } finally { trustee.Role = oldRole; }
 });
