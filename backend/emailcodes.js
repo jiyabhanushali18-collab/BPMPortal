@@ -16,8 +16,9 @@ const MAX_TRIES = 5;
 const WAIT_SECONDS = 60;
 const MAX_PER_EMAIL_DAY = 5;
 const MAX_PER_FAMILY_DAY = 20;
-// Said in every code email: giving the code is agreeing to join, and closes a family they started (owner, 10 Dec 2026)
-const WARNING = 'Giving it lets them add you to their family, and closes any family you started yourself on Bharapar SETU that was not sent to the Mandal.';
+// Said in every code email, the same words for everyone: giving the code is agreeing to join, asks the office to move
+// someone already in a family, and closes a family they started (owner, 10 and 25 Dec 2026; spec §4.8)
+const WARNING = 'Giving it lets them add you to their family. If you are already in a family on Bharapar SETU, it asks the Mandal office to move you to theirs; the office checks it first. It also closes any family you started yourself on Bharapar SETU that was not sent to the Mandal.';
 
 const NOT_VERIFIED = { EmailVerifiedAt: null, EmailVerifiedBy: null, EmailVerifiedByName: '' };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -190,7 +191,11 @@ async function verifyCode(req, personId, typed) {
   const checked = await checkCode(req, person.FamilyID, keyOf(person), typed);
   if (checked.error) return checked;
   const taken = await takeEmail(req, keyOf(person), person.Email);
-  if (taken.error) return taken;
+  if (taken.error) {
+    // The owner gave the code, but they are in another family: a move waits for the office (spec §4.8)
+    const moved = await require('./moves').request(req, person, keyOf(person));
+    return moved || taken;
+  }
   const at = new Date();
   // Everyone in the family with this mailbox, found by the email itself too, so a record saved without a key is not missed
   const key = keyOf(person);

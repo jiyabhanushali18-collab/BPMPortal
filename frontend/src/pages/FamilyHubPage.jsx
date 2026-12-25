@@ -343,6 +343,9 @@ export function FamilyHubPage({
   const [startOwn, setStartOwn] = useState(false);
   const [allListed, setAllListed] = useState(false);
   const [agreeNotice, setAgreeNotice] = useState(false); // the privacy notice (spec P22)
+  // A Registration helper entering this family for it also says the family agreed (spec §4.7)
+  const acting = Boolean(user?.ActingFor);
+  const [familyAgreed, setFamilyAgreed] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [registerError, setRegisterError] = useState(null);
 
@@ -387,12 +390,14 @@ export function FamilyHubPage({
     setRegisterError(null);
     try {
       const res = await registerHousehold({
-        agreeNotice
+        agreeNotice,
+        familyAgreed: acting && familyAgreed
       });
       if (res?.success) {
         setMessage(res.message);
         setAllListed(false);
         setAgreeNotice(false);
+        setFamilyAgreed(false);
         onRegistrationChange?.();
       } else {
         setRegisterError(res?.message || 'We could not register your family. Please try again.');
@@ -467,7 +472,7 @@ export function FamilyHubPage({
       }} />}
 
         {/* A family that added this person: they join it with their own mobile number (spec §4.1) */}
-        {familyId && !isLoading && members.length === 0 && <JoinFamily key={familyId} onOffer={setJoinOffered} onJoined={() => {
+        {familyId && !isLoading && members.length === 0 && !acting && <JoinFamily key={familyId} onOffer={setJoinOffered} onJoined={() => {
         setJoinOffered(false);
         setMessage('You have joined your family.');
         onRegistrationChange?.();
@@ -476,8 +481,8 @@ export function FamilyHubPage({
             <button type="button" onClick={() => setStartOwn(true)} className="text-brand-300 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{tr("Start your own family instead")}</button>
           </p>}
         {/* Every email entered is verified with a one-time code before the family is sent to the office (spec §4.1) */}
-        {familyId && !isLoading && members.length > 0 && <EmailChecks members={members} onVerified={names => {
-        setMessage(`Email verified for ${names}.`);
+        {familyId && !isLoading && members.length > 0 && <EmailChecks members={members} onVerified={(names, res) => {
+        setMessage(res?.move ? res.message : `Email verified for ${names}.`);
         loadMembers();
       }} />}
 
@@ -546,8 +551,8 @@ export function FamilyHubPage({
               {members.length === 0 && !error ? <div className="border-t border-slate-800 px-6 py-12 text-center">
                   <Users className="mx-auto w-6 h-6 text-slate-500" aria-hidden="true" />
                   <h4 className="mt-3 card-title">{tr("No family members yet")}</h4>
-                  <p className="mt-1 text-sm text-slate-400">{tr("Start with yourself, then add your spouse, children and anyone else in your family.")}</p>
-                  <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} className="mt-5">{tr("Add yourself first")}</Button>
+                  <p className="mt-1 text-sm text-slate-400">{acting ? tr("Start with the person who leads the family (relation “Self”), then everyone else who lives with them.") : tr("Start with yourself, then add your spouse, children and anyone else in your family.")}</p>
+                  <Button variant="primary" icon={UserPlus} onClick={() => onOpenMemberForm?.(null)} className="mt-5">{acting ? tr("Add the first person") : tr("Add yourself first")}</Button>
                 </div> : <ul className="border-t border-slate-800 divide-y divide-slate-800" aria-label={tr("Family members")}>
                   {ordered.map(m => <PersonRow key={m.FamilyMemberID || m._id} member={m} people={ordered} me={user} isHead={head?.FamilyMemberID === m.FamilyMemberID} onOpen={person => onOpenPerson?.(person)} />)}
                 </ul>}
@@ -572,7 +577,7 @@ export function FamilyHubPage({
 
                   <ol className="mt-5 flex flex-col gap-5">
                     <Step n={1} title={tr("Add everyone in your family")} done={members.length > 0 && said > 0 && !countOff}>
-                      {members.length === 0 ? <p className="text-sm text-slate-400">{tr("Start with yourself (relation “Self”), then everyone else.")}</p> : countOff ? countCheck : <p className="text-sm text-slate-400 tabular-nums">{members.length}{" "}{tr("of")}{" "}{said}{" "}{tr("added")}</p>}
+                      {members.length === 0 ? <p className="text-sm text-slate-400">{acting ? tr("Start with the person who leads the family (relation “Self”), then everyone else.") : tr("Start with yourself (relation “Self”), then everyone else.")}</p> : countOff ? countCheck : <p className="text-sm text-slate-400 tabular-nums">{members.length}{" "}{tr("of")}{" "}{said}{" "}{tr("added")}</p>}
                     </Step>
                     <Step n={2} title={tr("Fill in everyone’s details")} done={members.length > 0 && needDetails === 0}>
                       {needDetails > 0 && <p className="text-sm text-warning-300">{needDetails} {needDetails === 1 ? tr("person needs") : tr("people need")}{" "}{tr("a few details. Open them from the list.")}</p>}
@@ -580,15 +585,20 @@ export function FamilyHubPage({
                     <Step n={3} title={tr("Send it to the Mandal")}>
                       <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
                         <input id="registerAllListed" type="checkbox" checked={allListed} disabled={members.length === 0} onChange={e => setAllListed(e.target.checked)} className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer disabled:cursor-not-allowed" />
-                        <span>{tr("Everyone who lives in my home is listed.")}</span>
+                        <span>{acting ? tr("Everyone who lives in their home is listed.") : tr("Everyone who lives in my home is listed.")}</span>
                       </label>
+                      {acting && <label className="mt-3 flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
+                          <input id="registerFamilyAgreed" type="checkbox" checked={familyAgreed} disabled={members.length === 0} onChange={e => setFamilyAgreed(e.target.checked)} className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer disabled:cursor-not-allowed" />
+                          <span>{tr("The family agreed to this and gave me these details themselves. It is recorded with my name and today’s date.")}</span>
+                        </label>}
                       <label className="mt-3 flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer select-none">
                         <input id="registerAgreeNotice" type="checkbox" checked={agreeNotice} disabled={members.length === 0} onChange={e => setAgreeNotice(e.target.checked)} className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer disabled:cursor-not-allowed" />
-                        <span>{tr("I have read the")}{' '}
-                          <a href={NOTICE_PATH} target="_blank" rel="noopener" className={linkCls}>{tr("privacy notice")}</a>{' '}{tr("and agree to the Mandal using my family’s details as it describes.")}{" "}</span>
+                        {acting ? <span>{tr("I explained the")}{' '}
+                          <a href={NOTICE_PATH} target="_blank" rel="noopener" className={linkCls}>{tr("privacy notice")}</a>{' '}{tr("to the family, and they agree to the Mandal using their details as it describes.")}</span> : <span>{tr("I have read the")}{' '}
+                          <a href={NOTICE_PATH} target="_blank" rel="noopener" className={linkCls}>{tr("privacy notice")}</a>{' '}{tr("and agree to the Mandal using my family’s details as it describes.")}{" "}</span>}
                       </label>
                       {registerError && <p role="alert" className="mt-2 text-sm text-danger-400">{registerError}</p>}
-                      <Button variant="primary" className="mt-3 w-full" onClick={finishRegistration} isLoading={registering} disabled={!allListed || !agreeNotice || members.length === 0}>
+                      <Button variant="primary" className="mt-3 w-full" onClick={finishRegistration} isLoading={registering} disabled={!allListed || !agreeNotice || (acting && !familyAgreed) || members.length === 0}>
                         {status === 'Not accepted' ? tr("Send again") : tr("Send to the Mandal")}
                       </Button>
                     </Step>

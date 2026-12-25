@@ -13,6 +13,7 @@ export const TAB_PATHS = {
   admin: '/admin',
   privacy: '/account/privacy', // Settings, Privacy; '/privacy' still leads there
   account: '/account',
+  helper: '/helper', // a Registration helper's families (spec §4.7)
 };
 
 // '/applications/7/edit' belongs to the Applications tab, '/family/members/3' to the Family Hub, and so on
@@ -32,6 +33,7 @@ const TITLES = {
   admin: 'Admin',
   privacy: 'Your data',
   account: 'Settings',
+  helper: 'Families you entered',
 };
 
 export const titleOfPath = (pathname) => `${i18nT(TITLES[tabOfPath(pathname)])} · Bharapar SETU`;

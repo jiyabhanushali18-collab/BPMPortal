@@ -57,8 +57,8 @@ function CodeBox({
     setBusy(true);
     setError(null);
     try {
-      await verifyNow(code.replace(/\s+/g, ''));
-      onVerified?.();
+      const res = await verifyNow(code.replace(/\s+/g, ''));
+      onVerified?.(res);
     } catch (err) {
       setError(err.message || 'We could not check the code. Please try again.');
       setBusy(false);
@@ -101,7 +101,7 @@ function OneEmail({
         <p className="text-sm font-medium text-slate-100">{names}</p>
         <p className="text-sm text-slate-400 break-words">{email}{" "}{tr("· Not verified yet")}</p>
       </div>
-      <CodeBox boxId={`code-${id}`} send={() => sendEmailCode(id)} verify={code => verifyEmailCode(id, code)} onVerified={() => onVerified?.(names)} />
+      <CodeBox boxId={`code-${id}`} send={() => sendEmailCode(id)} verify={code => verifyEmailCode(id, code)} onVerified={res => onVerified?.(names, res)} />
     </li>;
 }
 
@@ -124,10 +124,18 @@ export function EmailChecks({
 }) {
   const tr = useTr();
   const waiting = new Map();
+  // Someone already registered with the Mandal who gave their code: the office checks the move (spec §4.8)
+  const moving = members.filter(m => m.MoveWaiting);
   for (const m of members) {
-    if (m.Email && !m.EmailVerifiedAt) waiting.set(m.Email, [...(waiting.get(m.Email) || []), m]);
+    if (m.Email && !m.EmailVerifiedAt && !m.MoveWaiting) waiting.set(m.Email, [...(waiting.get(m.Email) || []), m]);
   }
-  if (waiting.size === 0) return null;
+  if (waiting.size === 0 && moving.length === 0) return null;
+  if (waiting.size === 0) return <section aria-labelledby="email-checks-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-2">
+      <h3 id="email-checks-title" className="flex items-center gap-2 card-title">
+        <MailCheck className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Waiting for the Mandal office")}
+      </h3>
+      <MovingList people={moving} />
+    </section>;
   return <section aria-labelledby="email-checks-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-3">
       <h3 id="email-checks-title" className="flex items-center gap-2 card-title">
         <MailCheck className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Verify")}{" "}{waiting.size === 1 ? tr("this email") : `these ${waiting.size} emails`}
@@ -136,5 +144,18 @@ export function EmailChecks({
       <ul className="rounded-lg border border-slate-800 divide-y divide-slate-800">
         {[...waiting.entries()].map(([email, people]) => <OneEmail key={email} email={email} people={people} onVerified={onVerified} />)}
       </ul>
+      {moving.length > 0 && <MovingList people={moving} />}
     </section>;
+}
+
+// People whose move from another family the office is checking: nothing to do here meanwhile
+function MovingList({
+  people
+}) {
+  const tr = useTr();
+  return <ul className="flex flex-col gap-1.5">
+      {people.map(p => <li key={p.FamilyMemberID} className="text-sm text-slate-300">
+          <span className="font-medium text-slate-100">{p.Name}</span>{" "}{tr("is already registered with the Mandal. The office is checking the move to your family and will let you know.")}
+        </li>)}
+    </ul>;
 }

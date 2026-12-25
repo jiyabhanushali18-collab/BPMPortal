@@ -4,7 +4,7 @@ How every page of the portal looks, and which ready-made piece to use. Agreed by
 Modelled on the calm, editorial AUREL dashboard, in soft greens and white. The owner chose this palette over navy, brown and other greens.
 
 ## The idea
-A well-kept account book: white cards on a near-white page beside a pale green menu, thin lines, plenty of order and very little strong colour.
+A well-kept account book: soft green-white cards on a pale sage page beside a pale green menu (no pure white in light mode, owner 25 Dec 2026, to be easier on the eyes), thin lines, plenty of order and very little strong colour.
 
 1. **Strong green is for the main button only.** The menu, the selected thing and at most **one** key figure on a page are soft green.
 2. **Colour means something.** Sage is a link, the selected thing, or data. The brighter green (done), blue (in progress), amber and red are statuses, always with a word.

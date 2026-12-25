@@ -163,6 +163,32 @@ function describe(n) {
         text: i18nT('The office did not accept your family’s changes. Open the Family Hub to see why.'),
         to: '/family'
       };
+    case 'family member left':
+      return {
+        text: i18nT('{{name}} moved to another family, as the office accepted.', {
+          name: n.Detail || i18nT('Someone')
+        }),
+        to: '/family'
+      };
+    case 'move accepted':
+      return {
+        text: i18nT('The office accepted {{name}}’s move to your family.', {
+          name: n.Detail || i18nT('someone')
+        }),
+        to: '/family'
+      };
+    case 'move not accepted':
+      return {
+        text: i18nT('The office did not accept {{name}}’s move to your family. Please call the Mandal office.', {
+          name: n.Detail || i18nT('someone')
+        }),
+        to: '/family'
+      };
+    case 'move waiting':
+      return {
+        text: i18nT('Someone asked to move between families. Please check it.'),
+        to: '/families?status=moves'
+      };
     case 'family member joined':
       return {
         text: i18nT('{{name}} signed in and joined your family.', {

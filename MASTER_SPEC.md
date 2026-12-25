@@ -98,6 +98,7 @@ Bharapar SETU is an online office for the Mandal's family welfare work. Families
 | **Education Trustee** | Trustee working with education, named role | Same powers as **Trustee / Treasurer** |
 | **Account Trustee** | Trustee working with accounts, named role | Same powers as **Trustee / Treasurer** |
 | **Administrator** | Portal manager | Assign roles, set the yearly policy and budget |
+| **Registration helper** [CONFIRMED by the owner, 25 Dec 2026] | Office volunteer who enters families for them | Enter new families on their behalf, with their consent (§4.7). Not staff: no queue, no applications, no other families |
 
 - The four named roles are **stored as their own role values**, but they are **permission-equivalent** to the role they are named after: Education Committee Member and Account Committee Member are Committee members; Education Trustee and Account Trustee are Trustee / Treasurer. The workflow still says "Committee" and "Trustee" at those stages, and notices for either base role reach the named roles too.
 - A person can hold more than one staff role. A staff member can also be a family member in their own household.
@@ -154,8 +155,8 @@ A sign-in sees a family only when the family has **verified that person's email 
   - With nothing to join, an empty family shows: "If your family has already added you, ask them to put ravi@gmail.com on your details and verify it."
   - Mobile numbers are not checked by WhatsApp for now (owner, 10 Dec 2026).
 - **A family the person started themselves** (owner, 10 Dec 2026): when another family verifies their email, a family their own sign-in started (they are its Self) is **closed at once, without asking**, if it was never sent to the office (or came back not accepted) and nobody in it has an application. Everyone in it, its address and half-filled forms are deleted; anyone else signed in to it is left with an empty family; the activity log keeps one line with no names. Every code email warns: "Giving it lets them add you to their family, and closes any family you started yourself on Bharapar SETU that was not sent to the Mandal."
-  - When the email typed for someone is **already verified in another family**, the family is asked to verify it first, in the **same words whatever that family is**, so nothing about it shows before the email's owner gives the code: "This person may already be registered on the portal. Verify their email to add them. If they started a family of their own that was not sent to the Mandal, it will be closed." The code box is under the email. Each such email counts towards the daily limit.
-  - When the owner gives the code, **everything is checked before anything changes** (owner, 15 Dec 2026). If no other family has the email, apart from a family they started themselves that may be closed, that family is closed and the email is this family's. Otherwise nothing is closed and the code is refused: "This email is already registered in another family. Please check the email, or use another one. If this person lives with you, call the Mandal office." The office handles it.
+  - When the email typed for someone is **already verified in another family**, it is **saved like any other email, not yet verified, and nothing is said** [owner, 25 Dec 2026, replacing "verify it first" of 15 Dec 2026]: the family typing it sees exactly what it sees for any email, so nobody can find out whether a Gmail is registered by typing it. Such an email does not count towards the daily limit. Every code email says, in the same words for everyone, that giving the code may ask the office to move the person (§4.8).
+  - When the owner gives the code, **everything is checked before anything changes** (owner, 15 Dec 2026). If no other family has the email, apart from a family they started themselves that may be closed, that family is closed and the email is this family's. If another family has it verified, the code asks the office to **move** the person (§4.8): nothing changes until a Verifier accepts. If more than one other family has it, the code is refused and the office handles it.
 - **Getting in again:** whatever went wrong (a wrong email, removed by mistake, a person who moved), the family fixes the entry and verifies the email, and the person joins. The office is needed only when nobody in the family can sign in.
 - **Leaving:** when a person linked to an account is removed (in an accepted family, when the Verifier accepts the removal), the account leaves the family at once: it gets a new, empty family and can no longer see the old one.
 - **A signed-in person's email:** only that person can change the email of someone linked to a sign-in, so nobody else can take their place. If they have lost that account, the Mandal office helps.
@@ -163,7 +164,7 @@ A sign-in sees a family only when the family has **verified that person's email 
   - When a family is sent, its numbers are checked again and become its own: "The mobile number for Ravi is already registered in another family. …" A family that is not accepted gives its numbers up until it is sent again. A changed number in an accepted family is checked again when the Verifier accepts the change. The database itself keeps one family per number, so two families sent at the same moment cannot both have it.
   - The Verifier still sees "A number is also used by another family" when any other family, sent or not, has the same number.
 - **One family per email** (owner, 15 Dec 2026): an email belongs to the family it is verified in. Several people in one family may share it. An email typed in another family but **never verified there blocks nobody**: whoever its owner gives the code to has it, and the other family must change it before it can be sent. A code never verifies an email that another family has verified. An email counted as verified without a code (the email the person saving signs in with) is refused the same way when another family has it. The database itself keeps one family per email, so two families verifying it at the same moment cannot both have it.
-- **Daily limit** (owner, 15 Dec 2026): each number refused, and each email that needs "verify first", because of another family counts. After **5 different ones** in a day, by the same account or in the same family, whichever comes first, no new number or email is checked that day, even one that would be free (that too would tell something): "Today's limit for checking new contact details has been reached. Please try again tomorrow, or call the Mandal office." A number and an email count separately; one already counted can be tried again. The day starts at midnight in India. What was refused is kept only to count the limit: nobody sees it, not even the Verifier, and it is deleted after a day.
+- **Daily limit** (owner, 15 Dec 2026): each number refused because of another family counts (emails no longer count, as a taken email is saved like any other: owner, 25 Dec 2026). After **5 different ones** in a day, by the same account or in the same family, whichever comes first, no new number is checked that day, even one that would be free (that too would tell something): "Today's limit for checking new contact details has been reached. Please try again tomorrow, or call the Mandal office." One already counted can be tried again. The day starts at midnight in India. What was refused is kept only to count the limit: nobody sees it, not even the Verifier, and it is deleted after a day.
   - **One internet connection** (owner, 15 Dec 2026): at most **20 different** numbers or emails refused a day from one connection, whatever the accounts, so several Google accounts do not get round the limit. Families sharing a connection (an office or a cybercafé) very rarely reach it. The connection is kept only scrambled, for a day. When a connection reaches it, Administrators are told ("Many contact details were checked from one internet connection today") and it is in the activity log, with no personal details. Someone changing connection still gets through; checking phones by SMS code (A6, next phase) is the full answer.
 - **One family per person:** adding someone already in the family (same full name, or the same first name and date of birth) is refused with "… is already in your family". The form says so on its first step, with a way to open that person; opening them deletes the half-filled form for the new one [owner, 24 Dec 2026]. A matching name and date of birth in **another** family never refuses anyone or says anything (below; owner, 15 Dec 2026).
 - **The same person in two families** (owner, 10 Dec 2026 for children, 15 Dec 2026 for adults too; R17): anyone, child or adult, who may already be in another family is **saved as usual, and the family is told nothing**, so nobody can find out who is registered by typing names and birthdays. A person may be the same as someone in another family when (owner, 10 and 15 Dec 2026):
@@ -278,6 +279,34 @@ Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), whic
 - **H3 [PROPOSED]** Until dates of birth are entered, the person who created the household is shown as the head.
 - **H4 [PROPOSED]** The head is a label only. It has no extra powers, because anyone can edit and apply. It is used to show "Family head: …", for letters addressed to the household, and for the household's membership (subject to Q18).
 - **H5 [PROPOSED]** The head does not need a login. A grandfather with no Google account can still be the head.
+
+### 4.7 Families entered by a Registration helper [CONFIRMED by the owner, 25 Dec 2026]
+
+Some families cannot register themselves. A **Registration helper** sits with them, in person or on the phone, and enters the family for them.
+
+- **The role:** granted and removed only by an Administrator, like every role (§2.3), and only to someone whose own family is accepted. It is **not a staff role**: no work queue, no applications, no Families page, no Team chat, no Overview, no Admin.
+- **What the helper does:** starts a new family and fills in the same household screens a family uses (home address, number of people, each person). Every rule is the same as for a family (§4.1 to §4.3), including **a verified email for every adult** [owner, 25 Dec 2026]: the code is sent to that person's email and the family reads it back to the helper.
+- **Sending it to the Verifier:** the helper may send the family to the Verifier [owner, 25 Dec 2026], after ticking that **the family agreed and gave these details**, as well as the usual "everyone is listed" and privacy notice boxes. The consent is recorded with the helper's name, the date and that it was given through a helper. The same for a child's parent or guardian. The Verifier accepts or declines it as usual, and sees that a helper entered it.
+- **The family takes over:** when the head of the family (or any adult whose email was verified) first signs in with Google, they see "[helper] has added you to your family" and tap **Join my family** (§4.1). From then on the family manages its own account.
+- **How long the helper can work on it:** only on families they entered, and only until someone in the family has signed in and joined, or the Verifier has accepted the family. After that, only the family (and the office, as usual) can change it.
+- **What the helper never does:** see or change any family they did not enter, start or see applications, download a family's data, send privacy requests for it, or accept or decline families. Everything they do is recorded in the activity log in their own name.
+- **No limit on how many families** a helper may enter. The usual limits still apply: saves per minute per person, email codes per family and per email each day, and refused numbers or emails per day.
+- Open: whether a family with no email and no Google account at all may be entered (they could never take over); not allowed for now [owner, 25 Dec 2026].
+
+### 4.8 Moving to another family [CONFIRMED by the owner, 25 Dec 2026]
+
+A person already in one family (for example a daughter who marries, or someone registered alone) moves to another family. The rule is built so that **nobody can find out who is registered** by typing emails.
+
+- **The new family adds them as anyone else**, with their email. It is saved, not yet verified, with the same words as for any email (§4.1).
+- **The code email decides.** Every code email says the same thing to everyone: giving the code lets the family add you; if you are already in a family on Bharapar SETU, it asks the Mandal office to move you to theirs, and the office checks it first. Only the owner of the mailbox reads it, so only they decide.
+- **When the right code is typed** and the person's email is verified in another family, a **move waits for a Verifier**. The new family sees: "The code is right. This person is already registered with the Mandal, so the office will check the move and let you know." (By then the person has read the code to them, so this tells them nothing they did not know.) The person shows "waiting for the Mandal office" and cannot be verified another way meanwhile.
+- **The Verifier** sees, on the Families page under **Moves**, the person, the family they leave and the family they join (by reference, with each family's status), who asked and when. They call if needed, then:
+  - **Accept the move:** the person's entry leaves the old family; the email becomes the new family's and is verified there; a sign-in of theirs leaves the old family at once and the person joins the new one with one tap ("Join my family", §4.1). Both families are told: the old family only that the person moved to another family, **never where**; the new family that the move was accepted.
+  - **Do not accept**, with a reason the family that asked sees. Nothing changes in either family.
+- **The usual checks still apply:** a person with an application in progress, or the person others in their old family are recorded from (Self while others remain), cannot leave yet; the Verifier is told why and the move waits.
+- **A family left with nobody in it** after a move is **closed and kept** for its records ("Everyone moved to another family"), as the law may require some records to be kept (paid applications). Nobody signs in to it or applies from it. Deleting it is a data request (§13.4) for an Administrator. It keeps the status it had, but leaves the Verifier's Waiting and Accepted lists and their counts, and shows on its own **Closed** tab on the Families page [owner, 25 Dec 2026].
+- A Verifier never decides a move that involves their own family (R25). An Administrator can see moves; only a Verifier decides.
+- Later, not built yet: a "Move person" action for the Verifier, for people who cannot sign in or read a code.
 
 ### 4.5 Family verification [PROPOSED]
 
@@ -667,6 +696,8 @@ Generated automatically. Each carries the Mandal's name, a reference number and 
 
 ¹ Only for households that have an application at their stage, and only the fields needed (§7.1.1).
 
+A **Registration helper** has none of these powers, except adding, editing and sending to the office a family they entered themselves, until that family is taken over or accepted (§4.7).
+
 Education Committee Member and Account Committee Member follow the Committee column. Education Trustee and Account Trustee follow the Trustee / Treasurer column (§2.1).
 
 Staff never act on their own household (R25).
@@ -712,7 +743,8 @@ These follow the legal checklist the owner shared. A lawyer still has to confirm
 |---|---|---|
 | **Application timeline** (on each application) | The applicant and family | Each status change with date, who (as allowed by R28), and the reason shared with them. No internal notes |
 | **Application history** (staff view) | Staff with access to that application | The full timeline, including internal notes, amount changes and document checks, limited to the stages they can access |
-| **"Recent changes"** (Family Hub) | Members of that household | Who added, edited or removed which member, and when (R16) |
+| **"Recent changes"** (Family Hub) | Members of that household | Who added, edited or removed which member, and when (R16); for an edit, **which details** changed by name ("Changed: Date of birth, School or college"), never the values [owner, 25 Dec 2026]. A save that changed nothing is not recorded |
+| **History** (the Verifier's page for a family) | Verifier, Administrator | The same, with which details each edit or correction changed |
 | **Activity log** (admin screen) | Administrator; trustee read-only is [UNDECIDED] (Q22) | Every event across the portal. Search by person, application, date or action, and export |
 | **Document access log** | Administrator | Who opened which sensitive document, and when |
 | **Payment ledger** | Trustee / Treasurer | Payment events only |
@@ -912,6 +944,11 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-12-25:**
+- Owner decided: the history says **which details** an edit changed (for example "Changed: Date of birth, Mobile number"), by name only, never the values, for the family's Recent changes and the Verifier's history of a family. A save that changed nothing is not recorded (§13.3).
+- Owner decided: an email already verified in another family is saved like any other and nothing is said, replacing "verify it first" (§4.1). Its owner's code asks the office to **move** the person; a Verifier accepts or declines; a family left empty is closed and kept for its records; the family left is told only that the person moved, never where (§4.8). Emails no longer count towards the daily limit.
+- Owner decided: a new **Registration helper** role, granted by an Administrator, to enter families who cannot register themselves (§2.1, §4.7, §13.1). The helper may send the family to the Verifier with the family's recorded consent; every adult still needs a verified email; the family takes over with "Join my family". Not a staff role and no Administrator access.
 
 **2026-12-24:**
 - Owner asked: a child with no Aadhaar card yet can be added (tick box, under 18 only), and the middle name as on Aadhaar is optional. The family's own name boxes are unchanged.

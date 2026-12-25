@@ -34,7 +34,7 @@ const MemberSchema = new mongoose.Schema({
   Mobile: { type: String, default: undefined, trim: true, sparse: true, unique: true },
   PasswordHash: { type: String, default: '' },
   // Family members are 'Member'. Staff roles are given only by an Administrator.
-  Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'] },
+  Role: { type: String, default: 'Member', enum: ['Member', 'Registration helper', 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'] },
   // When this account joined a family that had added it, by its email and own mobile number (spec §4.1)
   JoinedByEmailAt: { type: Date, default: null },
   // Staff only: the latest time they used the portal, for "Online now" in the Team list (spec R74; presence.js)
@@ -60,6 +60,8 @@ const MemberSchema = new mongoose.Schema({
   DemoNote: { type: String, default: '' },
   // Goes up by one on "sign out everywhere"; a sign-in made before that no longer works (spec P17)
   TokenVersion: { type: Number, default: 0 },
+  // A Registration helper: the family they have open now, entered for that family (spec §4.7). Checked on every request.
+  ActingFamilyID: { type: String, default: null },
   CreatedAt: { type: Date, default: Date.now }
 });
 
@@ -145,8 +147,10 @@ const FamilyMemberSchema = new mongoose.Schema({
   LastResultPct: { type: Number, default: null },
   InHostel: { type: Boolean, default: false },
   // A child under 18: who agreed, as the child's parent or guardian, to the Mandal using these details (spec P21; DPDP s.9, Rule 10)
+  // The person is already in another family and gave their code: waiting for the office to check the move (spec §4.8)
+  MoveWaiting: { type: Boolean, default: false },
   GuardianConsent: {
-    type: { ByMemberID: Number, ByName: String, At: Date, Version: String },
+    type: { ByMemberID: Number, ByName: String, At: Date, Version: String, Via: String },
     default: null,
   },
   // Anyone, all optional
@@ -383,8 +387,14 @@ const HouseholdSchema = new mongoose.Schema({
   BusinessAddress: { type: String, default: '' },
   RationCard: { type: String, default: '' }, // the colour; no longer asked or shown (owner, 24 Dec 2026)
   MemberCount: { type: Number, default: 0 }, // how many people the family says it has
-  // Who agreed to the privacy notice when the family was sent to the office, when, and which version (spec P22)
-  Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
+  // Who agreed to the privacy notice when the family was sent to the office, when, and which version (spec P22).
+  // Via: 'Registration helper' when a helper sent it with the family's agreement (spec §4.7).
+  Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String, Via: String }, default: null },
+  // Everyone in it moved to other families (spec §4.8): kept for its records, used by nobody
+  ClosedAt: { type: Date, default: null },
+  ClosedReason: { type: String, default: '' },
+  // A Registration helper who started this family for it (spec §4.7)
+  EnteredBy: { type: { MemberID: Number, Name: String, At: Date }, default: null },
   // The yearly check-up (spec R14): who last confirmed the family's details are still correct, and when.
   // Until the first one, registering or being accepted counts (see detailsCheck.js).
   DetailsCheckedAt: { type: Date, default: null },
@@ -454,6 +464,8 @@ const NoticeSchema = new mongoose.Schema({
       'family changed', 'changes accepted', 'changes sent back',
       // someone the family had added signed in themselves and joined it (spec §4.1)
       'family member joined',
+      // a person moved to another family: to the family they left (never where), and the new family's answer (spec §4.8)
+      'family member left', 'move accepted', 'move not accepted', 'move waiting',
       // for Administrators: one internet connection reached its daily limit of contact checks (spec §4.1)
       'many checks',
       // the Verifier corrected a person's details on the call (spec §4.5)
@@ -591,6 +603,27 @@ const EmailOwner = mongoose.model('EmailOwner', new mongoose.Schema({
   At: { type: Date, default: Date.now },
 }));
 
+// A person already in one family, whose email another family verified with their code: a request to move them, which
+// a Verifier accepts or declines (spec §4.8). The family that typed the email is told nothing about the other family.
+const MoveRequest = mongoose.model('MoveRequest', new mongoose.Schema({
+  MoveID: { type: Number, required: true, unique: true },
+  Status: { type: String, default: 'Waiting', enum: ['Waiting', 'Accepted', 'Declined'], index: true },
+  EmailKey: { type: String, required: true },
+  ToFamilyID: { type: String, required: true, index: true },
+  ToPersonID: { type: Number, required: true },
+  ToPersonName: { type: String, default: '' },
+  FromFamilyID: { type: String, required: true, index: true },
+  FromPersonID: { type: Number, required: true },
+  FromPersonName: { type: String, default: '' },
+  ByMemberID: { type: Number }, // who typed the code in the new family
+  ByName: { type: String, default: '' },
+  At: { type: Date, default: Date.now },
+  DecidedBy: { type: Number, default: null },
+  DecidedByName: { type: String, default: '' },
+  DecidedAt: { type: Date, default: null },
+  Reason: { type: String, default: '' },
+}));
+
 // A sign-in ended with "Sign out" on one device (routes/auth.js). Every pass of that sign-in, refreshed or not, carries
 // the same random `Sid`, so all of them stop working at once, on the server too. Only the random number and when its
 // passes run out are kept; the database removes the record then, as nothing could use it after that.
@@ -601,6 +634,7 @@ const RevokedSession = mongoose.model('RevokedSession', new mongoose.Schema({
 
 module.exports = {
   NOTICE_VERSION,
+  MoveRequest,
   RevokedSession,
   NumberRefusal,
   EmailOwner,

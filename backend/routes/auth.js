@@ -5,6 +5,7 @@ const crypto  = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const { Member, FamilyMember, RevokedSession, getNextSequence } = require('../models');
 const { newFamilyId } = require('../signins');
+const { familyName } = require('../registrationHelper');
 const { emailKey } = require('../people');
 const { verifyToken } = require('../middleware/auth');
 const { serverError, logError } = require('../serverError');
@@ -100,6 +101,8 @@ router.post('/google', async (req, res) => {
       if (!member.Email) { member.Email = email; changed = true; }
       if (!member.Avatar && avatar) { member.Avatar = avatar; changed = true; }
       if (member.EmailKey !== emailKey(member.Email)) { member.EmailKey = emailKey(member.Email); changed = true; }
+      // A fresh sign-in starts in the person's own family: a helper opens a family again from their list (spec §4.7)
+      if (member.ActingFamilyID) { member.ActingFamilyID = null; changed = true; }
       if (changed) await member.save();
     } else {
       // A new account starts with an empty family of its own. One that a family has added joins that family by giving
@@ -185,6 +188,7 @@ router.post('/dev-login', async (req, res) => {
     if (!Number.isInteger(memberId) || memberId < 1) return res.status(404).json({ success: false, message: 'That is not a test account.' });
     const member = await Member.findOne({ MemberID: memberId, IsDemo: true });
     if (!member) return res.status(404).json({ success: false, message: 'That is not a test account.' });
+    if (member.ActingFamilyID) await Member.updateOne({ MemberID: member.MemberID }, { $set: { ActingFamilyID: null } }); // spec §4.7
     const token = sessionFor(member);
     res.json({ success: true, token, user: userPayload(member), message: `Signed in as ${member.Name} (test account)` });
   } catch (e) { serverError(res, e); }
@@ -237,7 +241,12 @@ router.get('/me', verifyToken, async (req, res) => {
     const member = await Member.findOne({ MemberID: req.user.memberID }).select('-PasswordHash');
     if (!member) return res.status(404).json({ success: false, message: 'User not found' });
     await takeOwnName(member);
-    res.json({ success: true, user: userPayload(member) });
+    const user = userPayload(member);
+    // A Registration helper working on a family they entered sees that family's screens (spec §4.7)
+    if (req.user.actingFor) {
+      Object.assign(user, { FamilyID: req.user.actingFor, OwnFamilyID: member.FamilyID, ActingFor: { FamilyID: req.user.actingFor, Name: await familyName(req.user.actingFor) } });
+    }
+    res.json({ success: true, user });
   } catch (e) {
     serverError(res, e);
   }
