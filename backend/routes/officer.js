@@ -285,7 +285,7 @@ const familiesWithChanges = async (user) => (await Household.find({ ...CHANGED, 
 // New families waiting, and accepted families with changes waiting: the Verifier's badge on Families
 async function householdsWaiting(user) {
   const [pending, changed] = await Promise.all([
-    Household.countDocuments({ Status: 'Pending', FamilyID: { $ne: user.familyId } }),
+    Household.countDocuments({ Status: 'Pending', ClosedAt: null, FamilyID: { $ne: user.familyId } }), // a closed family needs nothing (spec §4.8)
     familiesWithChanges(user),
   ]);
   return pending + changed.length;
@@ -331,6 +331,8 @@ const addressParts = (a) => (a ? { House: a.House || '', Street: a.Street || '',
 // Every part given, as the family form asks (the same rule the screens use)
 const addressComplete = (a) => Boolean(a && ['House', 'Street', 'Area', 'City', 'State', 'Pincode'].every((k) => String(a[k] || '').trim() !== ''));
 const FAMILY_STATUSES = ['Pending', 'Accepted', 'Not accepted'];
+// Families everyone moved out of (spec §4.8): kept, with the status they had, on their own tab and out of the others
+const CLOSED = { ClosedAt: { $gt: new Date(0) } };
 const FAMILY_SIZES = [10, 25];
 const adultAt = (p) => isAdult(p.DOB, p.Relation);
 
@@ -400,30 +402,30 @@ router.post('/moves/:id', async (req, res) => {
 router.get('/families', async (req, res) => {
   try {
     if (!canSeeHouseholds(req.user.role)) return res.status(403).json({ success: false, message: 'You do not have access to this.' });
-    const status = FAMILY_STATUSES.includes(req.query.status) ? req.query.status : 'Pending';
+    const status = [...FAMILY_STATUSES, 'Closed'].includes(req.query.status) ? req.query.status : 'Pending';
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
     const limit = FAMILY_SIZES.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
     const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 100000);
     // The database finds, counts and pages the families (19 Dec 2026): only the page shown is read in full. Never the
     // Verifier's own household.
     const notMine = { FamilyID: { $ne: req.user.familyId } };
-    let where = { Status: status, ...notMine };
+    let where = status === 'Closed' ? { ...CLOSED, ...notMine } : { Status: status, ClosedAt: null, ...notMine };
     if (q) {
       const like = new RegExp(escapeRegex(q), 'i');
       const byPerson = [...new Set((await FamilyMember.find({ $or: [{ Name: like }, { Mobile: like }] }).select('FamilyID')).map((p) => p.FamilyID))];
       where = { ...where, $or: [{ FamilyID: like }, { FamilyRef: like }, { RegisteredByName: like }, { FamilyID: { $in: byPerson } }] };
     }
     // Waiting: oldest first; accepted or not accepted: latest decided first
-    const order = status === 'Pending' ? { RegisteredAt: 1, FamilyID: 1 } : { DecidedAt: -1, FamilyID: 1 };
-    const countOf = (st) => Household.countDocuments({ Status: st, ...notMine });
-    const [pendingCount, acceptedCount, notAcceptedCount, changed, total, shown] = await Promise.all([
-      countOf('Pending'), countOf('Accepted'), countOf('Not accepted'), familiesWithChanges(req.user),
+    const order = status === 'Pending' ? { RegisteredAt: 1, FamilyID: 1 } : status === 'Closed' ? { ClosedAt: -1, FamilyID: 1 } : { DecidedAt: -1, FamilyID: 1 };
+    const countOf = (st) => Household.countDocuments({ Status: st, ClosedAt: null, ...notMine });
+    const [pendingCount, acceptedCount, notAcceptedCount, closedCount, changed, total, shown] = await Promise.all([
+      countOf('Pending'), countOf('Accepted'), countOf('Not accepted'), Household.countDocuments({ ...CLOSED, ...notMine }), familiesWithChanges(req.user),
       Household.countDocuments(where),
       Household.find(where).sort(order).skip((page - 1) * limit).limit(limit),
     ]);
     // Moves waiting between families (spec §4.8)
     const movesWaiting = (await MoveRequest.find({ Status: 'Waiting' })).filter((m) => m.Status === 'Waiting').length;
-    const counts = { Pending: pendingCount, Accepted: acceptedCount, 'Not accepted': notAcceptedCount, Changes: changed.length, Moves: movesWaiting };
+    const counts = { Pending: pendingCount, Accepted: acceptedCount, 'Not accepted': notAcceptedCount, Changes: changed.length, Moves: movesWaiting, Closed: closedCount };
     const ids = shown.map((h) => h.FamilyID);
     // Applications are only counted here, so only the family they belong to is read
     const [people, apps] = await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Application.find({ FamilyID: { $in: ids } }).select('FamilyID')]);
@@ -439,6 +441,7 @@ router.get('/families', async (req, res) => {
       const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, numbersElsewhereIn(byNumber, h.FamilyID, theirs), over, same) : [];
       families.push({
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
+        ClosedAt: h.ClosedAt || null, ClosedReason: h.ClosedReason || '', // everyone moved out (spec §4.8)
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
         // Why it was not accepted, as the family was told, so the list says it without opening each one (owner, 20 Dec 2026)
         Reason: h.Status === 'Not accepted' ? h.Reason || '' : '',

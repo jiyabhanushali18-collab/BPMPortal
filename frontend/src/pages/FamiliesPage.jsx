@@ -36,6 +36,10 @@ const TABS = [{
 }, {
   id: 'moves',
   label: 'Moves'
+}, {
+  // Families everyone moved out of: kept for their records, out of the other lists (spec §4.8)
+  id: 'Closed',
+  label: 'Closed'
 }];
 const COLUMNS = 'md:grid-cols-[minmax(0,1.6fr)_5rem_6.5rem_minmax(0,1.2fr)_1rem]';
 const days = n => n === 0 ? 'Today' : `${n} ${n === 1 ? 'day' : 'days'}`;
@@ -142,7 +146,7 @@ export function FamiliesPage() {
 
         {/* Waiting, accepted, not accepted */}
         <div role="tablist" aria-label={tr("Families")} className="tabs">
-          {TABS.filter(t => (t.id !== 'changes' || showChanges || data?.counts?.Changes > 0) && (t.id !== 'moves' || showMoves || data?.counts?.Moves > 0)).map(t => <button key={t.id} type="button" role="tab" ref={status === t.id ? el => el?.scrollIntoView({
+          {TABS.filter(t => (t.id !== 'changes' || showChanges || data?.counts?.Changes > 0) && (t.id !== 'moves' || showMoves || data?.counts?.Moves > 0) && (t.id !== 'Closed' || status === 'Closed' || data?.counts?.Closed > 0)).map(t => <button key={t.id} type="button" role="tab" ref={status === t.id ? el => el?.scrollIntoView({
           block: 'nearest',
           inline: 'nearest'
         }) : undefined} aria-selected={status === t.id} onClick={() => {
@@ -229,6 +233,7 @@ export function FamiliesPage() {
                           {f.Concerns === 1 ? tr("1 thing to check") : `${f.Concerns} things to check`}
                         </span>}
                     </p>
+                    {f.ClosedAt && <p className="mt-1 text-xs text-slate-400">{i18nT("Closed")}: {i18nT(f.ClosedReason || 'Closed')}, {formatDate(f.ClosedAt)}</p>}
                     {/* Not accepted: why, in the words the family was given */}
                     {f.Status === 'Not accepted' && <p className="mt-1.5 flex items-start gap-1.5 text-sm text-slate-300 break-words">
                         <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-danger-400" strokeWidth={1.75} aria-hidden="true" />

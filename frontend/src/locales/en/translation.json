@@ -2308,5 +2308,6 @@
   "{{name}} moved to another family, as the office accepted.": "{{name}} moved to another family, as the office accepted.",
   "The office accepted {{name}}’s move to your family.": "The office accepted {{name}}’s move to your family.",
   "The office did not accept {{name}}’s move to your family. Please call the Mandal office.": "The office did not accept {{name}}’s move to your family. Please call the Mandal office.",
-  "Someone asked to move between families. Please check it.": "Someone asked to move between families. Please check it."
+  "Someone asked to move between families. Please check it.": "Someone asked to move between families. Please check it.",
+  "Everyone moved to another family": "Everyone moved to another family"
 }

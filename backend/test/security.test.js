@@ -105,6 +105,7 @@ function fakeMatch(row, q = {}) {
       if ('$in' in want) return want.$in.some((w) => (w instanceof RegExp ? w.test(have || '') : w === have));
       if ('$nin' in want) return !want.$nin.includes(have);
       if ('$lt' in want) return have != null && have < want.$lt;
+      if ('$gt' in want) return have != null && have > want.$gt;
     }
     return want === null ? have == null : have === want;
   });
@@ -7620,4 +7621,19 @@ test('a move waits while the person has an application in progress, or is the on
   assert.match(r.json.message, /cannot leave their family yet/);
   assert.equal(familyStore.filter((m) => m.FamilyID === 'FAM-H').length, 2); // nothing changed
   assert.equal(moveStore[0].Status, 'Waiting');
+});
+
+test('a family everyone moved out of leaves the Waiting list and count, and shows on its own Closed tab', async () => {
+  households['FAM-W'] = { FamilyID: 'FAM-W', Status: 'Pending', RegisteredAt: new Date('2026-12-20'), RegisteredByName: 'Wena W', ClosedAt: new Date('2026-12-25'), ClosedReason: 'Everyone moved to another family' };
+  households['FAM-P'] = { FamilyID: 'FAM-P', Status: 'Pending', RegisteredAt: new Date('2026-12-21'), RegisteredByName: 'Prem P' };
+  const list = (status) => call('GET', `/api/officer/families${status ? `?status=${encodeURIComponent(status)}` : ''}`, { headers: asUser(3) });
+  const waiting = (await list('')).json;
+  assert.deepEqual(waiting.families.map((f) => f.FamilyID), ['FAM-P']);
+  assert.equal(waiting.counts.Pending, 1);
+  assert.equal(waiting.counts.Closed, 1);
+  const closed = (await list('Closed')).json;
+  assert.deepEqual(closed.families.map((f) => f.FamilyID), ['FAM-W']);
+  // The Verifier's own count of families waiting leaves it out too
+  const summary = (await call('GET', '/api/officer/summary', { headers: asUser(3) })).json;
+  assert.equal(summary.householdsWaiting, 1);
 });
