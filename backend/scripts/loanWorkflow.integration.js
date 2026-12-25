@@ -29,7 +29,7 @@ process.env.DEV_LOGIN = 'false';
 const { once } = require('node:events');
 const mongoose = require('mongoose');
 const { Application, Household, LoanDisbursement, LoanFundTransfer, Member, Notice } = require('../models');
-const { decrypt, LOAN_TENURE_MONTHS } = require('../loanDisbursement');
+const { LOAN_TENURE_MONTHS } = require('../loanDisbursement');
 const { roleWaitedFor } = require('../workflow');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -271,7 +271,7 @@ async function browserE2E({ applicant, applicantB, trustees, appId, appBId, fron
   pass('browser applicant saw the correction and resubmitted corrected details');
   await stopWorker(backend); backend = null; backend = await launchBackend(backendPort);
   assert.equal((await Application.findOne({ AppID: appId })).Status, 'Bank Details Submitted');
-  assert.equal(decrypt((await LoanDisbursement.findOne({ AppID: appId })).EncryptedBankDetails).AccountNumber, '987654321099');
+  assert.equal((await LoanDisbursement.findOne({ AppID: appId })).BankDetails.AccountNumber, '987654321099');
 
   await goAs(trustees.account, `http://127.0.0.1:${frontendPort}/review/loan-disbursements`);
   await textIncludes('••••1099');
@@ -588,7 +588,7 @@ async function run() {
   assert.equal(persisted.Status, 'Loan Sanctioned');
   assert.equal(persisted.LoanSanctionEmailStatus, 'sent');
   assert.equal(bankRecord.TrusteeDecision, 'approved');
-  assert.equal(decrypt(bankRecord.EncryptedBankDetails).AccountNumber, '987654321099');
+  assert.equal(bankRecord.BankDetails.AccountNumber, '987654321099');
   assert.equal(bankRecord.RepaymentStatus, 'Not confirmed complete');
   assert.equal(bankRecord.TransferStatus, 'Disbursed');
   assert.equal(bankRecord.TransferredAmount, 3000);

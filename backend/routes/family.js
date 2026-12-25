@@ -327,15 +327,12 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   };
 }
 
-// Numbers and emails refused because of another family count towards a daily limit (spec §4.1; owner, 15 Dec 2026),
-// so nobody can keep testing them to find who is registered: after MAX_REFUSALS different ones in a day by the account
-// or in the family, whichever comes first, or MAX_FROM_CONNECTION from one internet connection whatever the accounts,
-// no new one is looked up. A number and an email count separately; one already counted may be tried again, as it tells
-// nothing new. Nobody sees them, the connection is kept only scrambled, and the database removes them after a day.
-const MAX_REFUSALS = 5;
+// Typing a number or an email refuses nothing any more (owner, 25 Dec 2026), so the daily limit on refused contact
+// details is retired. The one refusal left, an email the person saving signs in with that another family has, is their
+// own email and tells them nothing new; it is still noted, and Administrators are told if one internet connection has
+// many in a day. Nobody sees them, the connection is kept only scrambled, and the database removes them after a day.
 const MAX_FROM_CONNECTION = 20;
 const connectionOf = (req) => crypto.createHash('sha256').update(`${process.env.JWT_SECRET}:connection:${req.ip || ''}`).digest('hex').slice(0, 32);
-const TOO_MANY_REFUSALS = 'Today\u2019s limit for checking new contact details has been reached. Please try again tomorrow, or call the Mandal office.';
 // Midnight in India, where the families are, so the day starts there whatever the server's clock says
 function indiaDayStart(now = new Date()) {
   const india = new Date(now.getTime() + 330 * 60000);
@@ -355,11 +352,6 @@ async function refusedToday(req, familyId) {
     here: new Set(today.filter((r) => r.From === from).map(refusalKey)),
   };
 }
-async function atRefusalLimit(req, familyId, value) {
-  const { mine, here } = await refusedToday(req, familyId);
-  const key = refusalKey(value);
-  return (mine.size >= MAX_REFUSALS && !mine.has(key)) || (here.size >= MAX_FROM_CONNECTION && !here.has(key));
-}
 // When a connection reaches its limit, Administrators are told, with no personal details (spec §4.1)
 async function noteRefusal(req, familyId, value) {
   const { here } = await refusedToday(req, familyId);
@@ -372,8 +364,8 @@ async function noteRefusal(req, familyId, value) {
 
 // Mobile number rules (spec §4.1, §4.2). Children are not asked. An adult gives their own 10-digit number, or
 // says they use another family member's, which must be a number already in the household. An own number belongs to
-// one family once that family is sent to the office (numbers.js): a number such a family has is refused (without saying
-// whose). A family still being filled in holds no number, so it blocks nobody. The same number as someone else's in
+// one family once that family is sent to the office (numbers.js). One such a family has is saved here all the same and
+// checked when this family is sent (below). A family still being filled in holds no number, so it blocks nobody. The same number as someone else's in
 // this family is their phone, kept as shared. `sent`: this family is sent to the office, so its own numbers are owned.
 async function mobileFor(req, details, familyId, existing = null, sent = false) {
   const body = req.body;
@@ -393,13 +385,15 @@ async function mobileFor(req, details, familyId, existing = null, sent = false) 
     return { value: { Mobile: mobile, MobileShared: shared, MobileOwned: sent && !shared } };
   }
 
-  if (await atRefusalLimit(req, familyId, { Mobile: mobile })) return { error: TOO_MANY_REFUSALS, field: 'mobile' };
   const holders = (await FamilyMember.find({ Mobile: { $in: [mobile] } })).filter((m) => m.Mobile === mobile && m.FamilyMemberID !== selfId);
-  if (holders.some((m) => m.FamilyID !== familyId && m.MobileOwned === true && !m.MobileShared)) {
-    await noteRefusal(req, familyId, { Mobile: mobile });
-    return { error: NUMBER_TAKEN, field: 'mobile' };
-  }
   if (holders.some((m) => m.FamilyID === familyId && !m.MobileShared)) return { value: { Mobile: mobile, MobileShared: true, MobileOwned: false } };
+  // A number another family sent to the office owns is saved like any other, and nothing is said (owner, 25 Dec 2026),
+  // so typing numbers tells nobody who is registered. It is not this family's yet: it is checked when the family is
+  // sent (every email is verified by then), moves with the person when the office accepts a move (spec §4.8), and the
+  // Verifier sees "A number is also used by another family" meanwhile.
+  if (holders.some((m) => m.FamilyID !== familyId && m.MobileOwned === true && !m.MobileShared)) {
+    return { value: { Mobile: mobile, MobileShared: false, MobileOwned: false } };
+  }
   return { value: { Mobile: mobile, MobileShared: false, MobileOwned: sent } };
 }
 
@@ -658,10 +652,16 @@ router.get('/address', async (req, res) => {
 // ── Recent changes (spec R16, §13.3) ───────────────────────────
 // Anyone in the household can change it, so each change is written to the activity log with the family's ID: who did
 // what to whom, and when. Never the old or new values, so the log holds as little personal data as possible.
-const HOUSEHOLD_ACTIONS = ['joined the family', 'email verified', 'family closed', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office'];
-// `fields`: which details changed, by name only, never the values (owner, 25 Dec 2026)
-const recordChange = (req, action, person = '', fields = null) =>
-  AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person, ...(fields ? { Detail: { fields } } : {}) });
+const HOUSEHOLD_ACTIONS = ['joined the family', 'email verified', 'family closed', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office',
+  // moves between families (spec §4.8): asked, the office's answer (with its reason), and a person moving away
+  'move asked for', 'move accepted', 'move not accepted', 'family member moved away'];
+// `fields`: which details changed, by name only, never the values (owner, 25 Dec 2026). `changes`: from what to what,
+// kept with the family instead (Household.EditHistory), tied to the log line by the same moment.
+const recordChange = async (req, action, person = '', fields = null, changes = null, personId = null) => {
+  const at = new Date();
+  await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: req.user.familyId, Action: action, Target: person, At: at, ...(fields ? { Detail: { fields } } : {}) });
+  if (changes?.length) await R.keepEdit(req.user.familyId, { PersonID: personId, Person: person, Changes: changes, ByMemberID: req.user.memberID, ByName: req.user.name, At: at });
+};
 const changedText = (fields) => (fields && fields.length ? `Changed: ${fields.join(', ')}` : '');
 
 router.get('/changes', async (req, res) => {
@@ -675,7 +675,14 @@ router.get('/changes', async (req, res) => {
       At: c.At, By: c.ByName ? `${c.ByName} (Mandal office)` : 'The Mandal office', Action: 'details corrected by the office', Person: c.Person || '',
       Detail: `${(c.Changes || []).map((x) => `${x.What}: ${said(x.Old)} → ${said(x.New)}`).join('; ')}${c.Reason ? ` (${c.Reason.charAt(0).toLowerCase()}${c.Reason.slice(1)})` : ''}`,
     }));
-    const changes = [...rows.map((r) => ({ At: r.At, By: r.ByMemberID === req.user.memberID ? 'You' : r.ByName, Action: r.Action, Person: r.Target, Detail: changedText(r.Detail?.fields) })), ...corrected]
+    const OFFICE = ['move accepted', 'move not accepted', 'family member moved away'];
+    // From what to what, where the edit kept it (owner, 25 Dec 2026); older lines say only which details
+    const kept = new Map((household?.EditHistory || []).filter((x) => x.At).map((x) => [new Date(x.At).getTime(), x]));
+    const changes = [...rows.map((r) => ({
+      At: r.At, By: r.ByMemberID === req.user.memberID ? 'You' : OFFICE.includes(r.Action) ? `${r.ByName} (Mandal office)` : r.ByName, Action: r.Action, Person: r.Target,
+      Detail: r.Action === 'move not accepted' && r.Detail?.reason ? `Reason: ${r.Detail.reason}`
+        : R.changesText(kept.get(new Date(r.At).getTime())?.Changes) || changedText(r.Detail?.fields),
+    })), ...corrected]
       .sort((x, y) => new Date(y.At) - new Date(x.At)).slice(0, 30);
     res.json({ success: true, changes });
   } catch(e) { serverError(res, e); }
@@ -700,9 +707,9 @@ router.put('/address', async (req, res) => {
       if (R.waitingFor(household, 'home')) return res.status(409).json({ success: false, message: 'Your home address is waiting for the office to check a change. You can change it again once that is checked.' });
     }
     // The ration card colour is no longer asked (owner, 24 Dec 2026); an earlier answer is cleared on save
-    const homeFields = R.homeChangedLabels(household, set);
+    const homeChanges = R.homeChangedDetails(household, set);
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: { ...set, RationCard: '' } }, { upsert: true });
-    if (homeFields.length > 0) await recordChange(req, 'home address changed', '', homeFields); // a save that changed nothing is not recorded
+    if (homeChanges.length > 0) await recordChange(req, 'home address changed', '', homeChanges.map((c) => c.What), homeChanges); // a save that changed nothing is not recorded
     res.json({ success: true, message: 'The home address was saved.' });
   } catch(e) { serverError(res, e); }
 });
@@ -723,7 +730,7 @@ router.put('/member-count', async (req, res) => {
     }
     const sizeChanged = count !== (household?.MemberCount || 0);
     await Household.updateOne({ FamilyID: req.user.familyId }, { $set: { MemberCount: count } }, { upsert: true });
-    if (sizeChanged) await recordChange(req, 'family size changed', '', ['Number of people in the family']);
+    if (sizeChanged) await recordChange(req, 'family size changed', '', ['Number of people in the family'], [{ What: 'Number of people in the family', Old: String(household?.MemberCount || 0), New: String(count) }]);
     res.json({ success: true, memberCount: count, message: `Saved: ${count} ${count === 1 ? 'person' : 'people'} in your family.` });
   } catch(e) { serverError(res, e); }
 });
@@ -813,7 +820,9 @@ router.post('/register', async (req, res) => {
     );
     await recordChange(req, 'family sent to the office');
     await notifyStaff(['Verifier'], { familyId, kind: 'new family' });
-    res.json({ success: true, status: 'Pending', message: 'Your family was sent to the Mandal. You can use the portal once it is accepted.' });
+    res.json({ success: true, status: 'Pending', message: req.user.actingFor
+      ? 'The family was sent to the Mandal. They can use the portal once it is accepted and they sign in.' // a Registration helper (spec §4.7)
+      : 'Your family was sent to the Mandal. You can use the portal once it is accepted.' });
   } catch(e) { serverError(res, e); }
 });
 
@@ -858,6 +867,8 @@ router.get('/my-data', async (req, res) => {
           ChangesWaiting: R.changesView(household), ChangesSentBackReason: household.RecheckReason || '',
           // What the Mandal office corrected on the call, old and new (spec §4.5)
           CorrectionsByOffice: (household.Corrections || []).map((c) => ({ Person: c.Person, Changes: c.Changes, Reason: c.Reason, By: c.ByName, At: c.At })),
+          // The family's own edits, from what to what (owner, 25 Dec 2026)
+          ChangesByFamily: (household.EditHistory || []).map((c) => ({ Person: c.Person, Changes: c.Changes, By: c.ByName, At: c.At })),
         } : null,
         people: people.map((p) => personForFamily(plain(p))),
         // Each application, and the answers as first sent if the family corrected it after it was sent back (their own data)
@@ -984,7 +995,8 @@ router.post('/email-code/:id/verify', async (req, res) => {
     if (id === null) return res.status(400).json({ success: false, message: 'Invalid member' });
     const result = await emailcodes.verifyCode(req, id, typeof req.body.code === 'string' ? req.body.code.slice(0, 20) : '');
     if (result.error) return res.status(result.status).json({ success: false, message: result.error });
-    res.json({ success: true, message: result.message });
+    // move: the person is in another family, so the office checks the move first (spec §4.8)
+    res.json({ success: true, message: result.message, ...(result.move ? { move: true } : {}) });
   } catch(e) { serverError(res, e); }
 });
 
@@ -1148,7 +1160,8 @@ router.post('/add', async (req, res) => {
     Object.assign(details, verified);
     // The person who adds themselves as Self is that person (spec §4.1): only when it is the email they sign in with,
     // and their account is nobody yet. Someone recording another person as Self is never linked to them.
-    if (isSelf(details.Relation) && details.Email && details.EmailVerifiedBy === req.user.memberID
+    // Never a Registration helper entering a family for someone: her sign-in is never tied to it (spec §4.7)
+    if (!req.user.actingFor && isSelf(details.Relation) && details.Email && details.EmailVerifiedBy === req.user.memberID
         && !(await FamilyMember.find({ AccountID: req.user.memberID })).some((m) => m.AccountID === req.user.memberID)) {
       const account = await Member.findOne({ MemberID: req.user.memberID });
       if (account && keyOf(account) === emailKey(details.Email)) details.AccountID = req.user.memberID;
@@ -1233,14 +1246,14 @@ router.put('/:id', async (req, res) => {
         return res.status(409).json({ success: false, message: `${existing.Name} has a change waiting for the office to check. You can edit them again once it is checked.` });
       }
     }
-    const fields = R.changedLabels(existing, details); // which details, by name only
+    const changes = R.changedDetails(existing, details); // which details, from what to what
     const member = await FamilyMember.findOneAndUpdate(
       { FamilyMemberID: id, FamilyID: familyId },
       { $set: details },
       { new: true }
     );
     if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
-    if (fields.length > 0) await recordChange(req, 'family member edited', member.Name, fields); // a save that changed nothing is not recorded
+    if (changes.length > 0) await recordChange(req, 'family member edited', member.Name, changes.map((c) => c.What), changes, id); // a save that changed nothing is not recorded
     await dropDraft(familyId, id);
 
     res.json({ success: true, member: personForFamily(member), message: 'Family member updated' });

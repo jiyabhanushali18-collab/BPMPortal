@@ -331,7 +331,7 @@ export function FamilyReviewPage() {
                       <p className="min-w-0 text-slate-300">
                         <span className="text-white">{h.By}</span> {(HISTORY_WORDS[h.Action] || h.Action).replace(/^./, c => c.toLowerCase())}{h.About && !/^family (?!member)/.test(h.Action) && !/^household/.test(h.Action) ? `: ${h.About}` : ''}
                         {/* Which details changed, by name only (owner, 25 Dec 2026) */}
-                        {h.Changed?.length > 0 && <span className="block text-slate-400">{tr("Changed")}: {h.Changed.map(x => tr(x)).join(', ')}</span>}
+                        {h.Values ? <span className="block text-slate-400 break-words">{h.Values}</span> : h.Changed?.length > 0 && <span className="block text-slate-400">{tr("Changed")}: {h.Changed.map(x => tr(x)).join(', ')}</span>}
                         {h.Reason && <span className="block text-slate-400">“{h.Reason}”</span>}
                       </p>
                     </li>)}

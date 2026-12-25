@@ -36,7 +36,12 @@ function changePhrase(c) {
     'home address changed': 'changed the home address',
     'family size changed': 'changed the number of people in the family',
     'family sent to the office': 'sent the family to the Mandal',
-    'details corrected by the office': c.Person ? `corrected ${c.Person}’s details` : 'corrected your family’s details'
+    'details corrected by the office': c.Person ? `corrected ${c.Person}’s details` : 'corrected your family’s details',
+    // Moves between families (spec §4.8); the family left is never told where
+    'move asked for': `asked to move ${c.Person} into this family`,
+    'move accepted': `accepted ${c.Person}’s move to your family`,
+    'move not accepted': `did not accept ${c.Person}’s move to your family`,
+    'family member moved away': `confirmed that ${c.Person} moved to another family`
   }[c.Action] || c.Action;
 }
 function RecentChanges({

@@ -8,6 +8,7 @@ const { MoveRequest, FamilyMember, Household, Member, EmailOwner, AuditLog, getN
 const { keyOf } = require('./people');
 const { notifyFamily, notifyStaff } = require('./notices');
 const signins = require('./signins');
+const numbers = require('./numbers');
 
 const WAITING = 'The code is right. This person is already registered with the Mandal, so the office will check the move and let you know.';
 const OFFICE = 'This email is registered in more than one place. Please call the Mandal office.';
@@ -101,6 +102,13 @@ async function decide(req, moveId, decision, reason, removalBlock) {
   await MoveRequest.updateOne({ MoveID: moveId }, { $set: { Status: 'Accepted', ...decided } });
   await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: move.ToFamilyID, Action: 'move accepted', Target: move.ToPersonName });
   await notifyFamily(move.ToFamilyID, 'move accepted', move.ToPersonName);
+  // The person's own number comes with them, now that the old entry is gone, if the new family is already sent
+  const toHome = await Household.findOne({ FamilyID: move.ToFamilyID });
+  if (numbers.isSent(toHome) && toEntry.Mobile && !toEntry.MobileShared && !(await numbers.ownedElsewhere(toEntry.Mobile, move.ToFamilyID))) {
+    try {
+      await FamilyMember.updateOne({ FamilyMemberID: toEntry.FamilyMemberID, FamilyID: move.ToFamilyID }, { $set: { MobileOwned: true } });
+    } catch (e) { if (e.code !== 11000) throw e; } // taken at the same moment: the Verifier sees it as a shared number
+  }
   // 3. A family left with nobody in it is closed, and kept for its records
   const left = (await FamilyMember.find({ FamilyID: move.FromFamilyID })).filter((p) => p.FamilyID === move.FromFamilyID);
   if (left.length === 0) {

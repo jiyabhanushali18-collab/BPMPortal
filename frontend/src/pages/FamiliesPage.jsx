@@ -205,7 +205,7 @@ export function FamiliesPage() {
             <span>{tr("Family")}</span>
             <span className="text-right">{tr("People")}</span>
             <span className="text-right">{tr("Applications")}</span>
-            <span>{waiting ? tr("Sent, and waiting") : tr("Decided")}</span>
+            <span>{waiting ? tr("Sent, and waiting") : status === 'Closed' ? tr("Closed") : tr("Decided")}</span>
             <span />
           </div>
 
@@ -251,8 +251,9 @@ export function FamiliesPage() {
                         <span className="block">{formatDate(f.RegisteredAt)}</span>
                         <span className={`block text-xs tabular-nums ${f.WaitingDays >= 7 ? 'text-warning-300' : 'text-slate-500'}`}>{i18nT("waiting")}{" "}{days(f.WaitingDays).toLowerCase()}</span>
                       </> : <>
-                        <span className="block">{formatDate(f.DecidedAt)}</span>
-                        {f.DecidedByName && <span className="block text-xs text-slate-500 truncate">{i18nT("by")}{" "}{f.DecidedByName}</span>}
+                        {/* Closed: when everyone moved out; otherwise when it was decided (none yet: a dash) */}
+                        <span className="block">{(f.ClosedAt ? formatDate(f.ClosedAt) : f.DecidedAt && formatDate(f.DecidedAt)) || '—'}</span>
+                        {!f.ClosedAt && f.DecidedByName && <span className="block text-xs text-slate-500 truncate">{i18nT("by")}{" "}{f.DecidedByName}</span>}
                       </>}
                   </p>
                   <ChevronRight className="hidden md:block w-4 h-4 text-slate-600 group-hover:text-brand-300" aria-hidden="true" />

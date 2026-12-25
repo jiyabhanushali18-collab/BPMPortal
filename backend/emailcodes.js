@@ -39,7 +39,9 @@ async function verificationFor(req, email, familyId, existing = null) {
   if (existing && keyOf(existing) === key) {
     return { EmailVerifiedAt: existing.EmailVerifiedAt || null, EmailVerifiedBy: existing.EmailVerifiedBy ?? null, EmailVerifiedByName: existing.EmailVerifiedByName || '' };
   }
-  const account = await Member.findOne({ MemberID: req.user.memberID });
+  // A Registration helper entering a family for someone is not that family's person: her own email waits for a code
+  // like anyone's there (spec §4.7)
+  const account = req.user.actingFor ? null : await Member.findOne({ MemberID: req.user.memberID });
   if (account && keyOf(account) === key) {
     return { EmailVerifiedAt: new Date(), EmailVerifiedBy: req.user.memberID, EmailVerifiedByName: req.user.name };
   }

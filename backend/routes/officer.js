@@ -430,7 +430,7 @@ router.get('/families', async (req, res) => {
     // Applications are only counted here, so only the family they belong to is read
     const [people, apps] = await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Application.find({ FamilyID: { $in: ids } }).select('FamilyID')]);
     // The things to check, for the waiting families: one search for the whole page, not two for each family (19 Dec 2026)
-    const waitingIds = new Set(shown.filter((h) => h.Status === 'Pending').map((h) => h.FamilyID));
+    const waitingIds = new Set(shown.filter((h) => h.Status === 'Pending' && !h.ClosedAt).map((h) => h.FamilyID)); // a closed family needs no checks
     const waitingPeople = people.filter((p) => waitingIds.has(p.FamilyID));
     const [over, byNumber, same] = waitingIds.size > 0
       ? await Promise.all([committeeOverLimit(), familiesByNumber(waitingPeople), sameElsewhere(waitingPeople)])
@@ -438,7 +438,7 @@ router.get('/families', async (req, res) => {
     const families = [];
     for (const h of shown) {
       const theirs = people.filter((p) => p.FamilyID === h.FamilyID);
-      const concerns = h.Status === 'Pending' ? concernsOf(h, theirs, numbersElsewhereIn(byNumber, h.FamilyID, theirs), over, same) : [];
+      const concerns = waitingIds.has(h.FamilyID) ? concernsOf(h, theirs, numbersElsewhereIn(byNumber, h.FamilyID, theirs), over, same) : [];
       families.push({
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         ClosedAt: h.ClosedAt || null, ClosedReason: h.ClosedReason || '', // everyone moved out (spec §4.8)
@@ -520,7 +520,11 @@ router.get('/families/:familyId', async (req, res) => {
         Status: a.Status, CurrentStep: a.CurrentStep, AmountRequested: a.AmountRequested || 0, SubmittedDate: a.SubmittedDate,
       })),
       // Which details an edit changed, by name only (owner, 25 Dec 2026)
-      history: history.map((e) => ({ At: e.At, By: e.ByName, Action: e.Action, About: e.Target || '', Reason: e.Detail?.reason || '', Changed: Array.isArray(e.Detail?.fields) ? e.Detail.fields : [] })),
+      history: history.map((e) => ({
+        At: e.At, By: e.ByName, Action: e.Action, About: e.Target || '', Reason: e.Detail?.reason || '', Changed: Array.isArray(e.Detail?.fields) ? e.Detail.fields : [],
+        // From what to what, where the family's own edit kept it (owner, 25 Dec 2026)
+        Values: R.changesText((h.EditHistory || []).find((x) => x.At && e.At && new Date(x.At).getTime() === new Date(e.At).getTime())?.Changes),
+      })),
     });
   } catch(e) { serverError(res, e); }
 });
@@ -881,8 +885,10 @@ router.post('/household-changes/:familyId/decision', async (req, res) => {
         $set: { Proposal: null, RecheckReason: '', RecheckSentBackAt: null, RecheckedAt: new Date(), RecheckedBy: req.user.memberID, RecheckedByName: req.user.name },
       });
       // The family's "Recent changes" show the change as made by the person who sent it, now that it applies
-      for (const [action, person, fields] of applied.done) {
-        await AuditLog.create({ ...proposedBy, FamilyID: household.FamilyID, Action: action, Target: person, ...(fields?.length ? { Detail: { fields } } : {}) });
+      for (const [action, person, fields, changes, personId] of applied.done) {
+        const at = new Date(); // the same moment ties the log line to the values kept with the family
+        await AuditLog.create({ ...proposedBy, FamilyID: household.FamilyID, Action: action, Target: person, At: at, ...(fields?.length ? { Detail: { fields } } : {}) });
+        if (changes?.length) await R.keepEdit(household.FamilyID, { PersonID: personId || null, Person: person, Changes: changes, ...proposedBy, At: at });
       }
     } else {
       // Sent back: nothing is applied, and the family's details stay as they were
@@ -1411,9 +1417,9 @@ router.get('/loan-disbursements', async (req, res) => {
     for (const transfer of transfers) transfersByApp.set(transfer.AppID, [...(transfersByApp.get(transfer.AppID) || []), transfer]);
     res.json({ success: true, applications: applications.map((app) => {
       const record = byApp.get(app.AppID);
-      const bank = loanDisbursement.readDetails(record?.EncryptedBankDetails);
+      const bank = loanDisbursement.readDetails(record);
       const transferredAmount = Number(record?.TransferredAmount) || 0;
-      return { application: staffView(req.user.role, app), BankUnreadable: Boolean(record?.EncryptedBankDetails) && !bank, bank: bank && { BankName: bank.BankName, AccountHolderName: bank.AccountHolderName, MaskedAccountNumber: loanDisbursement.maskAccount(bank.AccountNumber), IFSC: bank.IFSC }, PDCRequired: record?.PDCRequired || loanDisbursement.pdcCount(app.ApprovedAmount), RepaymentTermMonths: record?.RepaymentTermMonths || Number(app.Details?.result?.repayMonths) || loanDisbursement.LOAN_TENURE_MONTHS, RepaymentStartDate: record?.RepaymentStartDate || null, SubmittedAt: record?.SubmittedAt || null, TransferStatus: record?.TransferStatus || (app.Status === 'Loan Sanctioned' ? 'Sanctioned - awaiting fund transfer' : ''), TransferredAmount: transferredAmount, RemainingAmount: Math.max(0, Number(app.ApprovedAmount) - transferredAmount), Transfers: (transfersByApp.get(app.AppID) || []).map((transfer) => ({ TransferID: transfer._id, Amount: transfer.Amount, TransferDate: transfer.TransferDate, TransactionReference: transfer.TransactionReference, Method: transfer.Method, Remarks: transfer.Remarks, EnteredByName: transfer.EnteredByName, RecordedAt: transfer.RecordedAt, ReceiptFileName: transfer.ReceiptFileName || '' })), DisbursementHistory: record?.History || [] };
+      return { application: staffView(req.user.role, app), BankUnreadable: loanDisbursement.hasDetails(record) && !bank, bank: bank && { BankName: bank.BankName, AccountHolderName: bank.AccountHolderName, MaskedAccountNumber: loanDisbursement.maskAccount(bank.AccountNumber), IFSC: bank.IFSC }, PDCRequired: record?.PDCRequired || loanDisbursement.pdcCount(app.ApprovedAmount), RepaymentTermMonths: record?.RepaymentTermMonths || Number(app.Details?.result?.repayMonths) || loanDisbursement.LOAN_TENURE_MONTHS, RepaymentStartDate: record?.RepaymentStartDate || null, SubmittedAt: record?.SubmittedAt || null, TransferStatus: record?.TransferStatus || (app.Status === 'Loan Sanctioned' ? 'Sanctioned - awaiting fund transfer' : ''), TransferredAmount: transferredAmount, RemainingAmount: Math.max(0, Number(app.ApprovedAmount) - transferredAmount), Transfers: (transfersByApp.get(app.AppID) || []).map((transfer) => ({ TransferID: transfer._id, Amount: transfer.Amount, TransferDate: transfer.TransferDate, TransactionReference: transfer.TransactionReference, Method: transfer.Method, Remarks: transfer.Remarks, EnteredByName: transfer.EnteredByName, RecordedAt: transfer.RecordedAt, ReceiptFileName: transfer.ReceiptFileName || '' })), DisbursementHistory: record?.History || [] };
     }) });
   } catch (error) { serverError(res, error); }
 });
@@ -1431,7 +1437,7 @@ router.get('/loan-disbursements/:id/account-number', async (req, res) => {
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app.FamilyID });
     const needed = app.Status === 'Bank Details Submitted' || (app.Status === 'Loan Sanctioned' && record?.TransferStatus !== 'Disbursed');
     if (!record || !needed) return res.status(409).json({ success: false, message: 'The full account number is shown only while the loan is being checked or still has money to send.' });
-    const bank = loanDisbursement.readDetails(record.EncryptedBankDetails);
+    const bank = loanDisbursement.readDetails(record);
     if (!bank) return res.status(409).json({ success: false, message: 'The saved bank details cannot be read.' });
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'bank account number opened', Target: app.AppUID || String(appId), Detail: { appId } });
     res.set('Cache-Control', 'no-store');
@@ -1542,10 +1548,10 @@ router.post('/loan-disbursements/:id/decision', async (req, res) => {
     // Never on their own household's loan (R25): as if it were not there
     if (app && app.FamilyID === req.user.familyId) return res.status(404).json({ success: false, message: 'Loan application not found.' });
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: app?.FamilyID });
-    if (!app || app.Status !== 'Bank Details Submitted' || !record?.EncryptedBankDetails) return res.status(409).json({ success: false, message: 'This loan is not waiting for bank detail verification.' });
+    if (!app || app.Status !== 'Bank Details Submitted' || !loanDisbursement.hasDetails(record)) return res.status(409).json({ success: false, message: 'This loan is not waiting for bank detail verification.' });
     if (record.ApprovedAmount !== app.ApprovedAmount || record.PDCRequired !== loanDisbursement.pdcCount(app.ApprovedAmount)) return res.status(409).json({ success: false, message: 'The saved amount or PDC requirement does not match this application.' });
     // Never sanction details nobody can read: the family is asked to send them again instead
-    if (action === 'approve' && !loanDisbursement.readDetails(record.EncryptedBankDetails)) return res.status(409).json({ success: false, message: 'The saved bank details cannot be read. Return them for correction so the family sends them again.' });
+    if (action === 'approve' && !loanDisbursement.readDetails(record)) return res.status(409).json({ success: false, message: 'The saved bank details cannot be read. Return them for correction so the family sends them again.' });
     const from = app.Status;
     const now = new Date();
     if (action === 'approve') {

@@ -111,7 +111,8 @@ async function applyProposal(household, removalBlock) {
     if (item.Kind === 'edit') {
       const before = await FamilyMember.findOne({ FamilyMemberID: item.PersonID, FamilyID: familyId });
       await FamilyMember.findOneAndUpdate({ FamilyMemberID: item.PersonID, FamilyID: familyId }, { $set: item.Set }, { new: true });
-      done.push(['family member edited', item.Set.Name || item.Person, before ? changedLabels(before, item.Set) : []]);
+      const changes = before ? changedDetails(before, item.Set) : [];
+      done.push(['family member edited', item.Set.Name || item.Person, changes.map((c) => c.What), changes, item.PersonID]);
     } else if (item.Kind === 'add') {
       await FamilyMember.create({
         FamilyMemberID: await getNextSequence('familyMemberId'), FamilyID: familyId,
@@ -124,11 +125,12 @@ async function applyProposal(household, removalBlock) {
       await signins.leaveWithPerson(person); // their sign-in leaves with them (spec §4.1)
       done.push(['family member removed', item.Person]);
     } else if (item.Kind === 'home') {
-      const fields = homeChangedLabels(household, item.Set);
+      const changes = homeChangedDetails(household, item.Set);
       await Household.updateOne({ FamilyID: familyId }, { $set: item.Set });
-      const homeOnly = fields.filter((f) => f !== 'Number of people in the family');
-      if (homeOnly.length > 0) done.push(['home address changed', '', homeOnly]);
-      if (fields.includes('Number of people in the family')) done.push(['family size changed', '', ['Number of people in the family']]);
+      const home = changes.filter((c) => c.What !== 'Number of people in the family');
+      const size = changes.filter((c) => c.What === 'Number of people in the family');
+      if (home.length > 0) done.push(['home address changed', '', home.map((c) => c.What), home, null]);
+      if (size.length > 0) done.push(['family size changed', '', size.map((c) => c.What), size, null]);
     }
   }
   return { done };
@@ -145,35 +147,53 @@ function changesView(household) {
   };
 }
 
-// ── Which details an edit changed, by name only (spec §13.3; owner, 25 Dec 2026) ──
-// For the history the family and the Verifier read: "Date of birth, Mobile number, School or college". Only the names of
-// the details, never the values, like the rest of the activity log.
-const EVERYDAY_FIELDS = [
-  ['Email', 'Email'], ['NoAadhaar', 'No Aadhaar card'], ['BloodGroup', 'Blood group'], ['MaritalStatus', 'Marital status'],
-  ['EducationLevel', 'Level of education'], ['Stream', 'Faculty or field of study'], ['Education', 'Course or class'],
-  ['SchoolCollege', 'School or college'], ['Board', 'Board'], ['LastResultPct', 'Result'], ['ResultStatus', 'Result'],
-  ['InHostel', 'Lives in a hostel'], ['Occupation', 'Occupation'], ['OccupationOther', 'Occupation'], ['LifeStatus', 'Status'],
-  ['MedInsurance', 'Medical insurance'], ['Hobby', 'Hobby'], ['Ambition', 'Ambition'],
+// ── What an edit changed, from what to what (spec §13.3; owner, 25 Dec 2026) ──
+// "Marital status: Unmarried → Married". The values are kept with the family (Household.EditHistory, deleted with its
+// data) for its Recent changes and the Verifier's history; the activity log keeps only the names of the details.
+const EVERYDAY_VALUES = [
+  ['Email', (m) => m.Email || ''],
+  ['No Aadhaar card', (m) => (m.NoAadhaar === true ? 'Yes' : '')],
+  ['Blood group', (m) => m.BloodGroup || ''],
+  ['Marital status', (m) => m.MaritalStatus || ''],
+  ['Level of education', (m) => m.EducationLevel || ''],
+  ['Faculty or field of study', (m) => m.Stream || ''],
+  ['Course or class', (m) => m.Education || ''],
+  ['School or college', (m) => m.SchoolCollege || ''],
+  ['Board', (m) => m.Board || ''],
+  ['Result', (m) => (m.LastResultPct !== null && m.LastResultPct !== undefined && m.LastResultPct !== '' ? `${m.LastResultPct}%` : m.ResultStatus || '')],
+  ['Lives in a hostel', (m) => (m.InHostel === true ? 'Yes' : '')],
+  ['Occupation', (m) => [m.Occupation, m.OccupationOther].filter(Boolean).join(': ')],
+  ['Status', (m) => m.LifeStatus || ''],
+  ['Medical insurance', (m) => yesNoText(m.MedInsurance)],
+  ['Hobby', (m) => m.Hobby || ''],
+  ['Ambition', (m) => m.Ambition || ''],
 ];
-const comparable = (v) => (v === undefined || v === null || v === '' ? '' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v));
-function changedLabels(before, set) {
+function changedDetails(before, set) {
   const was = plainOf(before) || {};
-  const labels = personChanges(before, set).map((c) => c.What);
-  for (const [field, label] of EVERYDAY_FIELDS) {
-    if (field in set && comparable(was[field]) !== comparable(set[field])) labels.push(label);
+  const now = { ...was, ...set };
+  const found = personChanges(before, set);
+  for (const [label, value] of EVERYDAY_VALUES) {
+    if (value(was) !== value(now)) found.push({ What: label, Old: value(was), New: value(now) });
   }
-  return [...new Set(labels)];
+  return found;
 }
-// The same for the home: each part of the address, the business and the number of people
-const HOME_FIELDS = [
-  ['Address.House', 'House or flat'], ['Address.Street', 'Street'], ['Address.Area', 'Area'], ['Address.Landmark', 'Landmark'],
-  ['Address.City', 'City'], ['Address.State', 'State'], ['Address.Pincode', 'PIN code'],
-  ['BusinessType', 'Business or work'], ['BusinessAddress', 'Business address'], ['MemberCount', 'Number of people in the family'],
-];
-function homeChangedLabels(household, set) {
+const changedLabels = (before, set) => changedDetails(before, set).map((c) => c.What);
+// The same for the home: the address, the business and the number of people
+function homeChangedDetails(household, set) {
   const was = plainOf(household) || {};
-  const valueOf = (key) => key.split('.').reduce((v, k) => (v == null ? undefined : plainOf(v)[k]), was);
-  return [...new Set(HOME_FIELDS.filter(([key]) => key in set && comparable(valueOf(key)) !== comparable(set[key])).map(([, label]) => label))];
+  const found = homeChanges(household, set);
+  for (const [key, label] of [['BusinessType', 'Business or work'], ['BusinessAddress', 'Business address']]) {
+    if (key in set && (was[key] || '') !== (set[key] || '')) found.push({ What: label, Old: was[key] || '', New: set[key] || '' });
+  }
+  return found;
 }
+const homeChangedLabels = (household, set) => homeChangedDetails(household, set).map((c) => c.What);
+// Keeps what changed with the family: the latest 200 edits
+const HISTORY_KEPT = 200;
+function keepEdit(familyId, entry) {
+  return Household.updateOne({ FamilyID: familyId }, { $push: { EditHistory: { $each: [entry], $slice: -HISTORY_KEPT } } });
+}
+// "Marital status: Unmarried → Married; School or college: not given → Navjivan School"
+const changesText = (changes) => (changes || []).map((c) => `${c.What}: ${c.Old || 'not given'} → ${c.New || 'not given'}`).join('; ');
 
-module.exports = { PERSON_FIELDS, snapshot, summary, personChanges, homeChanges, changedLabels, homeChangedLabels, isAccepted, isPending, waitingFor, propose, applyProposal, changesView, addressText, SENT_MESSAGE };
+module.exports = { PERSON_FIELDS, snapshot, summary, personChanges, homeChanges, changedDetails, changedLabels, homeChangedDetails, homeChangedLabels, keepEdit, changesText, isAccepted, isPending, waitingFor, propose, applyProposal, changesView, addressText, SENT_MESSAGE };
