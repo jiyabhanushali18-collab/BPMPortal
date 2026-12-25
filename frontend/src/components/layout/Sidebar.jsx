@@ -2,10 +2,10 @@ import { i18nT, useTr } from "../../i18n";
 // src/components/layout/Sidebar.jsx — The menu: pale green, with the page you are on as one solid block. Your name, role and
 // family ID are at the foot, with Sign out.
 
-import { LayoutDashboard, Users, FileText, ClipboardCheck, Building2, MessageSquare, BarChart3, ShieldCheck, PanelLeftClose, PanelLeftOpen, X, LogOut } from 'lucide-react';
+import { LayoutDashboard, Users, UserPlus, FileText, ClipboardCheck, Building2, MessageSquare, BarChart3, ShieldCheck, PanelLeftClose, PanelLeftOpen, X, LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { isStaffRole, canOverviewRole, ROLE_LABELS } from '../../utils/roles';
+import { isStaffRole, isHelperRole, canOverviewRole, ROLE_LABELS } from '../../utils/roles';
 import { useReviewSummary } from '../../hooks/useReviewSummary';
 import { TAB_PATHS } from '../../utils/routes';
 import { getInitials } from '../../utils/family';
@@ -17,7 +17,8 @@ const ICONS = {
   families: Building2,
   team: MessageSquare,
   overview: BarChart3,
-  admin: ShieldCheck
+  admin: ShieldCheck,
+  helper: UserPlus
 };
 function NavCount({
   value,
@@ -67,7 +68,12 @@ export function Sidebar({
   }, {
     id: 'applications',
     label: 'Applications'
-  }].filter(item => !limited || item.id === 'family');
+  },
+  // A Registration helper's own list of the families they entered, open whatever family is on screen (spec §4.7)
+  ...(isHelperRole(user?.Role) ? [{
+    id: 'helper',
+    label: 'Families you entered'
+  }] : [])].filter(item => !limited || item.id === 'family' || item.id === 'helper');
   const officeItems = limited ? [] : [...(isStaffRole(user?.Role) ? [{
     id: 'review',
     label: 'Review'

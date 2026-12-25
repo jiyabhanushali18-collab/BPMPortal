@@ -451,7 +451,9 @@ router.get('/families/:familyId', async (req, res) => {
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
         Address: addressParts(h.Address), AddressComplete: addressComplete(h.Address), BusinessType: h.BusinessType || '', BusinessAddress: h.BusinessAddress || '',
         MemberCount: h.MemberCount || 0,
-        Consent: h.Consent ? { ByName: h.Consent.ByName || '', At: h.Consent.At || null, Version: h.Consent.Version || '' } : null,
+        Consent: h.Consent ? { ByName: h.Consent.ByName || '', At: h.Consent.At || null, Version: h.Consent.Version || '', Via: h.Consent.Via || '' } : null,
+        // Entered for the family by a Registration helper (spec §4.7)
+        EnteredByName: h.EnteredBy?.Name || '', EnteredAt: h.EnteredBy?.At || null,
       },
       concerns: h.Status === 'Pending' ? concernsOf(h, people, elsewhere, await committeeOverLimit()) : [], // the same person: its own box below
       // Who may be the same person as someone in another family (spec R17): the Verifier checks and clears it
@@ -479,7 +481,7 @@ router.get('/families/:familyId', async (req, res) => {
         Hobby: p.Hobby || '', Ambition: p.Ambition || '',
         OwnAddress: p.SameAddress === false ? addressParts(p.Address) : null,
         TempAddress: p.HasTempAddress ? addressParts(p.TempAddress) : null,
-        GuardianConsent: p.GuardianConsent ? { ByName: p.GuardianConsent.ByName || '', At: p.GuardianConsent.At || null } : null,
+        GuardianConsent: p.GuardianConsent ? { ByName: p.GuardianConsent.ByName || '', At: p.GuardianConsent.At || null, Via: p.GuardianConsent.Via || '' } : null,
       })),
       accounts: logins.map((m) => ({ Name: m.Name, Email: m.Email || '', Role: m.Role || 'Member', CreatedAt: m.CreatedAt || null })),
       applications: apps.map((a) => ({

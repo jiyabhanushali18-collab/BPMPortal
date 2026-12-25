@@ -5,6 +5,7 @@ const { noteActive } = require('../presence');
 const devMode = require('../devmode');
 
 const { STAFF_ROLES, isStaff, isAdmin } = require('../roles');
+const { actingFamilyOf } = require('../registrationHelper');
 
 // Identity comes from the signed token only. Family and role are re-read from the
 // database, so nothing the browser sends can change who the caller is.
@@ -22,7 +23,7 @@ async function verifyToken(req, res, next) {
   try {
     const sid = typeof payload.sid === 'string' ? payload.sid : '';
     const [member, revoked] = await Promise.all([
-      Member.findOne({ MemberID: payload.memberID }).select('MemberID Name FamilyID Role TokenVersion LastActiveAt IsDemo'),
+      Member.findOne({ MemberID: payload.memberID }).select('MemberID Name FamilyID Role TokenVersion LastActiveAt IsDemo ActingFamilyID'),
       // Signed out on this device: the server stops this sign-in too, not only the browser (P17)
       sid ? RevokedSession.exists({ Sid: sid }) : null,
     ]);
@@ -41,6 +42,14 @@ async function verifyToken(req, res, next) {
       familyId: member.FamilyID,
       role: member.Role || 'Member',
     };
+    // A Registration helper working on a family they entered (spec §4.7): the family's own screens and rules apply to
+    // that family. Checked here on every request; their own family is kept beside it.
+    const acting = await actingFamilyOf(member);
+    if (acting) {
+      req.user.ownFamilyId = member.FamilyID;
+      req.user.familyId = acting;
+      req.user.actingFor = acting;
+    }
     if (isStaff(req.user.role)) noteActive(member); // who is around, staff only (spec R74)
     next();
   } catch (err) {

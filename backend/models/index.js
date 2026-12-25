@@ -34,7 +34,7 @@ const MemberSchema = new mongoose.Schema({
   Mobile: { type: String, default: undefined, trim: true, sparse: true, unique: true },
   PasswordHash: { type: String, default: '' },
   // Family members are 'Member'. Staff roles are given only by an Administrator.
-  Role: { type: String, default: 'Member', enum: ['Member', 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'] },
+  Role: { type: String, default: 'Member', enum: ['Member', 'Registration helper', 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'] },
   // When this account joined a family that had added it, by its email and own mobile number (spec §4.1)
   JoinedByEmailAt: { type: Date, default: null },
   // Staff only: the latest time they used the portal, for "Online now" in the Team list (spec R74; presence.js)
@@ -60,6 +60,8 @@ const MemberSchema = new mongoose.Schema({
   DemoNote: { type: String, default: '' },
   // Goes up by one on "sign out everywhere"; a sign-in made before that no longer works (spec P17)
   TokenVersion: { type: Number, default: 0 },
+  // A Registration helper: the family they have open now, entered for that family (spec §4.7). Checked on every request.
+  ActingFamilyID: { type: String, default: null },
   CreatedAt: { type: Date, default: Date.now }
 });
 
@@ -146,7 +148,7 @@ const FamilyMemberSchema = new mongoose.Schema({
   InHostel: { type: Boolean, default: false },
   // A child under 18: who agreed, as the child's parent or guardian, to the Mandal using these details (spec P21; DPDP s.9, Rule 10)
   GuardianConsent: {
-    type: { ByMemberID: Number, ByName: String, At: Date, Version: String },
+    type: { ByMemberID: Number, ByName: String, At: Date, Version: String, Via: String },
     default: null,
   },
   // Anyone, all optional
@@ -383,8 +385,11 @@ const HouseholdSchema = new mongoose.Schema({
   BusinessAddress: { type: String, default: '' },
   RationCard: { type: String, default: '' }, // the colour; no longer asked or shown (owner, 24 Dec 2026)
   MemberCount: { type: Number, default: 0 }, // how many people the family says it has
-  // Who agreed to the privacy notice when the family was sent to the office, when, and which version (spec P22)
-  Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String }, default: null },
+  // Who agreed to the privacy notice when the family was sent to the office, when, and which version (spec P22).
+  // Via: 'Registration helper' when a helper sent it with the family's agreement (spec §4.7).
+  Consent: { type: { ByMemberID: Number, ByName: String, At: Date, Version: String, Via: String }, default: null },
+  // A Registration helper who started this family for it (spec §4.7)
+  EnteredBy: { type: { MemberID: Number, Name: String, At: Date }, default: null },
   // The yearly check-up (spec R14): who last confirmed the family's details are still correct, and when.
   // Until the first one, registering or being accepted counts (see detailsCheck.js).
   DetailsCheckedAt: { type: Date, default: null },

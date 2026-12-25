@@ -16,7 +16,7 @@ import { SelectBox } from '../components/common/FormControls';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
 import { formatAmount, formatDate } from '../utils/applications';
-import { ROLE_LABELS, ASSIGNABLE_ROLES, STAFF_ROLES, isStaffRole } from '../utils/roles';
+import { ROLE_LABELS, ASSIGNABLE_ROLES, STAFF_ROLES, isStaffRole, isHelperRole } from '../utils/roles';
 import { PageHeader } from '../components/layout/PageHeader';
 const ROLE_OPTIONS = ASSIGNABLE_ROLES;
 const fieldCls = 'h-11 px-3 rounded-lg bg-slate-900 border border-slate-700 text-base sm:text-sm text-slate-100' + ' placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:border-brand-500';
@@ -230,7 +230,7 @@ function PeopleSection({
                         <span className={`truncate text-sm ${isOpen ? 'font-medium text-white' : 'text-slate-200'}`}>
                           {x.Name}{x.MemberID === meId && <span className="ml-1.5 text-xs font-normal text-slate-500">{i18nT("You")}</span>}
                         </span>
-                        {isStaffRoleName(x.Role) ? <Badge variant={ROLE_TAG[x.Role] || 'default'} size="sm">{tr(ROLE_LABELS[x.Role])}</Badge> : x.FamilyID && <span className="shrink-0 font-mono text-xs text-slate-500" title={i18nT("Family ID")}>{x.FamilyID}</span>}
+                        {isStaffRoleName(x.Role) || isHelperRole(x.Role) ? <Badge variant={ROLE_TAG[x.Role] || 'default'} size="sm">{tr(ROLE_LABELS[x.Role])}</Badge> : x.FamilyID && <span className="shrink-0 font-mono text-xs text-slate-500" title={i18nT("Family ID")}>{x.FamilyID}</span>}
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-slate-500">{x.Email || tr("No email")}</span>
                     </button>

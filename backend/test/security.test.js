@@ -304,7 +304,7 @@ beforeEach(() => {
   }));
   const membersFor = (q) => {
     if (q && q.Role?.$in) return MEMBERS.filter((m) => q.Role.$in.includes(m.Role) && (!q.MemberID?.$in || q.MemberID.$in.includes(m.MemberID)));
-    return q && q.IsDemo ? MEMBERS.filter((m) => m.IsDemo) : q && q.FamilyID ? MEMBERS.filter((m) => m.FamilyID === q.FamilyID) : MEMBERS;
+    return q && q.IsDemo ? MEMBERS.filter((m) => m.IsDemo) : q && q.FamilyID ? MEMBERS.filter((m) => (q.FamilyID.$in ? q.FamilyID.$in.includes(m.FamilyID) : m.FamilyID === q.FamilyID)) : MEMBERS;
   };
   mock.method(Member, 'find', (q) => ({ sort: () => ({ limit: async () => membersFor(q), skip: (n) => ({ limit: async (m) => membersFor(q).slice(n, n + m) }) }), then: (ok, fail) => Promise.resolve(membersFor(q)).then(ok, fail) }));
   settingsStore = { applicationsOpen: true }; // closed by default (R18a); the application tests need them open
@@ -7397,4 +7397,107 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     assert.equal((await call('POST', '/api/officer/loan-disbursements/991/decision', { headers: asUser(5), body: { action: 'reject', comment: 'No.' } })).status, 400);
     assert.equal(rejectedApplication.Status, 'Bank Details Submitted');
   } finally { trustee.Role = oldRole; }
+});
+
+// ── Registration helper (spec §4.7) ──
+// Hema is a helper in her own accepted family. She enters families for others, and nothing else.
+const asHelper = () => {
+  MEMBERS.push({ MemberID: 8, Name: 'Hema Helper', FamilyID: 'FAM-H', Role: 'Registration helper', Email: 'hema@example.com', IsDemo: false, save: async () => {} });
+  households['FAM-H'] = { FamilyID: 'FAM-H', Status: 'Accepted' };
+  return MEMBERS.find((m) => m.MemberID === 8);
+};
+
+test('only a Registration helper can use the helper list, and starting a family opens it', async () => {
+  for (const id of [1, 3, 6]) assert.equal((await call('GET', '/api/helper/families', { headers: asUser(id) })).status, 403);
+  const hema = asHelper();
+  const started = await call('POST', '/api/helper/families', { headers: asUser(8) });
+  assert.equal(started.status, 200, started.json?.message);
+  const id = started.json.familyId;
+  assert.match(id, /^FAM-/);
+  assert.equal(households[id].EnteredBy.MemberID, 8);
+  assert.equal(hema.ActingFamilyID, id);
+  // Her screens now show that family, with her own beside it
+  const me = await call('GET', '/api/auth/me', { headers: asUser(8) });
+  assert.equal(me.json.user.FamilyID, id);
+  assert.equal(me.json.user.OwnFamilyID, 'FAM-H');
+  assert.equal(me.json.user.ActingFor.FamilyID, id);
+  // Starting again while that one is still empty opens it instead of making another
+  assert.equal((await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId, id);
+  const list = await call('GET', '/api/helper/families', { headers: asUser(8) });
+  assert.equal(list.json.families.length, 1);
+  assert.equal(list.json.families[0].IsOpen, true);
+  assert.equal(list.json.families[0].CanOpen, true);
+  // Finished: back to her own family
+  assert.equal((await call('POST', '/api/helper/close', { headers: asUser(8) })).status, 200);
+  assert.equal((await call('GET', '/api/auth/me', { headers: asUser(8) })).json.user.FamilyID, 'FAM-H');
+});
+
+test('a helper adds people to the family they opened, never to their own, with consent given through them', async () => {
+  asHelper();
+  const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  const child = await addMember(8, { name: 'Ravi Kumar Patel', relation: 'Son', dob: '2016-01-01', guardianConsent: true });
+  assert.equal(child.status, 200, child.json?.message);
+  const saved = familyStore.find((p) => p.Name === 'Ravi Kumar Patel');
+  assert.equal(saved.FamilyID, id);
+  assert.equal(saved.GuardianConsent.Via, 'Registration helper');
+  assert.equal(saved.GuardianConsent.ByName, 'Hema Helper');
+  assert.ok(!familyStore.some((p) => p.FamilyID === 'FAM-H'));
+  // Who did it is in the activity log, in her own name, against that family
+  assert.ok(auditStore.some((e) => e.FamilyID === id && e.ByMemberID === 8 && e.Action === 'family member added'));
+  // Sending it needs the family's agreement as well as the usual boxes
+  const send = (body) => call('POST', '/api/family/register', { headers: asUser(8), body: { allListed: true, agreeNotice: true, ...body } });
+  const noAgreement = await send({});
+  assert.equal(noAgreement.status, 400);
+  assert.match(noAgreement.json.message, /family agreed/);
+  assert.doesNotMatch((await send({ familyAgreed: true })).json.message, /family agreed/); // on to the usual checks
+});
+
+test('while entering a family, the helper reaches nothing else: no applications, data download, requests, joining or office pages', async () => {
+  asHelper();
+  await call('POST', '/api/helper/families', { headers: asUser(8) });
+  for (const [method, path] of [
+    ['GET', '/api/family/my-data'], ['GET', '/api/family/requests'], ['POST', '/api/family/requests'], ['POST', '/api/family/join'],
+    ['GET', '/api/applications'], ['POST', '/api/applications/submit'], ['GET', '/api/officer/queue'], ['GET', '/api/admin/settings'],
+  ]) {
+    const r = await call(method, path, { headers: asUser(8), body: method === 'POST' ? {} : undefined });
+    assert.equal(r.status, 403, `${method} ${path}`);
+  }
+  // Another family's people cannot be read by naming it
+  assert.equal((await call('GET', '/api/family/FAM-A', { headers: asUser(8) })).status, 403);
+});
+
+test('a helper opens only families they entered, and only until the family joins or is accepted', async () => {
+  const hema = asHelper();
+  // Not hers: an ordinary family, and one another helper started
+  households['FAM-X'] = { FamilyID: 'FAM-X', Status: 'Draft', EnteredBy: { MemberID: 99, Name: 'Other Helper', At: new Date() } };
+  for (const id of ['FAM-A', 'FAM-X', 'not-a-family']) {
+    const r = await call('POST', `/api/helper/families/${id}/open`, { headers: asUser(8) });
+    assert.ok([400, 403].includes(r.status), id);
+  }
+  // Her family, once someone in it has signed in and joined, is theirs: it closes for her on the next request
+  const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  MEMBERS.push({ MemberID: 9, Name: 'Ravi Patel', FamilyID: id, Role: 'Member', Email: 'ravi@example.com', IsDemo: false, save: async () => {} });
+  assert.equal((await call('GET', '/api/auth/me', { headers: asUser(8) })).json.user.FamilyID, 'FAM-H');
+  assert.equal(hema.ActingFamilyID, null);
+  assert.equal((await call('POST', `/api/helper/families/${id}/open`, { headers: asUser(8) })).status, 403);
+  assert.equal((await call('GET', '/api/helper/families', { headers: asUser(8) })).json.families[0].TakenOver, true);
+  // And a family the Verifier accepted
+  MEMBERS.length = 8;
+  households[id].Status = 'Accepted';
+  assert.equal((await call('POST', `/api/helper/families/${id}/open`, { headers: asUser(8) })).status, 403);
+});
+
+test('only an Administrator gives the Registration helper role, to someone whose family is accepted; taking it away closes any open family', async () => {
+  assert.equal((await call('PUT', '/api/admin/members/1/role', { headers: asUser(3), body: { role: 'Registration helper' } })).status, 403);
+  const asha = MEMBERS.find((m) => m.MemberID === 1);
+  const given = await call('PUT', '/api/admin/members/1/role', { headers: asUser(6), body: { role: 'Registration helper' } });
+  assert.equal(given.status, 200, given.json?.message);
+  assert.equal(asha.Role, 'Registration helper');
+  asha.ActingFamilyID = 'FAM-SOMETHING';
+  assert.equal((await call('PUT', '/api/admin/members/1/role', { headers: asUser(6), body: { role: 'Member' } })).status, 200);
+  assert.equal(asha.Role, 'Member');
+  assert.equal(asha.ActingFamilyID, null);
+  // Not before their family is accepted
+  households['FAM-B'].Status = 'Pending';
+  assert.equal((await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role: 'Registration helper' } })).status, 400);
 });

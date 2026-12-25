@@ -4,10 +4,20 @@
 const express = require('express');
 const crypto = require('crypto');
 const router  = express.Router();
+
+// A Registration helper working on a family they entered (spec §4.7) builds the household only: the family's data
+// download, its privacy requests and joining stay with the family itself.
+router.use((req, res, next) => {
+  if (req.user?.actingFor && /^\/(my-data|requests|join)(\/|$)/.test(req.path)) {
+    return res.status(403).json({ success: false, message: 'Only the family itself can do this.' });
+  }
+  next();
+});
 const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, NumberRefusal, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const signins = require('../signins');
 const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
+const { VIA } = require('../registrationHelper');
 const { getSetting, PRIVACY_CONTACT, applicationsOpen } = require('../settings');
 const { isAdult, genderForRelation, emailKey, keyOf } = require('../people');
 const { serverError } = require('../serverError');
@@ -398,11 +408,14 @@ async function mobileFor(req, details, familyId, existing = null, sent = false) 
 // family is sent to the office: the person marked Self must be 18 or over (see /register).
 const GUARDIAN_CONSENT_VERSION = '2026-11-22';
 async function guardianConsentFor(body, details, familyId, user, existing = null) {
+  const via = user.actingFor ? { Via: VIA } : {}; // given to a Registration helper (spec §4.7)
   if (isAdult(details.DOB, details.Relation)) return { value: {} };
   if (isSelf(details.Relation)) return { error: 'The person marked Self registers the family, so they must be 18 or over.' };
   if (existing?.GuardianConsent?.At) return { value: {} }; // already given; it stays as it was
-  if (body.guardianConsent !== true) return { error: 'Please confirm that you are this child\u2019s parent or guardian.' };
-  return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION } } };
+  if (body.guardianConsent !== true) {
+    return { error: user.actingFor ? 'Please confirm that the child\u2019s parent or guardian agreed.' : 'Please confirm that you are this child\u2019s parent or guardian.' };
+  }
+  return { value: { GuardianConsent: { ByMemberID: user.memberID, ByName: user.name, At: new Date(), Version: GUARDIAN_CONSENT_VERSION, ...via } } };
 }
 
 // The email typed for someone (spec §4.1; owner, 15 Dec 2026). An email belongs to the family it is verified in. One that
@@ -724,6 +737,10 @@ router.post('/register', async (req, res) => {
     if (req.body.agreeNotice !== true) {
       return res.status(400).json({ success: false, message: 'Please tick the box to say you have read the privacy notice and agree.' });
     }
+    // A Registration helper sends it only with the family's agreement, recorded as given through them (spec §4.7)
+    if (req.user.actingFor && req.body.familyAgreed !== true) {
+      return res.status(400).json({ success: false, message: 'Please tick the box to say the family agreed and gave these details.' });
+    }
     const familyId = req.user.familyId;
     const existing = await Household.findOne({ FamilyID: familyId });
     if (existing && !['Not accepted', 'Draft'].includes(existing.Status)) {
@@ -788,7 +805,7 @@ router.post('/register', async (req, res) => {
         $set: {
           Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name,
           // Who agreed to the privacy notice, from the sign-in, and which version (spec P22)
-          Consent: { ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date(), Version: NOTICE_VERSION },
+          Consent: { ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date(), Version: NOTICE_VERSION, ...(req.user.actingFor ? { Via: VIA } : {}) },
         },
       },
       { upsert: true }

@@ -98,6 +98,7 @@ Bharapar SETU is an online office for the Mandal's family welfare work. Families
 | **Education Trustee** | Trustee working with education, named role | Same powers as **Trustee / Treasurer** |
 | **Account Trustee** | Trustee working with accounts, named role | Same powers as **Trustee / Treasurer** |
 | **Administrator** | Portal manager | Assign roles, set the yearly policy and budget |
+| **Registration helper** [CONFIRMED by the owner, 25 Dec 2026] | Office volunteer who enters families for them | Enter new families on their behalf, with their consent (§4.7). Not staff: no queue, no applications, no other families |
 
 - The four named roles are **stored as their own role values**, but they are **permission-equivalent** to the role they are named after: Education Committee Member and Account Committee Member are Committee members; Education Trustee and Account Trustee are Trustee / Treasurer. The workflow still says "Committee" and "Trustee" at those stages, and notices for either base role reach the named roles too.
 - A person can hold more than one staff role. A staff member can also be a family member in their own household.
@@ -278,6 +279,19 @@ Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), whic
 - **H3 [PROPOSED]** Until dates of birth are entered, the person who created the household is shown as the head.
 - **H4 [PROPOSED]** The head is a label only. It has no extra powers, because anyone can edit and apply. It is used to show "Family head: …", for letters addressed to the household, and for the household's membership (subject to Q18).
 - **H5 [PROPOSED]** The head does not need a login. A grandfather with no Google account can still be the head.
+
+### 4.7 Families entered by a Registration helper [CONFIRMED by the owner, 25 Dec 2026]
+
+Some families cannot register themselves. A **Registration helper** sits with them, in person or on the phone, and enters the family for them.
+
+- **The role:** granted and removed only by an Administrator, like every role (§2.3), and only to someone whose own family is accepted. It is **not a staff role**: no work queue, no applications, no Families page, no Team chat, no Overview, no Admin.
+- **What the helper does:** starts a new family and fills in the same household screens a family uses (home address, number of people, each person). Every rule is the same as for a family (§4.1 to §4.3), including **a verified email for every adult** [owner, 25 Dec 2026]: the code is sent to that person's email and the family reads it back to the helper.
+- **Sending it to the Verifier:** the helper may send the family to the Verifier [owner, 25 Dec 2026], after ticking that **the family agreed and gave these details**, as well as the usual "everyone is listed" and privacy notice boxes. The consent is recorded with the helper's name, the date and that it was given through a helper. The same for a child's parent or guardian. The Verifier accepts or declines it as usual, and sees that a helper entered it.
+- **The family takes over:** when the head of the family (or any adult whose email was verified) first signs in with Google, they see "[helper] has added you to your family" and tap **Join my family** (§4.1). From then on the family manages its own account.
+- **How long the helper can work on it:** only on families they entered, and only until someone in the family has signed in and joined, or the Verifier has accepted the family. After that, only the family (and the office, as usual) can change it.
+- **What the helper never does:** see or change any family they did not enter, start or see applications, download a family's data, send privacy requests for it, or accept or decline families. Everything they do is recorded in the activity log in their own name.
+- **No limit on how many families** a helper may enter. The usual limits still apply: saves per minute per person, email codes per family and per email each day, and refused numbers or emails per day.
+- Open: whether a family with no email and no Google account at all may be entered (they could never take over); not allowed for now [owner, 25 Dec 2026].
 
 ### 4.5 Family verification [PROPOSED]
 
@@ -667,6 +681,8 @@ Generated automatically. Each carries the Mandal's name, a reference number and 
 
 ¹ Only for households that have an application at their stage, and only the fields needed (§7.1.1).
 
+A **Registration helper** has none of these powers, except adding, editing and sending to the office a family they entered themselves, until that family is taken over or accepted (§4.7).
+
 Education Committee Member and Account Committee Member follow the Committee column. Education Trustee and Account Trustee follow the Trustee / Treasurer column (§2.1).
 
 Staff never act on their own household (R25).
@@ -912,6 +928,9 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-12-25:**
+- Owner decided: a new **Registration helper** role, granted by an Administrator, to enter families who cannot register themselves (§2.1, §4.7, §13.1). The helper may send the family to the Verifier with the family's recorded consent; every adult still needs a verified email; the family takes over with "Join my family". Not a staff role and no Administrator access.
 
 **2026-12-24:**
 - Owner asked: a child with no Aadhaar card yet can be added (tick box, under 18 only), and the middle name as on Aadhaar is optional. The family's own name boxes are unchanged.

@@ -14,7 +14,7 @@ const { serverError } = require('../serverError');
 const { notifyFamily } = require('../notices');
 const { statusOf } = require('../presence');
 
-const { ALL_ROLES: ROLES, STAFF_ROLES: STAFF_ROLE_NAMES } = require('../roles');
+const { ALL_ROLES: ROLES, STAFF_ROLES: STAFF_ROLE_NAMES, HELPER_ROLE } = require('../roles');
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const describe = (m) => ({ MemberID: m.MemberID, Name: m.Name, Email: m.Email, Role: m.Role, Designation: m.Designation || '', FamilyID: m.FamilyID });
@@ -82,12 +82,13 @@ router.put('/members/:id/role', async (req, res) => {
     if (role !== 'Member') {
       const household = await Household.findOne({ FamilyID: member.FamilyID });
       if (!household || household.Status !== 'Accepted') {
-        return res.status(400).json({ success: false, message: `${member.Name}’s family has not been accepted by a Verifier yet. A staff role can be given only once their family is accepted.` });
+        return res.status(400).json({ success: false, message: `${member.Name}’s family has not been accepted by a Verifier yet. A role can be given only once their family is accepted.` });
       }
     }
 
     const before = member.Role;
     member.Role = role;
+    if (role !== HELPER_ROLE) member.ActingFamilyID = null; // no longer a helper: no family open
     await member.save();
     await AuditLog.create({
       ByMemberID: req.user.memberID,
@@ -599,7 +600,7 @@ router.get('/users', async (req, res) => {
     const role = req.query.role;
     if (role === 'family') Object.assign(filter, FAMILY_ONLY);
     else if (role === 'staff') Object.assign(filter, STAFF_ONLY);
-    else if (STAFF_ROLE_NAMES.includes(role)) filter.Role = role;
+    else if (STAFF_ROLE_NAMES.includes(role) || role === HELPER_ROLE) filter.Role = role;
     const status = USER_STATUSES.includes(req.query.status) ? req.query.status : '';
     if (status === 'none') filter.FamilyID = { $nin: await Household.distinct('FamilyID') };
     else if (status) filter.FamilyID = { $in: (await Household.find({ Status: status })).map((h) => h.FamilyID) };

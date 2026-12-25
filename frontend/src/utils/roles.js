@@ -3,6 +3,7 @@
 
 export const ROLE_LABELS = {
   Member: 'Family member',
+  'Registration helper': 'Registration helper',
   Verifier: 'Verifier',
   Committee: 'Committee member',
   'Education Committee Member': 'Education Committee Member',
@@ -16,9 +17,12 @@ export const ROLE_LABELS = {
 export const COMMITTEE_ROLES = ['Committee', 'Education Committee Member', 'Account Committee Member'];
 export const TRUSTEE_ROLES = ['Trustee', 'Education Trustee', 'Account Trustee'];
 export const STAFF_ROLES = ['Verifier', ...COMMITTEE_ROLES, ...TRUSTEE_ROLES, 'Admin'];
-export const ASSIGNABLE_ROLES = ['Member', 'Verifier', ...COMMITTEE_ROLES, ...TRUSTEE_ROLES, 'Admin'];
+// Enters families for those who cannot register themselves (spec §4.7). Not a staff role.
+export const HELPER_ROLE = 'Registration helper';
+export const ASSIGNABLE_ROLES = ['Member', HELPER_ROLE, 'Verifier', ...COMMITTEE_ROLES, ...TRUSTEE_ROLES, 'Admin'];
 
 export const isStaffRole = (role) => STAFF_ROLES.includes(role);
+export const isHelperRole = (role) => role === HELPER_ROLE;
 export const isCommitteeRole = (role) => COMMITTEE_ROLES.includes(role);
 export const isTrusteeRole = (role) => TRUSTEE_ROLES.includes(role);
 export const canOverviewRole = (role) => isCommitteeRole(role) || isTrusteeRole(role) || role === 'Admin';

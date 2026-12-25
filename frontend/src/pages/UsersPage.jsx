@@ -19,7 +19,7 @@ import { Pager } from './ActivityLogPage';
 import { getInitials } from '../utils/family';
 import { fieldCls } from '../utils/formFields';
 import { formatDate } from '../utils/applications';
-import { ROLE_LABELS, STAFF_ROLES, isStaffRole } from '../utils/roles';
+import { ROLE_LABELS, STAFF_ROLES, HELPER_ROLE, isStaffRole } from '../utils/roles';
 import { TAB_PATHS } from '../utils/routes';
 const SIZES = [10, 25];
 // The same colours as Admin → People
@@ -189,7 +189,7 @@ export function UsersPage() {
                 <option value="">{tr("Everyone")}</option>
                 <option value="family">{tr("Family members")}</option>
                 <option value="staff">{tr("All staff")}</option>
-                {STAFF_ROLES.map(r => <option key={r} value={r}>{tr(ROLE_LABELS[r])}</option>)}
+                {[...STAFF_ROLES, HELPER_ROLE].map(r => <option key={r} value={r}>{tr(ROLE_LABELS[r])}</option>)}
               </SelectBox>
               <label htmlFor="users-status" className="sr-only">{tr("Family status")}</label>
               <SelectBox id="users-status" value={filters.status} onChange={e => update({

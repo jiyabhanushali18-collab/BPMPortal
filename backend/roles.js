@@ -3,7 +3,9 @@
   Trustee: ['Trustee', 'Education Trustee', 'Account Trustee'],
 };
 
-const ALL_ROLES = ['Member', 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'];
+// A Registration helper enters families for them (spec §4.7). Not a staff role: no queue, no applications.
+const HELPER_ROLE = 'Registration helper';
+const ALL_ROLES = ['Member', HELPER_ROLE, 'Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'];
 const STAFF_ROLES = ['Verifier', 'Committee', 'Education Committee Member', 'Account Committee Member', 'Trustee', 'Education Trustee', 'Account Trustee', 'Admin'];
 const COMMITTEE_ROLES = ROLE_GROUPS.Committee;
 const TRUSTEE_ROLES = ROLE_GROUPS.Trustee;
@@ -26,6 +28,10 @@ function isTrustee(role) {
   return hasRole(role, 'Trustee');
 }
 
+function isHelper(role) {
+  return role === HELPER_ROLE;
+}
+
 function isAdmin(role) {
   return role === 'Admin';
 }
@@ -40,7 +46,9 @@ module.exports = {
   COMMITTEE_ROLES,
   TRUSTEE_ROLES,
   DECIDING_ROLES,
+  HELPER_ROLE,
   isStaff,
+  isHelper,
   hasRole,
   isCommittee,
   isTrustee,

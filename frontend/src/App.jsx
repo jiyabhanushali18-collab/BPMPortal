@@ -23,7 +23,8 @@ import { PrivacyNoticePage, NOTICE_PATH } from './pages/PrivacyNoticePage';
 import { fetchRegistration, fetchMemberProfile } from './services/familyService';
 import { fetchApplication } from './services/applicationService';
 import { markNoticesRead } from './services/noticeService';
-import { isStaffRole, canOverviewRole } from './utils/roles';
+import { isStaffRole, isHelperRole, canOverviewRole } from './utils/roles';
+import { startHelperFamily, openHelperFamily, closeHelperFamily } from './services/helperService';
 import { TAB_PATHS, tabOfPath, titleOfPath, applicationPath, reviewPath, memberPath } from './utils/routes';
 import { Spinner } from './components/common/Spinner';
 import { Alert } from './components/common/Alert';
@@ -63,6 +64,7 @@ const FamiliesPage = page(() => import('./pages/FamiliesPage'), 'FamiliesPage');
 const FamilyReviewPage = page(() => import('./pages/FamilyReviewPage'), 'FamilyReviewPage');
 const OverviewPage = page(() => import('./pages/OverviewPage'), 'OverviewPage');
 const TeamChatPage = page(() => import('./pages/TeamChatPage'), 'TeamChatPage');
+const HelperFamiliesPage = page(() => import('./pages/HelperFamiliesPage'), 'HelperFamiliesPage');
 
 // Shown for the moment a screen is still downloading
 const ScreenLoading = () => {
@@ -261,7 +263,8 @@ export default function App() {
   const {
     user,
     isAuthenticated,
-    isLoading
+    isLoading,
+    refreshUser
   } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -286,6 +289,9 @@ export default function App() {
   // A family sees only the Family Hub until the Mandal has accepted its household. Staff are not held back.
   const [registration, setRegistration] = useState(null);
   const staff = isStaffRole(user?.Role);
+  // A Registration helper enters families for others; while one is open, the screens are that family's (spec §4.7)
+  const helper = isHelperRole(user?.Role);
+  const actingFor = user?.ActingFor || null;
   const loadRegistration = useCallback(() => fetchRegistration().then(setRegistration).catch(() => setRegistration({
     status: 'None',
     reason: ''
@@ -313,6 +319,19 @@ export default function App() {
   const applicationsOpen = registration?.applicationsOpen !== false;
   const waitingToKnow = !staff && registration === null;
   const goTab = tab => navigate(TAB_PATHS[tab] || '/');
+  // Switching between the helper's own account and a family they entered: the account and the family's status are read
+  // again from the server, which decides what is open
+  const switchFamily = async (action, to) => {
+    const res = await action();
+    if (res && res.success === false) throw new Error(res.message);
+    setRegistration(null);
+    await refreshUser();
+    await loadRegistration();
+    navigate(to);
+  };
+  const startFamily = () => switchFamily(startHelperFamily, TAB_PATHS.family);
+  const openFamily = familyId => switchFamily(() => openHelperFamily(familyId), TAB_PATHS.family);
+  const closeFamily = () => switchFamily(closeHelperFamily, TAB_PATHS.helper);
   // Nobody can apply before their household is registered; the Family Hub explains what to do
   const startApply = student => {
     if (!accepted) {
@@ -364,16 +383,26 @@ export default function App() {
 
   // Until the household is accepted, only the Family Hub (and the screens that build the household) are open
   // "Your data" stays open too: privacy rights do not wait for the family to be accepted
-  const closed = !waitingToKnow && !accepted && !['family', 'privacy', 'account'].includes(tabOfPath(location.pathname));
+  const closed = !waitingToKnow && !accepted && !['family', 'privacy', 'account', ...(helper ? ['helper'] : [])].includes(tabOfPath(location.pathname));
+  const shownTab = accepted || tabOfPath(location.pathname) === 'helper' ? tabOfPath(location.pathname) : 'family';
   const onlyStaff = (allowed, element) => allowed ? element : <Navigate to="/" replace />;
   return <div className="min-h-screen bg-slate-950 text-slate-100 flex">
-      <Sidebar activeTab={accepted ? tabOfPath(location.pathname) : 'family'} refreshKey={location.pathname} onTabChange={goTab} limited={!accepted} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} mobileOpen={mobileMenuOpen} onCloseMobile={() => setMobileMenuOpen(false)} />
+      <Sidebar activeTab={shownTab} refreshKey={location.pathname} onTabChange={goTab} limited={!accepted} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} mobileOpen={mobileMenuOpen} onCloseMobile={() => setMobileMenuOpen(false)} />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <Navbar activeTab={accepted ? tabOfPath(location.pathname) : 'family'} refreshKey={location.pathname} onTabChange={goTab} onOpenMobileMenu={() => setMobileMenuOpen(true)} />
+        <Navbar activeTab={shownTab} refreshKey={location.pathname} onTabChange={goTab} onOpenMobileMenu={() => setMobileMenuOpen(true)} />
 
         {/* id="main-content" is the skip-link target from index.html */}
         <main id="main-content" className="flex-1 flex flex-col pb-12" tabIndex={-1}>
+        {/* Which family a Registration helper is entering, always in view, with the way back to their list */}
+        {actingFor && <div role="status" className="border-b border-warning-800 bg-warning-950">
+            <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <p className="text-sm text-warning-200">
+                {actingFor.Name ? tr("You are entering the family of {{name}} for them.", { name: actingFor.Name }) : tr("You are entering a new family for someone.")}
+              </p>
+              <Button variant="secondary" size="sm" onClick={() => closeFamily().catch(() => {})}>{tr("Done, back to my list")}</Button>
+            </div>
+          </div>}
         {waitingToKnow ? <div className="py-24 flex justify-center"><Spinner size="lg" className="text-brand-400" /></div> : closed ? <Navigate to={TAB_PATHS.family} replace /> : <ScreenCouldNotLoad key={location.pathname}>
           <Suspense fallback={<ScreenLoading />}>
           <Routes>
@@ -407,6 +436,7 @@ export default function App() {
             <Route path="/families" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamiliesPage />)} />
             <Route path="/families/:familyId" element={onlyStaff(['Verifier', 'Admin'].includes(user?.Role), <FamilyReviewPage key={location.pathname} />)} />
             <Route path="/team" element={onlyStaff(staff, <TeamChatPage />)} />
+            <Route path="/helper" element={onlyStaff(helper, <HelperFamiliesPage onStart={startFamily} onOpen={openFamily} />)} />
             <Route path="/entries" element={<Navigate to={`${TAB_PATHS.overview}?view=applications`} replace />} />
             <Route path="/overview" element={onlyStaff(canOverviewRole(user?.Role), <OverviewPage />)} />
             <Route path="/admin" element={onlyStaff(user?.Role === 'Admin', <AdminPage onApplicationsChange={loadRegistration} />)} />

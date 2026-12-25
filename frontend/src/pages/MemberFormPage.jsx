@@ -762,7 +762,7 @@ export function MemberFormPage({
     if (showOwnAddress) {
       for (const [name, text] of Object.entries(addressProblems(ownAddress))) found[`own-${name}`] = text;
     }
-    if (needsConsent && !guardianConsent) found.guardianConsent = 'Please confirm that you are this child’s parent or guardian.';
+    if (needsConsent && !guardianConsent) found.guardianConsent = me?.ActingFor ? 'Please confirm that the child’s parent or guardian agreed.' : 'Please confirm that you are this child’s parent or guardian.';
     return found;
   };
 
@@ -1203,8 +1203,9 @@ export function MemberFormPage({
                   guardianConsent: undefined
                 }));
               }} aria-invalid={Boolean(errors.guardianConsent)} aria-describedby="guardianConsent-hint" className="mt-0.5 w-4 h-4 rounded accent-brand-600 cursor-pointer" />
-                    <span>{tr("I am")}{" "}{formData.firstName.trim() || tr("this child")}{tr("’s parent or guardian. I agree to the Mandal keeping these details and using them to register our family and to decide any application for")}{" "}{formData.firstName.trim() || tr("them")}.
-                    </span>
+                    {me?.ActingFor ? <span>{formData.firstName.trim() || tr("This child")}{tr("’s parent or guardian told me they agree to the Mandal keeping these details and using them to register the family and to decide any application for")}{" "}{formData.firstName.trim() || tr("them")}.
+                    </span> : <span>{tr("I am")}{" "}{formData.firstName.trim() || tr("this child")}{tr("’s parent or guardian. I agree to the Mandal keeping these details and using them to register our family and to decide any application for")}{" "}{formData.firstName.trim() || tr("them")}.
+                    </span>}
                   </label>
                   <p id="guardianConsent-hint" className="mt-1.5 ml-7 text-xs text-slate-400">{tr("Needed for everyone under 18. It is recorded with your name and today’s date.")}{" "}</p>
                   {errors.guardianConsent && <p role="alert" className="mt-1.5 ml-7 text-sm text-danger-400">{errors.guardianConsent}</p>}

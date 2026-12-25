@@ -60,6 +60,7 @@ const requireApplicationsOpen = require('./middleware/applicationsOpen');
 app.use('/api/auth',         require('./routes/auth'));   // /me checks the session itself
 app.use('/api/family',       verifyToken, perUser, require('./routes/family'));
 app.use('/api/notices',      verifyToken, perUser, require('./routes/notices'));
+app.use('/api/helper',       verifyToken, perUser, require('./routes/helper'));
 // Applications and their documents share one address, so the sign-in, the request count and the household check run
 // once per request (two separate mounts ran them twice for every document request)
 app.use('/api/applications', verifyToken, perUser, requireAcceptedHousehold, requireApplicationsOpen, require('./routes/applications'), require('./routes/documents'));
