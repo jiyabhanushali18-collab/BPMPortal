@@ -21,7 +21,7 @@ export function FormPage({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-5">
           <button type="button" onClick={onBack} className="-ml-2 h-8 px-2 inline-flex items-center gap-1.5 rounded-lg text-sm text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
             <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-            {backLabel}
+            {i18nT(backLabel)}
           </button>
           <div className="mt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="min-w-0 flex items-center gap-4">

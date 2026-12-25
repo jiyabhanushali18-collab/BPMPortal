@@ -946,6 +946,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-25:**
+- Fixed, found in testing before launch: (1) arriving on the last step of the member form showed its errors before anything was filled (the Next button turned into the send button during the click); (2) the gender choices and "Back to Family Hub" were not shown in Gujarati; (3) sending a family while a person's move from another family waits now says so instead of "verify the email"; (4) loan transfer receipts: each look by the office is recorded (P15) and the file is sent with the no-guessing header.
 - Owner decided: Recent changes and the Verifier's history show what each edit changed from and to ("Marital status: Unmarried → Married"), not only which details; the values are kept with the family and deleted with its data (§13.3).
 - Owner decided: a mobile number another sent family has is saved and nothing is said, like emails (§4.1). It is checked when the family is sent, and moves with the person when the office accepts a move (§4.8). The daily limit on refused contact details is retired. Found by testing the move in the browser: a person could not be added with their own number.
 - Owner decided: loan bank details are stored without a separate key (`BANK_DETAILS_KEY` is no longer used), for simplicity; masking, access rules and the record of every look at a full number stay (P2).

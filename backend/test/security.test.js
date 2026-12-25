@@ -5263,6 +5263,10 @@ test('a family is never closed once sent to the office, with an application, or 
     assert.ok(!entry.EmailVerifiedAt);
     assert.equal(entry.MoveWaiting, true);
     assert.deepEqual(moveStore.map((m) => [m.FromFamilyID, m.ToFamilyID, m.Status]), [['FAM-H', 'FAM-A', 'Waiting']]);
+    // Sending the family says what she waits for, not "verify the email"
+    const send = await call('POST', '/api/family/register', { headers: asUser(1), body: { allListed: true, agreeNotice: true } });
+    assert.equal(send.status, 400);
+    assert.match(send.json.message, /still checking the move of Hetal Bharat Mange/);
   }
 });
 
@@ -7668,4 +7672,30 @@ test('a helper who adds herself to a family she is entering is never tied to it:
   assert.ok(!entry.AccountID); // and her sign-in is not linked to it
   assert.equal(hema.Name, 'Hema Helper');
   assert.equal((await call('GET', '/api/auth/me', { headers: asUser(8) })).json.user.Name, 'Hema Helper');
+});
+
+test('a loan transfer receipt opens for the family and the Account Trustee only, and each look by the office is recorded', async () => {
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const storage = require('../storage');
+  mock.method(storage, 'open', () => require('stream').Readable.from([Buffer.from('%PDF-1.4 receipt')]));
+  const mongooseId = new mongoose.Types.ObjectId();
+  allApps.push({ AppID: 980, AppUID: 'APP-980', FamilyID: 'FAM-A', MemberID: 1, StudentID: 10, Category: 'Education Loan', WorkflowVersion: 2, Status: 'Loan Sanctioned', History: [] });
+  mock.method(LoanFundTransfer, 'findOne', async (q) => (String(q._id) === String(mongooseId) && q.AppID === 980 && q.FamilyID === 'FAM-A'
+    ? { _id: mongooseId, AppID: 980, FamilyID: 'FAM-A', ReceiptStorageKey: 'k', ReceiptMimeType: 'application/pdf', ReceiptFileName: 'r.pdf' } : null));
+  const path = `/api/applications/980/loan-disbursement/transfers/${mongooseId}/receipt`;
+  try {
+    // Another family, a Verifier, the Committee: not found
+    for (const id of [2, 3, 4]) assert.equal((await call('GET', path, { headers: asUser(id) })).status, 404, `member ${id}`);
+    // The family: opens, nothing recorded
+    const fam = await fetch(base + path, { headers: asUser(1) });
+    assert.equal(fam.status, 200);
+    assert.equal(fam.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(auditStore.filter((e) => e.Action === 'loan receipt opened').length, 0);
+    // The Account Trustee: opens, and the look is recorded (who and which loan, never the file)
+    trustee.Role = 'Account Trustee';
+    assert.equal((await fetch(base + path, { headers: asUser(5) })).status, 200);
+    const seen = auditStore.filter((e) => e.Action === 'loan receipt opened');
+    assert.deepEqual(seen.map((e) => [e.ByMemberID, e.FamilyID, e.Target]), [[5, 'FAM-A', 'APP-980']]);
+  } finally { trustee.Role = oldRole; }
 });

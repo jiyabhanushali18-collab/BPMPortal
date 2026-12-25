@@ -4,7 +4,7 @@ const express = require('express');
 const router  = express.Router();
 const multer = require('multer');
 const mongoose = require('mongoose');
-const { Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, Member, WorkflowStep, Payment, LoanDisbursement, LoanFundTransfer, getNextSequence, NOTICE_VERSION } = require('../models');
+const { AuditLog, Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, Member, WorkflowStep, Payment, LoanDisbursement, LoanFundTransfer, getNextSequence, NOTICE_VERSION } = require('../models');
 const { isCheckDue } = require('../detailsCheck');
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
@@ -57,10 +57,15 @@ router.get('/:id/loan-disbursement/transfers/:transferId/receipt', async (req, r
     if (!mongoose.isValidObjectId(req.params.transferId)) return res.status(404).json({ success: false, message: 'Receipt not found.' });
     const app = await Application.findOne({ AppID: appId, Category: 'Education Loan', WorkflowVersion: 2 });
     const own = app && app.FamilyID === req.user.familyId;
+    // The family itself (an Account Trustee sees their own household's receipts as family), or the Account Trustee
     if (!app || (!own && req.user.role !== 'Account Trustee')) return res.status(404).json({ success: false, message: 'Receipt not found.' });
     const transfer = await LoanFundTransfer.findOne({ _id: req.params.transferId, AppID: appId, FamilyID: app.FamilyID });
     if (!transfer?.ReceiptStorageKey) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+    // Each look by the office is recorded, like documents and full account numbers (P15); never the file itself
+    if (!own) await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: app.FamilyID, Action: 'loan receipt opened', Target: app.AppUID || String(app.AppID) });
     res.setHeader('Content-Type', transfer.ReceiptMimeType || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Disposition', `inline; filename="${String(transfer.ReceiptFileName || 'receipt').replace(/["\\\r\n]/g, '_')}"`);
     storage.open(transfer.ReceiptStorageKey).pipe(res);
   } catch (error) { serverError(res, error); }

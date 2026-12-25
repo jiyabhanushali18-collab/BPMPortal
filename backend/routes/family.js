@@ -758,6 +758,11 @@ router.post('/register', async (req, res) => {
     if (people.length === 0) {
       return res.status(400).json({ success: false, message: 'Please add yourself and the people who live in your home first.' });
     }
+    // Someone whose move from another family the office is checking is not "to verify": say what they wait for (§4.8)
+    const moving = people.filter((m) => m.MoveWaiting);
+    if (moving.length > 0) {
+      return res.status(400).json({ success: false, message: `The Mandal office is still checking the move of ${moving.map((m) => m.Name).join(', ')} from another family. You can send your family once the office has answered, or remove them for now.` });
+    }
     if (!people.some((m) => isSelf(m.Relation))) {
       return res.status(400).json({ success: false, message: 'Please add yourself to the family first (relation “Self”).' });
     }
