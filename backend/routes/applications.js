@@ -4,7 +4,7 @@ const express = require('express');
 const router  = express.Router();
 const multer = require('multer');
 const mongoose = require('mongoose');
-const { Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, Member, WorkflowStep, Payment, LoanDisbursement, LoanFundTransfer, getNextSequence, NOTICE_VERSION } = require('../models');
+const { AuditLog, Application, ApplicationDraft, ApplicationDocument, FamilyMember, Household, Member, WorkflowStep, Payment, LoanDisbursement, LoanFundTransfer, getNextSequence, NOTICE_VERSION } = require('../models');
 const { isCheckDue } = require('../detailsCheck');
 const storage = require('../storage');
 const { MAX_BYTES, MAX_PER_TYPE, MAX_PER_APPLICATION, sniffType } = require('../documentRules');
@@ -26,7 +26,7 @@ router.get('/:id/loan-disbursement', async (req, res) => {
     const app = await Application.findOne({ AppID: appId, FamilyID: req.user.familyId, MemberID: req.user.memberID });
     if (!app || app.Category !== 'Education Loan' || app.WorkflowVersion !== 2) return res.status(404).json({ success: false, message: 'Loan application not found.' });
     const record = await LoanDisbursement.findOne({ AppID: appId, FamilyID: req.user.familyId });
-    const details = loanRules.readDetails(record?.EncryptedBankDetails);
+    const details = loanRules.readDetails(record);
     const transfers = await LoanFundTransfer.find({ AppID: appId, FamilyID: req.user.familyId }).sort({ TransferDate: 1, RecordedAt: 1 });
     const transferredAmount = Number(record?.TransferredAmount) || 0;
     res.json({ success: true, loan: {
@@ -57,10 +57,15 @@ router.get('/:id/loan-disbursement/transfers/:transferId/receipt', async (req, r
     if (!mongoose.isValidObjectId(req.params.transferId)) return res.status(404).json({ success: false, message: 'Receipt not found.' });
     const app = await Application.findOne({ AppID: appId, Category: 'Education Loan', WorkflowVersion: 2 });
     const own = app && app.FamilyID === req.user.familyId;
+    // The family itself (an Account Trustee sees their own household's receipts as family), or the Account Trustee
     if (!app || (!own && req.user.role !== 'Account Trustee')) return res.status(404).json({ success: false, message: 'Receipt not found.' });
     const transfer = await LoanFundTransfer.findOne({ _id: req.params.transferId, AppID: appId, FamilyID: app.FamilyID });
     if (!transfer?.ReceiptStorageKey) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+    // Each look by the office is recorded, like documents and full account numbers (P15); never the file itself
+    if (!own) await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: app.FamilyID, Action: 'loan receipt opened', Target: app.AppUID || String(app.AppID) });
     res.setHeader('Content-Type', transfer.ReceiptMimeType || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Disposition', `inline; filename="${String(transfer.ReceiptFileName || 'receipt').replace(/["\\\r\n]/g, '_')}"`);
     storage.open(transfer.ReceiptStorageKey).pipe(res);
   } catch (error) { serverError(res, error); }
@@ -76,8 +81,6 @@ router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
     if (!['Loan Approved', 'Bank Details Returned'].includes(app.Status) || !(Number(app.ApprovedAmount) > 0)) {
       return res.status(409).json({ success: false, message: 'Bank details can only be submitted for a finally approved loan.' });
     }
-    // Checked before anything is saved, so the application never moves on without its details
-    if (!loanRules.hasBankKey()) return res.status(503).json({ success: false, message: 'Bank details cannot be saved yet. Please call the Mandal office.' });
     const bankName = String(req.body?.bankName || '').trim();
     const accountHolderName = String(req.body?.accountHolderName || '').trim();
     const accountNumber = String(req.body?.accountNumber || '').trim();
@@ -95,7 +98,7 @@ router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
     const from = app.Status;
     const now = new Date();
     const count = loanRules.pdcCount(app.ApprovedAmount);
-    const encrypted = loanRules.encrypt({ BankName: bankName, AccountHolderName: accountHolderName, AccountNumber: accountNumber, IFSC: ifsc });
+    const bankDetails = { BankName: bankName, AccountHolderName: accountHolderName, AccountNumber: accountNumber, IFSC: ifsc };
     app.Status = 'Bank Details Submitted';
     app.SubStatus = 'Waiting for Account Trustee verification';
     app.History = [...(app.History || []), { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Stage: 'Loan disbursement', Action: 'bank details submitted', From: from, To: app.Status, Comment: '' }];
@@ -103,7 +106,7 @@ router.post('/:id/loan-disbursement/bank-details', async (req, res) => {
     await app.save();
     await LoanDisbursement.findOneAndUpdate(
       { AppID: appId, FamilyID: app.FamilyID },
-      { $set: { ApprovedAmount: app.ApprovedAmount, EncryptedBankDetails: encrypted, AccountLast4: accountNumber.slice(-4), PDCRequired: count, RepaymentTermMonths: Number(app.Details?.result?.repayMonths) || loanRules.LOAN_TENURE_MONTHS, RepaymentStartDate: repaymentStartDate, SubmittedAt: now, SubmittedBy: req.user.memberID, TrusteeDecision: '', TrusteeComment: '', VerifiedBy: null, VerifiedByName: '', VerifiedAt: null, SanctionedAt: null, RepaymentDeadline: null, UpdatedAt: now },
+      { $set: { ApprovedAmount: app.ApprovedAmount, BankDetails: bankDetails, EncryptedBankDetails: '', AccountLast4: accountNumber.slice(-4), PDCRequired: count, RepaymentTermMonths: Number(app.Details?.result?.repayMonths) || loanRules.LOAN_TENURE_MONTHS, RepaymentStartDate: repaymentStartDate, SubmittedAt: now, SubmittedBy: req.user.memberID, TrusteeDecision: '', TrusteeComment: '', VerifiedBy: null, VerifiedByName: '', VerifiedAt: null, SanctionedAt: null, RepaymentDeadline: null, UpdatedAt: now },
         $push: { History: { At: now, By: req.user.name, ByMemberID: req.user.memberID, ByRole: 'Family', Action: 'bank details submitted', Comment: '' } } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );

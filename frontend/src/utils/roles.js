@@ -25,7 +25,8 @@ export const isStaffRole = (role) => STAFF_ROLES.includes(role);
 export const isHelperRole = (role) => role === HELPER_ROLE;
 export const isCommitteeRole = (role) => COMMITTEE_ROLES.includes(role);
 export const isTrusteeRole = (role) => TRUSTEE_ROLES.includes(role);
-export const canOverviewRole = (role) => isCommitteeRole(role) || isTrusteeRole(role) || role === 'Admin';
+// The Overview: the Trustee / Treasurer and the Administrator, not the Committee (spec §14.3; owner, 25 Dec 2026)
+export const canOverviewRole = (role) => isTrusteeRole(role) || role === 'Admin';
 
 // What each role does, shown on the work queue
 export const ROLE_JOBS = {

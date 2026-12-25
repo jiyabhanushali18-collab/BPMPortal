@@ -1,7 +1,6 @@
 // Basic safety tests. They run without a database: the models are replaced with small in-memory fakes.
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-secret-that-is-long-enough-1234567890';
-process.env.BANK_DETAILS_KEY = 'test-bank-details-key-that-is-long-enough-123';
 process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
 // Tests must not depend on a developer's own settings: the test sign-in starts switched off
 process.env.DEV_LOGIN = 'false';
@@ -206,7 +205,12 @@ beforeEach(() => {
       const [outer, inner] = key.split('.');
       if (inner) row[outer] = { ...row[outer], [inner]: value }; else row[key] = value;
     }
-    for (const [key, value] of Object.entries(update.$push || {})) row[key] = [...(row[key] || []), value];
+    // $push of one value, or { $each, $slice } like the database
+    for (const [key, value] of Object.entries(update.$push || {})) {
+      const added = value && Array.isArray(value.$each) ? value.$each : [value];
+      const list = [...(row[key] || []), ...added];
+      row[key] = value && value.$slice ? list.slice(value.$slice) : list;
+    }
     households[q.FamilyID] = row;
     return {};
   });
@@ -646,6 +650,31 @@ test('only a Verifier accepts or sends back changes, never for their own family;
   households['FAM-S'] = { FamilyID: 'FAM-S', Status: 'Accepted', Proposal: { At: new Date(), ByName: 'Vera', Items: [{ Kind: 'home', Set: { MemberCount: 3 }, Changes: [{ What: 'Number of people in the family', Old: '2', New: '3' }] }] } };
   assert.equal((await call('GET', '/api/officer/household-changes', { headers: asUser(3) })).json.families.some((f) => f.FamilyID === 'FAM-S'), false);
   assert.equal((await decide(3, 'FAM-S', { decision: 'accept', version: households['FAM-S'].Proposal.At.getTime() })).status, 404);
+});
+
+test('a change waiting for the office shows in the family\'s Recent changes at once, from what to what, then the office\'s answer with its reason', async () => {
+  verifiedChildA();
+  mock.method(AuditLog, 'find', (q) => ({
+    sort: () => ({ limit: async (n) => auditStore.filter((e) => e.FamilyID === q.FamilyID && (!q.Action || q.Action.$in.includes(e.Action))).reverse().slice(0, n) }),
+  }));
+  await editChild(1, { name: 'Child A Renamed' });
+  assert.equal(childA().Name, 'Child A'); // nothing applies yet
+  const recent = async (user) => (await call('GET', '/api/family/changes', { headers: asUser(user) })).json.changes;
+  const sent = (await recent(1)).find((c) => c.Action === 'changes sent to the office');
+  assert.equal(sent.By, 'You');
+  assert.equal(sent.Person, 'Child A');
+  assert.match(sent.Detail, /Name: Child A → Child A Renamed/);
+  // The log keeps which details, never the values
+  assert.equal(JSON.stringify(auditStore.filter((e) => e.Action === 'changes sent to the office')).includes('Renamed'), false);
+  // The office sends it back: the family reads the office's answer and why
+  const fam = (await call('GET', '/api/officer/household-changes', { headers: asUser(3) })).json.families.find((f) => f.FamilyID === 'FAM-A');
+  assert.equal((await call('POST', '/api/officer/household-changes/FAM-A/decision', { headers: asUser(3), body: { decision: 'send back', version: fam.Version, reason: 'Please bring the Aadhaar card.' } })).status, 200);
+  const back = (await recent(1)).find((c) => c.Action === 'family changes sent back');
+  assert.match(back.By, /\(Mandal office\)$/);
+  assert.equal(back.Person, '');
+  assert.equal(back.Detail, 'Reason: Please bring the Aadhaar card.');
+  // Another family sees none of it
+  assert.equal((await recent(2)).some((c) => /changes/.test(c.Action)), false);
 });
 
 test('the changed families list shows each family with only its own people, read in one search', async () => {
@@ -3081,7 +3110,7 @@ test('the family sees the payments on its own application, and nobody else does'
   assert.equal((await call('GET', '/api/officer/applications/14', { headers: asUser(4) })).json.payments.length, 0);
 });
 
-test('the Overview payment list is available to committee, trustee and administrator roles', async () => {
+test('the Overview payment list is for the trustee and administrator roles, not the committee', async () => {
   await pay(5, 14, goodPayment);
   for (const user of [5, 6]) {
     const r = await call('GET', '/api/officer/payments', { headers: asUser(user) });
@@ -3089,8 +3118,7 @@ test('the Overview payment list is available to committee, trustee and administr
     assert.equal(r.json.payments[0].Amount, 10000);
     assert.equal(r.json.payments[0].PaidTo, 'Shree Bharapar Vidyalaya');
   }
-  for (const user of [1, 3]) assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(user) })).status, 403);
-  assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(4) })).status, 200);
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(user) })).status, 403);
   assert.equal((await call('GET', '/api/officer/payments')).status, 401);
 });
 
@@ -3122,8 +3150,8 @@ test('the overview gives totals only: people from accepted households, applicati
   assert.equal(r.json.months.at(-1).paid, 10000);
   assert.equal(JSON.stringify(r.json).includes('999111'), false); // totals only, never a family's details
   assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(6) })).status, 200);
-  for (const user of [1, 3]) assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(user) })).status, 403);
-  assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(4) })).status, 200);
+  // Not a family, a Verifier or the Committee (spec §14.3; owner, 25 Dec 2026)
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(user) })).status, 403);
   const committeeAccount = MEMBERS.find((m) => m.MemberID === 4);
   const previousRole = committeeAccount.Role;
   const previousActiveAt = committeeAccount.LastActiveAt;
@@ -3131,8 +3159,9 @@ test('the overview gives totals only: people from accepted households, applicati
     for (const role of COMMITTEE_ROLES) {
       committeeAccount.Role = role;
       committeeAccount.LastActiveAt = new Date(); // staff presence writes are unrelated to this access test
-      assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(4) })).status, 200, role);
-      assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(4) })).status, 200, role);
+      assert.equal((await call('GET', '/api/officer/overview', { headers: asUser(4) })).status, 403, role);
+      assert.equal((await call('GET', '/api/officer/payments', { headers: asUser(4) })).status, 403, role);
+      assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 403, role);
     }
   } finally { committeeAccount.Role = previousRole; committeeAccount.LastActiveAt = previousActiveAt; }
   assert.equal((await call('GET', '/api/officer/overview')).status, 401);
@@ -5253,11 +5282,16 @@ test('a family is never closed once sent to the office, with an application, or 
     r = await typeCode(1, entry.FamilyMemberID, codeIn(sentMail.at(-1)));
     assert.equal(r.status, 200, r.json?.message);
     assert.match(r.json.message, /office will check the move/);
+    assert.equal(r.json.move, true); // so the screen says so, not "Email verified"
     assert.equal(/FAM-H/.test(r.json.message), false);
     assert.equal(familyStore.filter((m) => m.FamilyID === 'FAM-H').length, 2);
     assert.ok(!entry.EmailVerifiedAt);
     assert.equal(entry.MoveWaiting, true);
     assert.deepEqual(moveStore.map((m) => [m.FromFamilyID, m.ToFamilyID, m.Status]), [['FAM-H', 'FAM-A', 'Waiting']]);
+    // Sending the family says what she waits for, not "verify the email"
+    const send = await call('POST', '/api/family/register', { headers: asUser(1), body: { allListed: true, agreeNotice: true } });
+    assert.equal(send.status, 400);
+    assert.match(send.json.message, /still checking the move of Hetal Bharat Mange/);
   }
 });
 
@@ -5435,24 +5469,25 @@ test('in an accepted family, the removed person leaves when the Verifier accepts
   assert.notEqual(account.FamilyID, 'FAM-A');
 });
 
-test('a mobile number belongs to a family only once it is sent to the office; another sent family\'s is refused, not shown to the Verifier', async () => {
+test('a mobile number belongs to a family only once it is sent to the office; another sent family\'s is saved and says nothing, and is not owned twice', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
   assert.equal((await addMember(1, { name: 'Ravi Bharat Mange', relation: 'Brother', mobile: '9876500055' })).status, 200);
   // Asha's family is not sent yet, so it holds no number: a typo or a stranger cannot block anyone
   assert.equal((await addMember(2, { name: 'Ravi B Mav', relation: 'Brother', mobile: '9876500055' })).status, 200);
   assert.equal(refusalStore.length, 0);
   familyStore = familyStore.filter((m) => m.Name !== 'Ravi B Mav');
-  // Once it is sent, the number is its own, and another family typing it is refused without saying whose
+  // Once it is sent, the number is its own. Another family typing it is not refused and told nothing (owner, 25 Dec
+  // 2026): it is saved, not owned, and checked when that family is sent
   households['FAM-A'].Status = 'Pending';
   assert.deepEqual(await numbers.claimNumbers('FAM-A'), []);
   const ravi = familyStore.find((m) => m.Name === 'Ravi Bharat Mange');
   assert.equal(ravi.MobileOwned, true);
   let r = await addMember(2, { name: 'Ravi B Mav', relation: 'Brother', mobile: '9876500055' });
-  assert.equal(r.status, 400);
-  assert.equal(r.json.field, 'mobile');
-  assert.match(r.json.message, /already registered in another family/);
-  assert.equal(/FAM-A|Asha|Ravi/.test(r.json.message), false);
-  assert.deepEqual(refusalStore.map((x) => [x.FamilyID, x.ByMemberID, x.Mobile]), [['FAM-B', 2, '9876500055']]);
+  assert.equal(r.status, 200);
+  assert.equal(/another family|registered/.test(JSON.stringify(r.json)), false);
+  assert.equal(familyStore.find((m) => m.Name === 'Ravi B Mav').MobileOwned, false);
+  assert.equal(refusalStore.length, 0);
+  familyStore = familyStore.filter((m) => m.Name !== 'Ravi B Mav');
   // In the same family, the same number is that person's phone, shared, and not owned twice
   assert.equal((await addMember(1, { name: 'Kamla Bharat Mange', relation: 'Mother', mobile: '9876500055' })).status, 200);
   const kamla = familyStore.find((m) => m.Name === 'Kamla Bharat Mange');
@@ -5460,12 +5495,13 @@ test('a mobile number belongs to a family only once it is sent to the office; an
   // Someone new in a family already sent owns their number at once
   assert.equal((await addMember(1, { name: 'Sunil Bharat Mange', relation: 'Brother', mobile: '9876500044' })).status, 200);
   assert.equal(familyStore.find((m) => m.Name === 'Sunil Bharat Mange').MobileOwned, true);
-  // An edit that keeps the number needs no new look-up; changing it to a sent family's is refused too
+  // An edit that keeps the number needs no new look-up; changing it to a sent family's saves it, but never owned twice
   familyStore.push({ FamilyMemberID: 504, FamilyID: 'FAM-B', Name: 'Bharat B', Relation: 'Self', DOB: '1970-01-01', Mobile: '9876500099', MobileOwned: true });
   const edit = { ...BASICS, name: 'Ravi Bharat Mange', relation: 'Brother', dob: ravi.DOB, email: 'family@example.com' };
   assert.equal((await call('PUT', `/api/family/${ravi.FamilyMemberID}`, { headers: asUser(1), body: { ...edit, mobile: '9876500055' } })).status, 200);
   assert.equal(ravi.MobileOwned, true);
-  assert.equal((await call('PUT', `/api/family/${ravi.FamilyMemberID}`, { headers: asUser(1), body: { ...edit, mobile: '9876500099' } })).status, 400);
+  assert.equal((await call('PUT', `/api/family/${ravi.FamilyMemberID}`, { headers: asUser(1), body: { ...edit, mobile: '9876500099' } })).status, 200);
+  assert.equal(ravi.MobileOwned, false);
   // The Verifier is not shown refused numbers
   households['FAM-B'] = { ...households['FAM-B'], Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Bharat B' };
   const concerns = (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json.concerns;
@@ -5598,29 +5634,18 @@ test('two families verifying the same email at the same moment: only one gets it
   assert.equal(await emailcodes.claim('ravi@example.com', other), true);
 });
 
-test('the daily limit counts 5 different numbers refused, by account or family; one already counted can be tried again; emails never count now', async () => {
-  registering(); // these save at once; an accepted family's changes wait for a Verifier
-  // Five numbers another family sent, and an email it verified
-  for (let i = 1; i <= 5; i += 1) familyStore.push({ FamilyMemberID: 970 + i, FamilyID: 'FAM-C', Name: `Holder ${i}`, Relation: 'Cousin', DOB: '1970-01-01', Mobile: `987650006${i}`, MobileOwned: true });
-  familyStore.push({ FamilyMemberID: 981, FamilyID: 'FAM-C', Name: 'Mail 1', Relation: 'Cousin', DOB: '1971-01-01', Email: 'taken1@example.com', EmailVerifiedAt: new Date() });
-  const other = (letter, extra) => addMember(1, { name: `Other ${letter} Mange`, relation: 'Cousin', mobile: '9876500010', ...extra });
-  // An email another family has is saved, and never counted (owner, 25 Dec 2026)
-  assert.equal((await other('Z', { email: 'taken1@example.com' })).status, 200);
+test('typing a number another family sent saves it and says nothing; it is checked when the family is sent', async () => {
+  registering();
+  familyStore.push({ FamilyMemberID: 971, FamilyID: 'FAM-C', Name: 'Holder One', Relation: 'Cousin', DOB: '1970-01-01', Mobile: '9876500061', MobileOwned: true });
+  const r = await addMember(1, { name: 'Other O Mange', relation: 'Cousin', mobile: '9876500061' });
+  assert.equal(r.status, 200, r.json?.message);
+  assert.equal(/another family|registered/.test(JSON.stringify(r.json)), false);
+  const saved = familyStore.find((m) => m.Name === 'Other O Mange');
+  assert.equal(saved.Mobile, '9876500061');
+  assert.equal(saved.MobileOwned, false); // not this family's yet
   assert.equal(refusalStore.length, 0);
-  for (let i = 1; i <= 5; i += 1) assert.equal((await other('ABCDE'[i - 1], { mobile: `987650006${i}` })).status, 400);
-  assert.equal(new Set(refusalStore.map((x) => x.Mobile)).size, 5);
-  // A sixth new number is not looked up at all, whether it is taken or free, and the message says only that
-  for (const extra of [{ mobile: '9876500011' }, { mobile: '9876500012', email: 'free@example.com' }]) {
-    const r = await other('F', extra);
-    assert.equal(r.status, 400);
-    assert.match(r.json.message, /Today’s limit for checking new contact details has been reached/);
-  }
-  // One already counted tells nothing new, so it can be tried again
-  assert.match((await other('G', { mobile: '9876500061' })).json.message, /already registered/);
-  // The same account in another family is still at its limit
-  const asha = MEMBERS.find((m) => m.MemberID === 1);
-  asha.FamilyID = 'FAM-NEW';
-  assert.match((await addMember(1, { name: 'New N Mange', relation: 'Self', mobile: '9876500013', email: 'new@example.com' })).json.message, /Today’s limit/);
+  // Sending the family checks it: the number is still another family's, so it says so for that person
+  assert.deepEqual((await numbers.claimNumbers('FAM-A')).map((p) => p.Name), ['Other O Mange']);
 });
 
 test('the same person is also found with a name spelled a little differently or a date of birth mixed up, and held the same way', () => {
@@ -5666,27 +5691,6 @@ test('a Verifier can mark the same person and choose their family; the other ent
   assert.ok((await call('GET', '/api/family/member/20', { headers: asUser(2) })).json.member.HeldAsDuplicate);
   // Asha's family's Child B is not held
   assert.equal((await call('GET', '/api/family/member/803', { headers: asUser(1) })).json.member.HeldAsDuplicate, undefined);
-});
-
-test('at most 20 different numbers or emails refused a day from one internet connection, whatever the accounts; Administrators are told once', async () => {
-  registering(); // these save at once; an accepted family's changes wait for a Verifier
-  for (let i = 0; i < 21; i += 1) familyStore.push({ FamilyMemberID: 1000 + i, FamilyID: 'FAM-X', Name: `Holder ${i}`, Relation: 'Cousin', DOB: '1970-01-01', Mobile: `98765100${String(i).padStart(2, '0')}`, MobileOwned: true });
-  let n = 0;
-  const tryNumber = (user) => addMember(user, { name: `Try ${'ABCDEFGHIJKLMNOPQRSTU'[n]} Mange`, relation: 'Cousin', mobile: `98765100${String(n++).padStart(2, '0')}` });
-  // Four accounts in four families, 5 each: every one refused, all from the same connection
-  for (const user of [1, 2, 4, 5]) for (let i = 0; i < 5; i += 1) assert.equal((await tryNumber(user)).status, 400);
-  assert.equal(new Set(refusalStore.map((x) => x.From)).size, 1);
-  assert.equal(refusalStore.some((x) => /127\.0\.0\.1/.test(x.From)), false); // kept only scrambled
-  // A fifth account, still under its own limit, cannot check a new one from here today
-  const r = await tryNumber(6);
-  assert.equal(r.status, 400);
-  assert.match(r.json.message, /Today’s limit/);
-  // Administrators are told once, with no personal details, and it is in the activity log
-  const told = noticeStore.filter((x) => x.Kind === 'many checks');
-  assert.deepEqual(told.map((x) => x.MemberID), [6]);
-  const logged = auditStore.filter((e) => e.Action === 'many contact checks from one connection');
-  assert.equal(logged.length, 1);
-  assert.equal(/98765|127\.0/.test(JSON.stringify(logged)), false);
 });
 
 test('the Verifier sees both entries to compare, what was decided and by whom, and can undo it; undoing holds the person again', async () => {
@@ -6560,7 +6564,7 @@ test('multi-level review workflow: Committee options, Trustee options, amount re
   assert.equal(decidedView.json.application.CommitteeRemarks, 'Committee recommends 15k');
 });
 
-test('the Overview lists applications and family totals for committee, trustee and administrator roles, and no contact details or income', async () => {
+test('the Overview lists applications and family totals for the trustee and administrator roles, not the committee, and no contact details or income', async () => {
   const rows = [
     { AppID: 801, AppUID: 'T-801', FamilyID: 'FAM-A', ApplicantName: 'Asha A', Category: 'Scholarship', Status: 'Paid', AmountRequested: 1000, ApprovedAmount: 800, PaidAmount: 800, SubmittedDate: new Date('2026-01-10'), Details: { answers: { eduLevel: 'graduation', fatherMonthlyIncome: 50000 } } },
     { AppID: 802, AppUID: 'T-802', FamilyID: 'FAM-B', ApplicantName: 'Bharat B', Category: 'Education Loan', Status: 'Approved', AmountRequested: 2000, ApprovedAmount: 1500, PaidAmount: 400, SubmittedDate: new Date('2026-01-11'), Details: { answers: { eduLevel: 'pg' } } },
@@ -6576,11 +6580,10 @@ test('the Overview lists applications and family totals for committee, trustee a
   const result = await call('GET', '/api/entries', { headers: asUser(6) });
   assert.equal(result.status, 200);
   assert.equal((await call('GET', '/api/entries', { headers: asUser(5) })).status, 200);
-  for (const user of [1, 3]) assert.equal((await call('GET', '/api/entries', { headers: asUser(user) })).status, 403);
-  assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 200);
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/entries', { headers: asUser(user) })).status, 403);
   assert.equal((await call('GET', '/api/entries')).status, 401);
-  for (const user of [1, 3]) assert.equal((await call('GET', '/api/entries/export', { headers: asUser(user) })).status, 403);
-  assert.equal((await call('GET', '/api/entries/export', { headers: asUser(4) })).status, 200);
+  for (const user of [1, 3, 4]) assert.equal((await call('GET', '/api/entries/export', { headers: asUser(user) })).status, 403);
+  assert.equal((await call('GET', '/api/entries/export', { headers: asUser(5) })).status, 200);
   assert.equal(result.json.total, 3);
   assert.deepEqual(result.json.totals, { requested: 6000, approved: 2300, paid: 1200, stillToPay: 1100 }); // not approved counts nothing
   const asha = result.json.applications.find((a) => a.AppID === 801);
@@ -6610,11 +6613,13 @@ test('the Overview lists applications and family totals for committee, trustee a
   const committeeAccount = MEMBERS.find((m) => m.MemberID === 4);
   const previousRole = committeeAccount.Role;
   try {
+    // Every trustee role sees it; no committee role does (spec §14.3; owner, 25 Dec 2026)
     for (const role of [...COMMITTEE_ROLES, ...TRUSTEE_ROLES]) {
       committeeAccount.Role = role;
-      assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, 200, role);
-      assert.equal((await call('GET', '/api/entries/export', { headers: asUser(4) })).status, 200, role);
-      assert.equal((await call('GET', '/api/entries/families/export', { headers: asUser(4) })).status, 200, role);
+      const want = TRUSTEE_ROLES.includes(role) ? 200 : 403;
+      assert.equal((await call('GET', '/api/entries', { headers: asUser(4) })).status, want, role);
+      assert.equal((await call('GET', '/api/entries/export', { headers: asUser(4) })).status, want, role);
+      assert.equal((await call('GET', '/api/entries/families/export', { headers: asUser(4) })).status, want, role);
     }
   } finally { committeeAccount.Role = previousRole; }
 });
@@ -7303,7 +7308,7 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     assert.equal(submitted.json.PDCRequired, 16);
     assert.equal(submitted.json.ApprovedAmount, 46000);
     assert.equal(application.Status, 'Bank Details Submitted');
-    assert.equal(loanStore[0].EncryptedBankDetails.includes('123456789012'), false);
+    assert.equal(loanStore[0].BankDetails.AccountNumber, '123456789012'); // kept in the loan's record (owner, 25 Dec 2026)
     const ownView = await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(1) });
     assert.equal(ownView.status, 200);
     assert.equal(JSON.stringify(ownView.json).includes('123456789012'), false);
@@ -7328,25 +7333,18 @@ test('loan bank details are encrypted, family-scoped, amount-locked, corrected, 
     assert.equal(full.json.AccountNumber, '123456789012');
     assert.equal(opened().length, 1);
     assert.equal(JSON.stringify(opened()).includes('123456789012'), false); // who and when, never the number
-    // Details that cannot be read: the list still opens, and the loan cannot be sanctioned
-    const bankKey = process.env.BANK_DETAILS_KEY;
-    process.env.BANK_DETAILS_KEY = 'a-different-key-that-is-long-enough-123456';
+    // Details sealed with a key before 25 Dec 2026 cannot be read: the list still opens, and the loan cannot be sanctioned
+    const saved = loanStore[0].BankDetails;
+    loanStore[0].BankDetails = null;
+    loanStore[0].EncryptedBankDetails = 'v2.old.sealed.value';
     const unreadable = await call('GET', '/api/officer/loan-disbursements', { headers: asUser(5) });
     assert.equal(unreadable.status, 200);
     assert.equal(unreadable.json.applications[0].BankUnreadable, true);
     assert.equal((await call('GET', numberRoute, { headers: asUser(5) })).status, 409);
     assert.equal((await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'approve' } })).status, 409);
     assert.equal((await call('GET', '/api/applications/990/loan-disbursement', { headers: asUser(1) })).status, 200);
-    // And with no key at all, nothing new is saved and the application does not move
-    delete process.env.BANK_DETAILS_KEY;
-    application.Status = 'Loan Approved';
-    const noKey = await call('POST', '/api/applications/990/loan-disbursement/bank-details', { headers: asUser(1), body: {
-      bankName: 'State Bank of India', accountHolderName: 'Child A', accountNumber: '123456789012', confirmAccountNumber: '123456789012', ifsc: 'SBIN0000123', repaymentStartDate: repayment,
-    } });
-    assert.equal(noKey.status, 503);
-    assert.equal(application.Status, 'Loan Approved');
-    application.Status = 'Bank Details Submitted';
-    process.env.BANK_DETAILS_KEY = bankKey;
+    loanStore[0].BankDetails = saved;
+    loanStore[0].EncryptedBankDetails = '';
 
     const noReason = await call('POST', '/api/officer/loan-disbursements/990/decision', { headers: asUser(5), body: { action: 'return' } });
     assert.equal(noReason.status, 400);
@@ -7544,15 +7542,25 @@ test('an edit records which details changed, never the values, and a save that c
   assert.deepEqual(row.Detail.fields.sort(), ['Date of birth', 'School or college']);
   assert.equal(row.Target, 'Child A');
   assert.equal(/Navjivan|2010/.test(JSON.stringify(row)), false);
-  // The family's Recent changes say so in words
+  // The family's Recent changes say from what to what (owner, 25 Dec 2026); the values are kept with the family
   const mine = (await call('GET', '/api/family/changes', { headers: asUser(1) })).json.changes.find((c) => c.Action === 'family member edited');
-  assert.match(mine.Detail, /^Changed: /);
-  assert.match(mine.Detail, /School or college/);
+  assert.match(mine.Detail, /Date of birth: 1 Jan 2010 → 3 Feb 2010/);
+  assert.match(mine.Detail, /School or college: Shree Vidyalaya → Navjivan School/);
+  assert.equal(households['FAM-A'].EditHistory.at(-1).Person, 'Child A');
   // So does the Verifier's view of the family
   households['FAM-A'] = { ...households['FAM-A'], Status: 'Pending', RegisteredAt: new Date(), RegisteredByName: 'Asha A' };
   const view = (await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) })).json;
   const seen = view.history.find((h) => h.Action === 'family member edited');
   assert.deepEqual([...seen.Changed].sort(), ['Date of birth', 'School or college']);
+  assert.match(seen.Values, /School or college: Shree Vidyalaya → Navjivan School/);
+  // Unmarried to married is noted too
+  const adult = { ...BASICS, name: 'Kiran Bharat Mange', relation: 'Brother', dob: '1990-01-01', mobile: '9876500012' };
+  households['FAM-A'].Status = 'Draft';
+  assert.equal((await addMember(1, adult)).status, 200);
+  const kiran = familyStore.find((m) => m.Name === 'Kiran Bharat Mange');
+  assert.equal((await call('PUT', `/api/family/${kiran.FamilyMemberID}`, { headers: asUser(1), body: { ...adult, maritalStatus: 'Married' } })).status, 200);
+  const married = (await call('GET', '/api/family/changes', { headers: asUser(1) })).json.changes.find((c) => c.Action === 'family member edited' && c.Person === 'Kiran Bharat Mange');
+  assert.equal(married.Detail, 'Marital status: Unmarried → Married');
 });
 
 // ── A move between families, decided by a Verifier (spec §4.8; owner, 25 Dec 2026) ──
@@ -7636,4 +7644,83 @@ test('a family everyone moved out of leaves the Waiting list and count, and show
   // The Verifier's own count of families waiting leaves it out too
   const summary = (await call('GET', '/api/officer/summary', { headers: asUser(3) })).json;
   assert.equal(summary.householdsWaiting, 1);
+});
+
+// ── An Account Trustee never handles their own household's loan (R25) ──
+test('an Account Trustee neither sees, verifies nor pays a loan from their own household', async () => {
+  const trustee = MEMBERS.find((m) => m.MemberID === 5); // in FAM-T
+  const oldRole = trustee.Role;
+  const own = (AppID, Status) => ({ AppID, AppUID: `APP-T-${AppID}`, FamilyID: 'FAM-T', MemberID: 5, StudentID: 50, ApplicantName: 'Tanu T', Category: 'Education Loan', WorkflowVersion: 2, Status, ApprovedAmount: 30000, AmountRequested: 30000, SubmittedDate: new Date(), History: [], save: async () => {} });
+  allApps.push(own(970, 'Bank Details Submitted'), own(971, 'Loan Sanctioned'));
+  loanStore.push(
+    { AppID: 970, FamilyID: 'FAM-T', ApprovedAmount: 30000, PDCRequired: 10, BankDetails: { BankName: 'State Bank of India', AccountHolderName: 'Tanu T', AccountNumber: '123456789012', IFSC: 'SBIN0000123' }, History: [] },
+    { AppID: 971, FamilyID: 'FAM-T', ApprovedAmount: 30000, PDCRequired: 10, TrusteeDecision: 'approved', TransferStatus: 'Sanctioned - awaiting fund transfer', TransferredAmount: 0, History: [] },
+  );
+  try {
+    trustee.Role = 'Account Trustee';
+    // Not on their list
+    const list = await call('GET', '/api/officer/loan-disbursements', { headers: asUser(5) });
+    assert.equal(list.status, 200);
+    assert.equal(list.json.applications.some((x) => x.application.FamilyID === 'FAM-T' || [970, 971].includes(x.application.AppID)), false);
+    // Cannot verify or return its bank details, nor record money sent to it: as if it were not there
+    for (const action of ['approve', 'return']) {
+      const r = await call('POST', '/api/officer/loan-disbursements/970/decision', { headers: asUser(5), body: { action, comment: 'x' } });
+      assert.equal(r.status, 404, action);
+    }
+    const paid = await call('POST', '/api/officer/loan-disbursements/971/transfers', { headers: asUser(5), body: { amount: 100, transferDate: '2026-12-01', transactionReference: 'UTR-971-AA', method: 'NEFT' } });
+    assert.equal(paid.status, 404);
+    assert.equal(transferStore.some((t) => t.AppID === 971), false);
+    assert.equal(allApps.find((a) => a.AppID === 970).Status, 'Bank Details Submitted');
+  } finally { trustee.Role = oldRole; }
+});
+
+test('the family that asked for a move sees the office\'s answer, with its reason, in Recent changes; the family left is not told where', async () => {
+  registering();
+  moveStore.push({ MoveID: 5, Status: 'Waiting', EmailKey: 'ravi@example.com', ToFamilyID: 'FAM-B', ToPersonID: 20, ToPersonName: 'Child B', FromFamilyID: 'FAM-A', FromPersonID: 10, FromPersonName: 'Child A', At: new Date() });
+  await call('POST', '/api/officer/moves/5', { headers: asUser(3), body: { decision: 'decline', reason: 'Please visit the office first.' } });
+  const theirs = (await call('GET', '/api/family/changes', { headers: asUser(2) })).json.changes.find((c) => c.Action === 'move not accepted');
+  assert.equal(theirs.Person, 'Child B');
+  assert.equal(theirs.Detail, 'Reason: Please visit the office first.');
+  assert.match(theirs.By, /\(Mandal office\)$/);
+  // Nothing about it reaches the other family
+  const other = (await call('GET', '/api/family/changes', { headers: asUser(1) })).json.changes;
+  assert.equal(other.some((c) => /move/.test(c.Action)), false);
+});
+
+test('a helper who adds herself to a family she is entering is never tied to it: her email waits for a code and her sign-in is not linked', async () => {
+  const hema = asHelper();
+  await call('POST', '/api/helper/families', { headers: asUser(8) });
+  const r = await addMember(8, { name: 'Hema Self Helper', relation: 'Self', dob: '1980-01-01', gender: 'Female', mobile: '9876500088', email: 'hema@example.com' });
+  assert.equal(r.status, 200, r.json?.message);
+  const entry = familyStore.find((m) => m.Name === 'Hema Self Helper');
+  assert.ok(!entry.EmailVerifiedAt); // not verified at once, though it is her own sign-in email
+  assert.ok(!entry.AccountID); // and her sign-in is not linked to it
+  assert.equal(hema.Name, 'Hema Helper');
+  assert.equal((await call('GET', '/api/auth/me', { headers: asUser(8) })).json.user.Name, 'Hema Helper');
+});
+
+test('a loan transfer receipt opens for the family and the Account Trustee only, and each look by the office is recorded', async () => {
+  const trustee = MEMBERS.find((m) => m.MemberID === 5);
+  const oldRole = trustee.Role;
+  const storage = require('../storage');
+  mock.method(storage, 'open', () => require('stream').Readable.from([Buffer.from('%PDF-1.4 receipt')]));
+  const mongooseId = new mongoose.Types.ObjectId();
+  allApps.push({ AppID: 980, AppUID: 'APP-980', FamilyID: 'FAM-A', MemberID: 1, StudentID: 10, Category: 'Education Loan', WorkflowVersion: 2, Status: 'Loan Sanctioned', History: [] });
+  mock.method(LoanFundTransfer, 'findOne', async (q) => (String(q._id) === String(mongooseId) && q.AppID === 980 && q.FamilyID === 'FAM-A'
+    ? { _id: mongooseId, AppID: 980, FamilyID: 'FAM-A', ReceiptStorageKey: 'k', ReceiptMimeType: 'application/pdf', ReceiptFileName: 'r.pdf' } : null));
+  const path = `/api/applications/980/loan-disbursement/transfers/${mongooseId}/receipt`;
+  try {
+    // Another family, a Verifier, the Committee: not found
+    for (const id of [2, 3, 4]) assert.equal((await call('GET', path, { headers: asUser(id) })).status, 404, `member ${id}`);
+    // The family: opens, nothing recorded
+    const fam = await fetch(base + path, { headers: asUser(1) });
+    assert.equal(fam.status, 200);
+    assert.equal(fam.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(auditStore.filter((e) => e.Action === 'loan receipt opened').length, 0);
+    // The Account Trustee: opens, and the look is recorded (who and which loan, never the file)
+    trustee.Role = 'Account Trustee';
+    assert.equal((await fetch(base + path, { headers: asUser(5) })).status, 200);
+    const seen = auditStore.filter((e) => e.Action === 'loan receipt opened');
+    assert.deepEqual(seen.map((e) => [e.ByMemberID, e.FamilyID, e.Target]), [[5, 'FAM-A', 'APP-980']]);
+  } finally { trustee.Role = oldRole; }
 });

@@ -8,8 +8,9 @@ const { serverError } = require('../serverError');
 const { isoDay, sendCsv } = require('../csv');
 const { APPROVED_STATUSES, approvedOf } = require('../budget');
 
-const { isCommittee, isTrustee, isAdmin } = require('../roles');
-const mayLook = (role) => isCommittee(role) || isTrustee(role) || isAdmin(role);
+const { isTrustee, isAdmin } = require('../roles');
+// The Trustee / Treasurer and the Administrator, not the Committee (spec §14.3; owner, 25 Dec 2026)
+const mayLook = (role) => isTrustee(role) || isAdmin(role);
 const KINDS = { scholarship: 'Scholarship', loan: 'Education Loan' };
 const STATUSES = {
   waiting: ['Submitted', 'Returned for corrections'], review: ['In Review'], approved: APPROVED_STATUSES.filter((s) => s !== 'Paid'), paid: ['Paid'],

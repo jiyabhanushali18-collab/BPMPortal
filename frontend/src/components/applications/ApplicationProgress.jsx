@@ -48,7 +48,7 @@ export function ApplicationProgress({
       const stopped = active && rejected;
       const waitingOnYou = active && returned;
       const ended = active && status === 'withdrawn'; // nobody is working on it any more
-      const bar = done ? 'chart-mark' : stopped ? 'bg-danger-500' : waitingOnYou ? 'bg-warning-500' : ended ? 'bg-slate-600' : active ? 'bg-brand-400/50' : 'bg-slate-800';
+      const bar = done ? 'chart-mark' : stopped ? 'bg-danger-500' : waitingOnYou ? 'bg-warning-500' : ended ? 'bg-slate-600' : active ? 'bg-brand-400/80' : 'bg-slate-800';
       // The stage it reached since the one before was finished (or since it was sent)
       const since = active ? shortDate(i === 0 ? app.SubmittedDate : dates[i - 1]) : '';
       const note = done ? shortDate(dates[i]) : stopped ? i18nT('Stopped here') : waitingOnYou ? i18nT('Sent back to you') : ended ? i18nT('Withdrawn') : active ? since ? i18nT('Since {{date}}', { date: since }) : i18nT('Now') : '';
@@ -84,7 +84,7 @@ export function ApplicationStepBar({
     rejected: 'bg-danger-500',
     returned: 'bg-warning-500',
     withdrawn: 'bg-slate-600'
-  }[status] || 'bg-brand-400/50';
+  }[status] || 'bg-brand-400/80';
   const label = stages[current - 1];
   const finalApprovalComplete = app.WorkflowVersion === 2 && current === stages.length && (app.Status === 'Approved' || app.Category === 'Education Loan' && ['Loan Approved', 'Bank Details Submitted', 'Bank Details Returned', 'Loan Sanctioned'].includes(app.Status));
 

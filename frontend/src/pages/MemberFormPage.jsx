@@ -588,7 +588,7 @@ export function MemberFormPage({
   const mine = myRecord(everyone, me);
   const selfPerson = everyone.find(m => isSelfRelation(m.Relation)) || null;
   const relationTo = member ? member.RelationTo ? everyone.find(m => m.FamilyMemberID === member.RelationTo) || null : selfPerson : mine && !isSelfRelation(mine.Relation) ? mine : selfPerson;
-  const relationLabel = isEdit && isSelfRelation(member.Relation) && member.FamilyMemberID !== mine?.FamilyMemberID ? 'Relation' : !relationTo || relationTo.FamilyMemberID === mine?.FamilyMemberID ? 'Relation to you' : `Relation to ${firstNameOf(relationTo.Name)}`;
+  const relationLabel = isEdit && isSelfRelation(member.Relation) && member.FamilyMemberID !== mine?.FamilyMemberID ? 'Relation' : me?.ActingFor && !relationTo ? 'Relation' : !relationTo || relationTo.FamilyMemberID === mine?.FamilyMemberID ? 'Relation to you' : `Relation to ${firstNameOf(relationTo.Name)}`;
   // Self is the person who registered the family: only offered while nobody is, and never for someone related to another member
   const notSelf = selfTaken || Boolean(relationTo && !isSelfRelation(relationTo.Relation));
   // Self stays Self once anyone else's relation is recorded from them (spec §4.2)
@@ -893,7 +893,9 @@ export function MemberFormPage({
             <div className="flex items-center gap-2">
               {step > 1 && <Button variant="secondary" onClick={() => goTo(step - 1)} disabled={isLoading}>{tr("Back")}</Button>}
               {step < LAST_STEP && isEdit && <Button variant="secondary" onClick={goNext} disabled={isLoading}>{tr("Next")}</Button>}
-              {step < LAST_STEP && !isEdit ? <Button variant="primary" onClick={goNext}>{tr("Next")}</Button> : <Button variant="primary" type="submit" className="whitespace-nowrap" isLoading={isLoading} onClick={() => {
+              {/* Separate keys: otherwise React reuses the "Next" button as the submit button in the middle of the click that
+                  opens the last step, and the browser sends the form at once, showing that step's errors before anything is filled */}
+              {step < LAST_STEP && !isEdit ? <Button key="next" variant="primary" onClick={goNext}>{tr("Next")}</Button> : <Button key="submit" variant="primary" type="submit" className="whitespace-nowrap" isLoading={isLoading} onClick={() => {
           saveEarly.current = true;
         }}>{isEdit ? tr("Save changes") : tr("Add member")}</Button>}
             </div>
@@ -937,7 +939,7 @@ export function MemberFormPage({
               <div className={`grid grid-cols-3 h-11 p-1 rounded-lg bg-slate-950 border ${errors.gender ? 'border-danger-500' : 'border-slate-800'}`}>
                 {GENDERS.map(g => <label key={g} className={`flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400 ${formData.gender === g ? 'segment-on' : 'text-slate-400 hover:text-slate-200'}`}>
                     <input id={g === GENDERS[0] ? 'gender' : undefined} type="radio" name="gender" value={g} checked={formData.gender === g} onChange={handleChange} className="sr-only" />
-                    {g}
+                    {tr(g)}
                   </label>)}
               </div>
               {errors.gender && <p id="gender-error" role="alert" className="mt-1.5 text-sm text-danger-400">{errors.gender}</p>}

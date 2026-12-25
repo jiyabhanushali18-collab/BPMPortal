@@ -375,6 +375,12 @@ const HouseholdSchema = new mongoose.Schema({
   RegisteredByName: { type: String, default: '' },
   // Draft: only the home address is saved so far; the family has not registered yet
   Status: { type: String, default: 'Draft', enum: ['Draft', 'Pending', 'Accepted', 'Not accepted'] },
+  // What the family's own edits changed, from what to what (spec §13.3; owner, 25 Dec 2026): for its Recent changes and
+  // the Verifier's history. Kept with the family and deleted with its data; the activity log keeps only the names.
+  EditHistory: {
+    type: [{ _id: false, PersonID: Number, Person: String, Changes: [{ _id: false, What: String, Old: String, New: String }], ByMemberID: Number, ByName: String, At: Date }],
+    default: [],
+  },
   // Corrections a Verifier made on the call while the family waited (spec §4.5): old and new values, shown to the family
   Corrections: {
     type: [{ _id: false, PersonID: Number, Person: String, Changes: [{ _id: false, What: String, Old: String, New: String }], Reason: String, ByMemberID: Number, ByName: String, At: Date }],
@@ -503,12 +509,13 @@ const FamilyMember = mongoose.model('FamilyMember', FamilyMemberSchema);
 const Application = mongoose.model('Application', ApplicationSchema);
 const Payment = mongoose.model('Payment', PaymentSchema);
 
-// Bank account details are stored only as an authenticated encrypted payload; the plaintext is never stored in history.
+// Bank account details for paying the loan (spec P2). Never copied into the history.
 const LoanDisbursementSchema = new mongoose.Schema({
   AppID: { type: Number, required: true, unique: true, index: true },
   FamilyID: { type: String, required: true, index: true },
   ApprovedAmount: { type: Number, required: true },
-  EncryptedBankDetails: { type: String, default: '' },
+  BankDetails: { type: { BankName: String, AccountHolderName: String, AccountNumber: String, IFSC: String }, default: null },
+  EncryptedBankDetails: { type: String, default: '' }, // before 25 Dec 2026 only: can no longer be read
   AccountLast4: { type: String, default: '' },
   PDCRequired: { type: Number, required: true },
   RepaymentTermMonths: { type: Number, default: 36 },

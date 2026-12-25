@@ -1,5 +1,3 @@
-const crypto = require('crypto');
-
 const BANKS = [
   'State Bank of India', 'Bank of Baroda', 'Bank of India', 'Canara Bank', 'Central Bank of India',
   'Indian Bank', 'Indian Overseas Bank', 'Punjab National Bank', 'Union Bank of India', 'UCO Bank',
@@ -35,55 +33,13 @@ async function recordPaidOnApplications(LoanDisbursement, Application) {
   return count;
 }
 
-// Bank details have a key of their own (BANK_DETAILS_KEY), so changing the sign-in key never makes them unreadable.
-// It is set once and a copy is kept: if it is lost or changed, saved details cannot be read again. Without it nothing
-// new is saved. What was saved before it existed is sealed with the sign-in key, and is moved across at start-up.
-const MIN_KEY_LENGTH = 32;
-const hasBankKey = () => (process.env.BANK_DETAILS_KEY || '').length >= MIN_KEY_LENGTH;
-const OWN_KEY_MARK = 'v2.'; // in front of what is sealed with the bank details key
-
-function keyFrom(secret, name) {
-  if (!secret || secret.length < MIN_KEY_LENGTH) throw new Error(`${name} is not set.`);
-  return crypto.createHmac('sha256', secret).update('bharapar-setu/loan-bank-details/v1').digest();
-}
-
-function encrypt(value) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', keyFrom(process.env.BANK_DETAILS_KEY, 'BANK_DETAILS_KEY'), iv);
-  const data = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
-  return `${OWN_KEY_MARK}${iv.toString('base64')}.${cipher.getAuthTag().toString('base64')}.${data.toString('base64')}`;
-}
-
-function decrypt(value) {
-  if (!value) return null;
-  const own = String(value).startsWith(OWN_KEY_MARK);
-  const [ivPart, tagPart, dataPart] = String(value).slice(own ? OWN_KEY_MARK.length : 0).split('.');
-  const key = own ? keyFrom(process.env.BANK_DETAILS_KEY, 'BANK_DETAILS_KEY') : keyFrom(process.env.JWT_SECRET, 'JWT_SECRET');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivPart, 'base64'));
-  decipher.setAuthTag(Buffer.from(tagPart, 'base64'));
-  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(dataPart, 'base64')), decipher.final()]).toString('utf8'));
-}
-
-// The saved details, or null when there are none or they cannot be read, so one bad record never breaks a whole screen
-function readDetails(value) {
-  try { return decrypt(value); } catch { return null; }
-}
-
-// Re-seals what was saved with the sign-in key, using the bank details key. What cannot be read is left as it is.
-async function moveToBankKey(LoanDisbursement) {
-  const count = { moved: 0, unreadable: 0 };
-  if (!hasBankKey()) return count;
-  const records = await LoanDisbursement.find({ EncryptedBankDetails: { $nin: ['', null], $not: /^v2\./ } });
-  for (const record of records) {
-    const old = record.EncryptedBankDetails;
-    const details = readDetails(old);
-    if (!details) { count.unreadable += 1; continue; }
-    // Only if it is still what was read: details sent in again meanwhile are never overwritten
-    await LoanDisbursement.updateOne({ AppID: record.AppID, EncryptedBankDetails: old }, { $set: { EncryptedBankDetails: encrypt(details) } });
-    count.moved += 1;
-  }
-  return count;
-}
+// Bank details are stored as they are, in the loan's own record (owner, 25 Dec 2026: no separate key to keep). They are
+// protected like the rest of the family's data: the database encrypts what it stores, only the family and the Account
+// Trustee reach them, lists show the last four digits, and every look at the full number is recorded (spec P2).
+// Details sealed with a key before 25 Dec 2026 can no longer be read: the loan shows "cannot be read" and the Account
+// Trustee returns it, so the family sends them again.
+const readDetails = (record) => (record?.BankDetails?.AccountNumber ? record.BankDetails : null);
+const hasDetails = (record) => Boolean(record?.BankDetails?.AccountNumber || record?.EncryptedBankDetails);
 
 const pdcCount = (amount) => Math.ceil(Number(amount) / PDC_INSTALLMENT);
 function dateValue(value) {
@@ -102,4 +58,4 @@ function addMonths(date, months) {
 }
 function maskAccount(account) { return account ? `••••${String(account).slice(-4)}` : ''; }
 
-module.exports = { returnRejected, recordPaidOnApplications, APPROVED_LOAN_STATUSES, BANKS, PDC_INSTALLMENT, LOAN_TENURE_MONTHS, REPAID_REMINDER_DAYS, hasBankKey, encrypt, decrypt, readDetails, moveToBankKey, pdcCount, dateValue, addMonths, maskAccount };
+module.exports = { returnRejected, recordPaidOnApplications, APPROVED_LOAN_STATUSES, BANKS, PDC_INSTALLMENT, LOAN_TENURE_MONTHS, REPAID_REMINDER_DAYS, readDetails, hasDetails, pdcCount, dateValue, addMonths, maskAccount };
