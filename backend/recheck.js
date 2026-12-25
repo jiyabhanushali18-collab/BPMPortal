@@ -8,7 +8,7 @@
 // like, which are checked with documents on every application) save at once, as before.
 
 const crypto = require('crypto');
-const { Household, FamilyMember, getNextSequence } = require('./models');
+const { Household, FamilyMember, AuditLog, getNextSequence } = require('./models');
 const { notifyStaff } = require('./notices');
 const signins = require('./signins');
 const numbers = require('./numbers');
@@ -78,12 +78,22 @@ async function propose(req, household, item) {
       return { error: 'Your family already has changes waiting for the office to check. You can make more changes once they are checked.' };
     }
     await Household.updateOne({ FamilyID: household.FamilyID }, { $set: { Proposal: { ...plainOf(p), Items: [...p.Items, item] } } });
+    await noteSent(req, household, item);
     return { ok: true };
   }
   const proposal = { SetID: setId || crypto.randomBytes(8).toString('hex'), At: new Date(), ByMemberID: req.user.memberID, ByName: req.user.name, Items: [item] };
   await Household.updateOne({ FamilyID: household.FamilyID }, { $set: { Proposal: proposal, RecheckReason: '', RecheckSentBackAt: null } });
   await notifyStaff(['Verifier'], { familyId: household.FamilyID, kind: 'family changed' });
+  await noteSent(req, household, item);
   return { ok: true };
+}
+// The family's "Recent changes" show a change the moment it is sent, from what to what, not only once it is accepted
+// (owner, 26 Dec 2026). Like every edit, the log keeps which details; the values are kept with the family.
+async function noteSent(req, household, item) {
+  const at = new Date();
+  const fields = (item.Changes || []).map((c) => c.What);
+  await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: household.FamilyID, Action: 'changes sent to the office', Target: item.Person || '', At: at, ...(fields.length ? { Detail: { fields } } : {}) });
+  if (item.Changes?.length) await keepEdit(household.FamilyID, { PersonID: item.PersonID || null, Person: item.Person || '', Changes: item.Changes, ByMemberID: req.user.memberID, ByName: req.user.name, At: at });
 }
 
 const SENT_MESSAGE = 'Sent to the office to check. Your family’s details stay as they are until the office accepts the change.';

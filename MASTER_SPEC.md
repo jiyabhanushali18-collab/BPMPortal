@@ -743,7 +743,7 @@ These follow the legal checklist the owner shared. A lawyer still has to confirm
 |---|---|---|
 | **Application timeline** (on each application) | The applicant and family | Each status change with date, who (as allowed by R28), and the reason shared with them. No internal notes |
 | **Application history** (staff view) | Staff with access to that application | The full timeline, including internal notes, amount changes and document checks, limited to the stages they can access |
-| **"Recent changes"** (Family Hub) | Members of that household | Who added, edited or removed which member, and when (R16); for an edit, **what changed, from what to what** ("Marital status: Unmarried → Married") [owner, 25 Dec 2026]. The values are kept with the family (deleted with its data, and in its data download); the activity log keeps only which details changed. A save that changed nothing is not recorded |
+| **"Recent changes"** (Family Hub) | Members of that household | Who added, edited or removed which member, and when (R16); for an edit, **what changed, from what to what** ("Marital status: Unmarried → Married") [owner, 25 Dec 2026]. A change to an accepted family shows **the moment it is sent** to the office, from what to what, then the office's answer: accepted, or sent back with the reason [owner, 26 Dec 2026]. The values are kept with the family (deleted with its data, and in its data download); the activity log keeps only which details changed. A save that changed nothing is not recorded |
 | **History** (the Verifier's page for a family) | Verifier, Administrator | The same, with what each edit or correction changed, from what to what |
 | **Activity log** (admin screen) | Administrator; trustee read-only is [UNDECIDED] (Q22) | Every event across the portal. Search by person, application, date or action, and export |
 | **Document access log** | Administrator | Who opened which sensitive document, and when |
@@ -944,6 +944,9 @@ These block any use with real families' data:
 ---
 
 ## 21. Change log
+
+**2026-12-26:**
+- Owner asked: a change waiting for the office shows in the family's Recent changes as soon as it is sent, from what to what, followed by the office's answer (accepted, or sent back with the reason) (§13.3).
 
 **2026-12-25:**
 - Fixed, found in testing before launch: (1) arriving on the last step of the member form showed its errors before anything was filled (the Next button turned into the send button during the click); (2) the gender choices and "Back to Family Hub" were not shown in Gujarati; (3) sending a family while a person's move from another family waits now says so instead of "verify the email"; (4) loan transfer receipts: each look by the office is recorded (P15) and the file is sent with the no-guessing header.

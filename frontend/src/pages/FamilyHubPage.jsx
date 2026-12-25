@@ -41,7 +41,11 @@ function changePhrase(c) {
     'move asked for': `asked to move ${c.Person} into this family`,
     'move accepted': `accepted ${c.Person}’s move to your family`,
     'move not accepted': `did not accept ${c.Person}’s move to your family`,
-    'family member moved away': `confirmed that ${c.Person} moved to another family`
+    'family member moved away': `confirmed that ${c.Person} moved to another family`,
+    // Changes to an accepted family wait for the office (spec R73): sent, then accepted or sent back
+    'changes sent to the office': c.Person ? `sent a change about ${c.Person} to the office to check` : 'sent a change to the home details to the office to check',
+    'family changes accepted': 'accepted your family’s changes',
+    'family changes sent back': 'sent your family’s changes back, so nothing changed'
   }[c.Action] || c.Action;
 }
 function RecentChanges({

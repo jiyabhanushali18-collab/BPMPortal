@@ -654,7 +654,9 @@ router.get('/address', async (req, res) => {
 // what to whom, and when. Never the old or new values, so the log holds as little personal data as possible.
 const HOUSEHOLD_ACTIONS = ['joined the family', 'email verified', 'family closed', 'family member added', 'family member edited', 'family member removed', 'home address changed', 'family size changed', 'family sent to the office',
   // moves between families (spec §4.8): asked, the office's answer (with its reason), and a person moving away
-  'move asked for', 'move accepted', 'move not accepted', 'family member moved away'];
+  'move asked for', 'move accepted', 'move not accepted', 'family member moved away',
+  // changes to an accepted family: sent, then the office's answer (owner, 26 Dec 2026)
+  'changes sent to the office', 'family changes accepted', 'family changes sent back'];
 // `fields`: which details changed, by name only, never the values (owner, 25 Dec 2026). `changes`: from what to what,
 // kept with the family instead (Household.EditHistory), tied to the log line by the same moment.
 const recordChange = async (req, action, person = '', fields = null, changes = null, personId = null) => {
@@ -675,12 +677,13 @@ router.get('/changes', async (req, res) => {
       At: c.At, By: c.ByName ? `${c.ByName} (Mandal office)` : 'The Mandal office', Action: 'details corrected by the office', Person: c.Person || '',
       Detail: `${(c.Changes || []).map((x) => `${x.What}: ${said(x.Old)} → ${said(x.New)}`).join('; ')}${c.Reason ? ` (${c.Reason.charAt(0).toLowerCase()}${c.Reason.slice(1)})` : ''}`,
     }));
-    const OFFICE = ['move accepted', 'move not accepted', 'family member moved away'];
+    const OFFICE = ['move accepted', 'move not accepted', 'family member moved away', 'family changes accepted', 'family changes sent back'];
     // From what to what, where the edit kept it (owner, 25 Dec 2026); older lines say only which details
     const kept = new Map((household?.EditHistory || []).filter((x) => x.At).map((x) => [new Date(x.At).getTime(), x]));
     const changes = [...rows.map((r) => ({
-      At: r.At, By: r.ByMemberID === req.user.memberID ? 'You' : OFFICE.includes(r.Action) ? `${r.ByName} (Mandal office)` : r.ByName, Action: r.Action, Person: r.Target,
-      Detail: r.Action === 'move not accepted' && r.Detail?.reason ? `Reason: ${r.Detail.reason}`
+      At: r.At, By: OFFICE.includes(r.Action) ? `${r.ByName} (Mandal office)` : r.ByMemberID === req.user.memberID ? 'You' : r.ByName, Action: r.Action,
+      Person: OFFICE.includes(r.Action) && r.Target === req.user.familyId ? '' : r.Target,
+      Detail: ['move not accepted', 'family changes sent back'].includes(r.Action) && r.Detail?.reason ? `Reason: ${r.Detail.reason}`
         : R.changesText(kept.get(new Date(r.At).getTime())?.Changes) || changedText(r.Detail?.fields),
     })), ...corrected]
       .sort((x, y) => new Date(y.At) - new Date(x.At)).slice(0, 30);

@@ -652,6 +652,31 @@ test('only a Verifier accepts or sends back changes, never for their own family;
   assert.equal((await decide(3, 'FAM-S', { decision: 'accept', version: households['FAM-S'].Proposal.At.getTime() })).status, 404);
 });
 
+test('a change waiting for the office shows in the family\'s Recent changes at once, from what to what, then the office\'s answer with its reason', async () => {
+  verifiedChildA();
+  mock.method(AuditLog, 'find', (q) => ({
+    sort: () => ({ limit: async (n) => auditStore.filter((e) => e.FamilyID === q.FamilyID && (!q.Action || q.Action.$in.includes(e.Action))).reverse().slice(0, n) }),
+  }));
+  await editChild(1, { name: 'Child A Renamed' });
+  assert.equal(childA().Name, 'Child A'); // nothing applies yet
+  const recent = async (user) => (await call('GET', '/api/family/changes', { headers: asUser(user) })).json.changes;
+  const sent = (await recent(1)).find((c) => c.Action === 'changes sent to the office');
+  assert.equal(sent.By, 'You');
+  assert.equal(sent.Person, 'Child A');
+  assert.match(sent.Detail, /Name: Child A → Child A Renamed/);
+  // The log keeps which details, never the values
+  assert.equal(JSON.stringify(auditStore.filter((e) => e.Action === 'changes sent to the office')).includes('Renamed'), false);
+  // The office sends it back: the family reads the office's answer and why
+  const fam = (await call('GET', '/api/officer/household-changes', { headers: asUser(3) })).json.families.find((f) => f.FamilyID === 'FAM-A');
+  assert.equal((await call('POST', '/api/officer/household-changes/FAM-A/decision', { headers: asUser(3), body: { decision: 'send back', version: fam.Version, reason: 'Please bring the Aadhaar card.' } })).status, 200);
+  const back = (await recent(1)).find((c) => c.Action === 'family changes sent back');
+  assert.match(back.By, /\(Mandal office\)$/);
+  assert.equal(back.Person, '');
+  assert.equal(back.Detail, 'Reason: Please bring the Aadhaar card.');
+  // Another family sees none of it
+  assert.equal((await recent(2)).some((c) => /changes/.test(c.Action)), false);
+});
+
 test('the changed families list shows each family with only its own people, read in one search', async () => {
   const proposal = () => ({ At: new Date(), ByName: 'Someone', Items: [{ Kind: 'home', Set: { MemberCount: 3 }, Changes: [{ What: 'Number of people in the family', Old: '2', New: '3' }] }] });
   households['FAM-A'].Proposal = proposal();

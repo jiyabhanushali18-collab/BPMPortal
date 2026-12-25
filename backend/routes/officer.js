@@ -894,8 +894,9 @@ router.post('/household-changes/:familyId/decision', async (req, res) => {
       // Sent back: nothing is applied, and the family's details stay as they were
       await Household.updateOne({ FamilyID: household.FamilyID }, { $set: { Proposal: null, RecheckReason: reason, RecheckSentBackAt: new Date() } });
     }
-    // Who decided, and how many changes; never the values themselves
-    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: decision === 'accept' ? 'family changes accepted' : 'family changes sent back', Target: household.FamilyID, Detail: { changes: count } });
+    // Who decided, and how many changes; never the values themselves. With the family's ID, so it shows in the family's
+    // Recent changes, with the reason when sent back (owner, 26 Dec 2026).
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, FamilyID: household.FamilyID, Action: decision === 'accept' ? 'family changes accepted' : 'family changes sent back', Target: household.FamilyID, Detail: { changes: count, ...(decision === 'send back' ? { reason } : {}) } });
     await notifyFamily(household.FamilyID, decision === 'accept' ? 'changes accepted' : 'changes sent back');
     res.json({ success: true, message: decision === 'accept' ? 'The changes were accepted and are now in the family’s details.' : 'The changes were sent back. The family’s details stay as they were.' });
   } catch(e) { serverError(res, e); }
