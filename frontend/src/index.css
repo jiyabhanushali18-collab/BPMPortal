@@ -166,24 +166,24 @@
   --color-slate-400:    160, 177, 161;  /* #A0B1A1 — secondary text */
   --color-slate-500:    140, 158, 141;  /* #8C9E8D — muted text, placeholders, icons */
   --color-slate-600:     94, 113,  96;  /* #5E7160 — faint icons only, never text */
-  --color-slate-700:     58,  75,  60;  /* #3A4B3C — strong border: inputs */
-  --color-slate-800:     36,  49,  38;  /* #243126 — hairline border, hover */
-  --color-slate-900:     23,  32,  24;  /* #172018 — cards */
-  --color-slate-950:     15,  22,  16;  /* #0F1610 — page */
+  --color-slate-700:     68,  89,  70;  /* #445946 — strong border: inputs */
+  --color-slate-800:     46,  64,  48;  /* #2E4030 — hairline border, hover */
+  --color-slate-900:     30,  44,  32;  /* #1E2C20 — cards: a clear step above the page (owner, 25 Dec 2026) */
+  --color-slate-950:     16,  27,  18;  /* #101B12 — page: a touch greener */
   --color-white:        242, 247, 242;  /* #F2F7F2 — headings */
 
-  --sidebar-bg:          20,  29,  21;  /* #141D15 — the menu */
-  --nav-active-bg:       42,  61,  44;  /* #2A3D2C */
+  --sidebar-bg:          19,  33,  21;  /* #132115 — the menu */
+  --nav-active-bg:       50,  80,  54;  /* #325036 — the page you are on, clearly green */
   --nav-active-fg:      255, 255, 255;  /* #FFFFFF */
-  --surface-ink:         40,  64,  43;  /* #28402B — the one key figure */
+  --surface-ink:         45,  75,  48;  /* #2D4B30 — the one key figure */
   --on-surface:         255, 255, 255;  /* #FFFFFF — text on the menu and the key figure */
   --on-surface-quiet:   211, 229, 208;  /* #D3E5D0 — its quieter text */
-  --segment-on:          46,  64,  50;  /* #2E4032 — the chosen option in a small set */
-  --subtle-bg:           28,  39,  30;  /* #1C271E — table headers, tracks */
+  --segment-on:          54,  78,  58;  /* #364E3A — the chosen option in a small set */
+  --subtle-bg:           36,  52,  38;  /* #243426 — table headers, tracks */
   --btn-primary-bg:     179, 208, 175;  /* #B3D0AF */
   --btn-primary-hover:  198, 221, 195;  /* #C6DDC3 */
   --btn-primary-fg:      30,  46,  31;  /* #1E2E1F */
-  --chart-mark:         127, 170, 125;  /* #7FAA7D */
+  --chart-mark:         141, 190, 138;  /* #8DBE8A — finished stages and chart bars, brighter */
   --shadow-card:   none;
   --shadow-raised: 0 16px 40px rgba(0, 0, 0, 0.45);
 }
