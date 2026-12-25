@@ -1,7 +1,7 @@
 import { useTr } from "../../i18n";
 // src/components/auth/GoogleSignInButton.jsx — Production Google OAuth Sign-In
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '../../hooks/useAuth';
 import { Spinner } from '../common/Spinner';
@@ -17,6 +17,18 @@ export function GoogleSignInButton({
     isAuthenticating
   } = useAuth();
   const [internalError, setInternalError] = useState(null);
+  // Google draws its button at a fixed width: as wide as the card allows, up to 340 px, so it never spills out on a phone
+  const boxRef = useRef(null);
+  const [buttonWidth, setButtonWidth] = useState(340);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || typeof ResizeObserver === 'undefined') return undefined;
+    const fit = () => setButtonWidth(Math.max(200, Math.min(340, Math.floor(box.clientWidth))));
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
   const isPlaceholderClientId = !clientId || clientId.includes('your_google_client_id_here') || clientId.length < 20;
   const handleGoogleSuccess = async credentialResponse => {
@@ -33,7 +45,7 @@ export function GoogleSignInButton({
   const handleGoogleError = () => {
     setInternalError('Google sign-in popup was closed or encountered an error. Please try again.');
   };
-  return <div className={`w-full flex flex-col items-center gap-4 ${className}`}>
+  return <div ref={boxRef} className={`w-full flex flex-col items-center gap-4 ${className}`}>
       {internalError && <Alert type="error" onDismiss={() => setInternalError(null)} className="w-full">
           {internalError}
         </Alert>}
@@ -50,7 +62,7 @@ export function GoogleSignInButton({
             <p className="opacity-90">{tr("Add your Google OAuth Client ID in")}{" "}<code className="bg-warning-900/60 px-1.5 py-0.5 rounded text-warning-200 font-mono text-[11px]">{tr("frontend/.env")}</code> (<code className="font-mono text-[11px]">{tr("VITE_GOOGLE_CLIENT_ID")}</code>{tr(") and")}{" "}<code className="bg-warning-900/60 px-1.5 py-0.5 rounded text-warning-200 font-mono text-[11px]">{tr("backend/.env")}</code>{" "}{tr("to activate live Google authentication.")}{" "}</p>
           </div>
         </div> : <div className="w-full flex justify-center py-1">
-          <GoogleLogin onSuccess={handleGoogleSuccess} onError={handleGoogleError} useOneTap={false} theme="outline" size="large" text="signin_with" shape="rectangular" width="340" logo_alignment="left" />
+          <GoogleLogin onSuccess={handleGoogleSuccess} onError={handleGoogleError} useOneTap={false} theme="outline" size="large" text="signin_with" shape="rectangular" width={String(buttonWidth)} logo_alignment="left" />
         </div>}
 
       <p className="text-xs text-slate-500 text-center">{tr("There is no separate password. Google confirms it is you.")}</p>
