@@ -1502,7 +1502,7 @@ function DownloadsSection({
         </SettingRow>
       </DownloadCard>
 
-      <DownloadCard id="dl-helper" title={tr("Families entered by Registration helpers")} about="Every family a Registration helper entered for the family, and where it stands." holds="Family ID, reference, the head's name, how many people, status, which helper entered it and when, when it was sent and decided, and whether the family has signed in. No phone numbers, emails, addresses or incomes." onDownload={() => downloadHelperFamilies({
+      <DownloadCard id="dl-helper" title={tr("Families entered by Registration helpers")} about="Every family a Registration helper entered for the family, and where it stands." holds="Family ID, reference, the head's name, how many people, status, which helper entered it, when and how many days ago, when it was sent and decided, and whether the family has signed in or needs a phone call. No phone numbers, emails, addresses or incomes." onDownload={() => downloadHelperFamilies({
       status: helperStatus
     })} onSaved={onSaved}>
         <SettingRow label={tr("Status")} htmlFor="dl-helper-status">
@@ -1512,6 +1512,7 @@ function DownloadsSection({
             <option value="Pending">{tr("Waiting to be accepted")}</option>
             <option value="Accepted">{tr("Accepted")}</option>
             <option value="Not accepted">{tr("Not accepted")}</option>
+            <option value="not-signed-in">{tr("Not signed in after 14 days")}</option>
           </SelectBox>
         </SettingRow>
       </DownloadCard>

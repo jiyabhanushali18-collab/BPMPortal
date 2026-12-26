@@ -292,6 +292,7 @@ Some families cannot register themselves. A **Registration helper** sits with th
 - **How long the helper can work on it:** only on families they entered, and only until someone in the family has signed in and joined, or the Verifier has accepted the family. After that, only the family (and the office, as usual) can change it. A change made on a screen that still shows a family the helper no longer has open (it was accepted or taken over, or another tab opened a different family) is refused with "Nothing was saved. Please reload the page", so it never lands in the wrong family [26 Dec 2026, found in testing].
 - **What the helper never does:** see or change any family they did not enter, start or see applications, download a family's data, send privacy requests for it, or accept or decline families. Everything they do is recorded in the activity log in their own name.
 - **A list for the Administrator** [owner, 26 Dec 2026]: Admin → Downloads has "Families entered by Registration helpers", one row per family, for Excel: family ID, reference, the head's name, how many people, status (being entered, waiting, accepted, not accepted), which helper entered it and when, when it was sent and decided, whether the family has signed in, and whether it is closed. A status filter. No phone numbers, emails, addresses or incomes. Each download is recorded in the activity log. The helper does not get this download.
+- **Families to phone** [owner, 26 Dec 2026]: a family the helper entered that nobody in it has signed in to **14 days** after it was entered (and not closed) is marked in the helper's list ("Not signed in yet, … days after you entered it. Phone them…"), which can show those alone; the Administrator's download has the same filter and a "Days since entered" column. It is only a reminder: nothing is closed or deleted.
 - **No limit on how many families** a helper may enter. The usual limits still apply: saves per minute per person, email codes per family and per email each day, and refused numbers or emails per day.
 - Open: whether a family with no email and no Google account at all may be entered (they could never take over); not allowed for now [owner, 25 Dec 2026].
 
@@ -948,6 +949,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-26:**
+- Owner asked: helper-entered families nobody has signed in to after 14 days are marked to phone, in the helper's list and the Administrator's download (§4.7).
 - Owner decided: backups are downloaded by the Administrator from Admin → Downloads → Full backup, locked with a password typed each time and never kept (P7). Not on GitHub. `backend/scripts/restore.js` opens and restores one; a full restore was tested: every record identical (`docs/BACKUPS.md`).
 - Owner decided: the Administrator can download the families Registration helpers entered, one row per family, for Excel (§4.7). Not the helpers themselves.
 - Owner decided: the office names every family after its head, the person marked Self ("Ravi Mange's family"), on the Families list, the family's page and the Changes list, whoever sent it. "Registered by" still shows who sent it.

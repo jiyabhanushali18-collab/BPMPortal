@@ -2324,5 +2324,10 @@
   "Type it again": "Type it again",
   "The two passwords are not the same.": "The two passwords are not the same.",
   "Each backup is recorded in the activity log.": "Each backup is recorded in the activity log.",
-  "Download backup": "Download backup"
+  "Download backup": "Download backup",
+  "Which families": "Which families",
+  "Not signed in after {{days}} days": "Not signed in after {{days}} days",
+  "Not signed in after 14 days": "Not signed in after 14 days",
+  "Every family you entered has signed in, or was entered less than {{days}} days ago.": "Every family you entered has signed in, or was entered less than {{days}} days ago.",
+  "Not signed in yet, {{days}} days after you entered it. Phone them to sign in with the email you verified and tap Join my family.": "Not signed in yet, {{days}} days after you entered it. Phone them to sign in with the email you verified and tap Join my family."
 }

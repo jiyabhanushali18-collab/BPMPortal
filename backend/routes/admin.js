@@ -573,25 +573,30 @@ router.get('/families/export', async (req, res) => {
 // entered it and when. For the Administrator only; a helper never downloads families (owner, 26 Dec 2026). Like the
 // other lists, no phone numbers, emails, addresses or incomes, and each download is recorded in the activity log.
 const HELPER_STATUSES = ['Draft', ...HOUSEHOLD_STATUSES];
+const { NOT_SIGNED_IN_DAYS, daysSince, notSignedIn } = require('../registrationHelper');
 const statusWords = (s) => ({ Draft: 'Being entered', Pending: 'Waiting to be accepted' }[s] || s || 'Being entered');
 router.get('/helper-families/export', async (req, res) => {
   try {
     const filter = { 'EnteredBy.MemberID': { $gt: 0 }, ...(HELPER_STATUSES.includes(req.query.status) ? { Status: req.query.status } : {}) };
-    const households = (await Household.find(filter)).filter((h) => h.EnteredBy?.MemberID > 0);
+    // status=not-signed-in: only those nobody has signed in to, NOT_SIGNED_IN_DAYS or more after they were entered
+    const onlyNotSignedIn = req.query.status === 'not-signed-in';
+    let households = (await Household.find(filter)).filter((h) => h.EnteredBy?.MemberID > 0);
     const ids = households.map((h) => h.FamilyID);
     const [people, accounts] = ids.length
       ? await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Member.find({ FamilyID: { $in: ids } })])
       : [[], []];
+    const signedIn = (id) => accounts.some((m) => m.FamilyID === id);
+    if (onlyNotSignedIn) households = households.filter((h) => notSignedIn(h, signedIn(h.FamilyID)));
     const theirs = (id) => people.filter((p) => p.FamilyID === id).sort((a, b) => a.FamilyMemberID - b.FamilyMemberID);
     const head = (id) => (theirs(id).find((p) => /^self/i.test(p.Relation || '')) || theirs(id)[0])?.Name || '';
     const rows = [...households].sort((a, b) => new Date(b.EnteredBy?.At || 0) - new Date(a.EnteredBy?.At || 0)).map((h) => [
       h.FamilyID, h.FamilyRef || '', head(h.FamilyID), theirs(h.FamilyID).length, statusWords(h.Status),
-      h.EnteredBy?.Name || '', isoDay(h.EnteredBy?.At), isoDay(h.RegisteredAt), h.DecidedByName || '', isoDay(h.DecidedAt),
-      accounts.some((m) => m.FamilyID === h.FamilyID) ? 'Yes' : 'No', h.ClosedAt ? 'Yes' : '',
+      h.EnteredBy?.Name || '', isoDay(h.EnteredBy?.At), daysSince(h.EnteredBy?.At) ?? '', isoDay(h.RegisteredAt), h.DecidedByName || '', isoDay(h.DecidedAt),
+      signedIn(h.FamilyID) ? 'Yes' : 'No', notSignedIn(h, signedIn(h.FamilyID)) ? `Yes, ${NOT_SIGNED_IN_DAYS}+ days` : '', h.ClosedAt ? 'Yes' : '',
     ]);
-    const columns = ['Family ID', 'Reference', 'Head of the family', 'People', 'Status', 'Entered by (Registration helper)', 'Entered on', 'Sent on', 'Decided by', 'Decided on', 'Family has signed in', 'Closed'];
-    await recordDownload(req, 'helper families downloaded', rows.length, { status: filter.Status || '' });
-    sendCsv(res, 'helper-families', columns, rows, [3]);
+    const columns = ['Family ID', 'Reference', 'Head of the family', 'People', 'Status', 'Entered by (Registration helper)', 'Entered on', 'Days since entered', 'Sent on', 'Decided by', 'Decided on', 'Family has signed in', 'To phone: not signed in', 'Closed'];
+    await recordDownload(req, 'helper families downloaded', rows.length, { status: onlyNotSignedIn ? 'not-signed-in' : filter.Status || '' });
+    sendCsv(res, 'helper-families', columns, rows, [3, 7]);
   } catch(e) { serverError(res, e); }
 });
 

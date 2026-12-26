@@ -7602,6 +7602,30 @@ test('the Administrator downloads the families Registration helpers entered, one
   assert.equal(sent.trim().split(/\r?\n/).length, 1);
 });
 
+test('helper-entered families nobody signed in to two weeks on are marked to phone, in the helper\'s list and the Administrator\'s download', async () => {
+  asHelper();
+  const ago = (days) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const entered = (id, days, extra = {}) => { households[id] = { FamilyID: id, Status: 'Pending', EnteredBy: { MemberID: 8, Name: 'Hema Helper', At: ago(days) }, ...extra }; };
+  entered('FAM-OLD1', 20); // nobody signed in, 20 days: to phone
+  entered('FAM-NEW1', 5); // only 5 days
+  entered('FAM-JOIN', 30); // someone signed in
+  entered('FAM-SHUT', 30, { ClosedAt: ago(1) }); // closed
+  MEMBERS.push({ MemberID: 81, Name: 'Joined Person', FamilyID: 'FAM-JOIN', Role: 'Member', save: async () => {} });
+  const list = await call('GET', '/api/helper/families', { headers: asUser(8) });
+  assert.equal(list.status, 200, list.json?.message);
+  assert.equal(list.json.notSignedInDays, 14);
+  const mark = Object.fromEntries(list.json.families.map((x) => [x.FamilyID, x.NotSignedIn]));
+  assert.deepEqual([mark['FAM-OLD1'], mark['FAM-NEW1'], mark['FAM-JOIN'], mark['FAM-SHUT']], [true, false, false, false]);
+  assert.equal(list.json.families.find((x) => x.FamilyID === 'FAM-OLD1').DaysSinceEntered, 20);
+  // The Administrator's download, only the ones to phone
+  const text = Buffer.from(await (await fetch(base + '/api/admin/helper-families/export?status=not-signed-in', { headers: asUser(6) })).arrayBuffer()).subarray(3).toString('utf8');
+  const lines = text.trim().split(/\r?\n/);
+  assert.match(lines[0], /"Days since entered".*"To phone: not signed in"/);
+  assert.deepEqual(lines.slice(1).map((l) => l.split(',')[0].replace(/"/g, '')), ['FAM-OLD1']);
+  assert.ok(lines[1].includes('Yes, 14+ days'));
+  assert.equal(auditStore.filter((e) => e.Action === 'helper families downloaded').pop().Detail.status, 'not-signed-in');
+});
+
 test('a family a helper sends is the family\'s own: named after its head, with the helper kept as who entered it', async () => {
   asHelper();
   const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;

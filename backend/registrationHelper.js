@@ -7,6 +7,13 @@ const { Member, Household, FamilyMember } = require('./models');
 const { isHelper } = require('./roles');
 
 const VIA = 'Registration helper';
+// A family the helper entered that nobody in it has signed in to this many days later, so the office can phone them
+// (owner, 26 Dec 2026). Not a deadline: it only marks them in the helper's list and the Administrator's download.
+const NOT_SIGNED_IN_DAYS = 14;
+const DAY = 24 * 60 * 60 * 1000;
+const daysSince = (at, now = Date.now()) => (at ? Math.floor((now - new Date(at).getTime()) / DAY) : null);
+// Nobody has signed in and joined, it is not closed, and it was entered at least NOT_SIGNED_IN_DAYS ago
+const notSignedIn = (household, signedIn, now = Date.now()) => !signedIn && !household.ClosedAt && (daysSince(household.EnteredBy?.At, now) ?? -1) >= NOT_SIGNED_IN_DAYS;
 const FAMILY_ID = /^FAM-[A-Z0-9-]{1,40}$/;
 
 // Whether this helper may work on this family now. Answers the household, or null.
@@ -36,4 +43,4 @@ async function familyName(familyId) {
   return self ? self.Name : '';
 }
 
-module.exports = { VIA, FAMILY_ID, mayWorkOn, actingFamilyOf, familyName };
+module.exports = { VIA, FAMILY_ID, NOT_SIGNED_IN_DAYS, daysSince, notSignedIn, mayWorkOn, actingFamilyOf, familyName };
