@@ -52,7 +52,7 @@ async function join(accountId) {
   await Member.updateOne({ MemberID: accountId }, { $set: { FamilyID: familyId, JoinedByEmailAt: new Date(), InManyFamilies: false } });
   await dropEmptyFamily(oldFamily);
   await AuditLog.create({ ByMemberID: accountId, ByName: account.Name, FamilyID: familyId, Action: 'joined the family', Target: linked ? linked.Name : account.Name });
-  await notifyFamily(familyId, 'family member joined', account.Name);
+  await notifyFamily(familyId, 'family member joined', account.Name, accountId); // the others, not the person joining
   return { familyId };
 }
 

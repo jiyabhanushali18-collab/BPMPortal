@@ -25,9 +25,10 @@ async function notifyApplicant(app, kind, detail = '') {
 }
 
 // Every sign-in account of a family: the family's registration was decided, or the office answered its data request
-async function notifyFamily(familyId, kind, detail = '') {
+// `except`: someone not told, because it is about what they just did themselves (joining)
+async function notifyFamily(familyId, kind, detail = '', except = null) {
   try {
-    const logins = await Member.find({ FamilyID: familyId });
+    const logins = (await Member.find({ FamilyID: familyId })).filter((m) => m.MemberID !== except);
     if (logins.length > 0) await Notice.insertMany(logins.map((m) => ({ MemberID: m.MemberID, FamilyID: familyId, Kind: kind, Detail: detail })));
   } catch (e) {
     logError(e);

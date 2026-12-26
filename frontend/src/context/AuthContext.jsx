@@ -16,7 +16,6 @@ import {
   signOutHere
 } from '../services/authService';
 import { SESSION_ENDED, setShownFamily } from '../services/api';
-import { isHelperRole } from '../utils/roles';
 
 export { AuthContext };
 
@@ -217,9 +216,10 @@ export function AuthProvider({ children }) {
     };
   }, [isAuthenticated]);
 
-  // A helper's changes carry the family this tab shows, so one from an out-of-date tab is refused (spec §4.7)
+  // Every change carries the family this tab shows, so one from an out-of-date tab (another family opened or joined
+  // meanwhile) is refused instead of landing in the wrong family (spec §4.1, §4.7)
   useEffect(() => {
-    setShownFamily(user && isHelperRole(user.Role) ? user.FamilyID : null);
+    setShownFamily(user?.FamilyID || null);
   }, [user]);
 
   // The account as the server has it now, after something there changed it (joining a family, spec §4.1)

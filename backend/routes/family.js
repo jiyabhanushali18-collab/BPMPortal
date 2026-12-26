@@ -62,8 +62,17 @@ const personForFamily = (m) => {
   if (!m) return m;
   const plain = typeof m.toJSON === 'function' ? m.toJSON() : { ...m };
   for (const key of [...OFFICE_ONLY, ...NOT_SHOWN]) delete plain[key];
+  plain.Version = versionOf(plain);
   return plain;
 };
+// A fingerprint of a person's details as the family's screen got them. The edit form sends it back, and the save is
+// refused if someone else changed the person meanwhile, so one person's change is never silently undone by another's
+// older form (owner, 26 Dec 2026). A verified email or a sign-in being linked does not count as a change here.
+const VERSION_SKIP = new Set(['_id', '__v', 'Version', 'EmailVerifiedAt', 'EmailVerifiedBy', 'EmailVerifiedByName', 'AccountID', 'MoveWaiting']);
+function versionOf(plain) {
+  const keys = Object.keys(plain).filter((k) => !VERSION_SKIP.has(k)).sort();
+  return crypto.createHash('sha256').update(JSON.stringify(keys.map((k) => [k, plain[k]]))).digest('hex').slice(0, 16);
+}
 
 // What can be chosen. Keep the relations in step with the list in the Add member form.
 const RELATIONS = [
@@ -1058,14 +1067,18 @@ function cleanMemberDraft(data) {
 // Once the person is saved (or sent to the office), what was half-filled is no longer needed
 const dropDraft = (familyId, personId) => MemberDraft.deleteOne({ FamilyID: familyId, PersonID: personId }).catch(() => {});
 const personIdOf = (req) => (/^\d{1,9}$/.test(req.params.personId) ? Number(req.params.personId) : null);
+// Someone new (0) is kept as the signed-in person's own, so nobody is handed another's half-typed form; it is stored
+// under minus their account number. A family keeps only one half-filled form, the latest (owner, 26 Dec 2026).
+const draftSlot = (req, personId) => (personId === 0 ? -req.user.memberID : personId);
 
 // What is half-filled, for the reminder on the Family Hub: who it is for and when, never the details
 router.get('/member-drafts', async (req, res) => {
   try {
-    const drafts = await MemberDraft.find({ FamilyID: req.user.familyId });
+    const latest = (await MemberDraft.find({ FamilyID: req.user.familyId })).sort((a, b) => new Date(b.UpdatedAt) - new Date(a.UpdatedAt))[0];
+    const drafts = latest && (latest.PersonID > 0 || latest.PersonID === -req.user.memberID) ? [latest] : [];
     res.json({
       success: true,
-      drafts: drafts.map((d) => ({ PersonID: d.PersonID, Name: String(d.Data?.form?.firstName || '').slice(0, 60), UpdatedAt: d.UpdatedAt })),
+      drafts: drafts.map((d) => ({ PersonID: Math.max(d.PersonID, 0), Name: String(d.Data?.form?.firstName || '').slice(0, 60), UpdatedAt: d.UpdatedAt })),
     });
   } catch(e) { serverError(res, e); }
 });
@@ -1074,8 +1087,8 @@ router.get('/member-draft/:personId', async (req, res) => {
   try {
     const personId = personIdOf(req);
     if (personId === null) return res.status(400).json({ success: false, message: 'Invalid request' });
-    const d = await MemberDraft.findOne({ FamilyID: req.user.familyId, PersonID: personId });
-    res.json({ success: true, draft: d ? { Data: d.Data || {}, SavedByName: d.SavedByName, UpdatedAt: d.UpdatedAt } : null });
+    const d = await MemberDraft.findOne({ FamilyID: req.user.familyId, PersonID: draftSlot(req, personId) });
+    res.json({ success: true, draft: d ? { Data: d.Data || {}, SavedByName: d.SavedByName, Mine: d.SavedBy === req.user.memberID, UpdatedAt: d.UpdatedAt } : null });
   } catch(e) { serverError(res, e); }
 });
 
@@ -1089,10 +1102,12 @@ router.put('/member-draft/:personId', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Member not found' });
     }
     await MemberDraft.updateOne(
-      { FamilyID: req.user.familyId, PersonID: personId },
+      { FamilyID: req.user.familyId, PersonID: draftSlot(req, personId) },
       { $set: { Data: data, SavedBy: req.user.memberID, SavedByName: req.user.name, UpdatedAt: new Date() } },
       { upsert: true }
     );
+    // Only the latest half-filled form is kept for the family (owner, 26 Dec 2026)
+    await MemberDraft.deleteMany({ FamilyID: req.user.familyId, PersonID: { $ne: draftSlot(req, personId) } });
     res.json({ success: true });
   } catch(e) { serverError(res, e); }
 });
@@ -1101,7 +1116,7 @@ router.delete('/member-draft/:personId', async (req, res) => {
   try {
     const personId = personIdOf(req);
     if (personId === null) return res.status(400).json({ success: false, message: 'Invalid request' });
-    await MemberDraft.deleteOne({ FamilyID: req.user.familyId, PersonID: personId });
+    await MemberDraft.deleteOne({ FamilyID: req.user.familyId, PersonID: draftSlot(req, personId) });
     res.json({ success: true });
   } catch(e) { serverError(res, e); }
 });
@@ -1178,7 +1193,7 @@ router.post('/add', async (req, res) => {
         Changes: [{ What: 'Added to the family', Old: '', New: await addedSummary(details, familyId) }],
       });
       if (sent.error) return res.status(409).json({ success: false, message: sent.error });
-      await dropDraft(familyId, 0);
+      await dropDraft(familyId, -req.user.memberID);
       return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
     }
 
@@ -1198,7 +1213,7 @@ router.post('/add', async (req, res) => {
       ...details,
     });
     await recordChange(req, 'family member added', newMember.Name);
-    await dropDraft(familyId, 0);
+    await dropDraft(familyId, -req.user.memberID);
     res.json({ success: true, member: personForFamily(newMember), message: 'Family member added successfully' });
   } catch(e) {
     if (isDuplicate(e)) return res.status(400).json({ success: false, message: duplicateMessage(e) });
@@ -1214,6 +1229,10 @@ router.put('/:id', async (req, res) => {
 
     const existing = await FamilyMember.findOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!existing) return res.status(404).json({ success: false, message: 'Member not found' });
+    // Someone else changed this person after this form was opened: nothing is saved over their change
+    if (typeof req.body.version === 'string' && req.body.version && req.body.version !== personForFamily(existing).Version) {
+      return res.status(409).json({ success: false, code: 'PERSON_CHANGED', message: `Someone changed ${existing.Name}’s details after you opened this form. Nothing was saved. Please go back and open ${existing.Name} again to see the latest, then make your change.` });
+    }
 
     const cleaned = cleanDetails(req.body, existing.Relation, (await currentTerms()).concat(existing.BpmTerm || [])); // a saved older term can stay
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });

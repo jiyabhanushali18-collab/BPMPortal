@@ -323,6 +323,7 @@ export function MemberFormPage({
   const [loadsDone, setLoadsDone] = useState(0); // the people and the home address have both arrived
   const [draft, setDraft] = useState(undefined); // undefined = still finding out, null = none kept
   const [restoredAt, setRestoredAt] = useState(null);
+  const [restoredBy, setRestoredBy] = useState(null); // someone else in the family typed what was kept
   const applied = useRef(false);
   const [step, setStep] = useState(1); // the form is shown in four short steps
   const touched = useRef(false); // the person has changed something themselves
@@ -410,6 +411,7 @@ export function MemberFormPage({
     if (Number.isInteger(stepKept) && stepKept >= 1 && stepKept <= LAST_STEP) setStep(stepKept); // back where they stopped
     setSuggestedFrom('');
     setRestoredAt(draft.UpdatedAt);
+    setRestoredBy(draft.Mine === false ? draft.SavedByName || '' : null);
   }, [draft, loadsDone]);
 
   // Opened to change one answer (the Family page's "Correct the number"): go to its step, even over a kept draft's
@@ -859,7 +861,8 @@ export function MemberFormPage({
         sameAddress: showAddress ? true : formData.sameAddress,
         address: showOwnAddress ? ownAddress : undefined
       };
-      const res = isEdit ? await updateFamilyMember(member.FamilyMemberID, payload) : await addFamilyMember(payload);
+      // The person as this form found them: the save is refused if someone else changed them since
+      const res = isEdit ? await updateFamilyMember(member.FamilyMemberID, { ...payload, version: member.Version || '' }) : await addFamilyMember(payload);
       if (res?.success) {
         finished.current = true; // the server has cleared what was kept
         // An accepted family's change to checked details waits for the office; its details stay as they are until then
@@ -901,7 +904,7 @@ export function MemberFormPage({
             </div>
           </>}>
         {error && <Alert type="error">{tr(error)}</Alert>}
-        {restoredAt && <Alert type="info" title={tr("We kept what you typed earlier")}>{tr("You can carry on from where you stopped")}{formatDate(restoredAt) ? ` (${formatDate(restoredAt)})` : ''}.{' '}
+        {restoredAt && <Alert type="info" title={restoredBy !== null ? `${restoredBy || tr("Someone in your family")} ${tr("started these changes earlier")}` : tr("We kept what you typed earlier")}>{restoredBy !== null ? tr("You can carry on from where they stopped") : tr("You can carry on from where you stopped")}{formatDate(restoredAt) ? ` (${formatDate(restoredAt)})` : ''}.{' '}
             <button type="button" onClick={startAgain} className="font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{tr("Start again")}</button>
           </Alert>}
 
