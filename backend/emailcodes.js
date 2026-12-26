@@ -140,6 +140,11 @@ async function sendCodeToEmail(req, typed) {
 async function sendTo(familyId, key, email) {
   const now = new Date();
   const day = indiaDay(now);
+  // No email server on a live setup: say so, rather than claim a code was sent, and count nothing (26 Dec 2026)
+  if (!mailer.isConfigured() && !devmode.enabled()) {
+    console.error('📧 Email code not sent: no SMTP server is set (SMTP_HOST)');
+    return { status: 503, error: 'Email is not set up on the portal yet, so the code cannot be sent. Please tell the Mandal office.' };
+  }
   const waiting = await EmailCode.findOne({ FamilyID: familyId, Email: key });
   if (waiting && waiting.SentAt && now - new Date(waiting.SentAt) < WAIT_SECONDS * 1000) {
     return { status: 429, error: 'A code was sent just now. Please wait a minute before sending another.' };
@@ -177,7 +182,8 @@ async function sendTo(familyId, key, email) {
     console.error(`📧 Email code not sent: ${e.code || e.responseCode || 'error'}`);
     // On a development setup the code still works and is shown on screen, so testing is not stopped by the email service
     if (devmode.enabled()) return { message: 'Test mode: the email could not be sent, so use the code shown here.', debugCode: code };
-    await EmailCode.updateOne({ FamilyID: familyId, Email: key }, { $set: { CodeHash: '', ExpiresAt: null, SentAt: null } });
+    // A code that never went out does not count towards the day's limit, nor make anyone wait a minute (26 Dec 2026)
+    await EmailCode.updateOne({ FamilyID: familyId, Email: key }, { $set: { CodeHash: '', ExpiresAt: null, SentAt: null, SentToday: sentToday, Day: day } });
     return { status: 502, error: 'We could not send the email just now. Please try again in a few minutes.' };
   }
   // On a development setup only (test sign-in on, never production), the code is also shown on screen, so the flow can

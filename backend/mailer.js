@@ -26,4 +26,7 @@ async function sendMail({ to, subject, html, text }) {
   });
 }
 
-module.exports = { sendMail };
+// Whether an email server is set, so a code is never said to be sent when it cannot be
+const isConfigured = () => Boolean(process.env.SMTP_HOST);
+
+module.exports = { sendMail, isConfigured };

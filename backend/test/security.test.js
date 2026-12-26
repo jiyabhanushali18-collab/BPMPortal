@@ -4,6 +4,7 @@ process.env.JWT_SECRET = 'test-secret-that-is-long-enough-1234567890';
 process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
 // Tests must not depend on a developer's own settings: the test sign-in starts switched off
 process.env.DEV_LOGIN = 'false';
+process.env.SMTP_HOST = 'smtp.test.invalid'; // an email server is set, as on a live setup; sending itself is replaced in each test
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5131,6 +5132,30 @@ test('the code is also shown on screen only on a development setup, never in pro
   } finally {
     process.env.NODE_ENV = before;
     process.env.DEV_LOGIN = 'false';
+  }
+});
+
+test('a code that could not be sent does not count towards the day\'s limit or the minute\'s wait; no email server is said plainly', async () => {
+  registering();
+  familyStore.push(hetal('FAM-A', { Mobile: '9876500077' }));
+  const failing = mock.method(mailer, 'sendMail', async () => { const e = new Error('connect timed out'); e.code = 'ETIMEDOUT'; throw e; });
+  const quiet = mock.method(console, 'error', () => {});
+  try {
+    codeStore.length = 0;
+    for (let i = 0; i < 7; i += 1) assert.equal((await sendCode(1, 501)).status, 502, `try ${i + 1}`); // never 429: none of them went out
+    failing.mock.restore();
+    assert.equal((await sendCode(1, 501)).status, 200); // and the next one, once the service works, goes at once
+    // No email server at all on a live setup: refused plainly, never "sent"
+    const host = process.env.SMTP_HOST;
+    delete process.env.SMTP_HOST;
+    codeStore.length = 0;
+    const none = await sendCode(1, 501);
+    process.env.SMTP_HOST = host;
+    assert.equal(none.status, 503);
+    assert.match(none.json.message, /Email is not set up/);
+  } finally {
+    failing.mock.restore();
+    quiet.mock.restore();
   }
 });
 
