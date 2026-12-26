@@ -77,3 +77,6 @@ backend/uploads/
 .vercel
 **/.vercel
 
+# Database backups hold every family's details: never in the repository
+*.setubak
+backup-log.txt

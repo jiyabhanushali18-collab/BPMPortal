@@ -2318,5 +2318,11 @@
   "You can carry on from where they stopped": "તેમણે જ્યાં છોડ્યું ત્યાંથી તમે આગળ વધી શકો છો",
   "Someone in your family": "તમારા પરિવારમાંથી કોઈ",
   "Families entered by Registration helpers": "નોંધણી સહાયકે દાખલ કરેલા પરિવારો",
-  "Being entered": "દાખલ થઈ રહ્યો છે"
+  "Being entered": "દાખલ થઈ રહ્યો છે",
+  "Full backup": "પૂરો બેકઅપ",
+  "Password for this backup": "આ બેકઅપ માટેનો પાસવર્ડ",
+  "Type it again": "ફરી લખો",
+  "The two passwords are not the same.": "બંને પાસવર્ડ સરખા નથી.",
+  "Each backup is recorded in the activity log.": "દરેક બેકઅપ પ્રવૃત્તિ નોંધમાં નોંધાય છે.",
+  "Download backup": "બેકઅપ ડાઉનલોડ કરો"
 }

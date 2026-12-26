@@ -711,7 +711,7 @@ Staff never act on their own household (R25).
 - **P4** Every view of a sensitive document by staff is logged.
 - **P5** A user's identity always comes from their signed-in session, never from an ID sent by the browser.
 - **P6** Data retention: [UNDECIDED] (how long applications, documents and closed loans are kept). Decided so far: an unsent application form (draft) is deleted 6 months after it was last changed [CONFIRMED by the owner, 23 Nov 2026].
-- **P7** Regular automatic backups. [PROPOSED: daily]
+- **P7** Backups. [CONFIRMED, owner 26 Dec 2026] The Administrator downloads a full backup from **Admin → Downloads → Full backup** whenever they choose: the whole database in one file, locked (AES-256) with a password they type then, which is never kept. Each download is recorded in the activity log; at most 5 an hour. `backend/scripts/restore.js` checks or restores a backup; `backup.js` makes the same copy from a computer (for example by Windows Task Scheduler). See `docs/BACKUPS.md`.
 - **P8** Dangerous admin operations (bulk delete, purge) do not exist in the live portal. The one exception is erasing a single family at its own request (P12), decided by an Administrator and recorded.
 - **P9 [CONFIRMED by the owner, 22 Nov 2026]** The portal never asks for, or stores, an Aadhaar number or the name as on the Aadhaar card: not on the family form and not on the application. Families upload the Aadhaar card as a document, and the Verifier checks it.
 
@@ -948,6 +948,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-26:**
+- Owner decided: backups are downloaded by the Administrator from Admin → Downloads → Full backup, locked with a password typed each time and never kept (P7). Not on GitHub. `backend/scripts/restore.js` opens and restores one; a full restore was tested: every record identical (`docs/BACKUPS.md`).
 - Owner decided: the Administrator can download the families Registration helpers entered, one row per family, for Excel (§4.7). Not the helpers themselves.
 - Owner decided: the office names every family after its head, the person marked Self ("Ravi Mange's family"), on the Families list, the family's page and the Changes list, whoever sent it. "Registered by" still shows who sent it.
 - Fixed, found in testing (two people of one family at once): (1) a family keeps only one half-filled form, the latest; starting another removes the older one [owner]. A half-filled "add a person" form opens only for whoever typed it, and a half-filled change to someone already listed says who started it; (2) an edit made on a form opened before someone else changed that person is refused ("Someone changed … after you opened this form. Nothing was saved"), so a change is never silently undone; (3) a change from a tab still showing a family the person has since joined or left is refused for everyone, not only Registration helpers; (4) the person who joins a family is no longer sent the notice that they joined.

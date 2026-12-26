@@ -2318,5 +2318,11 @@
   "You can carry on from where they stopped": "You can carry on from where they stopped",
   "Someone in your family": "Someone in your family",
   "Families entered by Registration helpers": "Families entered by Registration helpers",
-  "Being entered": "Being entered"
+  "Being entered": "Being entered",
+  "Full backup": "Full backup",
+  "Password for this backup": "Password for this backup",
+  "Type it again": "Type it again",
+  "The two passwords are not the same.": "The two passwords are not the same.",
+  "Each backup is recorded in the activity log.": "Each backup is recorded in the activity log.",
+  "Download backup": "Download backup"
 }

@@ -9,7 +9,9 @@
     "test": "node --test",
     "test:loan-integration": "node scripts/loanWorkflow.integration.js",
     "seed:demo": "node scripts/seed-demo.js",
-    "backfill:refs": "node scripts/backfill-refs.js"
+    "backfill:refs": "node scripts/backfill-refs.js",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

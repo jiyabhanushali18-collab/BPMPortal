@@ -7542,6 +7542,44 @@ test('a helper adds people to the family they opened, never to their own, with c
   assert.doesNotMatch((await send({ familyAgreed: true })).json.message, /family agreed/); // on to the usual checks
 });
 
+test('only the Administrator downloads a full backup, locked with the password typed; it opens again only with that password', async () => {
+  const { unlock } = require('../scripts/backupFile');
+  const body = { password: 'a-long-backup-password' };
+  for (const user of [1, 3, 4, 5]) assert.equal((await call('POST', '/api/admin/backup', { headers: asUser(user), body })).status, 403, String(user));
+  assert.equal((await call('POST', '/api/admin/backup', { body })).status, 401);
+  assert.equal((await call('POST', '/api/admin/backup', { headers: asUser(6), body: { password: 'short' } })).status, 400);
+  // A stand-in database with two collections, and a system one that is left out
+  const when = new Date('2026-12-01T10:00:00Z');
+  const rows = { households: [{ _id: new mongoose.Types.ObjectId(), FamilyID: 'FAM-A', At: when }], members: [{ _id: 1, Name: 'Asha A' }, { _id: 2, Name: 'Arun A' }] };
+  const fakeDb = {
+    databaseName: 'TestDB',
+    listCollections: () => ({ toArray: async () => [{ name: 'members' }, { name: 'households' }, { name: 'system.views' }] }),
+    collection: (name) => ({ find: () => ({ toArray: async () => rows[name] || [] }) }),
+  };
+  const was = Object.getOwnPropertyDescriptor(mongoose.connection, 'db');
+  Object.defineProperty(mongoose.connection, 'db', { value: fakeDb, configurable: true, writable: true });
+  try {
+    const res = await fetch(base + '/api/admin/backup', { method: 'POST', headers: asUser(6), body: JSON.stringify(body) });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-disposition'), /attachment; filename="bharapar-setu-backup-\d{4}-\d{2}-\d{2}\.setubak"/);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const bytes = Buffer.from(await res.arrayBuffer());
+    assert.equal(bytes.includes('Asha A'), false); // locked, not readable
+    assert.throws(() => unlock(bytes, 'the-wrong-password'), /password is wrong/);
+    const back = unlock(bytes, body.password);
+    assert.deepEqual(Object.keys(back.collections), ['households', 'members']);
+    assert.equal(back.collections.members[1].Name, 'Arun A');
+    assert.equal(back.collections.households[0].At.getTime(), when.getTime()); // dates come back as dates
+    assert.ok(back.collections.households[0]._id instanceof mongoose.mongo.ObjectId);
+    assert.equal(Number(back.meta.records), 3); // numbers keep their exact database type
+    const entry = auditStore.find((e) => e.Action === 'database backup downloaded');
+    assert.deepEqual([entry.ByMemberID, entry.Detail.records], [6, 3]);
+    assert.equal(JSON.stringify(entry).includes(body.password), false); // the password is never kept
+  } finally {
+    if (was) Object.defineProperty(mongoose.connection, 'db', was); else delete mongoose.connection.db;
+  }
+});
+
 test('the Administrator downloads the families Registration helpers entered, one row each, with nothing private; nobody else can', async () => {
   asHelper();
   const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;

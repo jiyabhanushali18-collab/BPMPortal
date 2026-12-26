@@ -504,6 +504,9 @@ router.get('/payments', async (req, res) => {
 
 // Downloads that Excel opens, with formula-looking text made safe (csv.js)
 const { isoDay, sendCsv } = require('../csv');
+const mongoose = require('mongoose');
+const { rateLimit } = require('express-rate-limit');
+const { lock, copyDatabase, MIN_PASSWORD } = require('../scripts/backupFile');
 
 // Each download is recorded (who, when, how many rows, which filters), never the data itself
 const recordDownload = (req, action, rows, filters) => AuditLog.create({
@@ -589,6 +592,36 @@ router.get('/helper-families/export', async (req, res) => {
     const columns = ['Family ID', 'Reference', 'Head of the family', 'People', 'Status', 'Entered by (Registration helper)', 'Entered on', 'Sent on', 'Decided by', 'Decided on', 'Family has signed in', 'Closed'];
     await recordDownload(req, 'helper families downloaded', rows.length, { status: filter.Status || '' });
     sendCsv(res, 'helper-families', columns, rows, [3]);
+  } catch(e) { serverError(res, e); }
+});
+
+// ── A full backup of the database, downloaded by the Administrator (owner, 26 Dec 2026; MASTER_SPEC P7) ──
+// Every collection in one file, locked with a password the Administrator types now (AES-256, scripts/backupFile.js).
+// The password is never kept: only someone who knows it can open the file, with scripts/restore.js. Each download is
+// recorded in the activity log, and at most a few an hour, as it reads the whole database.
+const backupLimit = rateLimit({
+  windowMs: 60 * 60 * 1000, max: 5, keyGenerator: (req) => String(req.user.memberID),
+  message: { success: false, message: 'You have made several backups in the last hour. Please wait a while and try again.' },
+});
+router.post('/backup', backupLimit, async (req, res) => {
+  try {
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (password.length < MIN_PASSWORD || password.length > 200) {
+      return res.status(400).json({ success: false, message: `Please choose a password of at least ${MIN_PASSWORD} characters. The backup can only be opened with it.` });
+    }
+    const db = mongoose.connection.db;
+    if (!db) return res.status(503).json({ success: false, message: 'The database is not reachable right now. Please try again in a minute.' });
+    const { names, collections, records } = await copyDatabase(db);
+    const at = new Date();
+    const bytes = lock({ meta: { app: 'Bharapar SETU', format: 1, at, database: db.databaseName, from: 'Admin download', by: req.user.name, records }, collections }, password);
+    await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'database backup downloaded', Target: '', Detail: { collections: names.length, records } });
+    res.set({
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="bharapar-setu-backup-${isoDay(at)}.setubak"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.send(bytes);
   } catch(e) { serverError(res, e); }
 });
 

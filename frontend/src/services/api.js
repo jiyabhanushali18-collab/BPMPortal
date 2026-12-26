@@ -83,10 +83,13 @@ export async function apiRequest(endpoint, options = {}) {
 }
 
 /** Fetch a file (for example a document) with the session token, and return it as a Blob. */
-export async function apiBlob(endpoint) {
+export async function apiBlob(endpoint, options = {}) {
   const url = `${BASE_URL}${endpoint}`;
   const token = getStoredToken();
-  const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(url, {
+    ...options,
+    headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options.headers || {}) },
+  });
   if (response.status === 401 && token && getStoredToken() === token) {
     clearSession();
     window.dispatchEvent(new Event(SESSION_ENDED));
