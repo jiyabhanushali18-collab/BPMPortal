@@ -253,6 +253,7 @@ async function saveCsv(what, params = {}, path = `/api/admin/${what}/export`) {
 export const downloadPayments = (params) => saveCsv('payments', params); // from, to, kind, method
 export const downloadApplications = (params) => saveCsv('applications', params); // year, kind
 export const downloadFamilies = (params) => saveCsv('families', params); // status
+export const downloadHelperFamilies = (params) => saveCsv('helper-families', params); // status (spec §4.7)
 export const downloadActivity = (params) => saveCsv('activity', params); // action, by, from, to
 
 // Overview (Trustee / Treasurer and Administrator): every application, a page at a time, with totals by family.

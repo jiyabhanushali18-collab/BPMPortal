@@ -7542,6 +7542,28 @@ test('a helper adds people to the family they opened, never to their own, with c
   assert.doesNotMatch((await send({ familyAgreed: true })).json.message, /family agreed/); // on to the usual checks
 });
 
+test('the Administrator downloads the families Registration helpers entered, one row each, with nothing private; nobody else can', async () => {
+  asHelper();
+  const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  assert.equal((await addMember(8, { name: 'Hari Kanji Mange', relation: 'Self', dob: '1980-01-01', mobile: '9876500078', email: 'hari@example.com', maritalStatus: 'Married', educationLevel: '10th Std', occupation: 'Farming' })).status, 200);
+  for (const user of [1, 3, 4, 5, 8]) assert.equal((await call('GET', '/api/admin/helper-families/export', { headers: asUser(user) })).status, 403, String(user));
+  assert.equal((await call('GET', '/api/admin/helper-families/export')).status, 401);
+  const res = await fetch(base + '/api/admin/helper-families/export', { headers: asUser(6) });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/csv/);
+  const text = Buffer.from(await res.arrayBuffer()).subarray(3).toString('utf8');
+  assert.match(text, /^"Family ID","Reference","Head of the family","People","Status","Entered by \(Registration helper\)"/);
+  const lines = text.trim().split(/\r?\n/);
+  assert.equal(lines.length, 2); // only the family the helper entered, not every family
+  assert.ok(lines[1].includes(id) && lines[1].includes('Hari Kanji Mange') && lines[1].includes('Hema Helper') && lines[1].includes('Being entered'));
+  assert.equal(/9876500078|hari@example\.com/.test(text), false); // no numbers or emails
+  const entry = auditStore.find((e) => e.Action === 'helper families downloaded');
+  assert.deepEqual([entry.ByMemberID, entry.Detail.rows], [6, 1]);
+  // The status filter
+  const sent = Buffer.from(await (await fetch(base + '/api/admin/helper-families/export?status=Accepted', { headers: asUser(6) })).arrayBuffer()).subarray(3).toString('utf8');
+  assert.equal(sent.trim().split(/\r?\n/).length, 1);
+});
+
 test('a family a helper sends is the family\'s own: named after its head, with the helper kept as who entered it', async () => {
   asHelper();
   const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;

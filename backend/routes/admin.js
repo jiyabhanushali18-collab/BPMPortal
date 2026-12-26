@@ -566,6 +566,32 @@ router.get('/families/export', async (req, res) => {
   } catch(e) { serverError(res, e); }
 });
 
+// Every family a Registration helper entered (spec §4.7), one row each: where it stands, its head, and which helper
+// entered it and when. For the Administrator only; a helper never downloads families (owner, 26 Dec 2026). Like the
+// other lists, no phone numbers, emails, addresses or incomes, and each download is recorded in the activity log.
+const HELPER_STATUSES = ['Draft', ...HOUSEHOLD_STATUSES];
+const statusWords = (s) => ({ Draft: 'Being entered', Pending: 'Waiting to be accepted' }[s] || s || 'Being entered');
+router.get('/helper-families/export', async (req, res) => {
+  try {
+    const filter = { 'EnteredBy.MemberID': { $gt: 0 }, ...(HELPER_STATUSES.includes(req.query.status) ? { Status: req.query.status } : {}) };
+    const households = (await Household.find(filter)).filter((h) => h.EnteredBy?.MemberID > 0);
+    const ids = households.map((h) => h.FamilyID);
+    const [people, accounts] = ids.length
+      ? await Promise.all([FamilyMember.find({ FamilyID: { $in: ids } }), Member.find({ FamilyID: { $in: ids } })])
+      : [[], []];
+    const theirs = (id) => people.filter((p) => p.FamilyID === id).sort((a, b) => a.FamilyMemberID - b.FamilyMemberID);
+    const head = (id) => (theirs(id).find((p) => /^self/i.test(p.Relation || '')) || theirs(id)[0])?.Name || '';
+    const rows = [...households].sort((a, b) => new Date(b.EnteredBy?.At || 0) - new Date(a.EnteredBy?.At || 0)).map((h) => [
+      h.FamilyID, h.FamilyRef || '', head(h.FamilyID), theirs(h.FamilyID).length, statusWords(h.Status),
+      h.EnteredBy?.Name || '', isoDay(h.EnteredBy?.At), isoDay(h.RegisteredAt), h.DecidedByName || '', isoDay(h.DecidedAt),
+      accounts.some((m) => m.FamilyID === h.FamilyID) ? 'Yes' : 'No', h.ClosedAt ? 'Yes' : '',
+    ]);
+    const columns = ['Family ID', 'Reference', 'Head of the family', 'People', 'Status', 'Entered by (Registration helper)', 'Entered on', 'Sent on', 'Decided by', 'Decided on', 'Family has signed in', 'Closed'];
+    await recordDownload(req, 'helper families downloaded', rows.length, { status: filter.Status || '' });
+    sendCsv(res, 'helper-families', columns, rows, [3]);
+  } catch(e) { serverError(res, e); }
+});
+
 // The activity log, with the same filters as the page, newest first (at most 10,000 entries)
 const describeDetail = (d) => (d && typeof d === 'object'
   ? Object.entries(d).filter(([, v]) => v !== '' && v !== null && v !== undefined).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('; ')

@@ -9,7 +9,7 @@ import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
 import { ChevronRight, ChevronLeft, PencilLine, Trash2, MessageSquareWarning, Download } from 'lucide-react';
 import { Pager } from './ActivityLogPage';
 import { SortHeader } from '../components/common/SortHeader';
-import { fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings, fetchOverview, fetchAdminPayments, downloadPayments, downloadApplications, downloadFamilies, fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember } from '../services/staffService';
+import { fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings, fetchOverview, fetchAdminPayments, downloadPayments, downloadApplications, downloadFamilies, downloadHelperFamilies, fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember } from '../services/staffService';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { SelectBox } from '../components/common/FormControls';
@@ -1407,6 +1407,7 @@ function DownloadsSection({
   const [appYear, setAppYear] = useState('');
   const [appKind, setAppKind] = useState('');
   const [famStatus, setFamStatus] = useState('');
+  const [helperStatus, setHelperStatus] = useState('');
   useEffect(() => {
     let ignore = false;
     fetchSettings().then(s => {
@@ -1445,6 +1446,20 @@ function DownloadsSection({
             <option value="">{tr("All families")}</option>
             <option value="Accepted">{tr("Accepted")}</option>
             <option value="Pending">{tr("Waiting to be accepted")}</option>
+            <option value="Not accepted">{tr("Not accepted")}</option>
+          </SelectBox>
+        </SettingRow>
+      </DownloadCard>
+
+      <DownloadCard id="dl-helper" title={tr("Families entered by Registration helpers")} about="Every family a Registration helper entered for the family, and where it stands." holds="Family ID, reference, the head's name, how many people, status, which helper entered it and when, when it was sent and decided, and whether the family has signed in. No phone numbers, emails, addresses or incomes." onDownload={() => downloadHelperFamilies({
+      status: helperStatus
+    })} onSaved={onSaved}>
+        <SettingRow label={tr("Status")} htmlFor="dl-helper-status">
+          <SelectBox id="dl-helper-status" value={helperStatus} onChange={e => setHelperStatus(e.target.value)} className={selectCls}>
+            <option value="">{tr("All families")}</option>
+            <option value="Draft">{tr("Being entered")}</option>
+            <option value="Pending">{tr("Waiting to be accepted")}</option>
+            <option value="Accepted">{tr("Accepted")}</option>
             <option value="Not accepted">{tr("Not accepted")}</option>
           </SelectBox>
         </SettingRow>
