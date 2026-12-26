@@ -27,7 +27,7 @@ function ageFrom(dob) {
 }
 
 // The number of people in the family is the first question on the first person's form (spec R55a)
-const EMPTY_FAMILY = { memberCount: '', businessType: '', businessAddress: '' };
+const EMPTY_FAMILY = { memberCount: '', businessType: '', businessTypeOther: '', businessAddress: '' };
 
 const RELATIONS = [
   'Self',
@@ -119,6 +119,7 @@ const emptyForm = {
   // Yes or No must be chosen; never assumed
   board: '',
   // a student only, all optional
+  boardOther: '',
   lastResultPct: '',
   inHostel: false,
   hobby: '',
@@ -188,7 +189,8 @@ function formFromMember(member) {
     // a student's status is Studying, so it is not asked
     resultStatus: member.ResultStatus || '',
     medInsurance: Boolean(member.MedInsurance),
-    board: member.Board || '',
+    board: BOARDS.includes(member.Board) ? member.Board : member.Board ? 'Other university' : '',
+    boardOther: member.Board && !BOARDS.includes(member.Board) ? member.Board : '',
     lastResultPct: member.LastResultPct === null || member.LastResultPct === undefined ? '' : String(member.LastResultPct),
     inHostel: Boolean(member.InHostel),
     hobby: member.Hobby || '',
@@ -216,8 +218,8 @@ const STEPS = ['About', 'Home', 'Studies', 'Extras'];
 const ADDRESS_PARTS = ['house', 'street', 'area', 'landmark', 'city', 'state', 'pincode'];
 // Which step a box is on
 function stepOf(key) {
-  if (key === 'memberCount' || key === 'businessType' || key.startsWith('address-') || key.startsWith('own-')) return 2;
-  if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'lastResultPct'].includes(key)) return 3;
+  if (key === 'memberCount' || key === 'businessType' || key === 'businessTypeOther' || key.startsWith('address-') || key.startsWith('own-')) return 2;
+  if (['studying', 'educationLevel', 'stream', 'streamOther', 'occupation', 'occupationOther', 'schoolCollege', 'education', 'boardOther', 'lastResultPct'].includes(key)) return 3;
   if (['medInsurance', 'guardianConsent', 'bpmMember', 'bpmLifetimeMember', 'bpmDepartment', 'bpmCommittee', 'bpmPosition', 'bpmTerm', 'maritalStatus'].includes(key)) return 4;
   return 1;
 }
@@ -740,6 +742,7 @@ export function MemberFormPage({
     }
     if (isStudent && !formData.schoolCollege.trim()) found.schoolCollege = 'Please enter the school or college.';
     if (isStudent && isCollegeLevel(formData.educationLevel) && !formData.education.trim()) found.education = 'Please enter the course name.';
+    if (isStudent && !isPreSchool(formData.educationLevel) && formData.board === 'Other university' && !formData.boardOther.trim()) found.boardOther = 'Please type the university name.';
     if (formData.medInsurance === null) found.medInsurance = 'Please choose Yes or No.';
     if (needsMobile && !maritalStatus) found.maritalStatus = 'Please choose the marital status.';
     if (needsMobile && formData.bpmMember === null) found.bpmMember = 'Please choose Yes or No.';
@@ -751,6 +754,7 @@ export function MemberFormPage({
     if (needsMobile && !formData.email.trim()) found.email = 'Please enter an email address. Family members can share one.';else if (needsMobile && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) found.email = 'Please enter a correct email address.';
     if (showAddress && !familyDetails.memberCount) found.memberCount = 'Please enter how many people are in your family.';else if (showAddress && !(Number(familyDetails.memberCount) >= 1 && Number(familyDetails.memberCount) <= 30)) found.memberCount = 'Please enter a number from 1 to 30.';
     if (showAddress && !familyDetails.businessType) found.businessType = 'Please choose the nature of business.';
+    if (showAddress && familyDetails.businessType === 'Other' && !familyDetails.businessTypeOther.trim()) found.businessTypeOther = 'Please type the nature of business.';
     if (isStudent && !isPreSchool(formData.educationLevel) && formData.lastResultPct !== '' && !(Number(formData.lastResultPct) >= 0 && Number(formData.lastResultPct) <= 100)) found.lastResultPct = 'Please enter a number from 0 to 100.';
     if (formData.bloodGroup && !BLOOD_GROUPS.includes(formData.bloodGroup)) found.bloodGroup = 'Please choose a blood group from the list, or choose Not known.';
     if (needsMobile && !/^[6-9]\d{9}$/.test(formData.mobile.replace(/\s+/g, ''))) {
@@ -838,6 +842,7 @@ export function MemberFormPage({
         email: needsMobile ? formData.email.trim() : '',
         medInsurance: formData.medInsurance === true,
         board: isStudent && !isPreSchool(formData.educationLevel) ? formData.board : '',
+        boardOther: isStudent && !isPreSchool(formData.educationLevel) && formData.board === 'Other university' ? formData.boardOther.trim() : '',
         stream: !tooYoung && needsFaculty(formData.educationLevel) ? formData.stream : '',
         streamOther: !tooYoung && needsFaculty(formData.educationLevel) && formData.stream === 'Others' ? formData.streamOther.trim() : '',
         lastResultPct: isStudent && !isPreSchool(formData.educationLevel) ? formData.lastResultPct : '',
@@ -1085,6 +1090,9 @@ export function MemberFormPage({
                   {BUSINESS_TYPES.map(b => <option key={b} value={b}>{tr(b)}</option>)}
                 </SelectBox>
               </Field>
+              {familyDetails.businessType === 'Other' && <Field id="businessTypeOther" label={tr("Type the nature of business")} error={errors.businessTypeOther}>
+                  <input id="businessTypeOther" type="text" name="businessTypeOther" required aria-required="true" aria-invalid={Boolean(errors.businessTypeOther)} aria-describedby={errors.businessTypeOther ? 'businessTypeOther-error' : undefined} maxLength={100} autoComplete="off" value={familyDetails.businessTypeOther} onChange={e => setFamilyField('businessTypeOther', e.target.value)} className={`${fieldCls}${errors.businessTypeOther ? errorCls : ''}`} />
+                </Field>}
               <Field id="businessAddress" label={tr("Business address")} optional wide>
                 <input id="businessAddress" type="text" name="businessAddress" maxLength={300} value={familyDetails.businessAddress} onChange={e => setFamilyField('businessAddress', e.target.value)} className={fieldCls} />
               </Field>
@@ -1144,6 +1152,9 @@ export function MemberFormPage({
                         <option value="">{tr("Choose one")}</option>
                         {BOARDS.map(b => <option key={b} value={b}>{tr(b)}</option>)}
                       </SelectBox>
+                    </Field>}
+                  {!isPreSchool(formData.educationLevel) && formData.board === 'Other university' && <Field id="boardOther" label={tr("Type the university name")} error={errors.boardOther}>
+                      <input id="boardOther" type="text" name="boardOther" required aria-required="true" aria-invalid={Boolean(errors.boardOther)} aria-describedby={errors.boardOther ? 'boardOther-error' : undefined} maxLength={100} autoComplete="off" value={formData.boardOther} onChange={handleChange} className={`${fieldCls}${errors.boardOther ? errorCls : ''}`} />
                     </Field>}
                   {!isPreSchool(formData.educationLevel) && <>
                       <Field id="resultStatus" label={tr("Last result")} optional>

@@ -62,7 +62,7 @@ export const SURNAMES = ['Mange', 'Bhadra', 'Mav', 'Gajra', 'Hurbada', 'Dama', '
 export const MARITAL_STATUSES = ['Unmarried', 'Married', 'Divorced', 'Widowed'];
 export const BOARDS = [
   'SSC / HSC (Maharashtra State Board)', 'GSEB (Gujarat State Board)', 'CBSE', 'ICSE / ISC', 'IB', 'NIOS',
-  'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university', 'Other',
+  'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university',
 ];
 export const STREAMS = [
   'Science (PCM: Physics, Chemistry, Maths)', 'Science (PCB: Physics, Chemistry, Biology)', 'Science (PCMB: all four)',

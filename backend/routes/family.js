@@ -49,7 +49,7 @@ const OCCUPATIONS = [
 ];
 const BOARDS = [
   'SSC / HSC (Maharashtra State Board)', 'GSEB (Gujarat State Board)', 'CBSE', 'ICSE / ISC', 'IB', 'NIOS',
-  'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university', 'Other',
+  'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university',
 ];
 
 // A person as the family's own screens get them: without the office's same-person checks (whom in other families they
@@ -282,10 +282,12 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   if (lifeStatus && !LIFE_STATUSES.includes(lifeStatus)) return { error: 'Please choose the status from the list.' };
   // A student only, all optional
   const pick = (value, list) => (isStudent && typeof value === 'string' && list.includes(value) ? value : '');
+  const boardOther = isStudent && body.board === 'Other university' ? text(body.boardOther, 100).trim().replace(/\s+/g, ' ') : '';
   if (isStudent) {
     for (const [value, list, what] of [[body.board, BOARDS, 'board'], [body.resultStatus, RESULT_STATUSES, 'result status']]) {
       if (value && !list.includes(value)) return { error: `Please choose the ${what} from the list.` };
     }
+    if (body.board === 'Other university' && !boardOther) return { error: 'Please type the university name.' };
   }
   let lastResultPct = null;
   if (isStudent && !isPreSchool(educationLevel) && body.lastResultPct !== '' && body.lastResultPct !== undefined && body.lastResultPct !== null) {
@@ -326,7 +328,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
       BpmPosition: bpmPosition,
       BpmTerm: bpmTerm,
       AnnualIncome: 0, // no longer asked in the family form (owner, 24 Dec 2026); the application asks its own
-      Board: isPreSchool(educationLevel) ? '' : pick(body.board, BOARDS),
+      Board: isPreSchool(educationLevel) ? '' : body.board === 'Other university' ? boardOther : pick(body.board, BOARDS),
       CurrentClass: '', // now part of the level of education
       Stream: faculty,
       LastResultPct: lastResultPct,
@@ -641,7 +643,9 @@ function cleanFamilyDetails(body) {
   const value = {};
   if (body.businessType !== undefined) {
     if (body.businessType && !BUSINESS_TYPES.includes(body.businessType)) return { error: 'Please choose the nature of business from the list.' };
-    value.BusinessType = body.businessType || '';
+    const businessTypeOther = body.businessType === 'Other' ? text(body.businessTypeOther, 100).trim().replace(/\s+/g, ' ') : '';
+    if (body.businessType === 'Other' && !businessTypeOther) return { error: 'Please type the nature of business.' };
+    value.BusinessType = body.businessType === 'Other' ? businessTypeOther : body.businessType || '';
   }
   if (body.businessAddress !== undefined) value.BusinessAddress = text(body.businessAddress, 300);
   if (body.memberCount !== undefined && body.memberCount !== '') {
@@ -652,7 +656,9 @@ function cleanFamilyDetails(body) {
   return { value };
 }
 const familyDetailsOf = (household) => ({
-  businessType: household?.BusinessType || '', businessAddress: household?.BusinessAddress || '',
+  businessType: BUSINESS_TYPES.includes(household?.BusinessType) ? household.BusinessType : household?.BusinessType ? 'Other' : '',
+  businessTypeOther: household?.BusinessType && !BUSINESS_TYPES.includes(household.BusinessType) ? household.BusinessType : '',
+  businessAddress: household?.BusinessAddress || '',
   memberCount: household?.MemberCount ? String(household.MemberCount) : '',
 });
 
