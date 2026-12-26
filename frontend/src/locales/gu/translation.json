@@ -2329,5 +2329,7 @@
   "Not signed in after {{days}} days": "{{days}} દિવસ પછી પણ સાઇન ઇન નથી કર્યું",
   "Not signed in after 14 days": "14 દિવસ પછી પણ સાઇન ઇન નથી કર્યું",
   "Every family you entered has signed in, or was entered less than {{days}} days ago.": "તમે દાખલ કરેલા દરેક પરિવારે સાઇન ઇન કર્યું છે, અથવા તે {{days}} દિવસ કરતાં ઓછા સમય પહેલાં દાખલ થયો હતો.",
-  "Not signed in yet, {{days}} days after you entered it. Phone them to sign in with the email you verified and tap Join my family.": "તમે દાખલ કર્યાના {{days}} દિવસ પછી પણ સાઇન ઇન નથી કર્યું. તેમને ફોન કરો કે તમે ચકાસેલા ઇમેઇલથી સાઇન ઇન કરે અને Join my family દબાવે."
+  "Not signed in yet, {{days}} days after you entered it. Phone them to sign in with the email you verified and tap Join my family.": "તમે દાખલ કર્યાના {{days}} દિવસ પછી પણ સાઇન ઇન નથી કર્યું. તેમને ફોન કરો કે તમે ચકાસેલા ઇમેઇલથી સાઇન ઇન કરે અને Join my family દબાવે.",
+  "Type the university name": "યુનિવર્સિટીનું નામ લખો",
+  "Type the nature of business": "વ્યવસાયનો પ્રકાર લખો"
 }

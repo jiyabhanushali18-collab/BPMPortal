@@ -949,6 +949,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-26:**
+- Merged from Jiya: "Other university" asks for the university's name and "Other" nature of business asks for it typed, both checked on the server. Her city dropdown became a typing box with suggestions (Indian cities plus Kutch villages and towns and Mumbai-area towns): a fixed list blocked families in Bharapar itself and other places no list holds (owner, 26 Dec 2026).
 - Owner asked: helper-entered families nobody has signed in to after 14 days are marked to phone, in the helper's list and the Administrator's download (§4.7).
 - Owner decided: backups are downloaded by the Administrator from Admin → Downloads → Full backup, locked with a password typed each time and never kept (P7). Not on GitHub. `backend/scripts/restore.js` opens and restores one; a full restore was tested: every record identical (`docs/BACKUPS.md`).
 - Owner decided: the Administrator can download the families Registration helpers entered, one row per family, for Excel (§4.7). Not the helpers themselves.
