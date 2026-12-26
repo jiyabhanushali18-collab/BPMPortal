@@ -1730,19 +1730,28 @@ test('an Administrator gives a role, it is recorded, and nobody changes their ow
   assert.equal((await call('PUT', '/api/admin/members/999/role', { headers: asUser(6), body: { role: 'Member' } })).status, 404);
 });
 
-test('nobody gets a staff role until a Verifier has accepted their family; taking a role away is always allowed', async () => {
+test('nobody gets a staff role until a Verifier has accepted their family, except Administrator; taking a role away is always allowed', async () => {
   const bharat = MEMBERS.find((m) => m.MemberID === 2);
   try {
     for (const status of [undefined, 'Draft', 'Pending', 'Not accepted']) {
       if (status) households['FAM-B'] = { FamilyID: 'FAM-B', Status: status }; else delete households['FAM-B'];
       resetLimits(); // this test checks role rules, not the separate rate-limit rule
-      for (const role of STAFF_ROLES) {
+      for (const role of STAFF_ROLES.filter((r) => r !== 'Admin')) {
         const r = await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role } });
         assert.equal(r.status, 400, `${role} with a family that is ${status || 'not registered'}`);
         assert.match(r.json.message, /family has not been accepted by a Verifier yet/);
       }
     }
     assert.equal(bharat.Role, 'Member');
+    // The Administrator role is given at once, whatever the family's state (owner, 26 Dec 2026)
+    households['FAM-B'] = { FamilyID: 'FAM-B', Status: 'Pending' };
+    const admin = await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role: 'Admin' } });
+    assert.equal(admin.status, 200, admin.json?.message);
+    assert.equal(bharat.Role, 'Admin');
+    delete households['FAM-B'];
+    assert.equal((await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role: 'Member' } })).status, 200);
+    assert.equal((await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role: 'Admin' } })).status, 200); // no family at all
+    bharat.Role = 'Member';
     households['FAM-B'] = { FamilyID: 'FAM-B', Status: 'Accepted' };
     assert.equal((await call('PUT', '/api/admin/members/2/role', { headers: asUser(6), body: { role: 'Committee' } })).status, 200);
     // Taken away again even after the family is no longer accepted

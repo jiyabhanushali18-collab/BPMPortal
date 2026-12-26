@@ -113,7 +113,7 @@ The Trustee and the Treasurer are **the same person**, so they are **one role: T
 ### 2.3 How roles are granted [PROPOSED]
 - Everyone starts as a family member.
 - **Only an Administrator can grant or remove a staff role.** Roles can never be self-declared, and they cannot be derived from fields a user can edit themselves.
-- **Nobody gets a staff role until a Verifier has accepted their family** [owner, 10 Dec 2026]. Taking a role away is always allowed. Because a Verifier never decides their own family, the very first Administrator and Verifier are set up from the server (`scripts/make-admin.js`); their families are then accepted by another Verifier.
+- **Nobody gets a staff role until a Verifier has accepted their family** [owner, 10 Dec 2026], **except the Administrator role**, which an Administrator can give at once, whatever the person's family's state [owner, 26 Dec 2026]. Taking a role away is always allowed. Because a Verifier never decides their own family, the very first Administrator and Verifier are set up from the server (`scripts/make-admin.js`); their families are then accepted by another Verifier.
 - Every role change is recorded (who, when, old role, new role).
 
 > Current code has only three roles (`Member`, `Approver`, `Admin`), and it derives them from editable profile fields. That must be replaced. See §17.
@@ -949,6 +949,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-26:**
+- Owner decided: an Administrator can give the Administrator role to someone whose family is not accepted yet (or who has no family). Every other role still needs an accepted family (§2.3).
 - Merged from Jiya: "Other university" asks for the university's name and "Other" nature of business asks for it typed, both checked on the server. Her city dropdown became a typing box with suggestions (Indian cities plus Kutch villages and towns and Mumbai-area towns): a fixed list blocked families in Bharapar itself and other places no list holds (owner, 26 Dec 2026).
 - Owner asked: helper-entered families nobody has signed in to after 14 days are marked to phone, in the helper's list and the Administrator's download (§4.7).
 - Owner decided: backups are downloaded by the Administrator from Admin → Downloads → Full backup, locked with a password typed each time and never kept (P7). Not on GitHub. `backend/scripts/restore.js` opens and restores one; a full restore was tested: every record identical (`docs/BACKUPS.md`).
