@@ -13,11 +13,25 @@ router.use((req, res, next) => {
   }
   next();
 });
+// A helper's screen says which family it shows (X-Family-Shown). A change sent from a screen showing another family is
+// refused, so it never lands in the wrong one: the family closed for them (it was accepted, or the family took it over),
+// or another tab opened a different family (owner, 26 Dec 2026). The header can only make the server refuse; who the
+// caller is and which family they have open still come from the sign-in and the database.
+const FAMILY_CHANGED = 'This page is showing a family that is no longer the one you have open. Nothing was saved. Please reload the page to see where you are.';
+router.use((req, res, next) => {
+  const shown = req.get('X-Family-Shown');
+  // A helper's screens always say it; any change without it, or for another family, is refused
+  if (req.method !== 'GET' && (shown || isHelper(req.user?.role)) && shown !== req.user?.familyId) {
+    return res.status(409).json({ success: false, code: 'FAMILY_CHANGED', message: FAMILY_CHANGED });
+  }
+  next();
+});
 const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, NumberRefusal, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const signins = require('../signins');
 const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
 const { VIA } = require('../registrationHelper');
+const { isHelper } = require('../roles');
 const { getSetting, PRIVACY_CONTACT, applicationsOpen } = require('../settings');
 const { isAdult, genderForRelation, emailKey, keyOf } = require('../people');
 const { serverError } = require('../serverError');
@@ -815,11 +829,14 @@ router.post('/register', async (req, res) => {
     if (taken.length > 0) {
       return res.status(400).json({ success: false, message: `The mobile number for ${taken.map((m) => m.Name).join(', ')} is already registered in another family. Please check it. If this person lives with you, only one of you should register your home. Talk to them, or call the Mandal office.` });
     }
+    // The family is named after its own head, never the Registration helper who sent it for them: she is kept as
+    // EnteredBy, and in the consent as given through her (spec §4.7; owner, 26 Dec 2026)
+    const registeredBy = req.user.actingFor ? { RegisteredBy: null, RegisteredByName: self.Name } : { RegisteredBy: req.user.memberID, RegisteredByName: req.user.name };
     await Household.updateOne(
       { FamilyID: familyId },
       {
         $set: {
-          Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name,
+          Status: 'Pending', Reason: '', RegisteredAt: new Date(), ...registeredBy,
           // Who agreed to the privacy notice, from the sign-in, and which version (spec P22)
           Consent: { ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date(), Version: NOTICE_VERSION, ...(req.user.actingFor ? { Via: VIA } : {}) },
         },

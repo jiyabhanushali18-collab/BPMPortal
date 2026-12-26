@@ -286,9 +286,10 @@ Some families cannot register themselves. A **Registration helper** sits with th
 
 - **The role:** granted and removed only by an Administrator, like every role (§2.3), and only to someone whose own family is accepted. It is **not a staff role**: no work queue, no applications, no Families page, no Team chat, no Overview, no Admin.
 - **What the helper does:** starts a new family and fills in the same household screens a family uses (home address, number of people, each person). Every rule is the same as for a family (§4.1 to §4.3), including **a verified email for every adult** [owner, 25 Dec 2026]: the code is sent to that person's email and the family reads it back to the helper.
+- **Whose family it is:** always the family's own. It is named after its head (the person marked Self) everywhere the office sees it, never after the helper; the helper is shown separately as "Entered for the family by" [owner, 26 Dec 2026].
 - **Sending it to the Verifier:** the helper may send the family to the Verifier [owner, 25 Dec 2026], after ticking that **the family agreed and gave these details**, as well as the usual "everyone is listed" and privacy notice boxes. The consent is recorded with the helper's name, the date and that it was given through a helper. The same for a child's parent or guardian. The Verifier accepts or declines it as usual, and sees that a helper entered it.
 - **The family takes over:** when the head of the family (or any adult whose email was verified) first signs in with Google, they see "[helper] has added you to your family" and tap **Join my family** (§4.1). From then on the family manages its own account.
-- **How long the helper can work on it:** only on families they entered, and only until someone in the family has signed in and joined, or the Verifier has accepted the family. After that, only the family (and the office, as usual) can change it.
+- **How long the helper can work on it:** only on families they entered, and only until someone in the family has signed in and joined, or the Verifier has accepted the family. After that, only the family (and the office, as usual) can change it. A change made on a screen that still shows a family the helper no longer has open (it was accepted or taken over, or another tab opened a different family) is refused with "Nothing was saved. Please reload the page", so it never lands in the wrong family [26 Dec 2026, found in testing].
 - **What the helper never does:** see or change any family they did not enter, start or see applications, download a family's data, send privacy requests for it, or accept or decline families. Everything they do is recorded in the activity log in their own name.
 - **No limit on how many families** a helper may enter. The usual limits still apply: saves per minute per person, email codes per family and per email each day, and refused numbers or emails per day.
 - Open: whether a family with no email and no Google account at all may be entered (they could never take over); not allowed for now [owner, 25 Dec 2026].
@@ -946,6 +947,8 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-26:**
+- Fixed, owner reported: a family sent by a Registration helper was listed to the office as the helper's family ("Sunita Shah's family"). It is now named after its own head; the helper stays recorded as who entered it (§4.7).
+- Fixed, found in testing: a Registration helper's save from an out-of-date screen (two tabs, or a family that had just been accepted or taken over) went into the family open on the server, or her own. Each change from a helper's screen now says which family it shows, and any other is refused (§4.7). Admin page: an old success message no longer stays beside a new action.
 - Owner asked: a change waiting for the office shows in the family's Recent changes as soon as it is sent, from what to what, followed by the office's answer (accepted, or sent back with the reason) (§13.3).
 
 **2026-12-25:**

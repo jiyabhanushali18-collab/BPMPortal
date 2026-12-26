@@ -42,7 +42,12 @@ let refusalStore, codeStore, ownerStore, revokedStore, moveStore;
 
 let noticeStore, draftStore, memberDraftStore, paymentStore, loanStore, transferStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
-const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
+const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json', ...shownBy(id) });
+// Like the app, a Registration helper's requests say which family the screen shows: the one open, else her own (spec §4.7)
+function shownBy(id) {
+  const m = typeof MEMBERS !== 'undefined' && MEMBERS.find((x) => x.MemberID === id && x.Role === 'Registration helper');
+  return m ? { 'X-Family-Shown': m.ActingFamilyID || m.FamilyID } : {};
+}
 
 async function call(method, path, { headers = {}, body } = {}) {
   const res = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
@@ -1959,7 +1964,7 @@ const CHILDREN = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
 let dobSeq = 0;
 const uniqueDob = (base) => { const d = new Date(`${base}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + (dobSeq++ % 300)); return d.toISOString().slice(0, 10); };
 // A date of birth is required for everyone: a child's or an adult's, by relation, unless the test gives one
-const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, ...BASICS, gender: genderForRelation(body.relation) || 'Male', dob: uniqueDob(CHILDREN.includes(body.relation) ? '2015-01-01' : '1990-01-01'), ...body } });
+const addMember = (user, body, extra = {}) => call('POST', '/api/family/add', { headers: { ...asUser(user), ...extra }, body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, ...BASICS, gender: genderForRelation(body.relation) || 'Male', dob: uniqueDob(CHILDREN.includes(body.relation) ? '2015-01-01' : '1990-01-01'), ...body } });
 
 test('cousin brother and cousin sister can be chosen, and the relation and the gender must agree', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
@@ -7474,6 +7479,47 @@ test('a helper adds people to the family they opened, never to their own, with c
   assert.equal(noAgreement.status, 400);
   assert.match(noAgreement.json.message, /family agreed/);
   assert.doesNotMatch((await send({ familyAgreed: true })).json.message, /family agreed/); // on to the usual checks
+});
+
+test('a family a helper sends is the family\'s own: named after its head, with the helper kept as who entered it', async () => {
+  asHelper();
+  const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  const head = await addMember(8, { name: 'Hari Kanji Mange', relation: 'Self', dob: '1980-01-01', mobile: '9876500077', maritalStatus: 'Married', educationLevel: '10th Std', occupation: 'Farming' });
+  assert.equal(head.status, 200, head.json?.message);
+  const home = await call('PUT', '/api/family/address', { headers: asUser(8), body: { ...HOME, memberCount: 1 } });
+  assert.equal(home.status, 200, home.json?.message);
+  households[id].MemberCount = 1;
+  verifyEveryEmail();
+  const r = await call('POST', '/api/family/register', { headers: asUser(8), body: { allListed: true, agreeNotice: true, familyAgreed: true } });
+  assert.equal(r.status, 200, r.json?.message);
+  assert.equal(households[id].RegisteredByName, 'Hari Kanji Mange');
+  assert.notEqual(households[id].RegisteredBy, 8);
+  assert.equal(households[id].EnteredBy.Name, 'Hema Helper');
+  assert.equal(households[id].Consent.Via, 'Registration helper');
+});
+
+test('a change from a helper\'s screen showing another family is refused: it never lands in the wrong family', async () => {
+  asHelper();
+  const first = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  assert.equal((await addMember(8, { name: 'First Family Child', relation: 'Son', dob: '2016-01-01', guardianConsent: true })).status, 200);
+  const second = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  assert.notEqual(first, second);
+  // Another tab still shows the first family: its save is refused, and nothing is added anywhere
+  const before = familyStore.length;
+  const stale = await addMember(8, { name: 'Wrong Place', relation: 'Son', dob: '2016-01-01', guardianConsent: true }, { 'X-Family-Shown': first });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.code, 'FAMILY_CHANGED');
+  assert.equal(familyStore.length, before);
+  // The tab showing the family that is open saves as usual
+  assert.equal((await addMember(8, { name: 'Right Place', relation: 'Son', dob: '2016-01-01', guardianConsent: true }, { 'X-Family-Shown': second })).status, 200);
+  assert.equal(familyStore.find((p) => p.Name === 'Right Place').FamilyID, second);
+  // A helper's change that does not say which family it is for is refused
+  const bare = { ...asUser(8) }; delete bare['X-Family-Shown'];
+  assert.equal((await call('POST', '/api/family/add', { headers: bare, body: { name: 'No Header', relation: 'Son' } })).status, 409);
+  // Closed, back to her own family: a screen still showing the family is refused too
+  await call('POST', '/api/helper/close', { headers: asUser(8) });
+  assert.equal((await addMember(8, { name: 'Own By Mistake', relation: 'Son', dob: '2016-01-01', guardianConsent: true }, { 'X-Family-Shown': second })).status, 409);
+  assert.ok(!familyStore.some((p) => p.Name === 'Own By Mistake'));
 });
 
 test('while entering a family, the helper reaches nothing else: no applications, data download, requests, joining or office pages', async () => {

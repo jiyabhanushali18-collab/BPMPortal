@@ -15,7 +15,8 @@ import {
   refreshSession,
   signOutHere
 } from '../services/authService';
-import { SESSION_ENDED } from '../services/api';
+import { SESSION_ENDED, setShownFamily } from '../services/api';
+import { isHelperRole } from '../utils/roles';
 
 export { AuthContext };
 
@@ -215,6 +216,11 @@ export function AuthProvider({ children }) {
       clearInterval(timer);
     };
   }, [isAuthenticated]);
+
+  // A helper's changes carry the family this tab shows, so one from an out-of-date tab is refused (spec §4.7)
+  useEffect(() => {
+    setShownFamily(user && isHelperRole(user.Role) ? user.FamilyID : null);
+  }, [user]);
 
   // The account as the server has it now, after something there changed it (joining a family, spec §4.1)
   const refreshUser = useCallback(async () => {
