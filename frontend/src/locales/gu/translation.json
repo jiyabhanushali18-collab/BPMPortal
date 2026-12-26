@@ -2338,5 +2338,6 @@
   "The family said: {{said}}": "પરિવારે કહ્યું: {{said}}",
   "You said: {{said}}": "તમે કહ્યું: {{said}}",
   "Number of people": "લોકોની સંખ્યા",
-  "Saved: {{count}} in the family.": "સાચવ્યું: પરિવારમાં {{count}}."
+  "Saved: {{count}} in the family.": "સાચવ્યું: પરિવારમાં {{count}}.",
+  "You can send the family to the Mandal without these codes. Please read each email back to the family to check it is right: each person confirms their own email when they first sign in. If they have their email open now, you can still verify it with a code.": "તમે આ કોડ વિના પરિવારને મંડળને મોકલી શકો છો. કૃપા કરીને દરેક ઇમેઇલ પરિવારને વાંચી સંભળાવો કે તે સાચો છે: દરેક વ્યક્તિ પહેલી વાર સાઇન ઇન કરે ત્યારે પોતાનો ઇમેઇલ પુષ્ટિ કરે છે. જો તેમનો ઇમેઇલ હમણાં ખુલ્લો હોય, તો તમે હજુ પણ કોડથી તેને ચકાસી શકો છો."
 }

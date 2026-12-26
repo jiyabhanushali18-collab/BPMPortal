@@ -564,7 +564,7 @@ export function FamilyHubPage({
             <button type="button" onClick={() => setStartOwn(true)} className="text-brand-300 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{tr("Start your own family instead")}</button>
           </p>}
         {/* Every email entered is verified with a one-time code before the family is sent to the office (spec §4.1) */}
-        {familyId && !isLoading && members.length > 0 && <EmailChecks members={members} onVerified={(names, res) => {
+        {familyId && !isLoading && members.length > 0 && <EmailChecks members={members} optional={acting} onVerified={(names, res) => {
         setMessage(res?.move ? res.message : `Email verified for ${names}.`);
         loadMembers();
       }} />}

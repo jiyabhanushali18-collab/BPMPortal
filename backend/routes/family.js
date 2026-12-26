@@ -813,9 +813,11 @@ router.post('/register', async (req, res) => {
     if (noEmail.length > 0) {
       return res.status(400).json({ success: false, message: `Please add an email address for ${noEmail.map((m) => m.Name).join(', ')}.` });
     }
-    // Every email given must be verified with a one-time code first (spec §4.1)
+    // Every email given must be verified with a one-time code first (spec §4.1), except in a family a Registration helper
+    // sends: its emails stay "not verified" and are confirmed when each person first signs in (owner, 26 Dec 2026, §4.7).
+    // The Verifier's phone call checks the family either way.
     const unverified = people.filter((m) => m.Email && !m.EmailVerifiedAt);
-    if (unverified.length > 0) {
+    if (unverified.length > 0 && !req.user.actingFor) {
       return res.status(400).json({ success: false, message: `Please verify the email for ${unverified.map((m) => m.Name).join(', ')} before sending.` });
     }
     const self = people.find((m) => isSelf(m.Relation));

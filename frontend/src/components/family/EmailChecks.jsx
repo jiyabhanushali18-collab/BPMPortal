@@ -120,7 +120,8 @@ export function VerifyFirst({
 // `members`: the people listed in the family
 export function EmailChecks({
   members,
-  onVerified
+  onVerified,
+  optional = false // a Registration helper may send the family without the codes (spec §4.7, owner 26 Dec 2026)
 }) {
   const tr = useTr();
   const waiting = new Map();
@@ -138,9 +139,9 @@ export function EmailChecks({
     </section>;
   return <section aria-labelledby="email-checks-title" className="rounded-xl glass-panel p-4 sm:p-5 flex flex-col gap-3">
       <h3 id="email-checks-title" className="flex items-center gap-2 card-title">
-        <MailCheck className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Verify")}{" "}{waiting.size === 1 ? tr("this email") : `these ${waiting.size} emails`}
+        <MailCheck className="w-5 h-5 shrink-0 text-brand-400" aria-hidden="true" />{tr("Verify")}{" "}{waiting.size === 1 ? tr("this email") : `these ${waiting.size} emails`}{optional && <span className="text-sm font-normal text-slate-400">{" "}{tr("(optional)")}</span>}
       </h3>
-      <p className="text-sm text-slate-300">{tr("Tap “Send code”. We email a 6-digit code. Ask the person to read it to you, and type it here. Your family can be sent to the Mandal once every email is verified.")}{" "}</p>
+      <p className="text-sm text-slate-300">{optional ? tr("You can send the family to the Mandal without these codes. Please read each email back to the family to check it is right: each person confirms their own email when they first sign in. If they have their email open now, you can still verify it with a code.") : tr("Tap “Send code”. We email a 6-digit code. Ask the person to read it to you, and type it here. Your family can be sent to the Mandal once every email is verified.")}{" "}</p>
       <ul className="rounded-lg border border-slate-800 divide-y divide-slate-800">
         {[...waiting.entries()].map(([email, people]) => <OneEmail key={email} email={email} people={people} onVerified={onVerified} />)}
       </ul>

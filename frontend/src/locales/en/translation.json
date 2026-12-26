@@ -2338,5 +2338,6 @@
   "The family said: {{said}}": "The family said: {{said}}",
   "You said: {{said}}": "You said: {{said}}",
   "Number of people": "Number of people",
-  "Saved: {{count}} in the family.": "Saved: {{count}} in the family."
+  "Saved: {{count}} in the family.": "Saved: {{count}} in the family.",
+  "You can send the family to the Mandal without these codes. Please read each email back to the family to check it is right: each person confirms their own email when they first sign in. If they have their email open now, you can still verify it with a code.": "You can send the family to the Mandal without these codes. Please read each email back to the family to check it is right: each person confirms their own email when they first sign in. If they have their email open now, you can still verify it with a code."
 }

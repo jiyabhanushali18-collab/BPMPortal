@@ -7626,6 +7626,28 @@ test('only the Administrator downloads a full backup, locked with the password t
   }
 });
 
+test('a Registration helper sends a family without the email codes; the emails stay not verified; a family sending itself still needs them', async () => {
+  asHelper();
+  const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  const head = await addMember(8, { name: 'Hari Kanji Mange', relation: 'Self', dob: '1980-01-01', mobile: '9876500079', email: 'hari.unverified@example.com', maritalStatus: 'Married', educationLevel: '10th Std', occupation: 'Farming' });
+  assert.equal(head.status, 200, head.json?.message);
+  assert.equal((await call('PUT', '/api/family/address', { headers: asUser(8), body: { ...HOME, memberCount: 1 } })).status, 200);
+  households[id].MemberCount = 1;
+  const sent = await call('POST', '/api/family/register', { headers: asUser(8), body: { allListed: true, agreeNotice: true, familyAgreed: true } });
+  assert.equal(sent.status, 200, sent.json?.message);
+  assert.equal(households[id].Status, 'Pending');
+  const hari = familyStore.find((p) => p.FamilyID === id && p.Name === 'Hari Kanji Mange');
+  assert.ok(!hari.EmailVerifiedAt); // still not verified: confirmed when he first signs in
+  // A family sending itself still needs every code
+  registering();
+  familyStore.push({ FamilyMemberID: 12, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500080', Email: 'asha.unverified@example.com', EducationLevel: '10th Std', Occupation: 'Farming' });
+  assert.equal((await call('PUT', '/api/family/address', { headers: asUser(1), body: HOME })).status, 200);
+  households['FAM-A'].MemberCount = familyStore.filter((p) => p.FamilyID === 'FAM-A').length;
+  const own = await call('POST', '/api/family/register', { headers: asUser(1), body: { allListed: true, agreeNotice: true } });
+  assert.equal(own.status, 400);
+  assert.match(own.json.message, /verify the email for/, own.json.message);
+});
+
 test('the Administrator downloads the families Registration helpers entered, one row each, with nothing private; nobody else can', async () => {
   asHelper();
   const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
