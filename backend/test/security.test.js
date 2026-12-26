@@ -682,6 +682,18 @@ test('a change waiting for the office shows in the family\'s Recent changes at o
   assert.equal((await recent(2)).some((c) => /changes/.test(c.Action)), false);
 });
 
+test('the office names a family after its head, whoever sent it; "registered by" still says who sent it', async () => {
+  Object.assign(households['FAM-A'], { Status: 'Pending', RegisteredByName: 'Arun A', RegisteredAt: new Date() });
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', Mobile: '9876500001' });
+  const list = await call('GET', '/api/officer/families?status=Pending', { headers: asUser(3) });
+  assert.equal(list.status, 200, list.json?.message);
+  const row = list.json.families.find((x) => x.FamilyID === 'FAM-A');
+  assert.equal(row.HeadName, 'Asha A');
+  assert.equal(row.RegisteredByName, 'Arun A');
+  const one = await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) });
+  assert.equal(one.json.family.HeadName, 'Asha A');
+});
+
 test('the changed families list shows each family with only its own people, read in one search', async () => {
   const proposal = () => ({ At: new Date(), ByName: 'Someone', Items: [{ Kind: 'home', Set: { MemberCount: 3 }, Changes: [{ What: 'Number of people in the family', Old: '2', New: '3' }] }] });
   households['FAM-A'].Proposal = proposal();

@@ -220,11 +220,11 @@ export function FamiliesPage() {
           {rows.length > 0 && <ul className={`divide-y divide-slate-800 transition-opacity duration-150 ${loading ? 'opacity-60' : ''}`}>
               {rows.map(f => <li key={f.FamilyID} className={`relative group px-4 sm:px-5 py-3 hover:bg-slate-800/40 focus-within:bg-slate-800/40 transition-colors md:grid ${COLUMNS} md:gap-4 md:items-center`}>
                   <div className="min-w-0 flex items-start gap-3">
-                    <span className="hidden sm:inline-flex avatar w-8 h-8 text-xs mt-0.5" aria-hidden="true">{f.RegisteredByName ? getInitials(f.RegisteredByName) : '—'}</span>
+                    <span className="hidden sm:inline-flex avatar w-8 h-8 text-xs mt-0.5" aria-hidden="true">{f.HeadName || f.RegisteredByName ? getInitials(f.HeadName || f.RegisteredByName) : '—'}</span>
                     <div className="min-w-0">
                     <h3 className="text-sm font-medium leading-5">
                       <button type="button" onClick={() => open(f)} className="text-left text-white group-hover:text-brand-300 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 after:absolute after:inset-0">
-                        {f.RegisteredByName || tr("New family")}{i18nT("’s family")}{" "}</button>
+                        {f.HeadName || f.RegisteredByName || tr("New family")}{i18nT("’s family")}{" "}</button>
                     </h3>
                     <p className="flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
                       <span className="font-mono">{f.FamilyRef || f.FamilyID}</span>
