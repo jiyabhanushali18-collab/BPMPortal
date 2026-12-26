@@ -196,6 +196,7 @@ function PeopleSection({
           setPage(1);
           setSelectedId(null);
           setShowDetail(false);
+          onChanged(null);
         }} className="segment">
               {i18nT(t.label)} <span className="ml-0.5 tabular-nums text-slate-500">{data?.counts ? data.counts[t.id] : ''}</span>
             </button>)}
@@ -206,6 +207,7 @@ function PeopleSection({
           setQuery(e.target.value);
           setPage(1);
           setSelectedId(null);
+          onChanged(null);
         }} placeholder={tr("Name, email or family ID")} className={`${fieldCls} !h-9 w-full`} />
         </div>
       </div>
@@ -223,6 +225,7 @@ function PeopleSection({
             const isOpen = selected?.MemberID === x.MemberID;
             return <li key={x.MemberID}>
                     <button type="button" onClick={() => {
+                if (x.MemberID !== selected?.MemberID) onChanged(null);
                 setSelectedId(x.MemberID);
                 setShowDetail(true);
               }} aria-current={isOpen ? 'true' : undefined} className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'row-on' : 'hover:bg-slate-800/50'}`}>
@@ -1508,6 +1511,8 @@ export function AdminPage({
     row.scrollLeft = Math.max(0, open.offsetLeft - row.offsetLeft - 16);
   }, [section]);
   const [message, setMessage] = useState(null);
+  // A message is about what was just done here: it goes when another section opens
+  useEffect(() => setMessage(null), [section]);
 
   // Plain /admin opens the first section, so the menu shows where you are
   const current = SECTIONS.find(x => x.id === section);
@@ -1556,7 +1561,11 @@ export function AdminPage({
           </ul>
         </nav>
 
-        <div className={`flex-1 min-w-0 flex flex-col gap-4 ${['requests', 'people', 'payments'].includes(current.id) ? '' : 'max-w-3xl'}`}>
+        {/* The message is about the last thing done: pressing any other button clears it, so an old "Saved" never sits
+            beside a new problem */}
+        <div onClickCapture={e => {
+        if (message && e.target.closest('button') && !e.target.closest('[role="alert"], [role="status"]')) setMessage(null);
+      }} className={`flex-1 min-w-0 flex flex-col gap-4 ${['requests', 'people', 'payments'].includes(current.id) ? '' : 'max-w-3xl'}`}>
           <div>
             <h2 className="card-title">{tr(current.label)}</h2>
             <p className="mt-0.5 text-sm text-slate-400">{tr(current.about)}</p>
