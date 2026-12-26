@@ -10,7 +10,7 @@
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'sha256-exFevjVb/5DYUBL2tuCxXMm8AFhyAma8tgvvoIQNa5I=' 'sha256-GuO7KmX0Mj1CHv+17Gjzh3jIcaauoqFUuPf0HPOeq/s=' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://bpmportal-l3g4.onrender.com https://accounts.google.com/gsi/; frame-src 'self' blob: https://accounts.google.com/gsi/; object-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'sha256-exFevjVb/5DYUBL2tuCxXMm8AFhyAma8tgvvoIQNa5I=' 'sha256-GuO7KmX0Mj1CHv+17Gjzh3jIcaauoqFUuPf0HPOeq/s=' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://bpmportal-8kjb.onrender.com https://accounts.google.com/gsi/; frame-src 'self' blob: https://accounts.google.com/gsi/; object-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" },
         { "key": "X-Frame-Options", "value": "DENY" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
