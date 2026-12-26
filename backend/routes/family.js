@@ -13,11 +13,25 @@ router.use((req, res, next) => {
   }
   next();
 });
+// A helper's screen says which family it shows (X-Family-Shown). A change sent from a screen showing another family is
+// refused, so it never lands in the wrong one: the family closed for them (it was accepted, or the family took it over),
+// or another tab opened a different family (owner, 26 Dec 2026). The header can only make the server refuse; who the
+// caller is and which family they have open still come from the sign-in and the database.
+const FAMILY_CHANGED = 'This page is showing a family that is no longer the one you have open. Nothing was saved. Please reload the page to see where you are.';
+router.use((req, res, next) => {
+  const shown = req.get('X-Family-Shown');
+  // A helper's screens always say it; any change without it, or for another family, is refused
+  if (req.method !== 'GET' && (shown || isHelper(req.user?.role)) && shown !== req.user?.familyId) {
+    return res.status(409).json({ success: false, code: 'FAMILY_CHANGED', message: FAMILY_CHANGED });
+  }
+  next();
+});
 const { AuditLog, Notice, FamilyMember, MemberDraft, Application, ApplicationDraft, ApplicationDocument, Household, Member, NumberRefusal, Payment, PrivacyRequest, getNextSequence, NOTICE_VERSION } = require('../models');
 const signins = require('../signins');
 const numbers = require('../numbers');
 const emailcodes = require('../emailcodes');
 const { VIA } = require('../registrationHelper');
+const { isHelper } = require('../roles');
 const { getSetting, PRIVACY_CONTACT, applicationsOpen } = require('../settings');
 const { isAdult, genderForRelation, emailKey, keyOf } = require('../people');
 const { serverError } = require('../serverError');
@@ -35,7 +49,7 @@ const OCCUPATIONS = [
 ];
 const BOARDS = [
   'SSC / HSC (Maharashtra State Board)', 'GSEB (Gujarat State Board)', 'CBSE', 'ICSE / ISC', 'IB', 'NIOS',
-  'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university', 'Other',
+  'Mumbai University', 'Gujarat University', 'Savitribai Phule Pune University', 'GTU', 'Other university',
 ];
 
 // A person as the family's own screens get them: without the office's same-person checks (whom in other families they
@@ -48,8 +62,17 @@ const personForFamily = (m) => {
   if (!m) return m;
   const plain = typeof m.toJSON === 'function' ? m.toJSON() : { ...m };
   for (const key of [...OFFICE_ONLY, ...NOT_SHOWN]) delete plain[key];
+  plain.Version = versionOf(plain);
   return plain;
 };
+// A fingerprint of a person's details as the family's screen got them. The edit form sends it back, and the save is
+// refused if someone else changed the person meanwhile, so one person's change is never silently undone by another's
+// older form (owner, 26 Dec 2026). A verified email or a sign-in being linked does not count as a change here.
+const VERSION_SKIP = new Set(['_id', '__v', 'Version', 'EmailVerifiedAt', 'EmailVerifiedBy', 'EmailVerifiedByName', 'AccountID', 'MoveWaiting']);
+function versionOf(plain) {
+  const keys = Object.keys(plain).filter((k) => !VERSION_SKIP.has(k)).sort();
+  return crypto.createHash('sha256').update(JSON.stringify(keys.map((k) => [k, plain[k]]))).digest('hex').slice(0, 16);
+}
 
 // What can be chosen. Keep the relations in step with the list in the Add member form.
 const RELATIONS = [
@@ -268,10 +291,12 @@ function cleanDetails(body, currentRelation = null, terms = []) {
   if (lifeStatus && !LIFE_STATUSES.includes(lifeStatus)) return { error: 'Please choose the status from the list.' };
   // A student only, all optional
   const pick = (value, list) => (isStudent && typeof value === 'string' && list.includes(value) ? value : '');
+  const boardOther = isStudent && body.board === 'Other university' ? text(body.boardOther, 100).trim().replace(/\s+/g, ' ') : '';
   if (isStudent) {
     for (const [value, list, what] of [[body.board, BOARDS, 'board'], [body.resultStatus, RESULT_STATUSES, 'result status']]) {
       if (value && !list.includes(value)) return { error: `Please choose the ${what} from the list.` };
     }
+    if (body.board === 'Other university' && !boardOther) return { error: 'Please type the university name.' };
   }
   let lastResultPct = null;
   if (isStudent && !isPreSchool(educationLevel) && body.lastResultPct !== '' && body.lastResultPct !== undefined && body.lastResultPct !== null) {
@@ -312,7 +337,7 @@ function cleanDetails(body, currentRelation = null, terms = []) {
       BpmPosition: bpmPosition,
       BpmTerm: bpmTerm,
       AnnualIncome: 0, // no longer asked in the family form (owner, 24 Dec 2026); the application asks its own
-      Board: isPreSchool(educationLevel) ? '' : pick(body.board, BOARDS),
+      Board: isPreSchool(educationLevel) ? '' : body.board === 'Other university' ? boardOther : pick(body.board, BOARDS),
       CurrentClass: '', // now part of the level of education
       Stream: faculty,
       LastResultPct: lastResultPct,
@@ -627,7 +652,9 @@ function cleanFamilyDetails(body) {
   const value = {};
   if (body.businessType !== undefined) {
     if (body.businessType && !BUSINESS_TYPES.includes(body.businessType)) return { error: 'Please choose the nature of business from the list.' };
-    value.BusinessType = body.businessType || '';
+    const businessTypeOther = body.businessType === 'Other' ? text(body.businessTypeOther, 100).trim().replace(/\s+/g, ' ') : '';
+    if (body.businessType === 'Other' && !businessTypeOther) return { error: 'Please type the nature of business.' };
+    value.BusinessType = body.businessType === 'Other' ? businessTypeOther : body.businessType || '';
   }
   if (body.businessAddress !== undefined) value.BusinessAddress = text(body.businessAddress, 300);
   if (body.memberCount !== undefined && body.memberCount !== '') {
@@ -638,7 +665,9 @@ function cleanFamilyDetails(body) {
   return { value };
 }
 const familyDetailsOf = (household) => ({
-  businessType: household?.BusinessType || '', businessAddress: household?.BusinessAddress || '',
+  businessType: BUSINESS_TYPES.includes(household?.BusinessType) ? household.BusinessType : household?.BusinessType ? 'Other' : '',
+  businessTypeOther: household?.BusinessType && !BUSINESS_TYPES.includes(household.BusinessType) ? household.BusinessType : '',
+  businessAddress: household?.BusinessAddress || '',
   memberCount: household?.MemberCount ? String(household.MemberCount) : '',
 });
 
@@ -815,11 +844,14 @@ router.post('/register', async (req, res) => {
     if (taken.length > 0) {
       return res.status(400).json({ success: false, message: `The mobile number for ${taken.map((m) => m.Name).join(', ')} is already registered in another family. Please check it. If this person lives with you, only one of you should register your home. Talk to them, or call the Mandal office.` });
     }
+    // The family is named after its own head, never the Registration helper who sent it for them: she is kept as
+    // EnteredBy, and in the consent as given through her (spec §4.7; owner, 26 Dec 2026)
+    const registeredBy = req.user.actingFor ? { RegisteredBy: null, RegisteredByName: self.Name } : { RegisteredBy: req.user.memberID, RegisteredByName: req.user.name };
     await Household.updateOne(
       { FamilyID: familyId },
       {
         $set: {
-          Status: 'Pending', Reason: '', RegisteredAt: new Date(), RegisteredBy: req.user.memberID, RegisteredByName: req.user.name,
+          Status: 'Pending', Reason: '', RegisteredAt: new Date(), ...registeredBy,
           // Who agreed to the privacy notice, from the sign-in, and which version (spec P22)
           Consent: { ByMemberID: req.user.memberID, ByName: req.user.name, At: new Date(), Version: NOTICE_VERSION, ...(req.user.actingFor ? { Via: VIA } : {}) },
         },
@@ -1041,14 +1073,18 @@ function cleanMemberDraft(data) {
 // Once the person is saved (or sent to the office), what was half-filled is no longer needed
 const dropDraft = (familyId, personId) => MemberDraft.deleteOne({ FamilyID: familyId, PersonID: personId }).catch(() => {});
 const personIdOf = (req) => (/^\d{1,9}$/.test(req.params.personId) ? Number(req.params.personId) : null);
+// Someone new (0) is kept as the signed-in person's own, so nobody is handed another's half-typed form; it is stored
+// under minus their account number. A family keeps only one half-filled form, the latest (owner, 26 Dec 2026).
+const draftSlot = (req, personId) => (personId === 0 ? -req.user.memberID : personId);
 
 // What is half-filled, for the reminder on the Family Hub: who it is for and when, never the details
 router.get('/member-drafts', async (req, res) => {
   try {
-    const drafts = await MemberDraft.find({ FamilyID: req.user.familyId });
+    const latest = (await MemberDraft.find({ FamilyID: req.user.familyId })).sort((a, b) => new Date(b.UpdatedAt) - new Date(a.UpdatedAt))[0];
+    const drafts = latest && (latest.PersonID > 0 || latest.PersonID === -req.user.memberID) ? [latest] : [];
     res.json({
       success: true,
-      drafts: drafts.map((d) => ({ PersonID: d.PersonID, Name: String(d.Data?.form?.firstName || '').slice(0, 60), UpdatedAt: d.UpdatedAt })),
+      drafts: drafts.map((d) => ({ PersonID: Math.max(d.PersonID, 0), Name: String(d.Data?.form?.firstName || '').slice(0, 60), UpdatedAt: d.UpdatedAt })),
     });
   } catch(e) { serverError(res, e); }
 });
@@ -1057,8 +1093,8 @@ router.get('/member-draft/:personId', async (req, res) => {
   try {
     const personId = personIdOf(req);
     if (personId === null) return res.status(400).json({ success: false, message: 'Invalid request' });
-    const d = await MemberDraft.findOne({ FamilyID: req.user.familyId, PersonID: personId });
-    res.json({ success: true, draft: d ? { Data: d.Data || {}, SavedByName: d.SavedByName, UpdatedAt: d.UpdatedAt } : null });
+    const d = await MemberDraft.findOne({ FamilyID: req.user.familyId, PersonID: draftSlot(req, personId) });
+    res.json({ success: true, draft: d ? { Data: d.Data || {}, SavedByName: d.SavedByName, Mine: d.SavedBy === req.user.memberID, UpdatedAt: d.UpdatedAt } : null });
   } catch(e) { serverError(res, e); }
 });
 
@@ -1072,10 +1108,12 @@ router.put('/member-draft/:personId', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Member not found' });
     }
     await MemberDraft.updateOne(
-      { FamilyID: req.user.familyId, PersonID: personId },
+      { FamilyID: req.user.familyId, PersonID: draftSlot(req, personId) },
       { $set: { Data: data, SavedBy: req.user.memberID, SavedByName: req.user.name, UpdatedAt: new Date() } },
       { upsert: true }
     );
+    // Only the latest half-filled form is kept for the family (owner, 26 Dec 2026)
+    await MemberDraft.deleteMany({ FamilyID: req.user.familyId, PersonID: { $ne: draftSlot(req, personId) } });
     res.json({ success: true });
   } catch(e) { serverError(res, e); }
 });
@@ -1084,7 +1122,7 @@ router.delete('/member-draft/:personId', async (req, res) => {
   try {
     const personId = personIdOf(req);
     if (personId === null) return res.status(400).json({ success: false, message: 'Invalid request' });
-    await MemberDraft.deleteOne({ FamilyID: req.user.familyId, PersonID: personId });
+    await MemberDraft.deleteOne({ FamilyID: req.user.familyId, PersonID: draftSlot(req, personId) });
     res.json({ success: true });
   } catch(e) { serverError(res, e); }
 });
@@ -1161,7 +1199,7 @@ router.post('/add', async (req, res) => {
         Changes: [{ What: 'Added to the family', Old: '', New: await addedSummary(details, familyId) }],
       });
       if (sent.error) return res.status(409).json({ success: false, message: sent.error });
-      await dropDraft(familyId, 0);
+      await dropDraft(familyId, -req.user.memberID);
       return res.json({ success: true, pending: true, message: R.SENT_MESSAGE });
     }
 
@@ -1181,7 +1219,7 @@ router.post('/add', async (req, res) => {
       ...details,
     });
     await recordChange(req, 'family member added', newMember.Name);
-    await dropDraft(familyId, 0);
+    await dropDraft(familyId, -req.user.memberID);
     res.json({ success: true, member: personForFamily(newMember), message: 'Family member added successfully' });
   } catch(e) {
     if (isDuplicate(e)) return res.status(400).json({ success: false, message: duplicateMessage(e) });
@@ -1197,6 +1235,10 @@ router.put('/:id', async (req, res) => {
 
     const existing = await FamilyMember.findOne({ FamilyMemberID: id, FamilyID: familyId });
     if (!existing) return res.status(404).json({ success: false, message: 'Member not found' });
+    // Someone else changed this person after this form was opened: nothing is saved over their change
+    if (typeof req.body.version === 'string' && req.body.version && req.body.version !== personForFamily(existing).Version) {
+      return res.status(409).json({ success: false, code: 'PERSON_CHANGED', message: `Someone changed ${existing.Name}’s details after you opened this form. Nothing was saved. Please go back and open ${existing.Name} again to see the latest, then make your change.` });
+    }
 
     const cleaned = cleanDetails(req.body, existing.Relation, (await currentTerms()).concat(existing.BpmTerm || [])); // a saved older term can stay
     if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });

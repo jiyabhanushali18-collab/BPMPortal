@@ -13,7 +13,7 @@ import { formatDate } from '../../utils/applications';
 import { fieldCls, labelCls } from '../../utils/formFields';
 const waitingLabel = days => days === 0 ? 'Today' : `${days} ${days === 1 ? 'day' : 'days'}`;
 const spacedNumber = n => /^\d{10}$/.test(n || '') ? `${n.slice(0, 5)} ${n.slice(5)}` : n;
-const familyName = f => f.RegisteredByName || f.FamilyID;
+const familyName = f => f.HeadName || f.RegisteredByName || f.FamilyID; // named after the head (owner, 26 Dec 2026)
 function FamilyList({
   families,
   selectedId,

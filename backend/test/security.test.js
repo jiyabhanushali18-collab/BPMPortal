@@ -42,7 +42,12 @@ let refusalStore, codeStore, ownerStore, revokedStore, moveStore;
 
 let noticeStore, draftStore, memberDraftStore, paymentStore, loanStore, transferStore, noteStore, readStore, teamStore, sentMail, households, server, base, familyStore, createdApps, docStore, allApps, settingsStore, auditStore;
 const tokenFor = (id, secret = process.env.JWT_SECRET) => jwt.sign({ memberID: id }, secret);
-const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json' });
+const asUser = (id) => ({ Authorization: `Bearer ${tokenFor(id)}`, 'Content-Type': 'application/json', ...shownBy(id) });
+// Like the app, a Registration helper's requests say which family the screen shows: the one open, else her own (spec §4.7)
+function shownBy(id) {
+  const m = typeof MEMBERS !== 'undefined' && MEMBERS.find((x) => x.MemberID === id && x.Role === 'Registration helper');
+  return m ? { 'X-Family-Shown': m.ActingFamilyID || m.FamilyID } : {};
+}
 
 async function call(method, path, { headers = {}, body } = {}) {
   const res = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
@@ -416,7 +421,7 @@ beforeEach(() => {
   mock.method(MemberDraft, 'find', async (q) => Object.values(memberDraftStore).filter((d) => d.FamilyID === q.FamilyID));
   mock.method(MemberDraft, 'updateOne', async (q, update) => { memberDraftStore[`${q.FamilyID}:${q.PersonID}`] = { FamilyID: q.FamilyID, PersonID: q.PersonID, ...update.$set }; return {}; });
   mock.method(MemberDraft, 'deleteOne', async (q) => { delete memberDraftStore[`${q.FamilyID}:${q.PersonID}`]; return {}; });
-  mock.method(MemberDraft, 'deleteMany', async (q) => { for (const k of Object.keys(memberDraftStore)) if (memberDraftStore[k].FamilyID === q.FamilyID) delete memberDraftStore[k]; return {}; });
+  mock.method(MemberDraft, 'deleteMany', async (q) => { for (const k of Object.keys(memberDraftStore)) if (memberDraftStore[k].FamilyID === q.FamilyID && !(q.PersonID && '$ne' in q.PersonID && memberDraftStore[k].PersonID === q.PersonID.$ne)) delete memberDraftStore[k]; return {}; });
   docStore = [];
   const query = (rows) => ({ sort: () => query(rows), select: () => query(rows), then: (ok, fail) => Promise.resolve(rows).then(ok, fail) });
   mock.method(ApplicationDocument, 'find', (q) => query(docStore.filter((d) => (q.AppID?.$in ? q.AppID.$in.includes(d.AppID) : d.AppID === q.AppID))));
@@ -675,6 +680,18 @@ test('a change waiting for the office shows in the family\'s Recent changes at o
   assert.equal(back.Detail, 'Reason: Please bring the Aadhaar card.');
   // Another family sees none of it
   assert.equal((await recent(2)).some((c) => /changes/.test(c.Action)), false);
+});
+
+test('the office names a family after its head, whoever sent it; "registered by" still says who sent it', async () => {
+  Object.assign(households['FAM-A'], { Status: 'Pending', RegisteredByName: 'Arun A', RegisteredAt: new Date() });
+  familyStore.push({ FamilyMemberID: 11, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', Mobile: '9876500001' });
+  const list = await call('GET', '/api/officer/families?status=Pending', { headers: asUser(3) });
+  assert.equal(list.status, 200, list.json?.message);
+  const row = list.json.families.find((x) => x.FamilyID === 'FAM-A');
+  assert.equal(row.HeadName, 'Asha A');
+  assert.equal(row.RegisteredByName, 'Arun A');
+  const one = await call('GET', '/api/officer/families/FAM-A', { headers: asUser(3) });
+  assert.equal(one.json.family.HeadName, 'Asha A');
 });
 
 test('the changed families list shows each family with only its own people, read in one search', async () => {
@@ -1959,7 +1976,7 @@ const CHILDREN = ['Son', 'Daughter', 'Grandson', 'Granddaughter'];
 let dobSeq = 0;
 const uniqueDob = (base) => { const d = new Date(`${base}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + (dobSeq++ % 300)); return d.toISOString().slice(0, 10); };
 // A date of birth is required for everyone: a child's or an adult's, by relation, unless the test gives one
-const addMember = (user, body) => call('POST', '/api/family/add', { headers: asUser(user), body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, ...BASICS, gender: genderForRelation(body.relation) || 'Male', dob: uniqueDob(CHILDREN.includes(body.relation) ? '2015-01-01' : '1990-01-01'), ...body } });
+const addMember = (user, body, extra = {}) => call('POST', '/api/family/add', { headers: { ...asUser(user), ...extra }, body: { maritalStatus: 'Unmarried', bpmMember: false, bhanuLifeMember: false, bpmLifetimeMember: false, ...BASICS, gender: genderForRelation(body.relation) || 'Male', dob: uniqueDob(CHILDREN.includes(body.relation) ? '2015-01-01' : '1990-01-01'), ...body } });
 
 test('cousin brother and cousin sister can be chosen, and the relation and the gender must agree', async () => {
   registering(); // these save at once; an accepted family's changes wait for a Verifier
@@ -4640,10 +4657,10 @@ test('a half-filled form is saved for the household, read back, and kept only fo
   assert.equal((await call('GET', '/api/family/member-draft/0', { headers: asUser(2) })).json.draft, null);
   await call('PUT', '/api/family/member-draft/0', { headers: asUser(2), body: { familyId: 'FAM-A', data: { form: { firstName: 'Bob' } } } });
   assert.equal((await call('GET', '/api/family/member-draft/0', { headers: asUser(1) })).json.draft.Data.form.firstName, 'Neha');
-  assert.equal(memberDraftStore['FAM-B:0'].Data.form.firstName, 'Bob');
+  assert.equal(memberDraftStore['FAM-B:-2'].Data.form.firstName, 'Bob');
   // Deleting only removes the family's own
   assert.equal((await call('DELETE', '/api/family/member-draft/0', { headers: asUser(2) })).status, 200);
-  assert.ok(memberDraftStore['FAM-A:0'] && !memberDraftStore['FAM-B:0']);
+  assert.ok(memberDraftStore['FAM-A:-1'] && !memberDraftStore['FAM-B:-2']);
 });
 
 test('the half-filled form is checked: odd shapes are refused, the parent\'s consent is never kept, and only the family\'s own people can have one', async () => {
@@ -4654,10 +4671,10 @@ test('the half-filled form is checked: odd shapes are refused, the parent\'s con
   assert.equal((await call('GET', '/api/family/member-draft/abc', { headers: asUser(1) })).status, 400);
   assert.equal((await call('GET', '/api/family/member-draft/-1', { headers: asUser(1) })).status, 400);
   assert.equal((await put(0, { form: { firstName: 'Neha' }, where: { step: 3 } })).status, 200); // the step they reached is kept too
-  assert.equal(memberDraftStore['FAM-A:0'].Data.where.step, 3);
+  assert.equal(memberDraftStore['FAM-A:-1'].Data.where.step, 3);
   assert.equal((await put(0, { where: 3 })).status, 400);
   assert.equal((await put(0, { form: { firstName: 'Neha', guardianConsent: true } })).status, 200);
-  assert.equal(memberDraftStore['FAM-A:0'].Data.form.guardianConsent, undefined);
+  assert.equal(memberDraftStore['FAM-A:-1'].Data.form.guardianConsent, undefined);
   assert.equal((await put(10, { form: { firstName: 'Child' } })).status, 200); // FAM-A's own person
   assert.equal((await put(20, { form: { firstName: 'Spy' } })).status, 404); // FAM-B's person
   assert.equal(memberDraftStore['FAM-A:20'], undefined);
@@ -4669,7 +4686,55 @@ test('saving the person removes the half-filled form; it is in the family\'s dow
   const data = await call('GET', '/api/family/my-data', { headers: asUser(1) });
   assert.equal(data.json.data.unsentFamilyMembers[0].Data.form.firstName, 'New');
   assert.equal((await call('POST', '/api/family/add', { headers: asUser(1), body })).status, 200);
-  assert.equal(memberDraftStore['FAM-A:0'], undefined);
+  assert.equal(memberDraftStore['FAM-A:-1'], undefined);
+});
+
+test('a family keeps only its latest half-filled form, and nobody is handed another person\'s new-person form', async () => {
+  // Asha (1) and Arun (7) are both in FAM-A
+  await call('PUT', '/api/family/member-draft/0', { headers: asUser(1), body: { data: { form: { firstName: 'Kiran' } } } });
+  assert.equal((await call('GET', '/api/family/member-draft/0', { headers: asUser(7) })).json.draft, null); // Arun does not get Asha's
+  // Arun starts one: it is the latest, so Asha's is removed
+  await call('PUT', '/api/family/member-draft/0', { headers: asUser(7), body: { data: { form: { firstName: 'Meena' } } } });
+  assert.equal((await call('GET', '/api/family/member-draft/0', { headers: asUser(1) })).json.draft, null);
+  assert.deepEqual(Object.keys(memberDraftStore).filter((k) => k.startsWith('FAM-A:')), ['FAM-A:-7']);
+  assert.deepEqual((await call('GET', '/api/family/member-drafts', { headers: asUser(7) })).json.drafts.map((d) => [d.PersonID, d.Name]), [[0, 'Meena']]);
+  // A change to someone listed replaces it in turn, and says when someone else typed it
+  await call('PUT', '/api/family/member-draft/10', { headers: asUser(1), body: { data: { form: { firstName: 'Child' } } } });
+  assert.deepEqual(Object.keys(memberDraftStore).filter((k) => k.startsWith('FAM-A:')), ['FAM-A:10']);
+  const shared = (await call('GET', '/api/family/member-draft/10', { headers: asUser(7) })).json.draft;
+  assert.equal(shared.Mine, false);
+  assert.equal(shared.SavedByName, 'Asha A');
+  assert.equal((await call('GET', '/api/family/member-draft/10', { headers: asUser(1) })).json.draft.Mine, true);
+  assert.deepEqual((await call('GET', '/api/family/member-drafts', { headers: asUser(7) })).json.drafts.map((d) => d.PersonID), [10]);
+  // Another family's forms are never touched
+  await call('PUT', '/api/family/member-draft/0', { headers: asUser(2), body: { data: { form: { firstName: 'Bob' } } } });
+  assert.ok(memberDraftStore['FAM-A:10'] && memberDraftStore['FAM-B:-2']);
+});
+
+test('an edit made on a form opened before someone else changed the person is refused, so their change is not undone', async () => {
+  registering(); // edits save at once before the family is accepted
+  const opened = (await call('GET', '/api/family/FAM-A', { headers: asUser(1) })).json.members.find((p) => p.FamilyMemberID === 10);
+  assert.match(opened.Version, /^[0-9a-f]{16}$/);
+  const form = { educationLevel: '5th Std', occupation: 'Not working', name: 'Child A', relation: 'Son', dob: '2010-01-01', gender: 'Male', guardianConsent: true };
+  // Arun saves first, from the same version
+  const first = await call('PUT', '/api/family/10', { headers: asUser(7), body: { ...form, schoolCollege: 'Navjivan School', version: opened.Version } });
+  assert.equal(first.status, 200, first.json?.message);
+  // Asha's form was opened before: refused, and Arun's change stays
+  const stale = await call('PUT', '/api/family/10', { headers: asUser(1), body: { ...form, educationLevel: '6th Std', version: opened.Version } });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.code, 'PERSON_CHANGED');
+  assert.equal(childA().EducationLevel, '5th Std'); // Arun's save stands
+  // Opened again, it saves
+  const fresh = (await call('GET', '/api/family/FAM-A', { headers: asUser(1) })).json.members.find((p) => p.FamilyMemberID === 10);
+  assert.notEqual(fresh.Version, opened.Version);
+  assert.equal((await call('PUT', '/api/family/10', { headers: asUser(1), body: { ...form, schoolCollege: 'Navjivan School', educationLevel: '6th Std', version: fresh.Version } })).status, 200);
+});
+
+test('a change from a tab still showing a family the person has since left or joined is refused', async () => {
+  const r = await call('POST', '/api/family/add', { headers: { ...asUser(1), 'X-Family-Shown': 'FAM-B' }, body: { name: 'Wrong Family', relation: 'Son' } });
+  assert.equal(r.status, 409);
+  assert.equal(r.json.code, 'FAMILY_CHANGED');
+  assert.ok(!familyStore.some((p) => p.Name === 'Wrong Family'));
 });
 
 test('the half-filled form is deleted after 6 months, like the apply form', () => {
@@ -5145,6 +5210,7 @@ test('someone whose email the family verified joins with one tap, and sees nothi
   assert.equal((await call('GET', '/api/family/FAM-A', { headers: asUser(8) })).status, 200);
   assert.ok(auditStore.some((e) => e.Action === 'joined the family' && e.FamilyID === 'FAM-A' && e.ByMemberID === 8));
   assert.ok(noticeStore.some((n) => n.Kind === 'family member joined' && n.FamilyID === 'FAM-A'));
+  assert.equal(noticeStore.some((n) => n.Kind === 'family member joined' && n.MemberID === 8), false); // not told about herself
   // Once in, nothing more is offered, and the browser cannot say which family to join
   assert.equal((await joinOffer(8)).json.offer, 'none');
   assert.equal((await call('POST', '/api/family/join', { headers: asUser(8), body: { familyId: 'FAM-B' } })).status, 404);
@@ -7474,6 +7540,131 @@ test('a helper adds people to the family they opened, never to their own, with c
   assert.equal(noAgreement.status, 400);
   assert.match(noAgreement.json.message, /family agreed/);
   assert.doesNotMatch((await send({ familyAgreed: true })).json.message, /family agreed/); // on to the usual checks
+});
+
+test('only the Administrator downloads a full backup, locked with the password typed; it opens again only with that password', async () => {
+  const { unlock } = require('../scripts/backupFile');
+  const body = { password: 'a-long-backup-password' };
+  for (const user of [1, 3, 4, 5]) assert.equal((await call('POST', '/api/admin/backup', { headers: asUser(user), body })).status, 403, String(user));
+  assert.equal((await call('POST', '/api/admin/backup', { body })).status, 401);
+  assert.equal((await call('POST', '/api/admin/backup', { headers: asUser(6), body: { password: 'short' } })).status, 400);
+  // A stand-in database with two collections, and a system one that is left out
+  const when = new Date('2026-12-01T10:00:00Z');
+  const rows = { households: [{ _id: new mongoose.Types.ObjectId(), FamilyID: 'FAM-A', At: when }], members: [{ _id: 1, Name: 'Asha A' }, { _id: 2, Name: 'Arun A' }] };
+  const fakeDb = {
+    databaseName: 'TestDB',
+    listCollections: () => ({ toArray: async () => [{ name: 'members' }, { name: 'households' }, { name: 'system.views' }] }),
+    collection: (name) => ({ find: () => ({ toArray: async () => rows[name] || [] }) }),
+  };
+  const was = Object.getOwnPropertyDescriptor(mongoose.connection, 'db');
+  Object.defineProperty(mongoose.connection, 'db', { value: fakeDb, configurable: true, writable: true });
+  try {
+    const res = await fetch(base + '/api/admin/backup', { method: 'POST', headers: asUser(6), body: JSON.stringify(body) });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-disposition'), /attachment; filename="bharapar-setu-backup-\d{4}-\d{2}-\d{2}\.setubak"/);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const bytes = Buffer.from(await res.arrayBuffer());
+    assert.equal(bytes.includes('Asha A'), false); // locked, not readable
+    assert.throws(() => unlock(bytes, 'the-wrong-password'), /password is wrong/);
+    const back = unlock(bytes, body.password);
+    assert.deepEqual(Object.keys(back.collections), ['households', 'members']);
+    assert.equal(back.collections.members[1].Name, 'Arun A');
+    assert.equal(back.collections.households[0].At.getTime(), when.getTime()); // dates come back as dates
+    assert.ok(back.collections.households[0]._id instanceof mongoose.mongo.ObjectId);
+    assert.equal(Number(back.meta.records), 3); // numbers keep their exact database type
+    const entry = auditStore.find((e) => e.Action === 'database backup downloaded');
+    assert.deepEqual([entry.ByMemberID, entry.Detail.records], [6, 3]);
+    assert.equal(JSON.stringify(entry).includes(body.password), false); // the password is never kept
+  } finally {
+    if (was) Object.defineProperty(mongoose.connection, 'db', was); else delete mongoose.connection.db;
+  }
+});
+
+test('the Administrator downloads the families Registration helpers entered, one row each, with nothing private; nobody else can', async () => {
+  asHelper();
+  const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  assert.equal((await addMember(8, { name: 'Hari Kanji Mange', relation: 'Self', dob: '1980-01-01', mobile: '9876500078', email: 'hari@example.com', maritalStatus: 'Married', educationLevel: '10th Std', occupation: 'Farming' })).status, 200);
+  for (const user of [1, 3, 4, 5, 8]) assert.equal((await call('GET', '/api/admin/helper-families/export', { headers: asUser(user) })).status, 403, String(user));
+  assert.equal((await call('GET', '/api/admin/helper-families/export')).status, 401);
+  const res = await fetch(base + '/api/admin/helper-families/export', { headers: asUser(6) });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/csv/);
+  const text = Buffer.from(await res.arrayBuffer()).subarray(3).toString('utf8');
+  assert.match(text, /^"Family ID","Reference","Head of the family","People","Status","Entered by \(Registration helper\)"/);
+  const lines = text.trim().split(/\r?\n/);
+  assert.equal(lines.length, 2); // only the family the helper entered, not every family
+  assert.ok(lines[1].includes(id) && lines[1].includes('Hari Kanji Mange') && lines[1].includes('Hema Helper') && lines[1].includes('Being entered'));
+  assert.equal(/9876500078|hari@example\.com/.test(text), false); // no numbers or emails
+  const entry = auditStore.find((e) => e.Action === 'helper families downloaded');
+  assert.deepEqual([entry.ByMemberID, entry.Detail.rows], [6, 1]);
+  // The status filter
+  const sent = Buffer.from(await (await fetch(base + '/api/admin/helper-families/export?status=Accepted', { headers: asUser(6) })).arrayBuffer()).subarray(3).toString('utf8');
+  assert.equal(sent.trim().split(/\r?\n/).length, 1);
+});
+
+test('helper-entered families nobody signed in to two weeks on are marked to phone, in the helper\'s list and the Administrator\'s download', async () => {
+  asHelper();
+  const ago = (days) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const entered = (id, days, extra = {}) => { households[id] = { FamilyID: id, Status: 'Pending', EnteredBy: { MemberID: 8, Name: 'Hema Helper', At: ago(days) }, ...extra }; };
+  entered('FAM-OLD1', 20); // nobody signed in, 20 days: to phone
+  entered('FAM-NEW1', 5); // only 5 days
+  entered('FAM-JOIN', 30); // someone signed in
+  entered('FAM-SHUT', 30, { ClosedAt: ago(1) }); // closed
+  MEMBERS.push({ MemberID: 81, Name: 'Joined Person', FamilyID: 'FAM-JOIN', Role: 'Member', save: async () => {} });
+  const list = await call('GET', '/api/helper/families', { headers: asUser(8) });
+  assert.equal(list.status, 200, list.json?.message);
+  assert.equal(list.json.notSignedInDays, 14);
+  const mark = Object.fromEntries(list.json.families.map((x) => [x.FamilyID, x.NotSignedIn]));
+  assert.deepEqual([mark['FAM-OLD1'], mark['FAM-NEW1'], mark['FAM-JOIN'], mark['FAM-SHUT']], [true, false, false, false]);
+  assert.equal(list.json.families.find((x) => x.FamilyID === 'FAM-OLD1').DaysSinceEntered, 20);
+  // The Administrator's download, only the ones to phone
+  const text = Buffer.from(await (await fetch(base + '/api/admin/helper-families/export?status=not-signed-in', { headers: asUser(6) })).arrayBuffer()).subarray(3).toString('utf8');
+  const lines = text.trim().split(/\r?\n/);
+  assert.match(lines[0], /"Days since entered".*"To phone: not signed in"/);
+  assert.deepEqual(lines.slice(1).map((l) => l.split(',')[0].replace(/"/g, '')), ['FAM-OLD1']);
+  assert.ok(lines[1].includes('Yes, 14+ days'));
+  assert.equal(auditStore.filter((e) => e.Action === 'helper families downloaded').pop().Detail.status, 'not-signed-in');
+});
+
+test('a family a helper sends is the family\'s own: named after its head, with the helper kept as who entered it', async () => {
+  asHelper();
+  const id = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  const head = await addMember(8, { name: 'Hari Kanji Mange', relation: 'Self', dob: '1980-01-01', mobile: '9876500077', maritalStatus: 'Married', educationLevel: '10th Std', occupation: 'Farming' });
+  assert.equal(head.status, 200, head.json?.message);
+  const home = await call('PUT', '/api/family/address', { headers: asUser(8), body: { ...HOME, memberCount: 1 } });
+  assert.equal(home.status, 200, home.json?.message);
+  households[id].MemberCount = 1;
+  verifyEveryEmail();
+  const r = await call('POST', '/api/family/register', { headers: asUser(8), body: { allListed: true, agreeNotice: true, familyAgreed: true } });
+  assert.equal(r.status, 200, r.json?.message);
+  assert.equal(households[id].RegisteredByName, 'Hari Kanji Mange');
+  assert.notEqual(households[id].RegisteredBy, 8);
+  assert.equal(households[id].EnteredBy.Name, 'Hema Helper');
+  assert.equal(households[id].Consent.Via, 'Registration helper');
+});
+
+test('a change from a helper\'s screen showing another family is refused: it never lands in the wrong family', async () => {
+  asHelper();
+  const first = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  assert.equal((await addMember(8, { name: 'First Family Child', relation: 'Son', dob: '2016-01-01', guardianConsent: true })).status, 200);
+  const second = (await call('POST', '/api/helper/families', { headers: asUser(8) })).json.familyId;
+  assert.notEqual(first, second);
+  // Another tab still shows the first family: its save is refused, and nothing is added anywhere
+  const before = familyStore.length;
+  const stale = await addMember(8, { name: 'Wrong Place', relation: 'Son', dob: '2016-01-01', guardianConsent: true }, { 'X-Family-Shown': first });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.code, 'FAMILY_CHANGED');
+  assert.equal(familyStore.length, before);
+  // The tab showing the family that is open saves as usual
+  assert.equal((await addMember(8, { name: 'Right Place', relation: 'Son', dob: '2016-01-01', guardianConsent: true }, { 'X-Family-Shown': second })).status, 200);
+  assert.equal(familyStore.find((p) => p.Name === 'Right Place').FamilyID, second);
+  // A helper's change that does not say which family it is for is refused
+  const bare = { ...asUser(8) }; delete bare['X-Family-Shown'];
+  assert.equal((await call('POST', '/api/family/add', { headers: bare, body: { name: 'No Header', relation: 'Son' } })).status, 409);
+  // Closed, back to her own family: a screen still showing the family is refused too
+  await call('POST', '/api/helper/close', { headers: asUser(8) });
+  assert.equal((await addMember(8, { name: 'Own By Mistake', relation: 'Son', dob: '2016-01-01', guardianConsent: true }, { 'X-Family-Shown': second })).status, 409);
+  assert.ok(!familyStore.some((p) => p.Name === 'Own By Mistake'));
 });
 
 test('while entering a family, the helper reaches nothing else: no applications, data download, requests, joining or office pages', async () => {

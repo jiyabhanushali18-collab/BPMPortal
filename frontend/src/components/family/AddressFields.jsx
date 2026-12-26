@@ -1,9 +1,12 @@
 import { i18nT, useTr } from "../../i18n";
 // src/components/family/AddressFields.jsx — The parts of an address: the family's home, or a person's own or temporary one.
+// The city or village is typed, with the common places offered as you type (utils/indianCities.js). It is never a fixed
+// list: many Bharapar families live in villages and towns no list holds (owner, 26 Dec 2026).
 
 import { fieldCls, errorCls, labelCls } from '../../utils/formFields';
 import { SelectBox } from '../common/FormControls';
 import { STATES } from '../../utils/education';
+import { INDIAN_CITIES } from '../../utils/indianCities';
 const FIELDS = [['house', 'House or flat number', 'house-number', 'For example 12, Shivam Society'], ['street', 'Street or road', 'address-line2', ''], ['area', 'Area', 'address-level3', ''], ['landmark', 'Landmark', 'off', 'For example Near the temple'], ['city', 'City or village', 'address-level2', '']];
 export function AddressFields({
   value,
@@ -18,7 +21,10 @@ export function AddressFields({
       <label htmlFor={`${idPrefix}-${name}`} className={labelCls}>
         {i18nT(label)}{optional && <span className="ml-1 font-normal text-slate-400">{i18nT("(optional)")}</span>}
       </label>
-      <input id={`${idPrefix}-${name}`} type="text" name={name} required={!optional} aria-required={!optional} aria-invalid={Boolean(errors[name])} aria-describedby={errors[name] ? `${idPrefix}-${name}-error` : undefined} autoComplete={autoComplete} placeholder={placeholder} value={value[name]} onChange={e => onChange(name, extra.digits ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value)} inputMode={extra.digits ? 'numeric' : undefined} maxLength={extra.digits ? 6 : 100} className={`${fieldCls}${errors[name] ? errorCls : ''}${extra.digits ? ' tabular-nums sm:max-w-[10rem]' : ''}`} />
+      {name === 'city' && <datalist id={`${idPrefix}-city-places`}>
+          {INDIAN_CITIES.map(city => <option key={city} value={city} />)}
+        </datalist>}
+      <input id={`${idPrefix}-${name}`} type="text" name={name} list={name === 'city' ? `${idPrefix}-city-places` : undefined} required={!optional} aria-required={!optional} aria-invalid={Boolean(errors[name])} aria-describedby={errors[name] ? `${idPrefix}-${name}-error` : undefined} autoComplete={autoComplete} placeholder={placeholder} value={value[name]} onChange={e => onChange(name, extra.digits ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value)} inputMode={extra.digits ? 'numeric' : undefined} maxLength={extra.digits ? 6 : 100} className={`${fieldCls}${errors[name] ? errorCls : ''}${extra.digits ? ' tabular-nums sm:max-w-[10rem]' : ''}`} />
       {errors[name] && <p id={`${idPrefix}-${name}-error`} role="alert" className="mt-1.5 text-sm text-danger-400">{errors[name]}</p>}
     </div>;
   };

@@ -15,7 +15,7 @@ import {
   refreshSession,
   signOutHere
 } from '../services/authService';
-import { SESSION_ENDED } from '../services/api';
+import { SESSION_ENDED, setShownFamily } from '../services/api';
 
 export { AuthContext };
 
@@ -215,6 +215,12 @@ export function AuthProvider({ children }) {
       clearInterval(timer);
     };
   }, [isAuthenticated]);
+
+  // Every change carries the family this tab shows, so one from an out-of-date tab (another family opened or joined
+  // meanwhile) is refused instead of landing in the wrong family (spec §4.1, §4.7)
+  useEffect(() => {
+    setShownFamily(user?.FamilyID || null);
+  }, [user]);
 
   // The account as the server has it now, after something there changed it (joining a family, spec §4.1)
   const refreshUser = useCallback(async () => {

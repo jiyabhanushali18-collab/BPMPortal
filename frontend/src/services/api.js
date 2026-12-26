@@ -6,6 +6,12 @@ const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 // Sent on `window` when the server no longer accepts this sign-in (AuthContext listens)
 export const SESSION_ENDED = 'setu:session-ended';
 
+// The family this tab's screens show (AuthContext sets it). Sent with every change, so the server refuses one meant for
+// a family that is no longer the caller's: another tab joined or opened a different family, or the family closed for a
+// Registration helper (spec §4.1, §4.7).
+let shownFamily = null;
+export const setShownFamily = (familyId) => { shownFamily = familyId || null; };
+
 /**
  * Universal API fetch wrapper with token injection and structured error handling.
  * @param {string} endpoint - API path (e.g. '/api/auth/google')
@@ -20,6 +26,7 @@ export async function apiRequest(endpoint, options = {}) {
   const headers = {
     ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(shownFamily && (options.method || 'GET').toUpperCase() !== 'GET' ? { 'X-Family-Shown': shownFamily } : {}),
     ...(options.headers || {}),
   };
 
@@ -76,10 +83,13 @@ export async function apiRequest(endpoint, options = {}) {
 }
 
 /** Fetch a file (for example a document) with the session token, and return it as a Blob. */
-export async function apiBlob(endpoint) {
+export async function apiBlob(endpoint, options = {}) {
   const url = `${BASE_URL}${endpoint}`;
   const token = getStoredToken();
-  const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(url, {
+    ...options,
+    headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options.headers || {}) },
+  });
   if (response.status === 401 && token && getStoredToken() === token) {
     clearSession();
     window.dispatchEvent(new Event(SESSION_ENDED));

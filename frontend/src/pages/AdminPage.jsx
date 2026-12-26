@@ -9,7 +9,7 @@ import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
 import { ChevronRight, ChevronLeft, PencilLine, Trash2, MessageSquareWarning, Download } from 'lucide-react';
 import { Pager } from './ActivityLogPage';
 import { SortHeader } from '../components/common/SortHeader';
-import { fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings, fetchOverview, fetchAdminPayments, downloadPayments, downloadApplications, downloadFamilies, fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember } from '../services/staffService';
+import { fetchPeople, changeRole, saveDesignation, fetchSettings, saveSettings, fetchOverview, fetchAdminPayments, downloadPayments, downloadApplications, downloadFamilies, downloadHelperFamilies, downloadBackup, fetchPrivacyRequestsForAdmin, decidePrivacyRequest, signOutMember } from '../services/staffService';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { SelectBox } from '../components/common/FormControls';
@@ -196,6 +196,7 @@ function PeopleSection({
           setPage(1);
           setSelectedId(null);
           setShowDetail(false);
+          onChanged(null);
         }} className="segment">
               {i18nT(t.label)} <span className="ml-0.5 tabular-nums text-slate-500">{data?.counts ? data.counts[t.id] : ''}</span>
             </button>)}
@@ -206,6 +207,7 @@ function PeopleSection({
           setQuery(e.target.value);
           setPage(1);
           setSelectedId(null);
+          onChanged(null);
         }} placeholder={tr("Name, email or family ID")} className={`${fieldCls} !h-9 w-full`} />
         </div>
       </div>
@@ -223,6 +225,7 @@ function PeopleSection({
             const isOpen = selected?.MemberID === x.MemberID;
             return <li key={x.MemberID}>
                     <button type="button" onClick={() => {
+                if (x.MemberID !== selected?.MemberID) onChanged(null);
                 setSelectedId(x.MemberID);
                 setShowDetail(true);
               }} aria-current={isOpen ? 'true' : undefined} className={`w-full text-left rounded-lg px-3 py-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'row-on' : 'hover:bg-slate-800/50'}`}>
@@ -1396,6 +1399,55 @@ function DownloadCard({
       </div>
     </section>;
 }
+// A full backup of the database, locked with a password typed here and never kept (spec P7; docs/BACKUPS.md)
+const BACKUP_MIN = 12;
+function BackupCard({
+  onSaved
+}) {
+  const tr = useTr();
+  const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const tooShort = password.length < BACKUP_MIN;
+  const differs = again.length > 0 && again !== password;
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await downloadBackup(password);
+      setPassword('');
+      setAgain('');
+      onSaved('The backup was downloaded. Keep the file and the password safe, in different places: the file can only be opened with that password.');
+    } catch (err) {
+      setError(err.message || 'We could not make the backup.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <section className="rounded-xl glass-panel" aria-labelledby="backup-title">
+      <CardHeader id="backup-title" title={tr("Full backup")} about="Everything in the portal, in one file locked with a password you choose now. If data is ever lost, this file and its password bring it back. The password is not kept anywhere: without it, nobody can open the file, not even you." />
+      <div className="divide-y divide-slate-800 border-t border-slate-800">
+        <SettingRow label={tr("Password for this backup")} about={`At least ${BACKUP_MIN} characters. Write it down somewhere safe.`} htmlFor="backup-password">
+          <input id="backup-password" type="password" autoComplete="new-password" maxLength={200} value={password} onChange={e => {
+          setPassword(e.target.value);
+          setError(null);
+        }} className={`${fieldCls} !h-9 w-full`} />
+        </SettingRow>
+        <SettingRow label={tr("Type it again")} htmlFor="backup-password-again">
+          <input id="backup-password-again" type="password" autoComplete="new-password" maxLength={200} value={again} onChange={e => {
+          setAgain(e.target.value);
+          setError(null);
+        }} aria-invalid={differs || undefined} aria-describedby={differs ? 'backup-differs' : undefined} className={`${fieldCls} !h-9 w-full`} />
+          {differs && <p id="backup-differs" className="mt-1 text-xs text-danger-400">{tr("The two passwords are not the same.")}</p>}
+        </SettingRow>
+      </div>
+      <div className="px-5 py-3 border-t border-slate-800 surface-subtle rounded-b-xl flex flex-wrap items-center justify-between gap-3">
+        <p className={`text-sm ${error ? 'text-danger-400' : 'text-slate-500'}`} role={error ? 'alert' : undefined}>{error ? tr(error) : tr("Each backup is recorded in the activity log.")}</p>
+        <Button size="sm" variant="secondary" icon={Download} onClick={run} isLoading={busy} disabled={tooShort || again !== password}>{tr("Download backup")}</Button>
+      </div>
+    </section>;
+}
 function DownloadsSection({
   onSaved
 }) {
@@ -1404,6 +1456,7 @@ function DownloadsSection({
   const [appYear, setAppYear] = useState('');
   const [appKind, setAppKind] = useState('');
   const [famStatus, setFamStatus] = useState('');
+  const [helperStatus, setHelperStatus] = useState('');
   useEffect(() => {
     let ignore = false;
     fetchSettings().then(s => {
@@ -1415,6 +1468,8 @@ function DownloadsSection({
   }, []);
   const selectCls = `${fieldCls} !h-9 w-full text-sm cursor-pointer`;
   return <>
+      <BackupCard onSaved={onSaved} />
+
       <DownloadCard id="dl-apps" title={tr("Applications")} about="Every application, with where it stands and the amounts." holds="Number, family ID, student, kind, course, status, stage, date sent and amounts. No income or answers." onDownload={() => downloadApplications({
       year: appYear,
       kind: appKind
@@ -1443,6 +1498,21 @@ function DownloadsSection({
             <option value="Accepted">{tr("Accepted")}</option>
             <option value="Pending">{tr("Waiting to be accepted")}</option>
             <option value="Not accepted">{tr("Not accepted")}</option>
+          </SelectBox>
+        </SettingRow>
+      </DownloadCard>
+
+      <DownloadCard id="dl-helper" title={tr("Families entered by Registration helpers")} about="Every family a Registration helper entered for the family, and where it stands." holds="Family ID, reference, the head's name, how many people, status, which helper entered it, when and how many days ago, when it was sent and decided, and whether the family has signed in or needs a phone call. No phone numbers, emails, addresses or incomes." onDownload={() => downloadHelperFamilies({
+      status: helperStatus
+    })} onSaved={onSaved}>
+        <SettingRow label={tr("Status")} htmlFor="dl-helper-status">
+          <SelectBox id="dl-helper-status" value={helperStatus} onChange={e => setHelperStatus(e.target.value)} className={selectCls}>
+            <option value="">{tr("All families")}</option>
+            <option value="Draft">{tr("Being entered")}</option>
+            <option value="Pending">{tr("Waiting to be accepted")}</option>
+            <option value="Accepted">{tr("Accepted")}</option>
+            <option value="Not accepted">{tr("Not accepted")}</option>
+            <option value="not-signed-in">{tr("Not signed in after 14 days")}</option>
           </SelectBox>
         </SettingRow>
       </DownloadCard>
@@ -1508,6 +1578,8 @@ export function AdminPage({
     row.scrollLeft = Math.max(0, open.offsetLeft - row.offsetLeft - 16);
   }, [section]);
   const [message, setMessage] = useState(null);
+  // A message is about what was just done here: it goes when another section opens
+  useEffect(() => setMessage(null), [section]);
 
   // Plain /admin opens the first section, so the menu shows where you are
   const current = SECTIONS.find(x => x.id === section);
@@ -1556,7 +1628,11 @@ export function AdminPage({
           </ul>
         </nav>
 
-        <div className={`flex-1 min-w-0 flex flex-col gap-4 ${['requests', 'people', 'payments'].includes(current.id) ? '' : 'max-w-3xl'}`}>
+        {/* The message is about the last thing done: pressing any other button clears it, so an old "Saved" never sits
+            beside a new problem */}
+        <div onClickCapture={e => {
+        if (message && e.target.closest('button') && !e.target.closest('[role="alert"], [role="status"]')) setMessage(null);
+      }} className={`flex-1 min-w-0 flex flex-col gap-4 ${['requests', 'people', 'payments'].includes(current.id) ? '' : 'max-w-3xl'}`}>
           <div>
             <h2 className="card-title">{tr(current.label)}</h2>
             <p className="mt-0.5 text-sm text-slate-400">{tr(current.about)}</p>

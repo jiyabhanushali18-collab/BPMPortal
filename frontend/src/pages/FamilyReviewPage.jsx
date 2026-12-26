@@ -234,7 +234,7 @@ export function FamilyReviewPage() {
     history,
     canDecide
   } = data;
-  const name = family.RegisteredByName || 'New family';
+  const name = family.HeadName || family.RegisteredByName || 'New family'; // named after the head (owner, 26 Dec 2026)
   const countOff = family.MemberCount > 0 && family.MemberCount !== people.length;
   const toCall = people.filter(p => p.Mobile && !p.MobileShared);
   const pending = family.Status === 'Pending';

@@ -2,9 +2,10 @@
 
 import { apiRequest } from './api';
 
+// { families, notSignedInDays }: the days after which a family nobody has signed in to is marked to phone
 export async function fetchHelperFamilies() {
   const data = await apiRequest('/api/helper/families');
-  return data.families || [];
+  return { families: data.families || [], notSignedInDays: data.notSignedInDays || 14 };
 }
 
 // Starts a new family (or opens an empty one already started) and opens it

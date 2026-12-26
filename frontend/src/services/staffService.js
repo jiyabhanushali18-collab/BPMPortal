@@ -241,10 +241,13 @@ export async function fetchAdminPayments(params = {}) {
 async function saveCsv(what, params = {}, path = `/api/admin/${what}/export`) {
   const q = paymentQuery({ ...params, page: '', limit: '', familyPage: '' });
   const blob = await apiBlob(`${path}${q ? `?${q}` : ''}`);
+  saveBlob(blob, `bharapar-setu-${what}-${new Date().toLocaleDateString('en-CA')}.csv`); // today, YYYY-MM-DD, on this device
+}
+function saveBlob(blob, name) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `bharapar-setu-${what}-${new Date().toLocaleDateString('en-CA')}.csv`; // today, YYYY-MM-DD, on this device
+  link.download = name;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -253,6 +256,12 @@ async function saveCsv(what, params = {}, path = `/api/admin/${what}/export`) {
 export const downloadPayments = (params) => saveCsv('payments', params); // from, to, kind, method
 export const downloadApplications = (params) => saveCsv('applications', params); // year, kind
 export const downloadFamilies = (params) => saveCsv('families', params); // status
+export const downloadHelperFamilies = (params) => saveCsv('helper-families', params); // status (spec §4.7)
+// The whole database, locked with the password typed (spec P7). The password goes in the request body, never the address.
+export async function downloadBackup(password) {
+  const blob = await apiBlob('/api/admin/backup', { method: 'POST', body: JSON.stringify({ password }) });
+  saveBlob(blob, `bharapar-setu-backup-${new Date().toLocaleDateString('en-CA')}.setubak`);
+}
 export const downloadActivity = (params) => saveCsv('activity', params); // action, by, from, to
 
 // Overview (Trustee / Treasurer and Administrator): every application, a page at a time, with totals by family.

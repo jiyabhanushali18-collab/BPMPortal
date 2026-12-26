@@ -4,7 +4,7 @@ const router = require('express').Router();
 const { Member, Household, FamilyMember, AuditLog } = require('../models');
 const { isHelper } = require('../roles');
 const { newFamilyId } = require('../signins');
-const { mayWorkOn, FAMILY_ID } = require('../registrationHelper');
+const { mayWorkOn, FAMILY_ID, NOT_SIGNED_IN_DAYS, daysSince, notSignedIn } = require('../registrationHelper');
 const { serverError } = require('../serverError');
 
 // Only a Registration helper, checked on the server
@@ -41,9 +41,12 @@ router.get('/families', async (req, res) => {
         TakenOver: takenOver,
         CanOpen: !takenOver && h.Status !== 'Accepted',
         IsOpen: h.FamilyID === req.user.actingFor,
+        // Nobody has signed in yet, two weeks or more after it was entered: worth a phone call (owner, 26 Dec 2026)
+        DaysSinceEntered: daysSince(h.EnteredBy?.At),
+        NotSignedIn: notSignedIn(h, takenOver),
       };
     });
-    res.json({ success: true, families });
+    res.json({ success: true, families, notSignedInDays: NOT_SIGNED_IN_DAYS });
   } catch (e) { serverError(res, e); }
 });
 

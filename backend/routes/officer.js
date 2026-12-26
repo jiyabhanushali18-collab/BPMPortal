@@ -397,6 +397,10 @@ router.post('/moves/:id', async (req, res) => {
   } catch (e) { serverError(res, e); }
 });
 
+// Whom the office names a family after: its head, the person marked Self (else the first listed), never whoever happened
+// to send it (owner, 26 Dec 2026). "Registered by" still says who sent it.
+const headName = (people) => ((people || []).find((p) => /^self/i.test(p.Relation || '')) || (people || [])[0])?.Name || '';
+
 // The list: waiting (oldest first), accepted or not accepted (latest decided first). q: family ID, the name of the
 // person who registered, anyone listed, or a mobile number (all as plain text).
 router.get('/families', async (req, res) => {
@@ -440,7 +444,7 @@ router.get('/families', async (req, res) => {
       const theirs = people.filter((p) => p.FamilyID === h.FamilyID);
       const concerns = waitingIds.has(h.FamilyID) ? concernsOf(h, theirs, numbersElsewhereIn(byNumber, h.FamilyID, theirs), over, same) : [];
       families.push({
-        FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
+        FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', Status: h.Status, HeadName: headName(theirs), RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         ClosedAt: h.ClosedAt || null, ClosedReason: h.ClosedReason || '', // everyone moved out (spec §4.8)
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
         // Why it was not accepted, as the family was told, so the list says it without opening each one (owner, 20 Dec 2026)
@@ -469,6 +473,9 @@ router.get('/families/:familyId', async (req, res) => {
     const pairs = people.flatMap((p) => (same.get(p.FamilyMemberID) || []).map((o) => ({ p, o })));
     const otherIds = [...new Set(pairs.map((x) => x.o.FamilyID))];
     const homes = new Map((await Household.find({ FamilyID: { $in: otherIds } })).filter((x) => otherIds.includes(x.FamilyID)).map((x) => [x.FamilyID, x]));
+    // Each other family's head, to name it by (owner, 26 Dec 2026)
+    const otherPeople = otherIds.length ? (await FamilyMember.find({ FamilyID: { $in: otherIds } }).select('FamilyID Name Relation FamilyMemberID').sort({ FamilyMemberID: 1 })).filter((x) => otherIds.includes(x.FamilyID)) : [];
+    const headOf = (id) => headName(otherPeople.filter((x) => x.FamilyID === id));
     const otherApps = otherIds.length ? (await Application.find({ FamilyID: { $in: otherIds } })).filter((a) => otherIds.includes(a.FamilyID)) : [];
     const appsFor = (list, id) => list.filter((a) => a.StudentID === id).length;
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'family opened', Target: h.FamilyID, Detail: { role: req.user.role } });
@@ -476,6 +483,7 @@ router.get('/families/:familyId', async (req, res) => {
       success: true,
       canDecide: req.user.role === 'Verifier' && h.Status === 'Pending',
       family: {
+        HeadName: headName(people),
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', JoinedAt: h.JoinedAt || null, LastConfirmedAt: lastChecked(h), Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
         WaitingDays: daysSince(h.RegisteredAt), DecidedByName: h.DecidedByName || '', DecidedAt: h.DecidedAt || null,
         Address: addressParts(h.Address), AddressComplete: addressComplete(h.Address), BusinessType: h.BusinessType || '', BusinessAddress: h.BusinessAddress || '',
@@ -491,7 +499,7 @@ router.get('/families/:familyId', async (req, res) => {
       sameElsewhere: pairs.map(({ p, o }) => ({
         PersonID: p.FamilyMemberID, Person: p.Name, PersonDOB: p.DOB, PersonAadhaar: p.AadhaarName || '', PersonGender: p.Gender || '', PersonRelation: p.Relation || '', PersonApps: appsFor(apps, p.FamilyMemberID),
         OtherID: o.FamilyMemberID, OtherName: o.Name, DOB: o.DOB, OtherAadhaar: o.AadhaarName, OtherGender: o.Gender, OtherRelation: o.Relation, OtherApps: appsFor(otherApps, o.FamilyMemberID),
-        OtherFamilyID: o.FamilyID, OtherFamilyBy: homes.get(o.FamilyID)?.RegisteredByName || '', OtherFamilyStatus: homes.get(o.FamilyID)?.Status || '', Why: o.Why,
+        OtherFamilyID: o.FamilyID, OtherFamilyBy: headOf(o.FamilyID) || homes.get(o.FamilyID)?.RegisteredByName || '', OtherFamilyStatus: homes.get(o.FamilyID)?.Status || '', Why: o.Why,
       })),
       checked, // already decided, with who and when; a Verifier can undo it
       canClearSame: req.user.role === 'Verifier',
@@ -848,6 +856,7 @@ router.get('/household-changes', async (req, res) => {
       const waiting = R.changesView(h);
       families.push({
         FamilyID: h.FamilyID,
+        HeadName: headName(people),
         RegisteredByName: h.RegisteredByName,
         ...waiting, // At, ByName, Version, Changes
         WaitingDays: daysSince(waiting.At),
