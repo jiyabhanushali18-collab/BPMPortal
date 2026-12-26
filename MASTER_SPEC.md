@@ -31,6 +31,7 @@ Rules:
 | **Mandal membership** | R15, Q18, §14.2 | **Rule 1 enforcement reopened by the owner, 17 Dec 2026:** the application asks how many years the parent has been a member of Bharapar Pragati Mandal; the answer is required and the server refuses an application when it is less than 2 years (or missing). The office still checks the membership certificate; the family's answer is a declaration, not a verified mark. Each adult's own membership answer is still asked and checked by the Verifier (owner, 6 Dec 2026; department and committee position/term, 7 Dec 2026). Still do not build the full membership check screen, a "Verified" mark, or a "member since" register flow; keep a place for "member since" on the household. |
 | **Loan offer / accept or decline** | R26, "Offer made", "Offer declined", Q19 | Do not build the offer step. Build statuses so new ones can be added later. Until reopened, a loan decision goes straight to Approved. |
 | **Approval authority** | §8, Q1 | Build the configurable threshold only. |
+| **Email verification codes** [owner, 26 Dec 2026] | §4.1, §4.7, §4.8 | No one-time code is emailed, and a family can be sent with its emails "not verified" (anyone, not only a helper). The "Verify this email" box is hidden. Built, and paused by a server setting: `EMAIL_CODES=on` turns it back on unchanged. While paused, joining a family by a verified email and moves between families cannot happen; reopen together with how families will sign in. |
 
 **Reminder:** the owner asked to be reminded about *loan offers* later. (Rule 1 membership enforcement was reopened on 17 Dec 2026; the full verified membership register remains on hold.)
 
@@ -949,6 +950,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-26:**
+- Owner decided: email verification codes are ON HOLD (§0.1). No code emails; every family can be sent with emails not verified; the code box is hidden. `EMAIL_CODES=on` turns it back on.
 - Owner decided (launch on 27 Dec, all families entered by Registration helpers, families not signing in yet): a helper can send a family without the email codes; the emails stay "not verified". Families sending themselves still need every code. Confirming those emails at Google sign-in is to be built before families sign in (§4.7).
 - Owner decided: an Administrator can do the Verifier's family work too: accept or send back a family, accept or send back its changes, decide moves, correct details and clear same-person checks. Never for their own family (R25). Checking documents on applications stays with the Verifier.
 - Owner asked: the number of people in the family is corrected in a small box on the Family Hub, which also opens by itself when sending fails because the number and the people listed differ (R55a). Message wording fixed ("said 1 is").

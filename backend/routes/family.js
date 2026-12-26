@@ -529,6 +529,7 @@ router.get('/registration/status', async (req, res) => {
       reason: household && household.Status === 'Not accepted' ? household.Reason : '',
       familyRef: household?.FamilyRef || '', // given when the family is accepted
       applicationsOpen: await applicationsOpen(), // spec R18a
+      emailCodes: emailcodes.enabled(), // email codes are on hold (owner, 26 Dec 2026, §0.1)
       joinedAt: household?.JoinedAt || null,
       // Who decided, and when, once it has been decided
       decidedBy: household && ['Accepted', 'Not accepted'].includes(household.Status) ? await deciderOf(household) : null,
@@ -817,7 +818,7 @@ router.post('/register', async (req, res) => {
     // sends: its emails stay "not verified" and are confirmed when each person first signs in (owner, 26 Dec 2026, §4.7).
     // The Verifier's phone call checks the family either way.
     const unverified = people.filter((m) => m.Email && !m.EmailVerifiedAt);
-    if (unverified.length > 0 && !req.user.actingFor) {
+    if (unverified.length > 0 && !req.user.actingFor && emailcodes.enabled()) { // email codes are on hold (§0.1)
       return res.status(400).json({ success: false, message: `Please verify the email for ${unverified.map((m) => m.Name).join(', ')} before sending.` });
     }
     const self = people.find((m) => isSelf(m.Relation));

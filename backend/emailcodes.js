@@ -137,7 +137,12 @@ async function sendCodeToEmail(req, typed) {
 }
 
 // `key` is the mailbox the code is kept under; `email` is where it is sent, as typed
+// Email codes are ON HOLD (owner, 26 Dec 2026; MASTER_SPEC §0.1): no code is emailed, and an email need not be verified
+// before a family is sent. EMAIL_CODES=on (server setting) turns them back on, unchanged.
+const enabled = () => process.env.EMAIL_CODES === 'on';
+
 async function sendTo(familyId, key, email) {
+  if (!enabled()) return { status: 409, error: 'Email codes are paused for now. Nothing needs to be verified: the family can be sent as it is.' };
   const now = new Date();
   const day = indiaDay(now);
   // No email server on a live setup: say so, rather than claim a code was sent, and count nothing (26 Dec 2026)
@@ -255,4 +260,4 @@ async function checkCode(req, familyId, key, typed) {
   return { ok: true };
 }
 
-module.exports = { NOT_VERIFIED, EMAIL_TAKEN, verificationFor, heldElsewhere, claim, sendCode, verifyCode, sendCodeToEmail, verifyCodeForEmail };
+module.exports = { enabled, NOT_VERIFIED, EMAIL_TAKEN, verificationFor, heldElsewhere, claim, sendCode, verifyCode, sendCodeToEmail, verifyCodeForEmail };

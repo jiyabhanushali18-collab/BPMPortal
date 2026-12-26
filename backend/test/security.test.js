@@ -4,6 +4,7 @@ process.env.JWT_SECRET = 'test-secret-that-is-long-enough-1234567890';
 process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
 // Tests must not depend on a developer's own settings: the test sign-in starts switched off
 process.env.DEV_LOGIN = 'false';
+process.env.EMAIL_CODES = 'on'; // the codes are tested as they work when turned on; the hold is tested on its own
 process.env.SMTP_HOST = 'smtp.test.invalid'; // an email server is set, as on a live setup; sending itself is replaced in each test
 const fs = require('node:fs');
 const os = require('node:os');
@@ -4983,6 +4984,28 @@ const hetalAccount = (extra = {}) => {
 const joinOffer = (user) => call('GET', '/api/family/join', { headers: asUser(user) });
 const joinNow = (user) => call('POST', '/api/family/join', { headers: asUser(user), body: {} });
 const sendCode = (user, id) => call('POST', `/api/family/email-code/${id}/send`, { headers: asUser(user), body: {} });
+
+test('while email codes are on hold, no code is emailed and a family is sent with its emails not verified', async () => {
+  const was = process.env.EMAIL_CODES;
+  delete process.env.EMAIL_CODES; // the live default: on hold
+  try {
+    registering();
+    familyStore.push({ FamilyMemberID: 12, FamilyID: 'FAM-A', Name: 'Asha A', Relation: 'Self', DOB: '1980-01-01', Mobile: '9876500081', Email: 'asha.hold@example.com', EducationLevel: '10th Std', Occupation: 'Farming' });
+    const sent = mailer.sendMail.mock ? mailer.sendMail.mock.callCount() : 0;
+    const code = await sendCode(1, 12);
+    assert.equal(code.status, 409);
+    assert.match(code.json.message, /paused/);
+    assert.equal(mailer.sendMail.mock ? mailer.sendMail.mock.callCount() : 0, sent); // nothing emailed
+    assert.equal((await call('GET', '/api/family/registration/status', { headers: asUser(1) })).json.emailCodes, false);
+    assert.equal((await call('PUT', '/api/family/address', { headers: asUser(1), body: HOME })).status, 200);
+    households['FAM-A'].MemberCount = familyStore.filter((p) => p.FamilyID === 'FAM-A').length;
+    const r = await call('POST', '/api/family/register', { headers: asUser(1), body: { allListed: true, agreeNotice: true } });
+    assert.equal(r.status, 200, r.json?.message);
+    assert.ok(!familyStore.find((p) => p.FamilyMemberID === 12).EmailVerifiedAt); // still not verified
+  } finally {
+    process.env.EMAIL_CODES = was;
+  }
+});
 const typeCode = (user, id, code) => call('POST', `/api/family/email-code/${id}/verify`, { headers: asUser(user), body: { code } });
 const codeIn = (mail) => /\b(\d{6})\b/.exec(mail.text)[1];
 const verified = (extra = {}) => ({ EmailVerifiedAt: new Date('2026-12-10'), EmailVerifiedBy: 1, EmailVerifiedByName: 'Asha A', ...extra });

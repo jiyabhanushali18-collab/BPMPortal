@@ -16,6 +16,7 @@ export async function fetchRegistration() {
     // How many people the family says it has, its reference once accepted, and when someone joined (were dropped here before)
     memberCount: data.memberCount || 0, familyRef: data.familyRef || '', joinedAt: data.joinedAt || null,
     applicationsOpen: data.applicationsOpen === true, // spec R18a
+    emailCodes: data.emailCodes === true, // email codes are on hold until the server turns them on (§0.1)
     detailsCheck: data.detailsCheck || { due: false, lastCheckedAt: null, byName: '' }, // the yearly check-up (spec R14)
     // Changes to checked details waiting for a Verifier, or why the last ones were sent back (spec R73)
     recheck: data.recheck || { waiting: null, sentBack: null },
