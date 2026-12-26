@@ -133,14 +133,15 @@ export async function joinFamily() {
 
 // A one-time code to the email on this person's entry, and checking the code the family types in (spec §4.1)
 export async function sendEmailCode(personId) {
-  return apiRequest(`/api/family/email-code/${personId}/send`, { method: 'POST', body: JSON.stringify({}) });
+  // Sending an email can take a few seconds more than other requests; the server gives up within about 25 (mailer.js)
+  return apiRequest(`/api/family/email-code/${personId}/send`, { method: 'POST', body: JSON.stringify({}), timeout: 40000 });
 }
 export async function verifyEmailCode(personId, code) {
   return apiRequest(`/api/family/email-code/${personId}/verify`, { method: 'POST', body: JSON.stringify({ code }) });
 }
 // The same for someone not saved yet, when they started a family of their own (verifying closes it, spec §4.1)
 export async function sendCodeToEmail(email) {
-  return apiRequest('/api/family/email-code/new/send', { method: 'POST', body: JSON.stringify({ email }) });
+  return apiRequest('/api/family/email-code/new/send', { method: 'POST', body: JSON.stringify({ email }), timeout: 40000 });
 }
 export async function verifyCodeForEmail(email, code) {
   return apiRequest('/api/family/email-code/new/verify', { method: 'POST', body: JSON.stringify({ email, code }) });

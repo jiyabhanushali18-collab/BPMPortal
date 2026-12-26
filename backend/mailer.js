@@ -9,6 +9,9 @@ function getTransporter() {
     host: process.env.SMTP_HOST, port: parseInt(process.env.SMTP_PORT)||587,
     secure: process.env.SMTP_SECURE==='true',
     auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    // Give up within seconds when the email server cannot be reached (a blocked port waits minutes otherwise), so the
+    // family is told it failed before their page gives up, and a failed code is not counted (26 Dec 2026)
+    connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000,
   });
   return transporter;
 }
