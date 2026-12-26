@@ -4381,6 +4381,9 @@ test('a family is sent to the office only when the number it gave matches the pe
   const extra = await register(1);
   assert.equal(extra.status, 400);
   assert.match(extra.json.message, /listed 2 people, but said 1/);
+  assert.match(extra.json.message, /said 1 is in your family/); // not "1 are"
+  // Tagged, so the Family Hub opens the box to correct the number at once (owner, 26 Dec 2026)
+  assert.deepEqual([extra.json.code, extra.json.listed, extra.json.said], ['FAMILY_SIZE', 2, 1]);
 
   assert.equal((await call('PUT', '/api/family/member-count', { headers: asUser(1), body: { memberCount: 2 } })).status, 200);
   assert.equal((await register(1)).status, 200);

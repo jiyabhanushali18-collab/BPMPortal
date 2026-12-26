@@ -29,6 +29,11 @@ export async function confirmFamilyDetails() {
 
 // The family says everyone who lives in the home is listed
 // familyAgreed: a Registration helper sending it for the family, with the family's agreement (spec §4.7)
+// How many people live in the family (spec R55a). In an accepted family the change waits for the office (R73).
+export async function saveMemberCount(memberCount) {
+  return apiRequest('/api/family/member-count', { method: 'PUT', body: JSON.stringify({ memberCount }) });
+}
+
 export async function registerHousehold({ agreeNotice, familyAgreed }) {
   return apiRequest('/api/family/register', { method: 'POST', body: JSON.stringify({ allListed: true, agreeNotice, ...(familyAgreed ? { familyAgreed: true } : {}) }) });
 }

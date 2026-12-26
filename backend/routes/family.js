@@ -829,14 +829,15 @@ router.post('/register', async (req, res) => {
     // The number the family gave and the people listed must agree, so nobody is left out by mistake (spec R55a)
     const said = existing?.MemberCount || 0;
     if (!said) {
-      return res.status(400).json({ success: false, message: 'Please say how many people are in your family, including anyone studying or working away.' });
+      return res.status(400).json({ success: false, code: 'FAMILY_SIZE', listed: people.length, said: 0, message: 'Please say how many people are in your family, including anyone studying or working away.' });
     }
     if (said !== people.length) {
+      // code FAMILY_SIZE: the Family Hub opens a small box to correct the number straight away (owner, 26 Dec 2026)
       return res.status(400).json({
-        success: false,
+        success: false, code: 'FAMILY_SIZE', listed: people.length, said,
         message: said > people.length
           ? `You said ${said} people are in your family, but ${people.length} ${people.length === 1 ? 'is' : 'are'} listed. Please add the missing ${said - people.length === 1 ? 'person' : 'people'}, or change the number.`
-          : `You listed ${people.length} people, but said ${said} are in your family. Please change the number, or remove anyone listed by mistake.`,
+          : `You listed ${people.length} people, but said ${said} ${said === 1 ? 'is' : 'are'} in your family. Please change the number, or remove anyone listed by mistake.`,
       });
     }
     // The family's own numbers become its own now, checked again in case another family was sent with one meanwhile

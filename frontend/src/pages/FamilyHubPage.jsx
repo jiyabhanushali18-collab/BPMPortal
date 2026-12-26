@@ -1,9 +1,9 @@
 import { i18nT, useTr } from "../i18n";
 // src/pages/FamilyHubPage.jsx — Family registry
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { fetchFamilyMembers, fetchMemberDrafts, deleteMemberDraft, fetchHouseholdChanges, registerHousehold, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
+import { fetchFamilyMembers, fetchMemberDrafts, deleteMemberDraft, fetchHouseholdChanges, registerHousehold, saveMemberCount, fetchMyData, fetchPrivacyRequests, sendPrivacyRequest, newestReplyAt, markRepliesSeen } from '../services/familyService';
 import { fetchApplications } from '../services/applicationService';
 import { Badge } from '../components/common/Badge';
 import { SelectBox } from '../components/common/FormControls';
@@ -73,7 +73,70 @@ function RecentChanges({
 }
 
 // ── How many people are in the family, against the people listed (spec R55a) ──
-// The number is asked in the first person's form, never here. This only points out a difference, and where to fix it.
+// The number is first asked in the first person's form. When it and the people listed differ, it is corrected here in a
+// small box, without opening anyone's form (owner, 26 Dec 2026).
+function FamilySizeDialog({
+  open,
+  listed,
+  said,
+  acting,
+  onClose,
+  onSaved
+}) {
+  const tr = useTr();
+  const ref = useRef(null);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    if (open && !box.open) {
+      setValue(String(listed || ''));
+      setError(null);
+      box.showModal();
+    } else if (!open && box.open) box.close();
+  }, [open, listed]);
+  const save = async e => {
+    e.preventDefault();
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > 30) {
+      setError('Please enter a number from 1 to 30.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await saveMemberCount(n);
+      if (res?.success) onSaved(res);else setError(res?.message || 'We could not save the number. Please try again.');
+    } catch (err) {
+      setError(err.message || 'We could not save the number. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <dialog ref={ref} onClose={onClose} aria-labelledby="family-size-title" className="w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-slate-700 bg-slate-900 p-0 text-slate-100 shadow-raised backdrop:bg-slate-950/70">
+      <form onSubmit={save} className="p-5 flex flex-col gap-4">
+        <div>
+          <h2 id="family-size-title" className="card-title">{tr("How many people live in this family?")}</h2>
+          <p className="mt-1 text-sm text-slate-400">{tr("Count everyone, including anyone studying or working away from home.")}</p>
+          <p className="mt-2 text-sm text-slate-300 tabular-nums">{tr("Listed now: {{listed}}", { listed })}{said ? <> · {acting ? tr("The family said: {{said}}", { said }) : tr("You said: {{said}}", { said })}</> : null}</p>
+        </div>
+        <div>
+          <label htmlFor="family-size-input" className={labelCls}>{tr("Number of people")}</label>
+          <input id="family-size-input" type="text" inputMode="numeric" autoFocus maxLength={2} value={value} onChange={e => {
+          setValue(e.target.value.replace(/\D/g, '').slice(0, 2));
+          setError(null);
+        }} aria-invalid={Boolean(error) || undefined} aria-describedby={error ? 'family-size-error' : undefined} className={`${fieldCls} w-28 tabular-nums`} />
+          {error && <p id="family-size-error" role="alert" className="mt-1.5 text-sm text-danger-400">{tr(error)}</p>}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={() => ref.current?.close()} disabled={busy}>{tr("Cancel")}</Button>
+          <Button type="submit" variant="primary" isLoading={busy}>{tr("Save")}</Button>
+        </div>
+      </form>
+    </dialog>;
+}
 function MemberCountCheck({
   said,
   listed,
@@ -83,9 +146,8 @@ function MemberCountCheck({
 }) {
   const tr = useTr();
   const missing = said - listed;
-  // A Registration helper fixes the number in the details of the person marked Self (spec §4.7)
-  const where = acting ? 'the details of the person marked Self' : 'your own details';
-  const text = !said ? `Please say how many people are in the family. Open ${where} to add it.` : missing > 0 ? `${acting ? 'The family said' : 'You said'} ${said} people are in the family, but ${listed === 1 ? 'only 1 is' : `only ${listed} are`} listed. Add the missing ${missing === 1 ? 'person' : `${missing} people`}, or correct the number in ${where}.` : `${listed} ${listed === 1 ? 'person is' : 'people are'} listed, but the family said ${said} ${said === 1 ? 'is' : 'are'} in it. Correct the number in ${where}, or remove anyone listed by mistake.`;
+  // The number is corrected in the small box the button opens (owner, 26 Dec 2026)
+  const text = !said ? 'Please say how many people are in the family.' : missing > 0 ? `${acting ? 'The family said' : 'You said'} ${said} ${said === 1 ? 'person is' : 'people are'} in the family, but ${listed === 1 ? 'only 1 is' : `only ${listed} are`} listed. Add the missing ${missing === 1 ? 'person' : `${missing} people`}, or correct the number.` : `${listed} ${listed === 1 ? 'person is' : 'people are'} listed, but the family said ${said} ${said === 1 ? 'is' : 'are'} in it. Correct the number, or remove anyone listed by mistake.`;
   return <div>
       <p className="text-sm text-slate-300">{tr(text)}</p>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -360,6 +422,7 @@ export function FamilyHubPage({
   const [familyAgreed, setFamilyAgreed] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [registerError, setRegisterError] = useState(null);
+  const [sizeOpen, setSizeOpen] = useState(false); // the box to correct how many people are in the family
 
   // The family comes from the signed-in account. There is no stand-in family to fall back on.
   const familyId = user?.FamilyID;
@@ -416,6 +479,8 @@ export function FamilyHubPage({
       }
     } catch (err) {
       setRegisterError(err.message || 'We could not register your family. Please try again.');
+      // The number and the people listed differ: open the box to correct it straight away
+      if (err.data?.code === 'FAMILY_SIZE') setSizeOpen(true);
     } finally {
       setRegistering(false);
     }
@@ -456,10 +521,16 @@ export function FamilyHubPage({
     }
   }[status] || null;
 
-  // The number lives in the details of the person marked Self, so that is where it is corrected
-  const selfMember = members.find(m => isSelfRelation(m.Relation));
-  const countCheck = <MemberCountCheck said={said} listed={members.length} acting={acting} onAdd={() => onOpenMemberForm?.(null)} onChangeNumber={selfMember ? () => onOpenMemberForm?.(selfMember, 'memberCount') : null} />;
+  // The number is corrected in a small box, here (owner, 26 Dec 2026)
+  const countCheck = <MemberCountCheck said={said} listed={members.length} acting={acting} onAdd={() => onOpenMemberForm?.(null)} onChangeNumber={() => setSizeOpen(true)} />;
+  const sizeSaved = res => {
+    setSizeOpen(false);
+    setRegisterError(null);
+    setMessage(res.pending ? res.message : i18nT('Saved: {{count}} in the family.', { count: res.memberCount }));
+    onRegistrationChange?.();
+  };
   return <div className="w-full animate-fade-in">
+      <FamilySizeDialog open={sizeOpen} listed={members.length} said={said} acting={acting} onClose={() => setSizeOpen(false)} onSaved={sizeSaved} />
       <PageHeader context={familyId && (registration?.familyRef ? <>{tr("Family reference")}{" "}<span className="font-mono text-slate-400">{registration.familyRef}</span>
             {/* The year sits beside the reference, never inside it: the reference people quote stays the same */}
             {registration.detailsCheck?.lastCheckedAt && <>{" "}{tr("· Details confirmed for")}{" "}{new Date(registration.detailsCheck.lastCheckedAt).getFullYear()}</>}
