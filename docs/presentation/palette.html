@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bharapar SETU deck: colour palette</title>
+<style>
+  :root {
+    --navy: #0B2545;      /* dark slides, headings on light slides */
+    --deep: #163A66;      /* cards on dark slides */
+    --sky: #7CC4F5;       /* the bright accent: big numbers, highlights on dark */
+    --powder: #DCEBFA;    /* cards on light slides */
+    --cloud: #F3F8FD;     /* light slide background */
+    --aqua: #D3EFEC;      /* a second card tint */
+    --apricot: #F5B971;   /* warm accent: small labels only */
+    --slate: #5B6B82;     /* quieter text */
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Calibri, Arial, sans-serif; background: #E9EEF4; color: var(--navy); }
+  main { max-width: 1120px; margin: 0 auto; padding: 48px 24px 64px; }
+  h1 { font-family: "Century Gothic", "Segoe UI", sans-serif; font-weight: 700; font-size: 40px; margin: 0 0 6px; letter-spacing: -0.5px; }
+  p.lead { margin: 0 0 32px; color: var(--slate); font-size: 17px; }
+  h2 { font-family: "Century Gothic", "Segoe UI", sans-serif; font-size: 22px; margin: 40px 0 16px; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+  .sw { border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .sw .chip { height: 110px; }
+  .sw .info { padding: 12px 16px 16px; }
+  .sw b { display: block; font-size: 16px; }
+  .sw code { font-size: 14px; color: var(--slate); }
+  .sw span { display: block; margin-top: 4px; font-size: 14px; color: var(--slate); }
+  .slides { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 24px; }
+  .slide { aspect-ratio: 16 / 9; border-radius: 20px; padding: 28px 32px; position: relative; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+  .dark { background: var(--navy); color: #fff; }
+  .light { background: var(--cloud); color: var(--navy); }
+  .pill { display: inline-block; padding: 4px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .tag { background: var(--apricot); color: var(--navy); }
+  .brand { position: absolute; top: 24px; right: 28px; border: 1px solid currentColor; font-size: 13px; padding: 3px 4px 3px 12px; border-radius: 999px; display: flex; gap: 8px; align-items: center; }
+  .brand i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; }
+  .dark .brand i { background: var(--deep); } .light .brand i { background: var(--powder); }
+  .big { font-family: "Century Gothic", "Segoe UI", sans-serif; font-weight: 700; font-size: 34px; line-height: 1.08; margin: 18px 0 0; letter-spacing: -0.5px; max-width: 60%; }
+  .wordmark { font-family: "Century Gothic", "Segoe UI", sans-serif; font-weight: 700; font-size: 64px; color: var(--sky); margin: 26px 0 0; letter-spacing: -1px; line-height: 1; }
+  .sub { margin-top: 10px; color: #C9DDF2; font-size: 14px; }
+  .cards { position: absolute; right: 28px; bottom: 28px; display: flex; gap: 10px; }
+  .card { width: 118px; border-radius: 14px; padding: 12px; font-size: 13px; }
+  .dark .card { background: var(--deep); }
+  .card .n { display: inline-block; border-radius: 8px; padding: 1px 7px; font-size: 12px; font-weight: 700; margin-bottom: 26px; }
+  .dark .card .n { background: var(--sky); color: var(--navy); }
+  .light .card .n { background: #fff; color: var(--navy); }
+  .stat { font-family: "Century Gothic", "Segoe UI", sans-serif; font-size: 28px; font-weight: 700; color: var(--sky); }
+  .foot { position: absolute; left: 32px; right: 32px; bottom: 12px; display: flex; justify-content: space-between; font-size: 12px; opacity: .8; }
+  .swirl { position: absolute; right: -60px; top: -40px; width: 260px; height: 260px; border-radius: 50%; border: 36px solid; opacity: .07; }
+  .note { margin-top: 32px; padding: 18px 20px; background: #fff; border-radius: 16px; color: var(--slate); font-size: 15px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sky &amp; Navy</h1>
+  <p class="lead">The colours for the new Bharapar SETU presentation: calm light blues with a deep navy, and one warm accent, used sparingly.</p>
+
+  <h2>The colours</h2>
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#0B2545"></div><div class="info"><b>Navy</b><code>#0B2545</code><span>Dark slides, and headings on light slides</span></div></div>
+    <div class="sw"><div class="chip" style="background:#163A66"></div><div class="info"><b>Deep blue</b><code>#163A66</code><span>Cards on the dark slides</span></div></div>
+    <div class="sw"><div class="chip" style="background:#7CC4F5"></div><div class="info"><b>Sky</b><code>#7CC4F5</code><span>The bright accent: big numbers and highlights</span></div></div>
+    <div class="sw"><div class="chip" style="background:#DCEBFA"></div><div class="info"><b>Powder blue</b><code>#DCEBFA</code><span>Cards on the light slides</span></div></div>
+    <div class="sw"><div class="chip" style="background:#F3F8FD;border-bottom:1px solid #DCEBFA"></div><div class="info"><b>Cloud</b><code>#F3F8FD</code><span>Light slide background</span></div></div>
+    <div class="sw"><div class="chip" style="background:#D3EFEC"></div><div class="info"><b>Aqua mist</b><code>#D3EFEC</code><span>A second, softer card tint</span></div></div>
+    <div class="sw"><div class="chip" style="background:#F5B971"></div><div class="info"><b>Apricot</b><code>#F5B971</code><span>Warm accent: small labels only</span></div></div>
+    <div class="sw"><div class="chip" style="background:#5B6B82"></div><div class="info"><b>Slate</b><code>#5B6B82</code><span>Quieter text and captions</span></div></div>
+  </div>
+
+  <h2>How they look on slides</h2>
+  <div class="slides">
+    <div class="slide dark">
+      <div class="swirl" style="border-color:#7CC4F5"></div>
+      <span class="pill tag">Shree Bharapar Pragati Mandal</span>
+      <div class="wordmark">Bharapar SETU</div>
+      <div class="sub">Seva · Education · Transformation · Unnati</div>
+      <div class="foot"><span>Our Mandal’s online office</span><span>2026</span></div>
+    </div>
+    <div class="slide light">
+      <span class="pill tag">How it works</span>
+      <div class="brand">Bharapar SETU <i>06</i></div>
+      <div class="big">A family’s journey, in six simple steps</div>
+      <div class="cards">
+        <div class="card" style="background:#DCEBFA"><span class="n">01</span><br>Sign in with Google</div>
+        <div class="card" style="background:#D3EFEC"><span class="n">02</span><br>Add everyone at home</div>
+        <div class="card" style="background:#DCEBFA"><span class="n">03</span><br>Send it to the Mandal</div>
+      </div>
+      <div class="foot"><span>Bharapar SETU</span><span>2026</span></div>
+    </div>
+    <div class="slide dark">
+      <span class="pill tag">Keeping it safe</span>
+      <div class="brand">Bharapar SETU <i>13</i></div>
+      <div class="big">Your family’s information stays your family’s</div>
+      <div class="cards">
+        <div class="card"><div class="stat">30</div>minutes, then signed out</div>
+        <div class="card"><div class="stat">100%</div>of changes recorded</div>
+      </div>
+      <div class="foot"><span>Bharapar SETU</span><span>2026</span></div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>Type:</b> headings in <b>Century Gothic</b> (bold, geometric and modern, included with Microsoft Office) and body text in <b>Segoe UI</b>.<br>
+    <b>Style, after the reference deck:</b> dark and light slides alternate; very large headings on the left; small pill labels in the corner; a logo pill with the slide number; soft rounded cards; numbered badges; big numbers in Sky; a faint swirl in the background.
+  </div>
+</main>
+</body>
+</html>
