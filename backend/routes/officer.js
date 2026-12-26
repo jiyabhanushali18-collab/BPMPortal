@@ -308,7 +308,7 @@ router.get('/summary', async (req, res) => {
       // The Trustee / Treasurer has two kinds of work: approving, and payments for what is approved
       isTrustee(req.user.role) ? Application.countDocuments({ ...notMine, WorkflowVersion: { $ne: 2 }, CurrentStep: 4, Status: 'Approved' }) : undefined,
       // New families, and accepted families whose changes wait to be checked again (spec R73)
-      req.user.role === 'Verifier' ? householdsWaiting(req.user) : 0,
+      decidesFamilies(req.user.role) ? householdsWaiting(req.user) : 0,
     ]);
     res.json({
       success: true,
@@ -327,6 +327,9 @@ router.get('/summary', async (req, res) => {
 // details (owner's decision, 29 Nov 2026), because they verify the household by phone and in person. An Administrator
 // can look but not decide. Committee and Trustee never see this. Nobody sees their own family. Opening one is recorded.
 const canSeeHouseholds = (role) => role === 'Verifier' || role === 'Admin';
+// Who decides about families: accepting or sending one back, its changes, moves, corrections and same-person checks.
+// The Verifier, and an Administrator too (owner, 26 Dec 2026). Never for their own family (R25): each route checks that.
+const decidesFamilies = (role) => role === 'Verifier' || role === 'Admin';
 const addressParts = (a) => (a ? { House: a.House || '', Street: a.Street || '', Area: a.Area || '', Landmark: a.Landmark || '', City: a.City || '', State: a.State || '', Pincode: a.Pincode || '' } : null);
 // Every part given, as the family form asks (the same rule the screens use)
 const addressComplete = (a) => Boolean(a && ['House', 'Street', 'Area', 'City', 'State', 'Pincode'].every((k) => String(a[k] || '').trim() !== ''));
@@ -380,13 +383,13 @@ router.get('/moves', async (req, res) => {
   try {
     if (!canSeeHouseholds(req.user.role)) return res.status(403).json({ success: false, message: 'You do not have access to this.' });
     const status = ['Waiting', 'Accepted', 'Declined'].includes(req.query.status) ? req.query.status : 'Waiting';
-    res.json({ success: true, moves: await require('../moves').list(status), canDecide: req.user.role === 'Verifier' });
+    res.json({ success: true, moves: await require('../moves').list(status), canDecide: decidesFamilies(req.user.role) });
   } catch (e) { serverError(res, e); }
 });
 
 router.post('/moves/:id', async (req, res) => {
   try {
-    if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier decides a move.' });
+    if (!decidesFamilies(req.user.role)) return res.status(403).json({ success: false, message: 'Only a Verifier or an Administrator decides a move.' });
     const id = /^\d{1,9}$/.test(req.params.id) ? Number(req.params.id) : null;
     const decision = req.body?.decision;
     if (id === null || !['accept', 'decline'].includes(decision)) return res.status(400).json({ success: false, message: 'Please choose accept or decline.' });
@@ -452,7 +455,7 @@ router.get('/families', async (req, res) => {
         People: theirs.length, Applications: apps.filter((a) => a.FamilyID === h.FamilyID).length, Concerns: concerns.length,
       });
     }
-    res.json({ success: true, families, counts, status, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)), canDecide: req.user.role === 'Verifier' });
+    res.json({ success: true, families, counts, status, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)), canDecide: decidesFamilies(req.user.role) });
   } catch(e) { serverError(res, e); }
 });
 
@@ -481,7 +484,7 @@ router.get('/families/:familyId', async (req, res) => {
     await AuditLog.create({ ByMemberID: req.user.memberID, ByName: req.user.name, Action: 'family opened', Target: h.FamilyID, Detail: { role: req.user.role } });
     res.json({
       success: true,
-      canDecide: req.user.role === 'Verifier' && h.Status === 'Pending',
+      canDecide: decidesFamilies(req.user.role) && h.Status === 'Pending',
       family: {
         HeadName: headName(people),
         FamilyID: h.FamilyID, FamilyRef: h.FamilyRef || '', JoinedAt: h.JoinedAt || null, LastConfirmedAt: lastChecked(h), Status: h.Status, Reason: h.Reason || '', RegisteredByName: h.RegisteredByName || '', RegisteredAt: h.RegisteredAt || null,
@@ -502,9 +505,9 @@ router.get('/families/:familyId', async (req, res) => {
         OtherFamilyID: o.FamilyID, OtherFamilyBy: headOf(o.FamilyID) || homes.get(o.FamilyID)?.RegisteredByName || '', OtherFamilyStatus: homes.get(o.FamilyID)?.Status || '', Why: o.Why,
       })),
       checked, // already decided, with who and when; a Verifier can undo it
-      canClearSame: req.user.role === 'Verifier',
+      canClearSame: decidesFamilies(req.user.role),
       // The Verifier may correct a person on the call while the family waits (spec §4.5): the lists the form offers
-      correction: req.user.role === 'Verifier' && h.Status === 'Pending' ? {
+      correction: decidesFamilies(req.user.role) && h.Status === 'Pending' ? {
         reasons: CORRECTION_REASONS, relations: familyRoutes.RELATIONS, bloodGroups: familyRoutes.BLOOD_GROUPS, genders: familyRoutes.GENDERS,
         homeReasons: HOME_REASONS, states: familyRoutes.STATES, businessTypes: familyRoutes.BUSINESS_TYPES,
       } : null,
@@ -546,7 +549,7 @@ const NEEDS_REASON = ['Date of birth', 'Relation', 'Mobile number'];
 const WHO_THEY_ARE = ['Name', 'Name as on Aadhaar', 'Date of birth'];
 router.put('/families/:familyId/people/:personId/correction', async (req, res) => {
   try {
-    if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier can correct family details.' });
+    if (!decidesFamilies(req.user.role)) return res.status(403).json({ success: false, message: 'Only a Verifier or an Administrator can correct family details.' });
     const familyId = String(req.params.familyId || '').slice(0, 40);
     const personId = Number(req.params.personId);
     if (!familyId || !Number.isInteger(personId)) return res.status(400).json({ success: false, message: 'Invalid family member.' });
@@ -632,7 +635,7 @@ router.put('/families/:familyId/people/:personId/correction', async (req, res) =
 // person (spec R17). Only a Verifier, never for their own family; recorded in the activity log without names.
 // The two people a Verifier is deciding about, shown as possibly the same person; or why not
 async function pairFor(req) {
-  if (req.user.role !== 'Verifier') return { status: 403, message: 'Only a Verifier can do this.' };
+  if (!decidesFamilies(req.user.role)) return { status: 403, message: 'Only a Verifier or an Administrator can do this.' };
   const id = parseInt(req.params.id);
   const otherId = parseInt(req.body.otherId);
   if (Number.isNaN(id) || Number.isNaN(otherId)) return { status: 400, message: 'Invalid request' };
@@ -679,7 +682,7 @@ router.post('/people/:id/same', async (req, res) => {
 // back, and nothing for the person is approved or paid until it is decided again
 router.post('/people/:id/undo-check', async (req, res) => {
   try {
-    if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier can do this.' });
+    if (!decidesFamilies(req.user.role)) return res.status(403).json({ success: false, message: 'Only a Verifier or an Administrator can do this.' });
     const id = parseInt(req.params.id);
     const otherId = parseInt(req.body.otherId);
     if (Number.isNaN(id) || Number.isNaN(otherId)) return res.status(400).json({ success: false, message: 'Invalid request' });
@@ -706,7 +709,7 @@ const HOME_FIELDS = [
 const valueAt = (household, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), household);
 router.put('/families/:familyId/household/correction', async (req, res) => {
   try {
-    if (req.user.role !== 'Verifier') return res.status(403).json({ success: false, message: 'Only a Verifier can correct family details.' });
+    if (!decidesFamilies(req.user.role)) return res.status(403).json({ success: false, message: 'Only a Verifier or an Administrator can correct family details.' });
     const familyId = String(req.params.familyId || '').slice(0, 40);
     if (!familyId) return res.status(400).json({ success: false, message: 'Invalid family.' });
     if (familyId === req.user.familyId) return res.status(403).json({ success: false, message: 'You cannot correct your own family.' });
@@ -792,8 +795,8 @@ async function heldAsSame(app) {
 
 router.post('/households/:familyId/decision', async (req, res) => {
   try {
-    if (req.user.role !== 'Verifier') {
-      return res.status(403).json({ success: false, message: 'Only a Verifier can accept a family.' });
+    if (!decidesFamilies(req.user.role)) {
+      return res.status(403).json({ success: false, message: 'Only a Verifier or an Administrator can accept a family.' });
     }
     const { decision } = req.body;
     const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
@@ -865,14 +868,14 @@ router.get('/household-changes', async (req, res) => {
       });
     }
     families.sort((a, b) => a.Version - b.Version);
-    res.json({ success: true, families, canDecide: req.user.role === 'Verifier' });
+    res.json({ success: true, families, canDecide: decidesFamilies(req.user.role) });
   } catch(e) { serverError(res, e); }
 });
 
 router.post('/household-changes/:familyId/decision', async (req, res) => {
   try {
-    if (req.user.role !== 'Verifier') {
-      return res.status(403).json({ success: false, message: 'Only a Verifier can check a family’s changes.' });
+    if (!decidesFamilies(req.user.role)) {
+      return res.status(403).json({ success: false, message: 'Only a Verifier or an Administrator can check a family’s changes.' });
     }
     const { decision } = req.body;
     const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';

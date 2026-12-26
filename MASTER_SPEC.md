@@ -259,7 +259,7 @@ Earlier rules, replaced: joining automatically by email alone (7 Dec 2026), whic
   - *What counts:* adding or removing a person; a person's name, relation, date of birth, gender or mobile number; the home address, a person's own address; and the number of people in the family. Class, school, job, income and the rest do not count: they are checked with documents on every application, and the yearly check-up (R14) keeps them current.
   - *How it works:* the family edits as usual. If the edit changes something that counts, **the whole edit** (including anything else changed in it) is sent to the office as one set and nothing changes yet. An edit that changes nothing that counts saves at once. The member form's buttons are **Save changes** and **Don't save and exit** (which leaves the details untouched). One save is one set, even when it saves the home address and the person together.
   - *While it waits:* the family keeps using the whole portal and **can still apply, on its verified details**. Only one set waits at a time: until it is decided, the family cannot send another change that counts, or edit a person (or the address) that is waiting. **A sent change cannot be taken back** by the family. Staff see a note on the family's applications that a change is waiting.
-  - *The Verifier:* sees each change, now and wanted, under **Families, Changes**, with the numbers to call, and **accepts** it (it is applied, and shows under "Recent changes" as made by the person who sent it) or **sends it back** with a reason (nothing is applied; the family sees the reason). Only a Verifier decides, never for their own household; an Administrator can look. Verifiers are told by the bell; the family is told of the decision.
+  - *The Verifier:* sees each change, now and wanted, under **Families, Changes**, with the numbers to call, and **accepts** it (it is applied, and shows under "Recent changes" as made by the person who sent it) or **sends it back** with a reason (nothing is applied; the family sees the reason). A Verifier or an Administrator decides [owner, 26 Dec 2026], never for their own household. Verifiers are told by the bell; the family is told of the decision.
   - *Kept:* the values only while the set waits. After a decision only who decided, when and how many changes are kept, in the activity log.
   - *Not covered:* a family still registering or waiting to be accepted; the Verifier checks the whole household then.
 - **R19 [CONFIRMED by the owner, 10 Dec 2026]** A person joins a household only when the family has added them and verified their email with a one-time code, and they sign in with that email (§4.1).
@@ -308,7 +308,7 @@ A person already in one family (for example a daughter who marries, or someone r
   - **Do not accept**, with a reason the family that asked sees. Nothing changes in either family.
 - **The usual checks still apply:** a person with an application in progress, or the person others in their old family are recorded from (Self while others remain), cannot leave yet; the Verifier is told why and the move waits.
 - **A family left with nobody in it** after a move is **closed and kept** for its records ("Everyone moved to another family"), as the law may require some records to be kept (paid applications). Nobody signs in to it or applies from it. Deleting it is a data request (§13.4) for an Administrator. It keeps the status it had, but leaves the Verifier's Waiting and Accepted lists and their counts, and shows on its own **Closed** tab on the Families page [owner, 25 Dec 2026].
-- A Verifier never decides a move that involves their own family (R25). An Administrator can see moves; only a Verifier decides.
+- A Verifier or an Administrator decides a move [owner, 26 Dec 2026], never one that involves their own family (R25).
 - Later, not built yet: a "Move person" action for the Verifier, for people who cannot sign in or read a code.
 
 ### 4.5 Family verification [PROPOSED]
@@ -949,6 +949,7 @@ These block any use with real families' data:
 ## 21. Change log
 
 **2026-12-26:**
+- Owner decided: an Administrator can do the Verifier's family work too: accept or send back a family, accept or send back its changes, decide moves, correct details and clear same-person checks. Never for their own family (R25). Checking documents on applications stays with the Verifier.
 - Owner asked: the number of people in the family is corrected in a small box on the Family Hub, which also opens by itself when sending fails because the number and the people listed differ (R55a). Message wording fixed ("said 1 is").
 - Owner decided: an Administrator can give the Administrator role to someone whose family is not accepted yet (or who has no family). Every other role still needs an accepted family (§2.3).
 - Merged from Jiya: "Other university" asks for the university's name and "Other" nature of business asks for it typed, both checked on the server. Her city dropdown became a typing box with suggestions (Indian cities plus Kutch villages and towns and Mumbai-area towns): a fixed list blocked families in Bharapar itself and other places no list holds (owner, 26 Dec 2026).

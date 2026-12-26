@@ -62,7 +62,7 @@ async function decide(req, moveId, decision, reason, removalBlock) {
   if (move.Status !== 'Waiting') return { status: 409, error: 'This move has already been decided.' };
   // A staff member never acts on their own household (R25)
   if ([move.FromFamilyID, move.ToFamilyID].includes(req.user.familyId)) {
-    return { status: 403, error: 'This move involves your own family, so another Verifier must decide it.' };
+    return { status: 403, error: 'This move involves your own family, so another Verifier or Administrator must decide it.' };
   }
   const decided = { DecidedBy: req.user.memberID, DecidedByName: req.user.name, DecidedAt: new Date() };
   const toEntry = await FamilyMember.findOne({ FamilyMemberID: move.ToPersonID, FamilyID: move.ToFamilyID });

@@ -3,7 +3,7 @@ import { i18nT, useTr } from "../../i18n";
 // A change to a name, relation, date of birth, gender, phone number, address, who is in the family or how many
 // people there are waits here. Nothing has changed in the family's details yet: accepting puts the change in,
 // sending it back leaves the details as they were and tells the family why. Only a Verifier decides; an
-// Administrator can look. Laid out like "New families": the list beside the family being checked.
+// Administrator can decide too (owner, 26 Dec 2026). Laid out like "New families": the list beside the family being checked.
 
 import { useState, useEffect, useRef } from 'react';
 import { Phone, ChevronLeft } from 'lucide-react';

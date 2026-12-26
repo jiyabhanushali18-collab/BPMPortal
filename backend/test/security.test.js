@@ -630,7 +630,9 @@ test('only a Verifier accepts or sends back changes, never for their own family;
   const fam = (await call('GET', '/api/officer/household-changes', { headers: asUser(3) })).json.families.find((f) => f.FamilyID === 'FAM-A');
   assert.equal(fam.Changes[0].Old, 'Child A');
   const decide = (user, familyId, body) => call('POST', `/api/officer/household-changes/${familyId}/decision`, { headers: asUser(user), body });
-  for (const user of [1, 4, 5, 6]) assert.equal((await decide(user, 'FAM-A', { decision: 'accept', version: fam.Version })).status, 403);
+  for (const user of [1, 4, 5]) assert.equal((await decide(user, 'FAM-A', { decision: 'accept', version: fam.Version })).status, 403);
+  // An Administrator decides too (owner, 26 Dec 2026)
+  assert.equal((await call('GET', '/api/officer/household-changes', { headers: asUser(6) })).json.canDecide, true);
   assert.equal((await decide(3, 'FAM-A', { decision: 'send back', version: fam.Version })).status, 400); // a reason is needed
   assert.equal((await decide(3, 'FAM-A', { decision: 'accept', version: fam.Version - 1 })).status, 409); // not the set they saw
   // Sent back: nothing changes, and the family reads why
@@ -2499,7 +2501,7 @@ test('the families list: Verifier and Administrator only, never their own family
   assert.equal((await families(3, '?status=Nonsense')).json.status, 'Pending');
   assert.deepEqual((await families(3, '?q=wita')).json.families.map((f) => f.FamilyID), ['FAM-W']);
   assert.equal((await families(3, `?q=${encodeURIComponent('.*')}`)).json.total, 0); // a pattern is plain text
-  assert.equal((await families(6)).json.canDecide, false); // an Administrator can only look
+  assert.equal((await families(6)).json.canDecide, true); // an Administrator decides too (owner, 26 Dec 2026)
   for (const user of [1, 4, 5]) assert.equal((await families(user)).status, 403);
   assert.equal((await call('GET', '/api/officer/families')).status, 401);
 });
@@ -2528,8 +2530,9 @@ test('a family decided already is refused, saying how it was decided, and is not
   assert.equal(again.json.status, 'Accepted');
   assert.equal(households['FAM-P1'].Status, 'Accepted'); // decided once, not twice
   assert.equal((await decide(3, 'FAM-P2', { decision: 'accept' })).json.status, 'Not accepted');
-  // Only a Verifier, as before
-  assert.equal((await decide(6, 'FAM-P1', { decision: 'accept' })).status, 403);
+  // An Administrator is refused the same way once it is decided; other roles never decide
+  assert.equal((await decide(6, 'FAM-P1', { decision: 'not accept', reason: 'Again.' })).status, 409);
+  assert.equal((await decide(4, 'FAM-P1', { decision: 'accept' })).status, 403);
 });
 
 test('the families list is found, counted and paged by the database: oldest waiting first, latest decided first', async () => {
@@ -2579,8 +2582,8 @@ test('the Verifier sees one family in full, including income (owner, 29 Nov 2026
   assert.ok(r.json.concerns.some((c) => /address is incomplete/.test(c))); // no city or state
   assert.ok(auditStore.slice(before).some((e) => e.Action === 'family opened' && e.Target === 'FAM-W' && e.ByMemberID === 3));
   assert.equal(JSON.stringify(auditStore.slice(before)).includes('999111'), false); // the record says who opened it, not what they saw
-  // An Administrator can look but not decide; everyone else, and their own family, is refused
-  assert.equal((await family(6, 'FAM-W')).json.canDecide, false);
+  // An Administrator decides too (owner, 26 Dec 2026); everyone else, and their own family, is refused
+  assert.equal((await family(6, 'FAM-W')).json.canDecide, true);
   for (const user of [1, 4, 5]) assert.equal((await family(user, 'FAM-W')).status, 403);
   assert.equal((await family(3, 'FAM-S')).status, 404); // their own household
   assert.equal((await family(3, 'FAM-NOPE')).status, 404);
@@ -2588,7 +2591,12 @@ test('the Verifier sees one family in full, including income (owner, 29 Nov 2026
 
 test('only a Verifier accepts a household; not accepting needs a reason; never their own household', async () => {
   waiting();
-  for (const user of [1, 4, 5, 6]) assert.equal((await decide(user, 'FAM-W', { decision: 'accept' })).status, 403);
+  for (const user of [1, 4, 5]) assert.equal((await decide(user, 'FAM-W', { decision: 'accept' })).status, 403);
+  // An Administrator never decides their own family (R25)
+  households['FAM-AD'] = { FamilyID: 'FAM-AD', Status: 'Pending' };
+  assert.notEqual((await decide(6, 'FAM-AD', { decision: 'accept' })).status, 200);
+  assert.equal(households['FAM-AD'].Status, 'Pending');
+  delete households['FAM-AD'];
   assert.equal((await decide(3, 'FAM-W', { decision: 'maybe' })).status, 400);
   assert.equal((await decide(3, 'FAM-W', { decision: 'not accept' })).status, 400); // a reason is needed
   assert.equal((await decide(3, 'FAM-S', { decision: 'accept' })).status, 404); // their own household
@@ -5914,7 +5922,7 @@ test('after a name or date of birth is corrected, earlier same-person decisions 
   assert.deepEqual(familyStore.find((m) => m.FamilyMemberID === 610).NotSameAs, [620]);
 });
 
-test('the family page offers the correction form only to a Verifier, only while the family is waiting', async () => {
+test('the family page offers the correction form only to a Verifier or an Administrator, only while the family is waiting', async () => {
   hetelInB();
   let view = (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json;
   assert.ok(view.correction.reasons.includes('Checked on the Aadhaar card'));
@@ -5924,7 +5932,8 @@ test('the family page offers the correction form only to a Verifier, only while 
   view = (await call('GET', '/api/officer/families/FAM-B', { headers: asUser(3) })).json;
   assert.equal(view.correction, null);
   households['FAM-B'].Status = 'Pending';
-  assert.equal((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(6) })).json.correction, null); // an Administrator can look, not correct
+  assert.notEqual((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(6) })).json.correction, null); // an Administrator corrects too (owner, 26 Dec 2026)
+  assert.equal((await call('GET', '/api/officer/families/FAM-B', { headers: asUser(4) })).status, 403); // other roles never see it
 });
 
 test('the household: the address spelling needs no reason; city, PIN, business and size need one; the family is told', async () => {
@@ -7786,7 +7795,7 @@ test('a Verifier accepts a move: the person leaves her old family, which closes 
   const seen = await call('GET', '/api/officer/moves', { headers: asUser(3) });
   assert.equal(seen.json.moves.length, 1);
   assert.deepEqual([seen.json.moves[0].From.FamilyID, seen.json.moves[0].To.FamilyID], ['FAM-H', 'FAM-A']);
-  assert.equal((await call('POST', `/api/officer/moves/${move.MoveID}`, { headers: asUser(6), body: { decision: 'accept' } })).status, 403);
+  assert.equal((await call('POST', `/api/officer/moves/${move.MoveID}`, { headers: asUser(4), body: { decision: 'accept' } })).status, 403); // only a Verifier or an Administrator
   // Accepted: out of FAM-H, which is closed and kept; the email is FAM-A's and verified there; she may join
   const r = await call('POST', `/api/officer/moves/${move.MoveID}`, { headers: asUser(3), body: { decision: 'accept' } });
   assert.equal(r.status, 200, r.json?.message);

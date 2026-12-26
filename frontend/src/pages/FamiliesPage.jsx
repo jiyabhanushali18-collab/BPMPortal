@@ -1,14 +1,13 @@
 import { i18nT, useTr } from "../i18n";
 // src/pages/FamiliesPage.jsx — Families: the Verifier's job of accepting new families, kept apart from reviewing
 // applications (spec §4.5, owner 29 Nov 2026). Waiting families come oldest first; accepted and not-accepted ones stay
-// here to look up. A family opens on its own page with everything about it and the decision. An Administrator can look.
+// here to look up. A family opens on its own page with everything about it and the decision. An Administrator can decide too (owner, 26 Dec 2026), never for their own family.
 // What is shown lives in the page address, so coming back from a family lands on the same list.
 // Changes waiting: accepted families whose checked details changed, checked again by a Verifier (spec R73).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ChevronRight, Search, Users, XCircle } from 'lucide-react';
-import { useAuth } from '../hooks/useAuth';
 import { fetchFamilies, fetchHouseholdChanges, fetchMoves } from '../services/staffService';
 import { ChangedFamilies } from '../components/review/ChangedFamilies';
 import { MovesList } from '../components/review/MovesList';
@@ -45,9 +44,6 @@ const COLUMNS = 'md:grid-cols-[minmax(0,1.6fr)_5rem_6.5rem_minmax(0,1.2fr)_1rem]
 const days = n => n === 0 ? 'Today' : `${n} ${n === 1 ? 'day' : 'days'}`;
 export function FamiliesPage() {
   const tr = useTr();
-  const {
-    user
-  } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -138,7 +134,7 @@ export function FamiliesPage() {
     });
   };
   return <div className="w-full animate-fade-in">
-      <PageHeader title={tr("Families")} description={user?.Role === 'Verifier' ? tr("Check each new family by phone, then accept it or send it back. Until accepted, a family can use nothing else in the portal.") : tr("Families registered with the Mandal. Only a Verifier accepts them.")} />
+      <PageHeader title={tr("Families")} description={tr("Check each new family by phone, then accept it or send it back. Until accepted, a family can use nothing else in the portal.")} />
 
       <div ref={top} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col gap-4 scroll-mt-4">
         {notice && <Alert type="success">{tr(notice)}</Alert>}
